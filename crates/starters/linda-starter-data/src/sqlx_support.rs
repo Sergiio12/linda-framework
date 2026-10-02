@@ -25,8 +25,7 @@ impl SqliteDatabase {
 
     /// Begins an explicit SQLite transaction.
     pub async fn begin(&self) -> Result<Transaction<'_, Sqlite>, SqlxError> {
-        use sqlx::Acquire as _;
-        Ok((&self.pool).begin().await?)
+        Ok(self.pool.begin().await?)
     }
 
     /// Runs one SQL statement, commonly used for schema initialization.
