@@ -172,7 +172,10 @@ mod tests {
             RepositoryError::Storage("planned failure".to_owned()),
         );
 
-        assert_eq!(repository.find_by_id(&7).await.expect("find"), Some(record.clone()));
+        assert_eq!(
+            repository.find_by_id(&7).await.expect("find"),
+            Some(record.clone())
+        );
         assert_eq!(
             repository.find_all().await,
             Err(RepositoryError::Storage("planned failure".to_owned()))
