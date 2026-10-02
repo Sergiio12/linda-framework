@@ -9,10 +9,10 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VALID_STARTERS: &[&str] = &["web", "data", "security", "actuator", "test"];
+const VALID_STARTERS: &[&str] = &["web", "data", "data-sqlx", "security", "actuator", "test"];
 const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
-  cargo linda new <name> [--starters web,data,security,actuator,test] [--path <dir>]\n\
+  cargo linda new <name> [--starters web,data,data-sqlx,security,actuator,test] [--path <dir>]\n\
   cargo linda run [--no-watch] [-- <cargo run arguments>]\n\
   cargo linda migrate add <name>\n\
   cargo linda migrate run\n\
@@ -136,6 +136,17 @@ fn validate_project_name(name: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn local_linda_package_path() -> Option<PathBuf> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|directory| directory.join("crates/linda"))
+        .find(|package| package.join("Cargo.toml").is_file())
+}
+
+fn toml_string(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
 fn scaffold_project(name: &str, destination: &Path, starters: &[String]) -> io::Result<()> {
     if destination.exists() {
         return Err(io::Error::new(
@@ -155,6 +166,13 @@ fn scaffold_project(name: &str, destination: &Path, starters: &[String]) -> io::
         .map(|starter| format!("\"{starter}\""))
         .collect::<Vec<_>>()
         .join(", ");
+    let linda_source = match local_linda_package_path() {
+        Some(path) => {
+            let normalized_path = path.to_string_lossy().replace('\\', "/");
+            format!("path = \"{}\"", toml_string(&normalized_path))
+        }
+        None => format!("version = \"{}\"", env!("CARGO_PKG_VERSION")),
+    };
     let cargo_toml = format!(
         r#"[package]
 name = "{name}"
@@ -162,7 +180,9 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-linda = {{ version = "0.1.0", default-features = false, features = [{feature_list}] }}
+linda = {{ {linda_source}, default-features = false, features = [{feature_list}] }}
+
+[workspace]
 "#
     );
     fs::write(destination.join("Cargo.toml"), cargo_toml)?;
@@ -460,8 +480,8 @@ mod tests {
     #[test]
     fn parses_starters_and_deduplicates_them() {
         assert_eq!(
-            parse_starters("web,data,web").expect("starters"),
-            vec![String::from("web"), String::from("data")]
+            parse_starters("web,data-sqlx,web").expect("starters"),
+            vec![String::from("web"), String::from("data-sqlx")]
         );
         assert!(parse_starters("web,unknown").is_err());
     }
@@ -491,10 +511,21 @@ mod tests {
     fn scaffolds_a_working_web_application() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let project_path = directory.path().join("demo-app");
-        scaffold_project("demo-app", &project_path, &["web".to_owned()]).expect("scaffold");
+        let starters = ["web".to_owned(), "data-sqlx".to_owned()];
+        scaffold_project("demo-app", &project_path, &starters).expect("scaffold");
         let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
         let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
-        assert!(manifest.contains("features = [\"web\"]"));
+        assert!(manifest.contains("features = [\"web\", \"data-sqlx\"]"));
+        assert!(manifest.contains("[workspace]"));
+        if let Some(linda_path) = local_linda_package_path() {
+            let linda_path = linda_path.to_string_lossy().replace('\\', "/");
+            assert!(manifest.contains(&format!("path = \"{linda_path}\"")));
+        } else {
+            assert!(manifest.contains(&format!(
+                "version = \"{}\"",
+                env!("CARGO_PKG_VERSION")
+            )));
+        }
         assert!(main.contains("WebApplication::from_router"));
         assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
     }
