@@ -318,12 +318,7 @@ mod tests {
         let code_verifier = pending.code_verifier;
 
         let result = flow
-            .exchange_code(
-                &expected_state,
-                &returned_state,
-                "test-code",
-                code_verifier,
-            )
+            .exchange_code(&expected_state, &returned_state, "test-code", code_verifier)
             .await;
         server.abort();
         let tokens = result.expect("exchange OAuth2 code");
