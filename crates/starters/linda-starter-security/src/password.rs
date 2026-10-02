@@ -53,6 +53,8 @@ mod tests {
 
     #[test]
     fn rejects_malformed_encoded_hashes() {
-        assert!(PasswordService.verify("password", "not-a-phc-hash").is_err());
+        assert!(PasswordService
+            .verify("password", "not-a-phc-hash")
+            .is_err());
     }
 }
