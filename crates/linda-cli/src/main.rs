@@ -449,8 +449,11 @@ fn create_migration(name: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn input_error(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+fn input_error(message: impl Into<String>) -> Box<dyn Error> {
+    Box::new(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        message.into(),
+    ))
 }
 
 #[cfg(test)]
@@ -464,6 +467,20 @@ mod tests {
             vec![String::from("web"), String::from("data")]
         );
         assert!(parse_starters("web,unknown").is_err());
+    }
+
+    #[test]
+    fn input_error_preserves_invalid_input_kind_when_boxed() {
+        let error = input_error("invalid input");
+
+        assert_eq!(error.to_string(), "invalid input");
+        assert_eq!(
+            error
+                .downcast_ref::<io::Error>()
+                .expect("input error type")
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
     }
 
     #[test]
