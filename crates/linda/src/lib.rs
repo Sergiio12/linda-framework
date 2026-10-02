@@ -1,9 +1,7 @@
 //! Linda's feature-gated facade crate.
 
 pub use linda_autoconfigure as autoconfigure;
-pub use linda_autoconfigure_macros::{
-    conditional_on_missing_component, conditional_on_property,
-};
+pub use linda_autoconfigure_macros::{conditional_on_missing_component, conditional_on_property};
 pub use linda_core as core;
 pub use linda_core::*;
 pub use linda_macros::{
