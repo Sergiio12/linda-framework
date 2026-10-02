@@ -521,10 +521,7 @@ mod tests {
             let linda_path = linda_path.to_string_lossy().replace('\\', "/");
             assert!(manifest.contains(&format!("path = \"{linda_path}\"")));
         } else {
-            assert!(manifest.contains(&format!(
-                "version = \"{}\"",
-                env!("CARGO_PKG_VERSION")
-            )));
+            assert!(manifest.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
         }
         assert!(main.contains("WebApplication::from_router"));
         assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
