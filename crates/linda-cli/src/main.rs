@@ -438,9 +438,9 @@ fn is_watched_file(path: &Path) -> bool {
         path.file_name().and_then(OsStr::to_str),
         Some("Cargo.toml" | "Cargo.lock")
     ) || path
-            .extension()
-            .and_then(OsStr::to_str)
-            .is_some_and(|extension| extension == "rs" || extension == "toml")
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|extension| extension == "rs" || extension == "toml")
 }
 
 fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
@@ -551,8 +551,11 @@ mod tests {
         let lock_signature = source_signature(root).expect("signature after lockfile change");
         assert_ne!(lock_signature, initial_signature);
 
-        fs::write(root.join("src/main.rs"), "fn main() { println!(\"reload\"); }\n")
-            .expect("updated source");
+        fs::write(
+            root.join("src/main.rs"),
+            "fn main() { println!(\"reload\"); }\n",
+        )
+        .expect("updated source");
         assert_ne!(
             source_signature(root).expect("signature after source change"),
             lock_signature
