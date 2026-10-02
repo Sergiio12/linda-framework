@@ -50,20 +50,77 @@ jobs:
           cargo fmt --all -- --check
 
       - name: Check workspace and optional features
+        shell: bash
         run: |
-          cargo check --workspace
-          cargo check -p linda --all-features
-          cargo check -p linda-starter-data --features sqlx
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              while IFS= read -r line; do
+                printf '::error title=%s::%s\n' "$label" "$line"
+              done <"$log_file"
+              return "$status"
+            fi
+          }
+          run_logged workspace-check cargo check --workspace
+          run_logged facade-check cargo check -p linda --all-features
+          run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
 
       - name: Run workspace and SQLx tests
+        shell: bash
         run: |
-          cargo test --workspace
-          cargo test -p linda-starter-data --features sqlx
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              while IFS= read -r line; do
+                printf '::error title=%s::%s\n' "$label" "$line"
+              done <"$log_file"
+              return "$status"
+            fi
+          }
+          run_logged workspace-tests cargo test --workspace
+          run_logged sqlx-tests cargo test -p linda-starter-data --features sqlx
 
       - name: Run Clippy with warnings denied
+        shell: bash
         run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              while IFS= read -r line; do
+                printf '::error title=%s::%s\n' "$label" "$line"
+              done <"$log_file"
+              return "$status"
+            fi
+          }
+          run_logged workspace-clippy cargo clippy --workspace --all-targets -- -D warnings
+          run_logged sqlx-clippy cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
 
       - name: Inspect generated macro expansion
         run: |
