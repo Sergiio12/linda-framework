@@ -450,10 +450,7 @@ fn create_migration(name: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn input_error(message: impl Into<String>) -> Box<dyn Error> {
-    Box::new(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        message.into(),
-    ))
+    Box::new(io::Error::new(io::ErrorKind::InvalidInput, message.into()))
 }
 
 #[cfg(test)]
