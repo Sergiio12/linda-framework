@@ -35,7 +35,17 @@ jobs:
           sudo apt-get install --yes libsqlite3-dev pkg-config
 
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        shell: bash
+        run: |
+          if cargo fmt --all -- --check > /tmp/rustfmt.log 2>&1; then
+            cat /tmp/rustfmt.log
+          else
+            cat /tmp/rustfmt.log
+            while IFS= read -r line; do
+              printf '::error title=rustfmt::%s\n' "$line"
+            done < /tmp/rustfmt.log
+            exit 1
+          fi
 
       - name: Check workspace and optional features
         run: |
