@@ -49,7 +49,9 @@ fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
             print!("{USAGE}");
             Ok(())
         }
-        Some(command) => Err(input_error(format!("unknown command `{command}`\n\n{USAGE}"))),
+        Some(command) => Err(input_error(format!(
+            "unknown command `{command}`\n\n{USAGE}"
+        ))),
     }
 }
 
@@ -88,14 +90,21 @@ fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         None => std::env::current_dir()?.join(name),
     };
     scaffold_project(name, &destination, &starters)?;
-    println!("Created Linda application `{name}` at {}", destination.display());
+    println!(
+        "Created Linda application `{name}` at {}",
+        destination.display()
+    );
     println!("Next: cd {} && cargo run", destination.display());
     Ok(())
 }
 
 fn parse_starters(value: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let mut starters = Vec::new();
-    for starter in value.split(',').map(str::trim).filter(|value| !value.is_empty()) {
+    for starter in value
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         if !VALID_STARTERS.contains(&starter) {
             return Err(input_error(format!(
                 "unknown starter `{starter}` (available: {})",
@@ -134,7 +143,9 @@ fn scaffold_project(name: &str, destination: &Path, starters: &[String]) -> io::
             format!("destination `{}` already exists", destination.display()),
         ));
     }
-    let parent = destination.parent().filter(|parent| !parent.as_os_str().is_empty());
+    let parent = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty());
     if let Some(parent) = parent {
         fs::create_dir_all(parent)?;
     }
@@ -158,9 +169,7 @@ linda = {{ version = "0.1.0", default-features = false, features = [{feature_lis
     fs::write(destination.join("src/main.rs"), project_main(starters))?;
     fs::write(
         destination.join("application.toml"),
-        format!(
-            "[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n"
-        ),
+        format!("[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n"),
     )?;
     fs::write(
         destination.join("application-dev.toml"),
@@ -178,7 +187,9 @@ Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
 }
 
 fn project_main(starters: &[String]) -> String {
-    let has_actuator = starters.iter().any(|starter| starter.as_str() == "actuator");
+    let has_actuator = starters
+        .iter()
+        .any(|starter| starter.as_str() == "actuator");
     let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
     if has_web {
         let mut source = String::from(
@@ -279,10 +290,7 @@ fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
 }
 
 fn run_once(arguments: &[String]) -> Result<(), Box<dyn Error>> {
-    let status = Command::new("cargo")
-        .arg("run")
-        .args(arguments)
-        .status()?;
+    let status = Command::new("cargo").arg("run").args(arguments).status()?;
     if status.success() {
         Ok(())
     } else {
@@ -400,10 +408,14 @@ fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             if status.success() {
                 Ok(())
             } else {
-                Err(input_error(format!("`sqlx migrate run` exited with {status}")))
+                Err(input_error(format!(
+                    "`sqlx migrate run` exited with {status}"
+                )))
             }
         }
-        _ => Err(input_error("use `cargo linda migrate add <name>` or `cargo linda migrate run`")),
+        _ => Err(input_error(
+            "use `cargo linda migrate add <name>` or `cargo linda migrate run`",
+        )),
     }
 }
 
@@ -421,7 +433,9 @@ fn create_migration(name: &str) -> Result<(), Box<dyn Error>> {
         .trim_matches('_')
         .to_owned();
     if safe_name.is_empty() {
-        return Err(input_error("migration name must contain an ASCII letter or digit"));
+        return Err(input_error(
+            "migration name must contain an ASCII letter or digit",
+        ));
     }
     let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let directory = PathBuf::from("migrations");

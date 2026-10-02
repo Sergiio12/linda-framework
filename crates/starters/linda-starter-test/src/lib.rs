@@ -49,7 +49,8 @@ impl TestClient {
 
     /// Sends a GET request with an empty body.
     pub async fn get(&self, uri: &str) -> Result<Response<Body>, TestError> {
-        self.request(build_request(Method::GET, uri, Body::empty())?).await
+        self.request(build_request(Method::GET, uri, Body::empty())?)
+            .await
     }
 
     /// Sends a JSON POST request.
@@ -87,11 +88,7 @@ pub async fn response_json<T: DeserializeOwned>(response: Response<Body>) -> Res
 }
 
 /// Builds an HTTP request and reports invalid methods/URIs without panicking.
-pub fn build_request(
-    method: Method,
-    uri: &str,
-    body: Body,
-) -> Result<Request<Body>, TestError> {
+pub fn build_request(method: Method, uri: &str, body: Body) -> Result<Request<Body>, TestError> {
     Request::builder()
         .method(method)
         .uri(uri)

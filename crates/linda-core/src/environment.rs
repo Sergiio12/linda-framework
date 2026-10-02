@@ -53,7 +53,11 @@ impl Environment {
     pub fn from_environment() -> Self {
         let mut builder = EnvironmentBuilder::new();
         if let Ok(profile_list) = env::var("LINDA_PROFILE") {
-            for profile in profile_list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            for profile in profile_list
+                .split(',')
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+            {
                 builder = builder.profile(profile);
             }
         }
@@ -78,11 +82,12 @@ impl Environment {
 
     /// Parses a property as a boolean, returning `None` when absent or invalid.
     pub fn get_bool(&self, key: &str) -> Option<bool> {
-        self.get(key).and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-            "true" | "1" | "yes" | "on" => Some(true),
-            "false" | "0" | "no" | "off" => Some(false),
-            _ => None,
-        })
+        self.get(key)
+            .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" | "on" => Some(true),
+                "false" | "0" | "no" | "off" => Some(false),
+                _ => None,
+            })
     }
 
     /// Parses a property using its `FromStr` implementation.
@@ -159,11 +164,7 @@ impl EnvironmentBuilder {
         Ok(self)
     }
 
-    fn load_toml_str(
-        &mut self,
-        path: PathBuf,
-        content: &str,
-    ) -> Result<(), EnvironmentError> {
+    fn load_toml_str(&mut self, path: PathBuf, content: &str) -> Result<(), EnvironmentError> {
         let value = content
             .parse::<toml::Value>()
             .map_err(|source| EnvironmentError::Toml {
@@ -267,8 +268,8 @@ mod tests {
             "[server]\nport = 8080\n",
         )
         .expect("write profile config");
-        let environment = Environment::from_directory(directory.path(), ["dev"])
-            .expect("load environment");
+        let environment =
+            Environment::from_directory(directory.path(), ["dev"]).expect("load environment");
         assert_eq!(environment.get_parse::<u16>("server.port"), Some(8080));
         assert_eq!(environment.get_bool("feature.enabled"), Some(false));
         assert!(environment.active_profiles().contains(&String::from("dev")));

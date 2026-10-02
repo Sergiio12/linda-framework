@@ -82,8 +82,8 @@ impl OAuth2Flow {
     ) -> Result<Self, OAuth2Error> {
         let authorization_url = AuthUrl::new(authorization_url)
             .map_err(|error| invalid_configuration("authorization URL", error))?;
-        let token_url = TokenUrl::new(token_url)
-            .map_err(|error| invalid_configuration("token URL", error))?;
+        let token_url =
+            TokenUrl::new(token_url).map_err(|error| invalid_configuration("token URL", error))?;
         let redirect_url = RedirectUrl::new(redirect_url)
             .map_err(|error| invalid_configuration("redirect URL", error))?;
         let client = BasicClient::new(
@@ -202,7 +202,9 @@ mod tests {
         let pending = flow.begin(["profile", "email"]);
 
         assert!(pending.authorization_url.contains("response_type=code"));
-        assert!(pending.authorization_url.contains("code_challenge_method=S256"));
+        assert!(pending
+            .authorization_url
+            .contains("code_challenge_method=S256"));
         assert!(pending.authorization_url.contains("profile"));
         assert!(pending.authorization_url.contains("email"));
         assert!(!pending.state.is_empty());
@@ -270,9 +272,7 @@ mod tests {
         let pending = flow.begin(["profile"]);
         OAuth2Flow::validate_state(&pending.state, &pending.state).expect("valid state");
 
-        let result = flow
-            .exchange_code("test-code", pending.code_verifier)
-            .await;
+        let result = flow.exchange_code("test-code", pending.code_verifier).await;
         server.abort();
         let tokens = result.expect("exchange OAuth2 code");
 
@@ -292,7 +292,10 @@ mod tests {
                 "https://id.test/token",
                 "https://app.test/callback",
             ),
-            Err(OAuth2Error::InvalidConfiguration { field: "authorization URL", .. })
+            Err(OAuth2Error::InvalidConfiguration {
+                field: "authorization URL",
+                ..
+            })
         ));
     }
 }

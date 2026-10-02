@@ -59,7 +59,11 @@ impl TokenService {
             exp: expires_at,
             roles: roles.into_iter().map(Into::into).collect(),
         };
-        Ok(encode(&Header::new(Algorithm::HS256), &claims, &self.encoding_key)?)
+        Ok(encode(
+            &Header::new(Algorithm::HS256),
+            &claims,
+            &self.encoding_key,
+        )?)
     }
 
     /// Verifies the signature and expiry time, returning validated claims.
@@ -101,7 +105,10 @@ mod tests {
 
     #[test]
     fn refuses_weak_secrets_and_tampered_tokens() {
-        assert!(matches!(TokenService::new(b"short"), Err(TokenError::SecretTooShort)));
+        assert!(matches!(
+            TokenService::new(b"short"),
+            Err(TokenError::SecretTooShort)
+        ));
         let service = TokenService::new(b"a sufficiently long test secret value").expect("service");
         assert!(service.verify("not-a-jwt").is_err());
     }

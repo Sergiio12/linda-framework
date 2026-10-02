@@ -80,7 +80,10 @@ pub fn repository_derive(input: TokenStream) -> TokenStream {
                     .iter()
                     .enumerate()
                     .filter(|(_, field)| {
-                        field.attrs.iter().any(|attribute| attribute.path().is_ident("id"))
+                        field
+                            .attrs
+                            .iter()
+                            .any(|attribute| attribute.path().is_ident("id"))
                     })
                     .collect();
                 if marked.len() > 1 {
@@ -91,9 +94,10 @@ pub fn repository_derive(input: TokenStream) -> TokenStream {
                     .to_compile_error()
                     .into();
                 }
-                let selected = marked.first().copied().or_else(|| {
-                    fields.unnamed.iter().next().map(|field| (0, field))
-                });
+                let selected = marked
+                    .first()
+                    .copied()
+                    .or_else(|| fields.unnamed.iter().next().map(|field| (0, field)));
                 let Some((index, field)) = selected else {
                     return syn::Error::new_spanned(
                         name,
@@ -418,9 +422,10 @@ fn expand_rest_controller_impl(path: LitStr, mut item: ItemImpl) -> TokenStream 
             }
             let endpoint = match attribute.parse_args::<LitStr>() {
                 Ok(endpoint) => endpoint,
-                Err(_) if matches!(attribute.meta, syn::Meta::Path(_)) => {
-                    LitStr::new(&method.sig.ident.to_string(), proc_macro2::Span::call_site())
-                }
+                Err(_) if matches!(attribute.meta, syn::Meta::Path(_)) => LitStr::new(
+                    &method.sig.ident.to_string(),
+                    proc_macro2::Span::call_site(),
+                ),
                 Err(error) => {
                     errors.push(error);
                     continue;
@@ -699,9 +704,12 @@ fn validate_optional_path(attributes: TokenStream, item: TokenStream) -> TokenSt
 
 fn tokio_test_attribute(attributes: TokenStream, item: TokenStream) -> TokenStream {
     if !attributes.is_empty() {
-        return syn::Error::new(proc_macro2::Span::call_site(), "test attribute takes no arguments")
-            .to_compile_error()
-            .into();
+        return syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "test attribute takes no arguments",
+        )
+        .to_compile_error()
+        .into();
     }
     let mut function = parse_macro_input!(item as ItemFn);
     if function.sig.asyncness.is_none() {
@@ -712,7 +720,9 @@ fn tokio_test_attribute(attributes: TokenStream, item: TokenStream) -> TokenStre
         .to_compile_error()
         .into();
     }
-    function.attrs.retain(|attribute| !is_plain_test_attribute(attribute));
+    function
+        .attrs
+        .retain(|attribute| !is_plain_test_attribute(attribute));
     if !has_tokio_attribute(&function.attrs, "test") {
         function.attrs.push(parse_quote!(#[::linda::tokio::test]));
     }
@@ -732,7 +742,10 @@ fn has_tokio_attribute(attributes: &[Attribute], name: &str) -> bool {
 fn is_plain_test_attribute(attribute: &Attribute) -> bool {
     let path = attribute.path();
     path.is_ident("test")
-        || (path.segments.last().is_some_and(|segment| segment.ident == "test")
+        || (path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "test")
             && !path.segments.iter().any(|segment| segment.ident == "tokio"))
 }
 

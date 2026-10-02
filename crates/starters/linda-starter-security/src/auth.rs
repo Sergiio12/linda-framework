@@ -55,10 +55,7 @@ pub async fn jwt_rbac_auth(
     Ok(next.run(request).await)
 }
 
-fn extract_claims(
-    request: &Request<Body>,
-    service: &TokenService,
-) -> Result<Claims, StatusCode> {
+fn extract_claims(request: &Request<Body>, service: &TokenService) -> Result<Claims, StatusCode> {
     let token = request
         .headers()
         .get(AUTHORIZATION)
@@ -92,7 +89,10 @@ mod tests {
 
     #[test]
     fn bearer_scheme_is_case_insensitive_and_requires_one_token() {
-        assert_eq!(parse_bearer_token("bearer token-value"), Some("token-value"));
+        assert_eq!(
+            parse_bearer_token("bearer token-value"),
+            Some("token-value")
+        );
         assert_eq!(parse_bearer_token("Bearer"), None);
         assert_eq!(parse_bearer_token("Basic token-value"), None);
         assert_eq!(parse_bearer_token("Bearer token extra"), None);
@@ -100,15 +100,11 @@ mod tests {
 
     #[tokio::test]
     async fn bearer_middleware_rejects_missing_token_and_accepts_valid_token() {
-        let service = Arc::new(
-            TokenService::new(b"a sufficiently long test secret value").expect("service"),
+        let service =
+            Arc::new(TokenService::new(b"a sufficiently long test secret value").expect("service"));
+        let router = Router::new().route("/private", get(who_am_i)).route_layer(
+            axum::middleware::from_fn_with_state(Arc::clone(&service), jwt_auth),
         );
-        let router = Router::new()
-            .route("/private", get(who_am_i))
-            .route_layer(axum::middleware::from_fn_with_state(
-                Arc::clone(&service),
-                jwt_auth,
-            ));
 
         let denied = router
             .clone()
@@ -140,13 +136,10 @@ mod tests {
 
     #[tokio::test]
     async fn jwt_rbac_middleware_distinguishes_unauthenticated_and_forbidden() {
-        let service = Arc::new(
-            TokenService::new(b"a sufficiently long test secret value").expect("service"),
-        );
-        let policy = JwtRbacPolicy::new(
-            Arc::clone(&service),
-            Rbac::require_any(["admin", "editor"]),
-        );
+        let service =
+            Arc::new(TokenService::new(b"a sufficiently long test secret value").expect("service"));
+        let policy =
+            JwtRbacPolicy::new(Arc::clone(&service), Rbac::require_any(["admin", "editor"]));
         let router = Router::new()
             .route("/private", get(who_am_i))
             .route_layer(axum::middleware::from_fn_with_state(policy, jwt_rbac_auth));

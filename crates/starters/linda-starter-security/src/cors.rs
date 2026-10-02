@@ -17,7 +17,13 @@ impl Default for CorsPolicy {
     fn default() -> Self {
         Self {
             origins: Vec::new(),
-            methods: vec![Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS],
+            methods: vec![
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::DELETE,
+                Method::OPTIONS,
+            ],
             headers: vec![AUTHORIZATION, CONTENT_TYPE],
             allow_credentials: false,
         }

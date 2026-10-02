@@ -152,6 +152,9 @@ mod tests {
         let report = registry.report().await;
         assert_eq!(report.status, HealthStatus::Down);
         assert_eq!(report.components["database"].status, HealthStatus::Up);
-        assert_eq!(report.components["cache"].details.as_deref(), Some("offline"));
+        assert_eq!(
+            report.components["cache"].details.as_deref(),
+            Some("offline")
+        );
     }
 }

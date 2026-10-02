@@ -118,7 +118,10 @@ mod tests {
     #[test]
     fn renders_counters_and_gauges() {
         let metrics = MetricsRegistry::new();
-        assert_eq!(metrics.increment("linda_requests_total").expect("counter"), 1);
+        assert_eq!(
+            metrics.increment("linda_requests_total").expect("counter"),
+            1
+        );
         metrics.set_gauge("linda_queue_depth", 2.5).expect("gauge");
         let rendered = metrics.render_prometheus();
         assert!(rendered.contains("# TYPE linda_requests_total counter"));
@@ -128,8 +131,14 @@ mod tests {
     #[test]
     fn rejects_bad_names_and_metric_type_changes() {
         let metrics = MetricsRegistry::new();
-        assert!(matches!(metrics.increment("bad-name"), Err(MetricError::InvalidName(_))));
+        assert!(matches!(
+            metrics.increment("bad-name"),
+            Err(MetricError::InvalidName(_))
+        ));
         metrics.increment("requests").expect("counter");
-        assert!(matches!(metrics.set_gauge("requests", 1.0), Err(MetricError::TypeConflict(_))));
+        assert!(matches!(
+            metrics.set_gauge("requests", 1.0),
+            Err(MetricError::TypeConflict(_))
+        ));
     }
 }

@@ -176,13 +176,14 @@ impl ApplicationContext {
         }
 
         for dependency in &dependencies {
-            registry.graph.add_dependency(name.clone(), dependency.clone());
+            registry
+                .graph
+                .add_dependency(name.clone(), dependency.clone());
         }
         registry.graph.add_node(name.clone());
-        registry.definitions.insert(
-            name.clone(),
-            BeanDefinition::new::<T>(name, dependencies),
-        );
+        registry
+            .definitions
+            .insert(name.clone(), BeanDefinition::new::<T>(name, dependencies));
         registry.beans.insert(type_id, value.clone());
         Ok(value)
     }
@@ -202,7 +203,13 @@ impl ApplicationContext {
     where
         T: Any + Send + Sync,
     {
-        let value = self.inner.registry.read().beans.get(&TypeId::of::<T>())?.clone();
+        let value = self
+            .inner
+            .registry
+            .read()
+            .beans
+            .get(&TypeId::of::<T>())?
+            .clone();
         value.downcast::<T>().ok()
     }
 
@@ -298,9 +305,15 @@ mod tests {
     fn rejects_duplicate_types_and_freezes_after_start() {
         let context = ApplicationContext::default();
         context.register(4_u32).expect("first registration");
-        assert!(matches!(context.register(5_u32), Err(ContextError::DuplicateType { .. })));
+        assert!(matches!(
+            context.register(5_u32),
+            Err(ContextError::DuplicateType { .. })
+        ));
         context.start().expect("start");
-        assert!(matches!(context.register(true), Err(ContextError::ContextFrozen)));
+        assert!(matches!(
+            context.register(true),
+            Err(ContextError::ContextFrozen)
+        ));
     }
 
     #[test]
@@ -321,6 +334,9 @@ mod tests {
         context.close();
         context.close();
         assert_eq!(context.phase(), ContextPhase::Stopped);
-        assert!(matches!(context.register(()), Err(ContextError::ContextStopped)));
+        assert!(matches!(
+            context.register(()),
+            Err(ContextError::ContextStopped)
+        ));
     }
 }

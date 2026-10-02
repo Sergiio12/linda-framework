@@ -1,7 +1,7 @@
-use linda::{component, get, linda_application, post, pre_authorize, rest_controller};
 use linda::data::{InMemoryRepository, Repository};
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
+use linda::{component, get, linda_application, post, pre_authorize, rest_controller};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -170,9 +170,8 @@ mod tests {
         context
             .register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])
             .expect("service registration");
-        let controller = Arc::new(
-            PetController::from_context(&context).expect("controller constructor"),
-        );
+        let controller =
+            Arc::new(PetController::from_context(&context).expect("controller constructor"));
         let router = PetController::linda_register_routes(Router::new(), Arc::clone(&controller));
         let client = linda_starter_test::TestClient::new(router);
 
@@ -195,15 +194,14 @@ mod tests {
             .expect("protected route request");
         assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
 
-        let reader_router = PetController::linda_register_routes(
-            Router::new(),
-            Arc::clone(&controller),
-        )
-        .layer(linda::web::extract::Extension(linda::security::Claims {
-            sub: "reader-1".to_owned(),
-            exp: usize::MAX,
-            roles: vec!["reader".to_owned()],
-        }));
+        let reader_router =
+            PetController::linda_register_routes(Router::new(), Arc::clone(&controller)).layer(
+                linda::web::extract::Extension(linda::security::Claims {
+                    sub: "reader-1".to_owned(),
+                    exp: usize::MAX,
+                    roles: vec!["reader".to_owned()],
+                }),
+            );
         let reader_client = linda_starter_test::TestClient::new(reader_router);
         let forbidden = reader_client
             .get("/api/v1/pets/admin")

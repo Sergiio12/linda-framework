@@ -22,18 +22,11 @@ impl DependencyGraph {
     }
 
     /// Declares that `component` requires `dependency`.
-    pub fn add_dependency(
-        &mut self,
-        component: impl Into<String>,
-        dependency: impl Into<String>,
-    ) {
+    pub fn add_dependency(&mut self, component: impl Into<String>, dependency: impl Into<String>) {
         let component = component.into();
         let dependency = dependency.into();
         self.edges.entry(dependency.clone()).or_default();
-        self.edges
-            .entry(component)
-            .or_default()
-            .insert(dependency);
+        self.edges.entry(component).or_default().insert(dependency);
     }
 
     /// Returns all graph nodes in lexical order.

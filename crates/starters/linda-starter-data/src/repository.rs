@@ -120,7 +120,10 @@ mod tests {
             label: "Linda".to_owned(),
         };
         assert_eq!(repository.save(record.clone()).await.expect("save"), record);
-        assert_eq!(repository.find_by_id(&7).await.expect("find"), Some(record.clone()));
+        assert_eq!(
+            repository.find_by_id(&7).await.expect("find"),
+            Some(record.clone())
+        );
         assert_eq!(repository.find_all().await.expect("list"), vec![record]);
         assert!(repository.delete_by_id(&7).await.expect("delete"));
         assert!(!repository.delete_by_id(&7).await.expect("delete absent"));

@@ -3,9 +3,9 @@
 mod application;
 
 pub use application::{RouteDescription, WebApplication};
-pub use axum::{body, extract, http, response, Json, Router};
 pub use axum::routing::{delete, get, patch, post, put};
 pub use axum::serve;
+pub use axum::{body, extract, http, response, Json, Router};
 pub use http::StatusCode;
 
 /// Axum's complete HTTP response type.
