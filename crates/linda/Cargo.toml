@@ -12,7 +12,7 @@ data = ["dep:linda-starter-data"]
 data-sqlx = ["data", "linda-starter-data/sqlx"]
 security = ["dep:linda-starter-security"]
 actuator = ["dep:linda-starter-actuator", "web"]
-test = ["dep:linda-starter-test"]
+test = ["dep:linda-starter-test", "web", "data"]
 all = ["web", "data", "security", "actuator", "test"]
 
 [dependencies]

@@ -10,7 +10,10 @@ use std::convert::Infallible;
 use thiserror::Error;
 use tower::ServiceExt;
 
+mod mock_repository;
+
 pub use linda_macros::{linda_data_test, linda_web_test};
+pub use mock_repository::{MockRepository, RepositoryOperation};
 
 /// Minimal context wrapper for application and slice tests.
 #[derive(Clone, Default)]

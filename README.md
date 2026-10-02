@@ -139,6 +139,10 @@ let tokens = flow
     .await?;
 ```
 
+### Testing
+
+Enable the facade's `test` feature (which includes `web` and `data`) for `TestContext` slice support, the in-process `TestClient` for HTTP integration tests, and async test attributes. `linda::test::MockRepository<T, Id>` implements the data `Repository` contract; seed records, queue one-shot operation failures, and inspect call counts without a database. It is a repository mock, not a general-purpose mock-generation system; use explicit fakes for other traits.
+
 ### Auto-configuration
 
 Runtime conditions are deterministic and work with `Environment` and `ApplicationContext`:

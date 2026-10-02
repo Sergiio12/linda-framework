@@ -83,6 +83,7 @@ jobs:
           }
           run_logged workspace-check cargo check --workspace
           run_logged facade-check cargo check -p linda --all-features
+          run_logged test-facade-check cargo check -p linda --no-default-features --features test
           run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
 
       - name: Generate and compile a starter project
@@ -172,3 +173,27 @@ jobs:
 
       - name: Build the Petclinic demo
         run: cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
+
+  validate-powershell-installer:
+    name: Validate PowerShell installer syntax
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Parse installer without executing it
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          $scriptPath = Join-Path $PWD "install.ps1"
+          [System.Management.Automation.Language.Parser]::ParseFile(
+              $scriptPath,
+              [ref]$tokens,
+              [ref]$parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+              $parseErrors | ForEach-Object { Write-Error $_ }
+              exit 1
+          }
+          Write-Host "PowerShell installer syntax is valid."

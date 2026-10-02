@@ -1,0 +1,184 @@
+use async_trait::async_trait;
+use linda_starter_data::{Entity, Repository, RepositoryError};
+use parking_lot::RwLock;
+use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
+
+/// Repository methods whose calls can be counted or configured to fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RepositoryOperation {
+    /// `find_by_id` calls.
+    FindById,
+    /// `find_all` calls.
+    FindAll,
+    /// `save` calls.
+    Save,
+    /// `delete_by_id` calls.
+    DeleteById,
+}
+
+struct MockRepositoryState<T, Id> {
+    entities: HashMap<Id, T>,
+    calls: HashMap<RepositoryOperation, usize>,
+    failures: HashMap<RepositoryOperation, VecDeque<RepositoryError>>,
+}
+
+impl<T, Id> Default for MockRepositoryState<T, Id> {
+    fn default() -> Self {
+        Self {
+            entities: HashMap::new(),
+            calls: HashMap::new(),
+            failures: HashMap::new(),
+        }
+    }
+}
+
+impl<T, Id> MockRepositoryState<T, Id>
+where
+    Id: Eq + Hash,
+{
+    fn begin_call(&mut self, operation: RepositoryOperation) -> Result<(), RepositoryError> {
+        *self.calls.entry(operation).or_default() += 1;
+        match self
+            .failures
+            .get_mut(&operation)
+            .and_then(VecDeque::pop_front)
+        {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A scripted in-memory repository for service and slice tests.
+///
+/// Seed records with [`MockRepository::seed`], queue one-shot failures with
+/// [`MockRepository::expect_failure`], and inspect invocation counts with
+/// [`MockRepository::call_count`]. Calls are recorded even when they fail.
+pub struct MockRepository<T, Id>
+where
+    Id: Eq + Hash,
+{
+    state: RwLock<MockRepositoryState<T, Id>>,
+}
+
+impl<T, Id> Default for MockRepository<T, Id>
+where
+    Id: Eq + Hash,
+{
+    fn default() -> Self {
+        Self {
+            state: RwLock::new(MockRepositoryState::default()),
+        }
+    }
+}
+
+impl<T, Id> MockRepository<T, Id>
+where
+    Id: Eq + Hash,
+{
+    /// Creates an empty mock repository.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Seeds or replaces a record without counting a repository operation.
+    pub fn seed(&self, entity: T)
+    where
+        T: Entity<Id>,
+    {
+        let _ = self.state.write().entities.insert(entity.id(), entity);
+    }
+
+    /// Queues a one-shot failure for the next call to the selected operation.
+    pub fn expect_failure(&self, operation: RepositoryOperation, error: RepositoryError) {
+        self.state
+            .write()
+            .failures
+            .entry(operation)
+            .or_default()
+            .push_back(error);
+    }
+
+    /// Returns the number of times an operation has been called.
+    pub fn call_count(&self, operation: RepositoryOperation) -> usize {
+        self.state
+            .read()
+            .calls
+            .get(&operation)
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+#[async_trait]
+impl<T, Id> Repository<T, Id> for MockRepository<T, Id>
+where
+    T: Entity<Id> + Clone + Send + Sync + 'static,
+    Id: Clone + Eq + Hash + Send + Sync + 'static,
+{
+    async fn find_by_id(&self, id: &Id) -> Result<Option<T>, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::FindById)?;
+        Ok(state.entities.get(id).cloned())
+    }
+
+    async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::FindAll)?;
+        Ok(state.entities.values().cloned().collect())
+    }
+
+    async fn save(&self, entity: T) -> Result<T, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::Save)?;
+        let _ = state.entities.insert(entity.id(), entity.clone());
+        Ok(entity)
+    }
+
+    async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::DeleteById)?;
+        Ok(state.entities.remove(id).is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Record {
+        id: u64,
+        value: &'static str,
+    }
+
+    impl Entity<u64> for Record {
+        fn id(&self) -> u64 {
+            self.id
+        }
+    }
+
+    #[tokio::test]
+    async fn tracks_calls_and_returns_scripted_failures_once() {
+        let repository = MockRepository::<Record, u64>::new();
+        let record = Record {
+            id: 7,
+            value: "seeded",
+        };
+        repository.seed(record.clone());
+        repository.expect_failure(
+            RepositoryOperation::FindAll,
+            RepositoryError::Storage("planned failure".to_owned()),
+        );
+
+        assert_eq!(repository.find_by_id(&7).await.expect("find"), Some(record.clone()));
+        assert_eq!(
+            repository.find_all().await,
+            Err(RepositoryError::Storage("planned failure".to_owned()))
+        );
+        assert_eq!(repository.find_all().await.expect("retry"), vec![record]);
+        assert_eq!(repository.call_count(RepositoryOperation::FindById), 1);
+        assert_eq!(repository.call_count(RepositoryOperation::FindAll), 2);
+    }
+}
