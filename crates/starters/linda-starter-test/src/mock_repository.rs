@@ -184,4 +184,35 @@ mod tests {
         assert_eq!(repository.call_count(RepositoryOperation::FindById), 1);
         assert_eq!(repository.call_count(RepositoryOperation::FindAll), 2);
     }
+
+    #[tokio::test]
+    async fn save_and_delete_failures_leave_records_unchanged() {
+        let repository = MockRepository::<Record, u64>::new();
+        let record = Record {
+            id: 9,
+            value: "saved",
+        };
+        let save_error = RepositoryError::Storage("planned save failure".to_owned());
+        repository.expect_failure(RepositoryOperation::Save, save_error.clone());
+        assert_eq!(repository.save(record.clone()).await, Err(save_error));
+        assert_eq!(repository.find_by_id(&9).await.expect("missing"), None);
+        assert_eq!(
+            repository.save(record.clone()).await.expect("save retry"),
+            record
+        );
+
+        let delete_error = RepositoryError::Storage("planned delete failure".to_owned());
+        repository.expect_failure(RepositoryOperation::DeleteById, delete_error.clone());
+        assert_eq!(repository.delete_by_id(&9).await, Err(delete_error));
+        assert_eq!(
+            repository.find_by_id(&9).await.expect("record remains"),
+            Some(record)
+        );
+        assert!(repository.delete_by_id(&9).await.expect("delete"));
+        assert!(!repository.delete_by_id(&9).await.expect("already deleted"));
+
+        assert_eq!(repository.call_count(RepositoryOperation::Save), 2);
+        assert_eq!(repository.call_count(RepositoryOperation::FindById), 2);
+        assert_eq!(repository.call_count(RepositoryOperation::DeleteById), 3);
+    }
 }
