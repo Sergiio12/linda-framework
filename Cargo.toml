@@ -23,7 +23,7 @@ rust-version = "1.75"
 
 [workspace.dependencies]
 async-trait = "0.1"
-argon2 = "0.5"
+argon2 = { version = "0.5", features = ["std"] }
 axum = { version = "0.7", features = ["macros"] }
 http = "1"
 http-body-util = "0.1"

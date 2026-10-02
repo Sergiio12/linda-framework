@@ -50,4 +50,9 @@ mod tests {
             .expect("verify"));
         assert!(!service.verify("wrong password", &first).expect("verify"));
     }
+
+    #[test]
+    fn rejects_malformed_encoded_hashes() {
+        assert!(PasswordService.verify("password", "not-a-phc-hash").is_err());
+    }
 }

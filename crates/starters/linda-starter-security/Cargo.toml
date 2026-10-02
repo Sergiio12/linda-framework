@@ -11,7 +11,7 @@ axum.workspace = true
 http.workspace = true
 jsonwebtoken.workspace = true
 oauth2.workspace = true
-password-hash = { version = "0.5", features = ["rand_core"] }
+password-hash = { version = "0.5", features = ["rand_core", "std"] }
 subtle = "2"
 rand = "0.8"
 serde.workspace = true
