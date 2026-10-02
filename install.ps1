@@ -19,7 +19,21 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -and
     throw 'A C compiler (Visual Studio Build Tools or cc) is required for the optional SQLite adapter.'
 }
 
-Write-Host "Using $(rustc --version)"
+$rustcVersion = (& rustc --version).Trim()
+if ($rustcVersion -match '-(nightly|beta|dev|rc)(\.|\b)') {
+    throw "Stable Rust is required; found '$rustcVersion'. Install the stable toolchain from https://rustup.rs."
+}
+if ($rustcVersion -match '^rustc\s+(\d+)\.(\d+)\.(\d+)') {
+    $rustcMajor = [int]$Matches[1]
+    $rustcMinor = [int]$Matches[2]
+} else {
+    throw "Could not parse rustc version '$rustcVersion'."
+}
+if ($rustcMajor -lt 1 -or ($rustcMajor -eq 1 -and $rustcMinor -lt 75)) {
+    throw "Rust 1.75 or newer on stable is required; found '$rustcVersion'."
+}
+
+Write-Host "Using $rustcVersion"
 Write-Host 'Checking formatting…'
 Invoke-Cargo fmt --all -- --check
 Write-Host 'Checking workspace…'

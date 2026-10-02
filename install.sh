@@ -8,9 +8,29 @@ fail() {
 
 command -v rustc >/dev/null 2>&1 || fail "rustc not found; install Rust from https://rustup.rs"
 command -v cargo >/dev/null 2>&1 || fail "cargo not found; install the Rust toolchain from https://rustup.rs"
-command -v cc >/dev/null 2>&1 || fail "a C compiler (`cc`) is required for the optional SQLite adapter"
+command -v cc >/dev/null 2>&1 || fail 'a C compiler (cc) is required for the optional SQLite adapter'
 
-printf 'Using %s\n' "$(rustc --version)"
+rustc_version="$(rustc --version)"
+rustc_release="${rustc_version#rustc }"
+case "$rustc_release" in
+  *-*) fail "stable Rust is required; found $rustc_version" ;;
+esac
+rustc_major="${rustc_release%%.*}"
+rustc_minor="${rustc_release#*.}"
+rustc_minor="${rustc_minor%%.*}"
+case "$rustc_major" in
+  ''|*[!0-9]*) fail "could not parse rustc version: $rustc_version" ;;
+esac
+case "$rustc_minor" in
+  ''|*[!0-9]*) fail "could not parse rustc version: $rustc_version" ;;
+esac
+if [ "$rustc_major" -lt 1 ] || {
+  [ "$rustc_major" -eq 1 ] && [ "$rustc_minor" -lt 75 ]
+}; then
+  fail "Rust 1.75 or newer on stable is required; found $rustc_version"
+fi
+
+printf 'Using %s\n' "$rustc_version"
 printf '%s\n' 'Checking formatting…'
 cargo fmt --all -- --check
 printf '%s\n' 'Checking workspace…'

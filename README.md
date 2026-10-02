@@ -114,7 +114,7 @@ With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Enti
 
 ### Security
 
-The security starter provides JWT bearer middleware, combined JWT-plus-RBAC middleware, Argon2 password hashing, explicit any-role authorization policies, and allow-list CORS. Use `JwtRbacPolicy` with `jwt_rbac_auth` to enforce roles after token verification; an empty RBAC policy denies access. Its OAuth2 helper creates Authorization Code + PKCE S256 requests and exchanges codes asynchronously. Store the returned state and verifier in a user-bound server-side session, validate the callback state before exchanging the code, and discard the values after use:
+The security starter provides JWT bearer middleware, combined JWT-plus-RBAC middleware, Argon2 password hashing, explicit any-role authorization policies, and allow-list CORS. Use `JwtRbacPolicy` with `jwt_rbac_auth` to enforce roles after token verification; an empty RBAC policy denies access. Its OAuth2 helper creates Authorization Code + PKCE S256 requests and exchanges codes asynchronously. Store the returned state and verifier together in the current user's server-side session. Pass the stored state and verifier back on the callback; `exchange_code` compares the callback state in constant time and rejects a mismatch before making a token request. Discard the session values after use:
 
 ```rust
 let flow = linda::security::OAuth2Flow::new(
@@ -125,9 +125,18 @@ let flow = linda::security::OAuth2Flow::new(
     redirect_uri,
 )?;
 let pending = flow.begin(["profile", "email"]);
-// Redirect the browser to pending.authorization_url and store pending.state
-// plus pending.code_verifier in the same user-bound session.
-// On callback, validate the returned state before calling exchange_code.
+// Redirect to pending.authorization_url and persist its state and verifier
+// together in the current user's server-side session.
+
+// On callback, load these values from that same session:
+let tokens = flow
+    .exchange_code(
+        &stored_state,
+        callback_state,
+        authorization_code,
+        stored_code_verifier,
+    )
+    .await?;
 ```
 
 ### Auto-configuration
