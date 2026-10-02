@@ -59,7 +59,12 @@ pub fn conditional_on_missing_component(attributes: TokenStream, item: TokenStre
 
     let marker_name = format!("LINDA_COMPONENT_{}", normalize(&name));
     let explicitly_present = env::var(&marker_name)
-        .map(|value| matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .map(|value| {
+            matches!(
+                value.to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
         .unwrap_or(false)
         || env::var("LINDA_COMPONENTS")
             .map(|components| {
