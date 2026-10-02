@@ -109,7 +109,11 @@ fn parse_options(tokens: TokenStream2) -> Result<BTreeMap<String, Expr>, syn::Er
 }
 
 fn string_option(options: &BTreeMap<String, Expr>, key: &str) -> Option<String> {
-    let Expr::Lit(ExprLit { lit: Lit::Str(value), .. }) = options.get(key)? else {
+    let Expr::Lit(ExprLit {
+        lit: Lit::Str(value),
+        ..
+    }) = options.get(key)?
+    else {
         return None;
     };
     Some(value.value())
