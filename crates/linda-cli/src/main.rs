@@ -99,7 +99,7 @@ fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
 }
 
 fn parse_starters(value: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let mut starters = Vec::new();
+    let mut starters: Vec<String> = Vec::new();
     for starter in value
         .split(',')
         .map(str::trim)
