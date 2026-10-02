@@ -59,7 +59,7 @@ jobs:
             local log_file
             log_file="$(mktemp)"
             echo "Running: $*"
-            if "$@" >"$log_file" 2>&1; then
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
               cat "$log_file"
             else
               local status=$?
@@ -70,9 +70,14 @@ jobs:
                 tail -n 80 "$log_file"
                 echo '```'
               } >> "$GITHUB_STEP_SUMMARY"
-              while IFS= read -r line; do
-                printf '::error title=%s::%s\n' "$label" "$line"
-              done <"$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
               return "$status"
             fi
           }
@@ -90,7 +95,7 @@ jobs:
             local log_file
             log_file="$(mktemp)"
             echo "Running: $*"
-            if "$@" >"$log_file" 2>&1; then
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
               cat "$log_file"
             else
               local status=$?
@@ -101,9 +106,14 @@ jobs:
                 tail -n 80 "$log_file"
                 echo '```'
               } >> "$GITHUB_STEP_SUMMARY"
-              while IFS= read -r line; do
-                printf '::error title=%s::%s\n' "$label" "$line"
-              done <"$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
               return "$status"
             fi
           }
@@ -120,7 +130,7 @@ jobs:
             local log_file
             log_file="$(mktemp)"
             echo "Running: $*"
-            if "$@" >"$log_file" 2>&1; then
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
               cat "$log_file"
             else
               local status=$?
@@ -131,9 +141,14 @@ jobs:
                 tail -n 80 "$log_file"
                 echo '```'
               } >> "$GITHUB_STEP_SUMMARY"
-              while IFS= read -r line; do
-                printf '::error title=%s::%s\n' "$label" "$line"
-              done <"$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
               return "$status"
             fi
           }
