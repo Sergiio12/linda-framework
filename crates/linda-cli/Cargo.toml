@@ -9,6 +9,9 @@ rust-version.workspace = true
 name = "cargo-linda"
 path = "src/main.rs"
 
+[dependencies]
+ctrlc = "3"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

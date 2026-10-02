@@ -31,7 +31,7 @@ cd hello-linda
 cargo run
 ```
 
-The generator supports `web`, `data`, `data-sqlx`, `security`, `actuator`, and `test` starters. It writes an isolated Cargo workspace; when `cargo-linda` is built from this checkout, the generated manifest uses this checkout as its Linda dependency so the example works before publication. Keep the checkout available while building that generated project. The generated project defaults to `0.0.0.0:8080`. The development command `cargo linda run` watches Rust/TOML project files and restarts `cargo run` when they change; use `cargo linda run --no-watch` for a single run.
+The generator supports `web`, `data`, `data-sqlx`, `security`, `actuator`, and `test` starters. It writes an isolated Cargo workspace; when `cargo-linda` is built from this checkout, the generated manifest uses this checkout as its Linda dependency so the example works before publication. Keep the checkout available while building that generated project. The generated project defaults to `0.0.0.0:8080`. The development command `cargo linda run` watches Rust sources, TOML files, and `Cargo.lock`, then restarts `cargo run` after changes; Ctrl-C stops the watcher and its application process tree. Use `cargo linda run --no-watch` for a single run.
 
 A direct workspace demo is available at `examples/petclinic-rust`:
 

@@ -6,10 +6,13 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const VALID_STARTERS: &[&str] = &["web", "data", "data-sqlx", "security", "actuator", "test"];
+static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
+
 const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
   cargo linda new <name> [--starters web,data,data-sqlx,security,actuator,test] [--path <dir>]\n\
@@ -271,12 +274,23 @@ fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         return run_once(&cargo_arguments);
     }
 
+    SHUTDOWN_REQUESTED.store(false, Ordering::SeqCst);
+    ctrlc::set_handler(|| SHUTDOWN_REQUESTED.store(true, Ordering::SeqCst))
+        .map_err(|error| input_error(format!("failed to install Ctrl-C handler: {error}")))?;
+
     let mut signature = source_signature(&std::env::current_dir()?)?;
     loop {
-        println!("Starting application (watching Rust and TOML sources)…");
+        if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        println!("Starting application (watching Rust, TOML, and Cargo.lock files)…");
         let mut child = spawn_cargo_run(&cargo_arguments)?;
         let mut changed_during_run = false;
         loop {
+            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
+                terminate_child_tree(&mut child);
+                return Ok(());
+            }
             if let Some(status) = child.try_wait()? {
                 if status.success() {
                     return Ok(());
@@ -285,6 +299,10 @@ fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
                 break;
             }
             thread::sleep(Duration::from_millis(500));
+            if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
+                terminate_child_tree(&mut child);
+                return Ok(());
+            }
             let current = source_signature(&std::env::current_dir()?)?;
             if current != signature {
                 terminate_child_tree(&mut child);
@@ -298,6 +316,9 @@ fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         if !changed_during_run {
             loop {
                 thread::sleep(Duration::from_millis(500));
+                if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
                 let current = source_signature(&std::env::current_dir()?)?;
                 if current != signature {
                     signature = current;
@@ -413,8 +434,10 @@ fn should_skip_directory(name: &OsStr) -> bool {
 }
 
 fn is_watched_file(path: &Path) -> bool {
-    path.file_name().and_then(OsStr::to_str) == Some("Cargo.toml")
-        || path
+    matches!(
+        path.file_name().and_then(OsStr::to_str),
+        Some("Cargo.toml" | "Cargo.lock")
+    ) || path
             .extension()
             .and_then(OsStr::to_str)
             .is_some_and(|extension| extension == "rs" || extension == "toml")
@@ -505,6 +528,35 @@ mod tests {
         assert!(validate_project_name("petclinic-rust").is_ok());
         assert!(validate_project_name("../outside").is_err());
         assert!(validate_project_name("").is_err());
+    }
+
+    #[test]
+    fn hot_reload_tracks_sources_and_lockfiles_but_ignores_target() {
+        let directory = tempfile::tempdir().expect("temporary project directory");
+        let root = directory.path();
+        fs::create_dir_all(root.join("src")).expect("source directory");
+        fs::write(root.join("Cargo.toml"), "[package]\n").expect("manifest");
+        fs::write(root.join("Cargo.lock"), "version = 3\n").expect("lockfile");
+        fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("source");
+        let initial_signature = source_signature(root).expect("initial signature");
+
+        fs::create_dir_all(root.join("target")).expect("target directory");
+        fs::write(root.join("target/ignored.rs"), "changed\n").expect("build artifact");
+        assert_eq!(
+            source_signature(root).expect("signature after build artifact"),
+            initial_signature
+        );
+
+        fs::write(root.join("Cargo.lock"), "version = 4\n").expect("updated lockfile");
+        let lock_signature = source_signature(root).expect("signature after lockfile change");
+        assert_ne!(lock_signature, initial_signature);
+
+        fs::write(root.join("src/main.rs"), "fn main() { println!(\"reload\"); }\n")
+            .expect("updated source");
+        assert_ne!(
+            source_signature(root).expect("signature after source change"),
+            lock_signature
+        );
     }
 
     #[test]
