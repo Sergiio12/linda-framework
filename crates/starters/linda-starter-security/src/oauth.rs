@@ -32,7 +32,7 @@ pub struct OAuth2Tokens {
     pub refresh_token: Option<String>,
     /// Access-token lifetime reported by the server.
     pub expires_in: Option<Duration>,
-    /// Token type reported by the server, typically `Bearer`.
+    /// Token type reported by the server; OAuth2 token-type values are case-insensitive.
     pub token_type: String,
 }
 
@@ -128,15 +128,19 @@ impl OAuth2Flow {
         }
     }
 
-    /// Exchanges a validated authorization code and its PKCE verifier for tokens.
+    /// Validates the callback state, then exchanges the code and PKCE verifier for tokens.
     ///
-    /// Call [`OAuth2Flow::validate_state`] before this method; bind the verifier
-    /// to the same session as the expected state and discard both after use.
+    /// Load `expected_state` and `code_verifier` from the current user's server-side
+    /// session, and pass the callback's `returned_state` here. A mismatch returns
+    /// before any token request is sent. Discard the session values after use.
     pub async fn exchange_code(
         &self,
+        expected_state: &str,
+        returned_state: &str,
         code: impl Into<String>,
         code_verifier: impl Into<String>,
     ) -> Result<OAuth2Tokens, OAuth2Error> {
+        Self::validate_state(expected_state, returned_state)?;
         let response = self
             .client
             .exchange_code(AuthorizationCode::new(code.into()))
@@ -224,6 +228,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejects_state_mismatch_before_token_exchange() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock token endpoint");
+        let address = listener.local_addr().expect("mock endpoint address");
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route(
+                    "/token",
+                    post(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+                ),
+            )
+            .await
+            .expect("mock token server");
+        });
+        let flow = OAuth2Flow::new(
+            "client-id",
+            "client-secret",
+            "https://identity.example.test/authorize",
+            format!("http://{address}/token"),
+            "https://app.example.test/oauth/callback",
+        )
+        .expect("OAuth2 client");
+
+        let result = flow
+            .exchange_code(
+                "state-from-current-user-session",
+                "attacker-controlled-state",
+                "test-code",
+                "test-verifier",
+            )
+            .await;
+        server.abort();
+
+        assert!(matches!(result, Err(OAuth2Error::InvalidState)));
+    }
+
+    #[tokio::test]
     async fn exchanges_a_code_with_the_pkce_verifier() {
         async fn mock_token_endpoint(
             Form(parameters): Form<HashMap<String, String>>,
@@ -270,16 +313,25 @@ mod tests {
         )
         .expect("OAuth2 client");
         let pending = flow.begin(["profile"]);
-        OAuth2Flow::validate_state(&pending.state, &pending.state).expect("valid state");
+        let expected_state = pending.state;
+        let returned_state = expected_state.clone();
+        let code_verifier = pending.code_verifier;
 
-        let result = flow.exchange_code("test-code", pending.code_verifier).await;
+        let result = flow
+            .exchange_code(
+                &expected_state,
+                &returned_state,
+                "test-code",
+                code_verifier,
+            )
+            .await;
         server.abort();
         let tokens = result.expect("exchange OAuth2 code");
 
         assert_eq!(tokens.access_token, "access-123");
         assert_eq!(tokens.refresh_token.as_deref(), Some("refresh-456"));
         assert_eq!(tokens.expires_in, Some(Duration::from_secs(3600)));
-        assert_eq!(tokens.token_type, "Bearer");
+        assert!(tokens.token_type.eq_ignore_ascii_case("Bearer"));
     }
 
     #[test]
