@@ -120,7 +120,11 @@ fn string_option(options: &BTreeMap<String, Expr>, key: &str) -> Option<String> 
 }
 
 fn bool_option(options: &BTreeMap<String, Expr>, key: &str) -> Option<bool> {
-    let Expr::Lit(ExprLit { lit: Lit::Bool(value), .. }) = options.get(key)? else {
+    let Expr::Lit(ExprLit {
+        lit: Lit::Bool(value),
+        ..
+    }) = options.get(key)?
+    else {
         return None;
     };
     Some(value.value)
