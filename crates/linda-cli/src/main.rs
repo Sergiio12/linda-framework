@@ -31,7 +31,10 @@ fn main() -> ExitCode {
 fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
     // Cargo plugin invocation normally strips the subcommand, while direct
     // `cargo-linda linda ...` invocation may pass it through.
-    if arguments.first().is_some_and(|argument| argument == "linda") {
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "linda")
+    {
         arguments.remove(0);
     }
     match arguments.first().map(String::as_str) {
