@@ -1,0 +1,9 @@
+[package]
+name = "linda-autoconfigure"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+linda-core = { path = "../linda-core" }

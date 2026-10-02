@@ -1,2 +1,156 @@
-# linda-framework
-A Rust backend enterprise-framework inspired on Java Spring Boot.
+# Linda Framework
+
+Linda is a modular Rust backend framework inspired by Spring Boot. This repository contains a working starter ecosystem: an IoC container and environment, procedural-macro helpers, conditional auto-configuration, an Axum-based web starter, repository abstractions, security primitives, actuator endpoints, test utilities, a project generator, and a Petclinic example.
+
+> **Project status:** Linda is an early-stage framework (0.1.0), not a drop-in Spring replacement. Rust does not permit general runtime field injection or arbitrary compile-time discovery of types. Linda makes registration explicit; `#[component]` provides a context-backed constructor for `Arc<T>` fields marked `#[inject]`. Conditional proc-macro attributes are build-environment gates, while runtime conditions use `linda-autoconfigure`.
+
+## Workspace
+
+| Crate | Purpose |
+| --- | --- |
+| `linda-core` | `ApplicationContext`, singleton beans, dependency graph, profiles and TOML environment |
+| `linda-macros` | Application, component, controller, route, test and marker attributes |
+| `linda-autoconfigure` | Runtime property / missing-bean conditions |
+| `linda-autoconfigure-macros` | Compile-time property / component-presence gates |
+| `linda-starter-web` | Axum app builder, typed handlers, route metadata and OpenAPI document endpoint |
+| `linda-starter-data` | Async repository contract, in-memory repository and optional SQLx/SQLite pool |
+| `linda-starter-security` | HS256 JWT, OAuth2 Authorization Code with PKCE, Argon2 password hashing, role checks and CORS policy |
+| `linda-starter-actuator` | Health and Prometheus-compatible metrics endpoints, tracing setup |
+| `linda-starter-test` | In-process web client and test context |
+| `linda` | Feature-gated facade |
+| `cargo-linda` | Project generator and restart-on-change development runner |
+
+## Quick start
+
+Install Rust (stable, 1.75 or newer) and a C compiler (needed when checking the optional SQLite adapter), then from this checkout run:
+
+```sh
+./install.sh
+cargo linda new hello-linda --starters web,actuator
+cd hello-linda
+cargo run
+```
+
+The generated project defaults to `0.0.0.0:8080`. The development command `cargo linda run` watches Rust/TOML project files and restarts `cargo run` when they change; use `cargo linda run --no-watch` for a single run.
+
+A direct workspace demo is available at `examples/petclinic-rust`:
+
+```sh
+cargo run --manifest-path examples/petclinic-rust/Cargo.toml
+```
+
+It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}` (Axum 0.7 route syntax is `:id`), and `POST /api/v1/pets`.
+
+## Using the facade
+
+```toml
+[dependencies]
+linda = { version = "0.1", default-features = false, features = ["web", "data", "actuator"] }
+```
+
+Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`.
+
+### IoC and environment
+
+```rust
+use linda::core::{ApplicationContext, EnvironmentBuilder};
+use std::sync::Arc;
+
+let environment = EnvironmentBuilder::new()
+    .profile("dev")
+    .property("server.port", "8080")
+    .build();
+let context = ApplicationContext::new(environment);
+context.register_arc(Arc::new(String::from("bean")))?;
+context.start()?;
+let bean = context.get::<String>()?;
+```
+
+`ApplicationContext` is singleton/type-keyed: one bean per concrete Rust type. Register dependencies by bean name with `register_with_dependencies`; `start()` validates missing dependencies and rejects cycles before freezing registration. `Environment::from_directory` reads `application.toml` followed by `application-{profile}.toml`; environment variables prefixed with `LINDA_` override file properties (`LINDA_SERVER__PORT` maps to `server.port`).
+
+A component can request `Arc<T>` fields from the context:
+
+```rust
+use linda::component;
+use std::sync::Arc;
+
+#[component]
+struct PetService {
+    #[inject]
+    repository: Arc<PetRepository>,
+}
+
+// After registering PetRepository:
+// let service = PetService::from_context(&context)?;
+```
+
+The macro consumes the field marker and generates `from_context`. Injected fields must be `Arc<T>`; ordinary fields become constructor arguments. Registration remains explicit and visible in application startup code. Put route methods inside an inherent impl annotated with `#[rest_controller("/api/v1/pets")]`; its `#[get("/:id")]` and `#[post("")]` methods become Axum handlers:
+
+```rust
+#[rest_controller("/api/v1/pets")]
+impl PetController {
+    #[get("/:id")]
+    async fn get_pet(&self, Path(id): Path<i64>) -> Result<Json<Pet>, StatusCode> {
+        // controller logic
+    }
+
+    #[get("/admin")]
+    #[pre_authorize("admin,editor")]
+    async fn admin_dashboard(&self) -> &'static str {
+        "restricted"
+    }
+}
+
+let router = PetController::linda_register_routes(Router::new(), Arc::new(controller));
+```
+
+The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_authorize("admin,editor")]` on a generated route enforces any listed role against JWT claims; enable the facade's `security` feature and install `jwt_auth` so verified claims reach the handler. `#[configuration]`, `#[bean]`, and `#[transactional]` remain syntax markers; use the explicit configuration and data APIs for those behaviors.
+
+### Data and web
+
+With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Entity<Id>` contract using a struct's `id` field (or a field marked `#[id]`); tuple structs use their first field by default. Implementations of the async `Repository<T, Id>` contract include a thread-safe in-memory adapter, and SQLx SQLite pooling plus explicit `begin` / `commit` / `rollback` transactions are available with the `data-sqlx` facade feature.
+
+`WebApplication` wraps an Axum router and offers typed `.get(path, handler)` / `.post(path, handler)` builder methods. Axum extractors and response types are re-exported. Calling `.with_openapi()` installs a small OpenAPI 3.0 document at `/openapi.json`; routes generated from controller impls can be included with `.with_route_descriptions(Controller::linda_route_descriptions())`. For stateful applications, build an Axum router directly and pass it to `WebApplication::from_router`.
+
+### Security
+
+The security starter provides JWT bearer middleware, combined JWT-plus-RBAC middleware, Argon2 password hashing, explicit any-role authorization policies, and allow-list CORS. Use `JwtRbacPolicy` with `jwt_rbac_auth` to enforce roles after token verification; an empty RBAC policy denies access. Its OAuth2 helper creates Authorization Code + PKCE S256 requests and exchanges codes asynchronously. Store the returned state and verifier in a user-bound server-side session, validate the callback state before exchanging the code, and discard the values after use:
+
+```rust
+let flow = linda::security::OAuth2Flow::new(
+    client_id,
+    client_secret,
+    authorization_endpoint,
+    token_endpoint,
+    redirect_uri,
+)?;
+let pending = flow.begin(["profile", "email"]);
+// Redirect the browser to pending.authorization_url and store pending.state
+// plus pending.code_verifier in the same user-bound session.
+// On callback, validate the returned state before calling exchange_code.
+```
+
+### Auto-configuration
+
+Runtime conditions are deterministic and work with `Environment` and `ApplicationContext`:
+
+```rust
+use linda::autoconfigure::{Condition, PropertyCondition};
+let condition = PropertyCondition::equals("feature.cache", "true");
+assert!(condition.matches(&context));
+```
+
+`#[conditional_on_property(name = "LINDA_CACHE_ENABLED", having_value = "true")]` and `#[conditional_on_missing_component(name = "CACHE")]` are compile-time gates. They consult build-process environment variables; they do not parse application TOML. Use runtime conditions for application-profile configuration.
+
+## Verification
+
+The intended local quality gate is:
+
+```sh
+cargo fmt --check
+cargo check --workspace
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+`cargo expand` can be installed with `cargo install cargo-expand`; inspect the component and controller-route expansions with `cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust`. The installer runs formatting, checking, tests and clippy before installing `cargo-linda`, then builds the demo. If a Rust toolchain is unavailable, install Rust via <https://rustup.rs> first.

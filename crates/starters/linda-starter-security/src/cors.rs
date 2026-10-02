@@ -1,0 +1,142 @@
+use http::header::{HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use http::Method;
+use std::str::FromStr;
+use thiserror::Error;
+use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
+
+/// Explicit allow-list CORS configuration.
+#[derive(Debug, Clone)]
+pub struct CorsPolicy {
+    origins: Vec<HeaderValue>,
+    methods: Vec<Method>,
+    headers: Vec<HeaderName>,
+    allow_credentials: bool,
+}
+
+impl Default for CorsPolicy {
+    fn default() -> Self {
+        Self {
+            origins: Vec::new(),
+            methods: vec![Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS],
+            headers: vec![AUTHORIZATION, CONTENT_TYPE],
+            allow_credentials: false,
+        }
+    }
+}
+
+impl CorsPolicy {
+    /// Creates a deny-by-default policy with common API methods and headers.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds an allowed origin, such as `https://app.example.com`.
+    pub fn allow_origin(mut self, origin: &str) -> Result<Self, SecurityError> {
+        self.origins.push(
+            HeaderValue::from_str(origin)
+                .map_err(|_| SecurityError::InvalidOrigin(origin.to_owned()))?,
+        );
+        Ok(self)
+    }
+
+    /// Adds an allowed HTTP method.
+    pub fn allow_method(mut self, method: &str) -> Result<Self, SecurityError> {
+        self.methods.push(
+            Method::from_bytes(method.as_bytes())
+                .map_err(|_| SecurityError::InvalidMethod(method.to_owned()))?,
+        );
+        Ok(self)
+    }
+
+    /// Adds an allowed request header.
+    pub fn allow_header(mut self, header: &str) -> Result<Self, SecurityError> {
+        self.headers.push(
+            HeaderName::from_bytes(header.as_bytes())
+                .map_err(|_| SecurityError::InvalidHeader(header.to_owned()))?,
+        );
+        Ok(self)
+    }
+
+    /// Controls whether the browser may send credentials.
+    pub fn allow_credentials(mut self, allow: bool) -> Self {
+        self.allow_credentials = allow;
+        self
+    }
+
+    /// Converts the policy into a Tower HTTP CORS layer.
+    pub fn layer(self) -> CorsLayer {
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(self.origins))
+            .allow_methods(AllowMethods::list(self.methods))
+            .allow_headers(AllowHeaders::list(self.headers))
+            .allow_credentials(self.allow_credentials)
+    }
+}
+
+/// Invalid security configuration supplied to a starter.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum SecurityError {
+    #[error("invalid CORS origin `{0}`")]
+    InvalidOrigin(String),
+    #[error("invalid CORS method `{0}`")]
+    InvalidMethod(String),
+    #[error("invalid CORS header `{0}`")]
+    InvalidHeader(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::routing::get;
+    use axum::Router;
+    use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_REQUEST_METHOD, ORIGIN};
+    use http::Request;
+    use tower::ServiceExt;
+
+    #[test]
+    fn creates_a_layer_for_an_explicit_origin() {
+        let policy = CorsPolicy::new()
+            .allow_origin("https://example.test")
+            .expect("valid origin")
+            .allow_credentials(true);
+        let _layer = policy.layer();
+    }
+
+    #[test]
+    fn rejects_invalid_cors_values() {
+        assert!(CorsPolicy::new().allow_origin("bad\norigin").is_err());
+        assert!(CorsPolicy::new().allow_header("Bad Header").is_err());
+    }
+
+    #[tokio::test]
+    async fn cors_layer_answers_preflight_for_an_allowed_origin() {
+        let layer = CorsPolicy::new()
+            .allow_origin("https://app.example.test")
+            .expect("valid origin")
+            .layer();
+        let router = Router::new()
+            .route("/resource", get(|| async { "ok" }))
+            .layer(layer);
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/resource")
+                    .header(ORIGIN, "https://app.example.test")
+                    .header(ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                    .body(Body::empty())
+                    .expect("preflight request"),
+            )
+            .await
+            .expect("preflight response");
+
+        assert_eq!(
+            response
+                .headers()
+                .get(ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|value| value.to_str().ok()),
+            Some("https://app.example.test")
+        );
+    }
+}

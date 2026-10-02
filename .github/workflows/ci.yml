@@ -1,0 +1,62 @@
+name: Rust CI
+
+on:
+  push:
+    branches:
+      - main
+      - arena/**
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Format, build, test, lint, and inspect macros
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install SQLite build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libsqlite3-dev pkg-config
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check workspace and optional features
+        run: |
+          cargo check --workspace
+          cargo check -p linda --all-features
+          cargo check -p linda-starter-data --features sqlx
+
+      - name: Run workspace and SQLx tests
+        run: |
+          cargo test --workspace
+          cargo test -p linda-starter-data --features sqlx
+
+      - name: Run Clippy with warnings denied
+        run: |
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
+
+      - name: Inspect generated macro expansion
+        run: |
+          cargo install cargo-expand --locked
+          cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust > /dev/null
+
+      - name: Build the Petclinic demo
+        run: cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml

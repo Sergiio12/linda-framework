@@ -1,0 +1,287 @@
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use thiserror::Error;
+
+/// Immutable configuration values and active profiles for an application.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Environment {
+    properties: BTreeMap<String, String>,
+    active_profiles: Vec<String>,
+}
+
+impl Environment {
+    /// Creates an environment with no properties or active profiles.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Loads `application.toml`, each selected profile file, then `LINDA_*`
+    /// variables. Later sources override earlier ones.
+    pub fn from_directory(
+        directory: impl AsRef<Path>,
+        profiles: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Result<Self, EnvironmentError> {
+        let directory = directory.as_ref();
+        let mut builder = EnvironmentBuilder::new();
+        for profile in profiles {
+            builder = builder.profile(profile);
+        }
+        if let Ok(profile_list) = env::var("LINDA_PROFILE") {
+            for profile in profile_list
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                builder = builder.profile(profile);
+            }
+        }
+        let base = directory.join("application.toml");
+        builder = builder.load_if_exists(base)?;
+        let selected_profiles = builder.active_profiles.clone();
+        for profile in selected_profiles {
+            let profile_path = directory.join(format!("application-{profile}.toml"));
+            builder = builder.load_if_exists(profile_path)?;
+        }
+        builder.load_prefixed_environment();
+        Ok(builder.build())
+    }
+
+    /// Loads only variables with the `LINDA_` prefix.
+    pub fn from_environment() -> Self {
+        let mut builder = EnvironmentBuilder::new();
+        if let Ok(profile_list) = env::var("LINDA_PROFILE") {
+            for profile in profile_list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                builder = builder.profile(profile);
+            }
+        }
+        builder.load_prefixed_environment();
+        builder.build()
+    }
+
+    /// Returns the raw property value.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.properties.get(key).map(String::as_str)
+    }
+
+    /// Returns `true` when the property exists.
+    pub fn contains(&self, key: &str) -> bool {
+        self.properties.contains_key(key)
+    }
+
+    /// Returns the property or an owned default value.
+    pub fn get_or(&self, key: &str, default: impl Into<String>) -> String {
+        self.get(key).map_or_else(|| default.into(), str::to_owned)
+    }
+
+    /// Parses a property as a boolean, returning `None` when absent or invalid.
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
+        self.get(key).and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" | "on" => Some(true),
+            "false" | "0" | "no" | "off" => Some(false),
+            _ => None,
+        })
+    }
+
+    /// Parses a property using its `FromStr` implementation.
+    pub fn get_parse<T>(&self, key: &str) -> Option<T>
+    where
+        T: FromStr,
+    {
+        self.get(key)?.parse().ok()
+    }
+
+    /// Returns the active profiles in configured order.
+    pub fn active_profiles(&self) -> &[String] {
+        &self.active_profiles
+    }
+
+    /// Returns all properties in lexical key order.
+    pub fn properties(&self) -> &BTreeMap<String, String> {
+        &self.properties
+    }
+}
+
+/// Mutable builder for layered application configuration.
+#[derive(Debug, Clone, Default)]
+pub struct EnvironmentBuilder {
+    properties: BTreeMap<String, String>,
+    active_profiles: Vec<String>,
+}
+
+impl EnvironmentBuilder {
+    /// Creates an empty builder.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds or replaces a property.
+    pub fn property(mut self, key: impl Into<String>, value: impl ToString) -> Self {
+        self.properties.insert(key.into(), value.to_string());
+        self
+    }
+
+    /// Appends a profile unless it is already active.
+    pub fn profile(mut self, profile: impl Into<String>) -> Self {
+        let profile = profile.into();
+        if !self.active_profiles.contains(&profile) {
+            self.active_profiles.push(profile);
+        }
+        self
+    }
+
+    /// Loads a TOML configuration file, flattening nested tables into dotted keys.
+    pub fn load_file(mut self, path: impl AsRef<Path>) -> Result<Self, EnvironmentError> {
+        let path = path.as_ref();
+        let content = fs::read_to_string(path).map_err(|source| EnvironmentError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        self.load_toml_str(path.to_path_buf(), &content)?;
+        Ok(self)
+    }
+
+    /// Loads a TOML file when it exists; an absent optional file is ignored.
+    pub fn load_if_exists(mut self, path: impl AsRef<Path>) -> Result<Self, EnvironmentError> {
+        let path = path.as_ref();
+        match fs::read_to_string(path) {
+            Ok(content) => self.load_toml_str(path.to_path_buf(), &content)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(EnvironmentError::Io {
+                    path: path.to_path_buf(),
+                    source,
+                })
+            }
+        }
+        Ok(self)
+    }
+
+    fn load_toml_str(
+        &mut self,
+        path: PathBuf,
+        content: &str,
+    ) -> Result<(), EnvironmentError> {
+        let value = content
+            .parse::<toml::Value>()
+            .map_err(|source| EnvironmentError::Toml {
+                path: path.clone(),
+                source,
+            })?;
+        flatten_value(String::new(), &value, &mut self.properties);
+        Ok(())
+    }
+
+    fn load_prefixed_environment(&mut self) {
+        for (key, value) in env::vars() {
+            if key == "LINDA_PROFILE" {
+                for profile in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                    if !self
+                        .active_profiles
+                        .iter()
+                        .any(|existing| existing.as_str() == profile)
+                    {
+                        self.active_profiles.push(profile.to_owned());
+                    }
+                }
+            } else if let Some(property) = key.strip_prefix("LINDA_") {
+                let property = property
+                    .to_ascii_lowercase()
+                    .replace("__", ".")
+                    .replace('_', ".");
+                self.properties.insert(property, value);
+            }
+        }
+    }
+
+    /// Consumes the builder and creates an immutable environment.
+    pub fn build(self) -> Environment {
+        Environment {
+            properties: self.properties,
+            active_profiles: self.active_profiles,
+        }
+    }
+}
+
+fn flatten_value(prefix: String, value: &toml::Value, output: &mut BTreeMap<String, String>) {
+    match value {
+        toml::Value::Table(table) => {
+            for (key, value) in table {
+                let child = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}.{key}")
+                };
+                flatten_value(child, value, output);
+            }
+        }
+        toml::Value::Array(values) => {
+            output.insert(
+                prefix,
+                values
+                    .iter()
+                    .map(|value| value.to_string())
+                    .collect::<Vec<_>>()
+                    .join(","),
+            );
+        }
+        _ => {
+            output.insert(prefix, value.to_string().trim_matches('"').to_owned());
+        }
+    }
+}
+
+/// Environment-loading errors include the source file for actionable diagnostics.
+#[derive(Debug, Error)]
+pub enum EnvironmentError {
+    #[error("failed to read configuration file `{path:?}`: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("invalid TOML in configuration file `{path:?}`: {source}")]
+    Toml {
+        path: PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flattens_toml_and_overrides_base_with_profile() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        fs::write(
+            directory.path().join("application.toml"),
+            "[server]\nport = 8000\n[feature]\nenabled = false\n",
+        )
+        .expect("write base config");
+        fs::write(
+            directory.path().join("application-dev.toml"),
+            "[server]\nport = 8080\n",
+        )
+        .expect("write profile config");
+        let environment = Environment::from_directory(directory.path(), ["dev"])
+            .expect("load environment");
+        assert_eq!(environment.get_parse::<u16>("server.port"), Some(8080));
+        assert_eq!(environment.get_bool("feature.enabled"), Some(false));
+        assert!(environment.active_profiles().contains(&String::from("dev")));
+    }
+
+    #[test]
+    fn parses_boolean_spellings_and_defaults() {
+        let environment = EnvironmentBuilder::new()
+            .property("one", "yes")
+            .property("zero", "0")
+            .build();
+        assert_eq!(environment.get_bool("one"), Some(true));
+        assert_eq!(environment.get_bool("zero"), Some(false));
+        assert_eq!(environment.get_or("absent", "fallback"), "fallback");
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "linda-starter-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+axum.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+linda-core = { path = "../../linda-core" }
+linda-macros = { path = "../../linda-macros" }
+linda-starter-web = { path = "../linda-starter-web" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tower.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

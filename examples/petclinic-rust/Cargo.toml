@@ -1,0 +1,13 @@
+[package]
+name = "petclinic-rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+linda = { path = "../../crates/linda", default-features = false, features = ["web", "data", "actuator", "security"] }
+serde.workspace = true
+
+[dev-dependencies]
+linda-starter-test = { path = "../../crates/starters/linda-starter-test" }

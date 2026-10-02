@@ -1,0 +1,19 @@
+[package]
+name = "linda-starter-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+sqlx = ["dep:sqlx"]
+
+[dependencies]
+async-trait.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
+sqlx = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio.workspace = true

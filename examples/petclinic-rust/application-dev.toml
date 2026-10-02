@@ -1,0 +1,5 @@
+[application]
+profile = "dev"
+
+[logging]
+level = "debug"

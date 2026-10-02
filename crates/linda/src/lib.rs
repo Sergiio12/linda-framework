@@ -1,0 +1,37 @@
+//! Linda's feature-gated facade crate.
+
+pub use linda_autoconfigure as autoconfigure;
+pub use linda_autoconfigure_macros::{
+    conditional_on_missing_component, conditional_on_property,
+};
+pub use linda_core as core;
+pub use linda_core::*;
+pub use linda_macros::{
+    bean, component, configuration, get, linda_application, linda_data_test, linda_web_test,
+    post, pre_authorize, rest_controller, transactional, Repository,
+};
+pub use tokio;
+
+#[cfg(feature = "web")]
+pub use linda_starter_web as web;
+#[cfg(feature = "web")]
+pub use linda_starter_web::{HttpResponse, WebApplication};
+
+#[cfg(feature = "data")]
+pub use linda_starter_data as data;
+
+#[cfg(feature = "security")]
+pub use linda_starter_security as security;
+#[cfg(feature = "security")]
+pub use linda_starter_security::{
+    jwt_auth, jwt_rbac_auth, Claims, CorsPolicy, JwtRbacPolicy, OAuth2Error, OAuth2Flow,
+    OAuth2Tokens, PasswordService, PendingAuthorization, Rbac, TokenService,
+};
+
+#[cfg(feature = "actuator")]
+pub use linda_starter_actuator as actuator;
+#[cfg(feature = "actuator")]
+pub use linda_starter_actuator::Actuator;
+
+#[cfg(feature = "test")]
+pub use linda_starter_test as test;
