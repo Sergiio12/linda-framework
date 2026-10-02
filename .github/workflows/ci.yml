@@ -64,6 +64,12 @@ jobs:
             else
               local status=$?
               cat "$log_file"
+              {
+                echo "## $label failed"
+                echo '```text'
+                tail -n 80 "$log_file"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
               while IFS= read -r line; do
                 printf '::error title=%s::%s\n' "$label" "$line"
               done <"$log_file"
@@ -89,6 +95,12 @@ jobs:
             else
               local status=$?
               cat "$log_file"
+              {
+                echo "## $label failed"
+                echo '```text'
+                tail -n 80 "$log_file"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
               while IFS= read -r line; do
                 printf '::error title=%s::%s\n' "$label" "$line"
               done <"$log_file"
@@ -113,6 +125,12 @@ jobs:
             else
               local status=$?
               cat "$log_file"
+              {
+                echo "## $label failed"
+                echo '```text'
+                tail -n 80 "$log_file"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
               while IFS= read -r line; do
                 printf '::error title=%s::%s\n' "$label" "$line"
               done <"$log_file"
