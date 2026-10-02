@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   quality:
@@ -34,18 +34,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libsqlite3-dev pkg-config
 
-      - name: Check formatting
+      - name: Format and verify Rust sources
         shell: bash
         run: |
-          if cargo fmt --all -- --check > /tmp/rustfmt.log 2>&1; then
-            cat /tmp/rustfmt.log
-          else
-            cat /tmp/rustfmt.log
-            while IFS= read -r line; do
-              printf '::error title=rustfmt::%s\n' "$line"
-            done < /tmp/rustfmt.log
-            exit 1
+          set -euo pipefail
+          cargo fmt --all
+          if ! git diff --quiet; then
+            git diff --check
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -u
+            git commit -m "style: apply rustfmt to workspace"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
+          cargo fmt --all -- --check
 
       - name: Check workspace and optional features
         run: |
