@@ -1,7 +1,7 @@
 use linda::data::{InMemoryRepository, Repository};
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
-use linda::{component, get, linda_application, post, pre_authorize, rest_controller};
+use linda::{component, linda_application, rest_controller};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicI64, Ordering};

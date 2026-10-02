@@ -21,7 +21,9 @@ pub fn linda_application(_attributes: TokenStream, item: TokenStream) -> TokenSt
         && function.sig.asyncness.is_some()
         && !has_tokio_attribute(&function.attrs, "main")
     {
-        function.attrs.push(parse_quote!(#[::linda::tokio::main]));
+        function
+            .attrs
+            .push(parse_quote!(#[::linda::tokio::main(crate = "linda::tokio")]));
     }
     quote!(#function).into()
 }
@@ -724,7 +726,9 @@ fn tokio_test_attribute(attributes: TokenStream, item: TokenStream) -> TokenStre
         .attrs
         .retain(|attribute| !is_plain_test_attribute(attribute));
     if !has_tokio_attribute(&function.attrs, "test") {
-        function.attrs.push(parse_quote!(#[::linda::tokio::test]));
+        function
+            .attrs
+            .push(parse_quote!(#[::linda::tokio::test(crate = "linda::tokio")]));
     }
     quote!(#function).into()
 }
