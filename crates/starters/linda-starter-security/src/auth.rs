@@ -56,10 +56,14 @@ pub async fn jwt_rbac_auth(
 }
 
 fn extract_claims(request: &Request<Body>, service: &TokenService) -> Result<Claims, StatusCode> {
-    let token = request
-        .headers()
-        .get(AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
+    let mut authorization_headers = request.headers().get_all(AUTHORIZATION).iter();
+    let authorization_header = authorization_headers.next().ok_or(StatusCode::UNAUTHORIZED)?;
+    if authorization_headers.next().is_some() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let token = authorization_header
+        .to_str()
+        .ok()
         .and_then(parse_bearer_token)
         .ok_or(StatusCode::UNAUTHORIZED)?;
     service.verify(token).map_err(|_| StatusCode::UNAUTHORIZED)
@@ -132,6 +136,35 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(accepted.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn bearer_middleware_rejects_duplicate_authorization_headers() {
+        let service =
+            Arc::new(TokenService::new(b"a sufficiently long test secret value").expect("service"));
+        let router = Router::new().route("/private", get(who_am_i)).route_layer(
+            axum::middleware::from_fn_with_state(Arc::clone(&service), jwt_auth),
+        );
+        let token = service
+            .issue("user-1", ["reader"], Duration::from_secs(60))
+            .expect("issue token");
+        let mut request = HttpRequest::builder()
+            .uri("/private")
+            .body(Body::empty())
+            .expect("request");
+        request.headers_mut().append(
+            AUTHORIZATION,
+            http::HeaderValue::try_from(format!("Bearer {token}"))
+                .expect("valid bearer header"),
+        );
+        request.headers_mut().append(
+            AUTHORIZATION,
+            http::HeaderValue::from_static("Basic ambiguous-value"),
+        );
+
+        let response = router.oneshot(request).await.expect("response");
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
