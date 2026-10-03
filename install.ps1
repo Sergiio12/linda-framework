@@ -35,7 +35,7 @@ if ($rustcMajor -lt 1 -or ($rustcMajor -eq 1 -and $rustcMinor -lt 75)) {
 
 Write-Host "Using $rustcVersion"
 Write-Host 'Checking formatting…'
-Invoke-Cargo fmt --all -- --check
+Invoke-Cargo fmt --all '--' --check
 Write-Host 'Checking workspace…'
 Invoke-Cargo check --workspace
 Write-Host 'Checking optional facade and SQLx features…'
@@ -45,8 +45,8 @@ Write-Host 'Running workspace tests…'
 Invoke-Cargo test --workspace
 Invoke-Cargo test -p linda-starter-data --features sqlx
 Write-Host 'Running Clippy…'
-Invoke-Cargo clippy --workspace --all-targets -- -D warnings
-Invoke-Cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
+Invoke-Cargo clippy --workspace --all-targets '--' -D warnings
+Invoke-Cargo clippy -p linda-starter-data --features sqlx --all-targets '--' -D warnings
 if (Get-Command cargo-expand -ErrorAction SilentlyContinue) {
     Write-Host 'Inspecting Petclinic macro expansion…'
     Invoke-Cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust | Out-Null
