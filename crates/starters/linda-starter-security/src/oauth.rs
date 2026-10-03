@@ -9,12 +9,15 @@ use std::time::Duration;
 use subtle::ConstantTimeEq;
 use thiserror::Error;
 
+const DEFAULT_TOKEN_EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// OAuth2 Authorization Code client using PKCE with the S256 challenge method.
 ///
 /// Authorization, token and redirect URLs must use HTTPS, except HTTP URLs on
 /// loopback hosts, which are permitted for local development and testing.
 pub struct OAuth2Flow {
     client: BasicClient,
+    token_exchange_timeout: Duration,
 }
 
 /// Browser redirect data and session values for a pending OAuth2 authorization.
@@ -124,7 +127,19 @@ impl OAuth2Flow {
             Some(token_url),
         )
         .set_redirect_uri(redirect_url);
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            token_exchange_timeout: DEFAULT_TOKEN_EXCHANGE_TIMEOUT,
+        })
+    }
+
+    /// Sets the maximum duration of an authorization-code token request.
+    ///
+    /// The default is ten seconds. A timed-out request is cancelled and returns
+    /// [`OAuth2Error::TokenExchangeTimeout`].
+    pub fn with_token_exchange_timeout(mut self, timeout: Duration) -> Self {
+        self.token_exchange_timeout = timeout;
+        self
     }
 
     /// Starts a browser authorization using a random state and PKCE S256 verifier.
@@ -175,13 +190,16 @@ impl OAuth2Flow {
         code_verifier: impl Into<String>,
     ) -> Result<OAuth2Tokens, OAuth2Error> {
         Self::validate_state(expected_state, returned_state)?;
-        let response = self
-            .client
-            .exchange_code(AuthorizationCode::new(code.into()))
-            .set_pkce_verifier(PkceCodeVerifier::new(code_verifier.into()))
-            .request_async(async_http_client)
-            .await
-            .map_err(|error| OAuth2Error::TokenExchange(error.to_string()))?;
+        let response = tokio::time::timeout(
+            self.token_exchange_timeout,
+            self.client
+                .exchange_code(AuthorizationCode::new(code.into()))
+                .set_pkce_verifier(PkceCodeVerifier::new(code_verifier.into()))
+                .request_async(async_http_client),
+        )
+        .await
+        .map_err(|_| OAuth2Error::TokenExchangeTimeout)?
+        .map_err(|error| OAuth2Error::TokenExchange(error.to_string()))?;
 
         Ok(OAuth2Tokens {
             access_token: response.access_token().secret().to_owned(),
@@ -246,6 +264,8 @@ pub enum OAuth2Error {
     InvalidState,
     #[error("OAuth2 token exchange failed: {0}")]
     TokenExchange(String),
+    #[error("OAuth2 token exchange timed out")]
+    TokenExchangeTimeout,
 }
 
 #[cfg(test)]
@@ -335,6 +355,44 @@ mod tests {
         server.abort();
 
         assert!(matches!(result, Err(OAuth2Error::InvalidState)));
+    }
+
+    #[tokio::test]
+    async fn times_out_a_stalled_token_exchange() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind mock token endpoint");
+        let address = listener.local_addr().expect("mock endpoint address");
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route(
+                    "/token",
+                    post(|| async { std::future::pending::<StatusCode>().await }),
+                ),
+            )
+            .await
+            .expect("mock token server");
+        });
+        let flow = OAuth2Flow::new(
+            "client-id",
+            "client-secret",
+            "https://identity.example.test/authorize",
+            format!("http://{address}/token"),
+            "https://app.example.test/oauth/callback",
+        )
+        .expect("OAuth2 client")
+        .with_token_exchange_timeout(Duration::from_millis(50));
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            flow.exchange_code("saved-state", "saved-state", "test-code", "A".repeat(43)),
+        )
+        .await
+        .expect("configured token exchange timeout should bound the request");
+        server.abort();
+
+        assert!(matches!(result, Err(OAuth2Error::TokenExchangeTimeout)));
     }
 
     #[tokio::test]
