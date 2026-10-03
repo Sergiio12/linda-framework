@@ -53,9 +53,8 @@ impl CorsPolicy {
             return Err(invalid_origin());
         }
         let normalized_origin = parsed.origin().ascii_serialization();
-        self.origins.push(
-            HeaderValue::from_str(&normalized_origin).map_err(|_| invalid_origin())?,
-        );
+        self.origins
+            .push(HeaderValue::from_str(&normalized_origin).map_err(|_| invalid_origin())?);
         Ok(self)
     }
 
