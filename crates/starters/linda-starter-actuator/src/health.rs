@@ -3,8 +3,11 @@ use parking_lot::RwLock;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use std::time::Duration;
 use thiserror::Error;
 use tokio::task::JoinSet;
+
+const DEFAULT_HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Aggregate service health state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -43,15 +46,34 @@ pub struct HealthReport {
 }
 
 /// Concurrent registry of named health indicators.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct HealthRegistry {
     checks: Arc<RwLock<BTreeMap<String, Arc<dyn HealthCheck>>>>,
+    timeout: Duration,
+}
+
+impl Default for HealthRegistry {
+    fn default() -> Self {
+        Self {
+            checks: Arc::default(),
+            timeout: DEFAULT_HEALTH_CHECK_TIMEOUT,
+        }
+    }
 }
 
 impl HealthRegistry {
-    /// Creates an empty registry.
+    /// Creates an empty registry with a five-second timeout for each indicator.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Sets the maximum duration allowed for each health indicator.
+    ///
+    /// The default is five seconds. An indicator that exceeds its timeout is
+    /// reported as unhealthy with a generic timeout detail.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// Registers a health indicator. Names must be unique.
@@ -81,11 +103,18 @@ impl HealthRegistry {
             .iter()
             .map(|(name, check)| (name.clone(), Arc::clone(check)))
             .collect();
+        let timeout = self.timeout;
         let mut tasks = JoinSet::new();
         let mut task_names = HashMap::new();
         for (name, check) in checks {
             let task_name = name.clone();
-            let task = tasks.spawn(async move { (task_name, check.check().await) });
+            let task = tasks.spawn(async move {
+                let result = match tokio::time::timeout(timeout, check.check()).await {
+                    Ok(result) => result,
+                    Err(_) => Err(String::from("health check timed out")),
+                };
+                (task_name, result)
+            });
             task_names.insert(task.id(), name);
         }
 
@@ -182,6 +211,37 @@ mod tests {
             let _ = self.barrier.wait().await;
             Ok(())
         }
+    }
+
+    struct HangingCheck;
+
+    #[async_trait]
+    impl HealthCheck for HangingCheck {
+        fn name(&self) -> &'static str {
+            "hanging"
+        }
+
+        async fn check(&self) -> Result<(), String> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn times_out_hanging_health_indicators() {
+        let registry = HealthRegistry::new().with_timeout(std::time::Duration::from_millis(20));
+        registry
+            .register(HangingCheck)
+            .expect("register hanging health check");
+
+        let report = tokio::time::timeout(Duration::from_secs(1), registry.report())
+            .await
+            .expect("health check timeout should bound the report");
+
+        assert_eq!(report.status, HealthStatus::Down);
+        assert_eq!(
+            report.components["hanging"].details.as_deref(),
+            Some("health check timed out")
+        );
     }
 
     #[tokio::test]

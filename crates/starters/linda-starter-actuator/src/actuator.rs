@@ -6,6 +6,7 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use std::error::Error;
+use std::time::Duration;
 use tracing_subscriber::EnvFilter;
 
 /// Actuator state exposing health and Prometheus-compatible metrics endpoints.
@@ -42,6 +43,12 @@ impl Actuator {
         self
     }
 
+    /// Sets the timeout applied independently to each registered health check.
+    pub fn with_health_timeout(mut self, timeout: Duration) -> Self {
+        self.health = self.health.with_timeout(timeout);
+        self
+    }
+
     /// Registers a health check and returns this actuator for builder-style setup.
     pub fn with_health_check<C>(self, check: C) -> Result<Self, crate::HealthError>
     where
@@ -51,13 +58,25 @@ impl Actuator {
         Ok(self)
     }
 
-    /// Creates routes at `/actuator/health` and `/actuator/prometheus`.
+    /// Creates health, liveness, readiness, and Prometheus metrics routes.
     pub fn router(&self) -> Router {
         Router::new()
             .route("/actuator/health", get(health_endpoint))
+            .route("/actuator/health/liveness", get(liveness_endpoint))
+            .route("/actuator/health/readiness", get(health_endpoint))
             .route("/actuator/prometheus", get(metrics_endpoint))
             .with_state(self.clone())
     }
+}
+
+async fn liveness_endpoint() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        Json(HealthReport {
+            status: HealthStatus::Up,
+            components: Default::default(),
+        }),
+    )
 }
 
 async fn health_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
@@ -114,11 +133,15 @@ mod tests {
     }
 
     async fn get_health(actuator: &Actuator) -> (StatusCode, String) {
+        get_endpoint(actuator, "/actuator/health").await
+    }
+
+    async fn get_endpoint(actuator: &Actuator, path: &str) -> (StatusCode, String) {
         let response = actuator
             .router()
             .oneshot(
                 Request::builder()
-                    .uri("/actuator/health")
+                    .uri(path)
                     .body(Body::empty())
                     .expect("request"),
             )
@@ -177,6 +200,22 @@ mod tests {
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert!(body.contains("private-db.internal:5432 password=example"));
+    }
+
+    #[tokio::test]
+    async fn liveness_stays_up_while_readiness_reports_dependency_failure() {
+        let actuator = Actuator::new()
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check");
+
+        let (liveness_status, liveness_body) =
+            get_endpoint(&actuator, "/actuator/health/liveness").await;
+        let (readiness_status, _) =
+            get_endpoint(&actuator, "/actuator/health/readiness").await;
+
+        assert_eq!(liveness_status, StatusCode::OK);
+        assert!(liveness_body.contains("\"status\":\"UP\""));
+        assert_eq!(readiness_status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]

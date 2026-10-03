@@ -15,7 +15,7 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 | `linda-starter-web` | Axum app builder, typed handlers, route metadata and OpenAPI document endpoint |
 | `linda-starter-data` | Async repository contract, in-memory repository and optional SQLx/SQLite pool |
 | `linda-starter-security` | HS256 JWT, OAuth2 Authorization Code with PKCE, Argon2 password hashing, role checks and CORS policy |
-| `linda-starter-actuator` | Health and Prometheus-compatible metrics endpoints, tracing setup |
+| `linda-starter-actuator` | Health, liveness/readiness probes, Prometheus-compatible metrics, tracing setup |
 | `linda-starter-test` | In-process web client and test context |
 | `linda` | Feature-gated facade |
 | `cargo-linda` | Project generator and restart-on-change development runner |
@@ -48,7 +48,7 @@ It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}` (Axum 0.7 route syntax is
 linda = { version = "0.1", default-features = false, features = ["web", "data", "actuator"] }
 ```
 
-Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`. The actuator health endpoint hides check failure details by default; call `.expose_health_details(true)` only when access to the endpoint is restricted to trusted clients.
+Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`. The actuator exposes `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, and `/actuator/prometheus`. Health checks run concurrently with a five-second per-check timeout, configurable with `.with_health_timeout(Duration)`. The aggregate and readiness endpoints return `503` if a check fails; liveness is independent of dependencies. Health-check details are hidden by default; call `.expose_health_details(true)` only when access to the endpoint is restricted to trusted clients.
 
 ### IoC and environment
 
