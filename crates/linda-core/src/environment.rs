@@ -263,7 +263,9 @@ fn toml_value_to_string(value: &toml::Value) -> String {
 /// Environment-loading errors include the source file for actionable diagnostics.
 #[derive(Debug, Error)]
 pub enum EnvironmentError {
-    #[error("invalid profile name `{profile}`: use ASCII letters, digits, `.`, `_`, or `-`")]
+    #[error(
+        "invalid profile name `{profile}`: use ASCII letters, digits, `.`, `_`, or `-`"
+    )]
     InvalidProfile { profile: String },
     #[error("failed to read configuration file `{path:?}`: {source}")]
     Io {
@@ -317,7 +319,10 @@ count = 4
             .expect("valid inline TOML");
         let environment = builder.build();
 
-        assert_eq!(environment.get("message"), Some(r#"say "hello" and \\path"#));
+        assert_eq!(
+            environment.get("message"),
+            Some(r#"say "hello" and \\path"#)
+        );
         assert_eq!(environment.get("tags"), Some("one,two"));
         assert_eq!(environment.get("count"), Some("4"));
     }
