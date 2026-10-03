@@ -66,7 +66,8 @@ try {
     )
     foreach ($requiredCall in $requiredCalls) {
         if (-not $global:MockCargoCalls.Contains($requiredCall)) {
-            throw "install.ps1 did not invoke the expected command: cargo $requiredCall"
+            $recordedCalls = $global:MockCargoCalls -join '; '
+            throw "install.ps1 did not invoke the expected command: cargo $requiredCall; recorded: $recordedCalls"
         }
     }
 
