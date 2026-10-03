@@ -219,11 +219,7 @@ impl WebApplication {
     }
 
     /// Starts serving until the supplied future resolves, then drains active requests.
-    pub async fn serve_with_shutdown<F>(
-        self,
-        address: SocketAddr,
-        shutdown: F,
-    ) -> io::Result<()>
+    pub async fn serve_with_shutdown<F>(self, address: SocketAddr, shutdown: F) -> io::Result<()>
     where
         F: Future<Output = ()> + Send + 'static,
     {
@@ -395,7 +391,9 @@ mod tests {
             },
         ));
 
-        let mut stream = TcpStream::connect(address).await.expect("connect to server");
+        let mut stream = TcpStream::connect(address)
+            .await
+            .expect("connect to server");
         stream
             .write_all(b"GET /slow HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n")
             .await
