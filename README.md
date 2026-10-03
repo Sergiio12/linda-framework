@@ -114,7 +114,7 @@ With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Enti
 
 ### Security
 
-The security starter provides JWT bearer middleware, combined JWT-plus-RBAC middleware, Argon2 password hashing, explicit any-role authorization policies, and allow-list CORS. Use `JwtRbacPolicy` with `jwt_rbac_auth` to enforce roles after token verification; an empty RBAC policy denies access. Its OAuth2 helper creates Authorization Code + PKCE S256 requests and exchanges codes asynchronously. Store the returned state and verifier together in the current user's server-side session. Pass the stored state and verifier back on the callback; `exchange_code` compares the callback state in constant time and rejects a mismatch before making a token request. Discard the session values after use:
+The security starter provides JWT bearer middleware, combined JWT-plus-RBAC middleware, Argon2 password hashing, explicit any-role authorization policies, and allow-list CORS. `TokenService` uses HS256 with a secret of at least 32 bytes and strict expiry validation by default; use `TokenService::new_with_leeway` to allow explicit clock skew. Issued token lifetimes must be at least one whole second. Use `JwtRbacPolicy` with `jwt_rbac_auth` to enforce roles after token verification; an empty RBAC policy denies access. Its OAuth2 helper creates Authorization Code + PKCE S256 requests and exchanges codes asynchronously. Store the returned state and verifier together in the current user's server-side session. Pass the stored state and verifier back on the callback; `exchange_code` compares the callback state in constant time and rejects a mismatch before making a token request. Discard the session values after use:
 
 ```rust
 let flow = linda::security::OAuth2Flow::new(

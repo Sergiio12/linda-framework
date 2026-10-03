@@ -23,14 +23,30 @@ pub struct TokenService {
 }
 
 impl TokenService {
-    /// Creates a token service. HS256 secrets shorter than 32 bytes are rejected.
+    /// Creates a token service with strict expiry validation.
+    ///
+    /// HS256 secrets shorter than 32 bytes are rejected. No clock-skew leeway is
+    /// applied; use [`TokenService::new_with_leeway`] when validators need an
+    /// explicit tolerance for differences between system clocks.
     pub fn new(secret: impl AsRef<[u8]>) -> Result<Self, TokenError> {
+        Self::new_with_leeway(secret, Duration::ZERO)
+    }
+
+    /// Creates a token service with an explicit expiry clock-skew allowance.
+    ///
+    /// HS256 secrets shorter than 32 bytes are rejected. Sub-second leeway is
+    /// rounded down because JWT expiry claims have whole-second precision.
+    pub fn new_with_leeway(
+        secret: impl AsRef<[u8]>,
+        leeway: Duration,
+    ) -> Result<Self, TokenError> {
         let secret = secret.as_ref();
         if secret.len() < 32 {
             return Err(TokenError::SecretTooShort);
         }
         let mut validation = Validation::new(Algorithm::HS256);
         validation.validate_exp = true;
+        validation.leeway = leeway.as_secs();
         validation.required_spec_claims.insert("exp".to_owned());
         Ok(Self {
             encoding_key: EncodingKey::from_secret(secret),
@@ -40,12 +56,18 @@ impl TokenService {
     }
 
     /// Issues a signed token for a subject and its roles.
+    ///
+    /// The lifetime must be at least one whole second because JWT expiry claims
+    /// have whole-second precision.
     pub fn issue(
         &self,
         subject: impl Into<String>,
         roles: impl IntoIterator<Item = impl Into<String>>,
         lifetime: Duration,
     ) -> Result<String, TokenError> {
+        if lifetime.as_secs() == 0 {
+            return Err(TokenError::InvalidLifetime);
+        }
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| TokenError::Clock)?;
@@ -79,6 +101,8 @@ pub enum TokenError {
     SecretTooShort,
     #[error("system clock is before the Unix epoch")]
     Clock,
+    #[error("token lifetime must be at least one whole second")]
+    InvalidLifetime,
     #[error("token expiry timestamp is out of range")]
     ExpiryOverflow,
     #[error(transparent)]
@@ -88,6 +112,24 @@ pub enum TokenError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn expired_token(service: &TokenService, seconds_ago: u64) -> String {
+        let expires_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_secs()
+            .saturating_sub(seconds_ago);
+        encode(
+            &Header::new(Algorithm::HS256),
+            &Claims {
+                sub: "user-7".to_owned(),
+                exp: usize::try_from(expires_at).expect("expiry timestamp"),
+                roles: vec![],
+            },
+            &service.encoding_key,
+        )
+        .expect("encode expired token")
+    }
 
     #[test]
     fn signs_and_verifies_claims() {
@@ -101,6 +143,37 @@ mod tests {
             claims.roles,
             vec![String::from("reader"), String::from("writer")]
         );
+    }
+
+    #[test]
+    fn rejects_expired_tokens_without_configured_leeway() {
+        let service = TokenService::new(b"a sufficiently long test secret value").expect("service");
+        let token = expired_token(&service, 30);
+
+        assert!(service.verify(&token).is_err());
+    }
+
+    #[test]
+    fn honors_explicit_expiry_leeway() {
+        let service = TokenService::new_with_leeway(
+            b"a sufficiently long test secret value",
+            Duration::from_secs(60),
+        )
+        .expect("service");
+        let token = expired_token(&service, 30);
+
+        assert!(service.verify(&token).is_ok());
+    }
+
+    #[test]
+    fn rejects_zero_and_subsecond_lifetimes() {
+        let service = TokenService::new(b"a sufficiently long test secret value").expect("service");
+        for lifetime in [Duration::ZERO, Duration::from_millis(999)] {
+            assert!(matches!(
+                service.issue("user-7", std::iter::empty::<&str>(), lifetime),
+                Err(TokenError::InvalidLifetime)
+            ));
+        }
     }
 
     #[test]
