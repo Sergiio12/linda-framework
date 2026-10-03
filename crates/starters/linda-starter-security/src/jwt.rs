@@ -36,10 +36,7 @@ impl TokenService {
     ///
     /// HS256 secrets shorter than 32 bytes are rejected. Sub-second leeway is
     /// rounded down because JWT expiry claims have whole-second precision.
-    pub fn new_with_leeway(
-        secret: impl AsRef<[u8]>,
-        leeway: Duration,
-    ) -> Result<Self, TokenError> {
+    pub fn new_with_leeway(secret: impl AsRef<[u8]>, leeway: Duration) -> Result<Self, TokenError> {
         let secret = secret.as_ref();
         if secret.len() < 32 {
             return Err(TokenError::SecretTooShort);
