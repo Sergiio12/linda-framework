@@ -17,7 +17,10 @@ pub struct OAuth2Flow {
     client: BasicClient,
 }
 
-/// Values that must be stored in the user's session until the OAuth2 callback.
+/// Browser redirect data and session values for a pending OAuth2 authorization.
+///
+/// Persist `state` and `code_verifier` in the user's server-side session; the
+/// authorization URL is used to redirect the browser.
 pub struct PendingAuthorization {
     /// URL to which the browser should be redirected.
     pub authorization_url: String,
@@ -27,7 +30,7 @@ pub struct PendingAuthorization {
     pub code_verifier: String,
 }
 
-/// A validated OAuth2 bearer token response.
+/// Parsed token data returned by an OAuth2 authorization server.
 pub struct OAuth2Tokens {
     /// Access token returned by the authorization server.
     pub access_token: String,
@@ -147,8 +150,11 @@ impl OAuth2Flow {
         }
     }
 
-    /// Checks the callback's `state` using a constant-time byte comparison.
+    /// Rejects empty states and compares callback state using constant-time bytes.
     pub fn validate_state(expected: &str, returned: &str) -> Result<(), OAuth2Error> {
+        if expected.is_empty() || returned.is_empty() {
+            return Err(OAuth2Error::InvalidState);
+        }
         if bool::from(expected.as_bytes().ct_eq(returned.as_bytes())) {
             Ok(())
         } else {
@@ -275,6 +281,10 @@ mod tests {
         assert!(!pending.state.is_empty());
         assert!(!pending.code_verifier.is_empty());
         assert!(OAuth2Flow::validate_state(&pending.state, &pending.state).is_ok());
+        assert!(matches!(
+            OAuth2Flow::validate_state("", ""),
+            Err(OAuth2Error::InvalidState)
+        ));
         assert!(matches!(
             OAuth2Flow::validate_state(&pending.state, "attacker-state"),
             Err(OAuth2Error::InvalidState)
