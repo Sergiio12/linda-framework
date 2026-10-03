@@ -3,7 +3,7 @@ use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -502,16 +502,71 @@ fn create_migration(name: &str) -> Result<(), Box<dyn Error>> {
             "migration name must contain an ASCII letter or digit",
         ));
     }
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-    let directory = PathBuf::from("migrations");
-    fs::create_dir_all(&directory)?;
-    let path = directory.join(format!("{timestamp}_{safe_name}.sql"));
-    fs::write(
-        &path,
-        "-- Add your migration SQL below.\n-- SQLx runs this file in a transaction by default.\n\n",
-    )?;
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let path = create_migration_file(Path::new("migrations"), &safe_name, timestamp)?;
     println!("Created migration {}", path.display());
     Ok(())
+}
+
+fn create_migration_file(
+    directory: &Path,
+    safe_name: &str,
+    timestamp: u128,
+) -> io::Result<PathBuf> {
+    fs::create_dir_all(directory)?;
+    let mut version = next_migration_version(directory, timestamp)?;
+    loop {
+        let path = directory.join(format!("{version}_{safe_name}.sql"));
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                version = version.checked_add(1).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, "migration version space exhausted")
+                })?;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if let Err(error) = file.write_all(
+            b"-- Add your migration SQL below.\n-- SQLx runs this file in a transaction by default.\n\n",
+        ) {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+        return Ok(path);
+    }
+}
+
+fn next_migration_version(directory: &Path, timestamp: u128) -> io::Result<u128> {
+    let mut next_version = timestamp;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !entry.file_type()?.is_file()
+            || path.extension().and_then(OsStr::to_str) != Some("sql")
+        {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(OsStr::to_str) else {
+            continue;
+        };
+        let Some((version, _)) = stem.split_once('_') else {
+            continue;
+        };
+        let Ok(version) = version.parse::<u128>() else {
+            continue;
+        };
+        let following_version = version.checked_add(1).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "migration version space exhausted")
+        })?;
+        next_version = next_version.max(following_version);
+    }
+    Ok(next_version)
 }
 
 fn input_error(message: impl Into<String>) -> Box<dyn Error> {
@@ -521,6 +576,30 @@ fn input_error(message: impl Into<String>) -> Box<dyn Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migration_versions_are_unique_and_existing_files_are_preserved() {
+        let directory = tempfile::tempdir().expect("temporary migrations directory");
+        let first = create_migration_file(directory.path(), "add_users", 1_000)
+            .expect("create first migration");
+        let first_contents = fs::read(&first).expect("read first migration");
+        let second = create_migration_file(directory.path(), "add_posts", 1_000)
+            .expect("create second migration");
+        let third = create_migration_file(directory.path(), "add_users", 1_000)
+            .expect("create another migration with the same name");
+
+        let migration_version = |path: &Path| {
+            path.file_stem()
+                .and_then(OsStr::to_str)
+                .and_then(|stem| stem.split_once('_'))
+                .and_then(|(version, _)| version.parse::<u128>().ok())
+                .expect("numeric SQLx migration version")
+        };
+        assert_ne!(migration_version(&first), migration_version(&second));
+        assert_ne!(migration_version(&first), migration_version(&third));
+        assert_ne!(first, third);
+        assert_eq!(fs::read(&first).expect("read original migration"), first_contents);
+    }
 
     #[test]
     fn parses_starters_and_deduplicates_them() {
