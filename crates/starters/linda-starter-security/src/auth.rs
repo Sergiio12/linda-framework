@@ -57,7 +57,9 @@ pub async fn jwt_rbac_auth(
 
 fn extract_claims(request: &Request<Body>, service: &TokenService) -> Result<Claims, StatusCode> {
     let mut authorization_headers = request.headers().get_all(AUTHORIZATION).iter();
-    let authorization_header = authorization_headers.next().ok_or(StatusCode::UNAUTHORIZED)?;
+    let authorization_header = authorization_headers
+        .next()
+        .ok_or(StatusCode::UNAUTHORIZED)?;
     if authorization_headers.next().is_some() {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -154,8 +156,7 @@ mod tests {
             .expect("request");
         request.headers_mut().append(
             AUTHORIZATION,
-            http::HeaderValue::try_from(format!("Bearer {token}"))
-                .expect("valid bearer header"),
+            http::HeaderValue::try_from(format!("Bearer {token}")).expect("valid bearer header"),
         );
         request.headers_mut().append(
             AUTHORIZATION,
