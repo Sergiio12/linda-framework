@@ -373,10 +373,25 @@ fn configure_process_group(_command: &mut Command) {}
 fn terminate_child_tree(child: &mut Child) {
     #[cfg(unix)]
     {
-        let process_group = -(child.id() as i32);
+        let process_group = child.id() as i32;
         // Signal the entire isolated process group, including the app launched by Cargo.
         unsafe {
-            libc::kill(process_group, libc::SIGTERM);
+            libc::kill(-process_group, libc::SIGTERM);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            let _ = child.try_wait();
+            if !process_group_exists(process_group) {
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                unsafe {
+                    libc::kill(-process_group, libc::SIGKILL);
+                }
+                let _ = child.kill();
+                break;
+            }
+            thread::sleep(Duration::from_millis(25));
         }
     }
     #[cfg(windows)]
@@ -390,6 +405,12 @@ fn terminate_child_tree(child: &mut Child) {
         let _ = child.kill();
     }
     let _ = child.wait();
+}
+
+#[cfg(unix)]
+fn process_group_exists(process_group: i32) -> bool {
+    let result = unsafe { libc::kill(-process_group, 0) };
+    result == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 fn source_signature(root: &Path) -> io::Result<u64> {
@@ -560,6 +581,29 @@ mod tests {
             source_signature(root).expect("signature after source change"),
             lock_signature
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminate_child_tree_kills_processes_that_ignore_sigterm() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let ready = directory.path().join("ready");
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "trap '' TERM; : > \"$1\"; sleep 4 & wait", "sh"])
+            .arg(&ready);
+        configure_process_group(&mut command);
+        let mut child = command.spawn().expect("spawn signal-ignoring process group");
+        let readiness_deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !ready.is_file() && std::time::Instant::now() < readiness_deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ready.is_file(), "child process did not become ready");
+
+        let started = std::time::Instant::now();
+        terminate_child_tree(&mut child);
+
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[test]
