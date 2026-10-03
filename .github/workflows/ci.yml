@@ -76,6 +76,7 @@ jobs:
           run_logged facade-check cargo check -p linda --all-features
           run_logged test-facade-check cargo check -p linda --no-default-features --features test
           run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
+          run_logged actuator-sqlx-check cargo check -p linda-starter-actuator --features sqlx
 
       - name: Generate and compile a starter project
         shell: bash
@@ -83,7 +84,7 @@ jobs:
           set -euo pipefail
           project_dir="$RUNNER_TEMP/linda-generated"
           cargo run --quiet -p cargo-linda -- new linda-generated \
-            --starters web,data-sqlx,security,actuator,test --path "$project_dir"
+            --starters web,data-sqlx,security,actuator-sqlx,test --path "$project_dir"
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
             cargo check --manifest-path "$project_dir/Cargo.toml"
 
@@ -121,6 +122,7 @@ jobs:
           }
           run_logged workspace-tests cargo test --workspace
           run_logged sqlx-tests cargo test -p linda-starter-data --features sqlx
+          run_logged actuator-sqlx-tests cargo test -p linda-starter-actuator --features sqlx
 
       - name: Run Clippy with warnings denied
         shell: bash
@@ -156,6 +158,7 @@ jobs:
           }
           run_logged workspace-clippy cargo clippy --workspace --all-targets -- -D warnings
           run_logged sqlx-clippy cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
+          run_logged actuator-sqlx-clippy cargo clippy -p linda-starter-actuator --features sqlx --all-targets -- -D warnings
 
       - name: Inspect generated macro expansion
         run: |

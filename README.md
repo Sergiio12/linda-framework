@@ -15,7 +15,7 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 | `linda-starter-web` | Axum app builder, typed handlers, route metadata and OpenAPI document endpoint |
 | `linda-starter-data` | Async repository contract, in-memory repository and optional SQLx/SQLite pool |
 | `linda-starter-security` | HS256 JWT, OAuth2 Authorization Code with PKCE, Argon2 password hashing, role checks and CORS policy |
-| `linda-starter-actuator` | Health, liveness/readiness probes, Prometheus-compatible metrics, tracing setup |
+| `linda-starter-actuator` | Health, liveness/readiness probes, Prometheus-compatible metrics, tracing setup; optional SQLx health checks |
 | `linda-starter-test` | In-process web client and test context |
 | `linda` | Feature-gated facade |
 | `cargo-linda` | Project generator and restart-on-change development runner |
@@ -31,7 +31,7 @@ cd hello-linda
 cargo run
 ```
 
-The generator supports `web`, `data`, `data-sqlx`, `security`, `actuator`, and `test` starters. It writes an isolated Cargo workspace; when `cargo-linda` is built from this checkout, the generated manifest uses this checkout as its Linda dependency so the example works before publication. Keep the checkout available while building that generated project. The generated project defaults to `0.0.0.0:8080`. The development command `cargo linda run` watches Rust sources, TOML files, and `Cargo.lock`, then restarts `cargo run` after changes; Ctrl-C stops the watcher and its application process tree. Use `cargo linda run --no-watch` for a single run.
+The generator supports `web`, `data`, `data-sqlx`, `security`, `actuator`, `actuator-sqlx`, and `test` starters. `actuator-sqlx` includes SQLx data support and a SQLite health indicator. It writes an isolated Cargo workspace; when `cargo-linda` is built from this checkout, the generated manifest uses this checkout as its Linda dependency so the example works before publication. Keep the checkout available while building that generated project. The generated project defaults to `0.0.0.0:8080`. The development command `cargo linda run` watches Rust sources, TOML files, and `Cargo.lock`, then restarts `cargo run` after changes; Ctrl-C stops the watcher and its application process tree. Use `cargo linda run --no-watch` for a single run.
 
 A direct workspace demo is available at `examples/petclinic-rust`:
 
@@ -48,7 +48,7 @@ It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}`, `POST /api/v1/pets`, `PU
 linda = { version = "0.1", default-features = false, features = ["web", "data", "actuator"] }
 ```
 
-Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`. The actuator exposes `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, and `/actuator/prometheus`. Health checks run concurrently with a five-second per-check timeout, configurable with `.with_health_timeout(Duration)`. The aggregate and readiness endpoints return `503` if a check fails; liveness is independent of dependencies. Health-check details are hidden by default; call `.expose_health_details(true)` only when access to the endpoint is restricted to trusted clients.
+Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `actuator-sqlx`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`; `actuator-sqlx` also enables `SqliteHealthCheck`. The actuator exposes `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, and `/actuator/prometheus`. Health checks run concurrently with a five-second per-check timeout, configurable with `.with_health_timeout(Duration)`. The aggregate and readiness endpoints return `503` if a check fails; liveness is independent of dependencies. Health-check details are hidden by default; call `.expose_health_details(true)` only when access to the endpoint is restricted to trusted clients. With `actuator-sqlx`, register `linda::SqliteHealthCheck::new(database)` as a health indicator; it probes the pool with `SELECT 1` and uses a generic failure detail.
 
 ### IoC and environment
 

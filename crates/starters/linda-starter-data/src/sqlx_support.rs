@@ -23,6 +23,12 @@ impl SqliteDatabase {
         &self.pool
     }
 
+    /// Verifies that the database pool can execute a lightweight query.
+    pub async fn ping(&self) -> Result<(), SqlxError> {
+        let _: (i64,) = sqlx::query_as("SELECT 1").fetch_one(&self.pool).await?;
+        Ok(())
+    }
+
     /// Begins an explicit SQLite transaction.
     pub async fn begin(&self) -> Result<Transaction<'_, Sqlite>, SqlxError> {
         Ok(self.pool.begin().await?)
@@ -48,6 +54,15 @@ pub struct SqlxError(#[from] pub sqlx::Error);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn ping_succeeds_for_a_connected_database() {
+        let database = SqliteDatabase::connect("sqlite::memory:", 1)
+            .await
+            .expect("open in-memory SQLite");
+
+        database.ping().await.expect("ping database");
+    }
 
     #[tokio::test]
     async fn explicit_transaction_can_be_rolled_back() {

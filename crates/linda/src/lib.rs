@@ -30,6 +30,8 @@ pub use linda_starter_security::{
 pub use linda_starter_actuator as actuator;
 #[cfg(feature = "actuator")]
 pub use linda_starter_actuator::Actuator;
+#[cfg(feature = "actuator-sqlx")]
+pub use linda_starter_actuator::SqliteHealthCheck;
 
 #[cfg(feature = "test")]
 pub use linda_starter_test as test;

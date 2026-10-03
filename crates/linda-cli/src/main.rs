@@ -10,12 +10,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const VALID_STARTERS: &[&str] = &["web", "data", "data-sqlx", "security", "actuator", "test"];
+const VALID_STARTERS: &[&str] = &[
+    "web",
+    "data",
+    "data-sqlx",
+    "security",
+    "actuator",
+    "actuator-sqlx",
+    "test",
+];
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
-  cargo linda new <name> [--starters web,data,data-sqlx,security,actuator,test] [--path <dir>]\n\
+  cargo linda new <name> [--starters web,data,data-sqlx,security,actuator,actuator-sqlx,test] [--path <dir>]\n\
   cargo linda run [--no-watch] [-- <cargo run arguments>]\n\
   cargo linda migrate add <name>\n\
   cargo linda migrate run\n\
@@ -212,7 +220,7 @@ Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
 fn project_main(starters: &[String]) -> String {
     let has_actuator = starters
         .iter()
-        .any(|starter| starter.as_str() == "actuator");
+        .any(|starter| matches!(starter.as_str(), "actuator" | "actuator-sqlx"));
     let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
     if has_web {
         let mut source = String::from(
@@ -615,6 +623,10 @@ mod tests {
             parse_starters("web,data-sqlx,web").expect("starters"),
             vec![String::from("web"), String::from("data-sqlx")]
         );
+        assert_eq!(
+            parse_starters("actuator-sqlx").expect("SQLx actuator starter"),
+            vec![String::from("actuator-sqlx")]
+        );
         assert!(parse_starters("web,unknown").is_err());
     }
 
@@ -745,5 +757,18 @@ mod tests {
         }
         assert!(main.contains("WebApplication::from_router"));
         assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
+    }
+
+    #[test]
+    fn scaffolds_sqlx_actuator_routes_without_a_separate_actuator_flag() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let project_path = directory.path().join("sqlite-app");
+        scaffold_project("sqlite-app", &project_path, &["actuator-sqlx".to_owned()])
+            .expect("scaffold");
+        let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+        let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+
+        assert!(manifest.contains("features = [\"actuator-sqlx\"]"));
+        assert!(main.contains("merge(linda::Actuator::new().router())"));
     }
 }

@@ -5,9 +5,14 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = []
+sqlx = ["dep:linda-starter-data", "linda-starter-data/sqlx"]
+
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
+linda-starter-data = { path = "../linda-starter-data", optional = true }
 parking_lot.workspace = true
 serde.workspace = true
 thiserror.workspace = true
