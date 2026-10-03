@@ -117,29 +117,38 @@ impl WebApplication {
     pub fn openapi_document(&self) -> Value {
         let mut paths: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
         for route in &self.routes {
-            let path = route
-                .path
-                .split('/')
-                .map(|segment| {
-                    segment
-                        .strip_prefix(':')
-                        .map(|parameter| format!("{{{parameter}}}"))
-                        .unwrap_or_else(|| segment.to_owned())
-                })
-                .collect::<Vec<_>>()
-                .join("/");
-            let operation = json!({
-                "operationId": format!(
+            let (path, parameters) = openapi_path(&route.path);
+            let mut operation = Map::new();
+            operation.insert(
+                "operationId".to_owned(),
+                json!(format!(
                     "{}_{}",
                     route.method,
                     path.trim_matches('/').replace('/', "_")
-                ),
-                "responses": { "200": { "description": "Successful response" } }
-            });
+                )),
+            );
+            operation.insert(
+                "responses".to_owned(),
+                json!({ "200": { "description": "Successful response" } }),
+            );
+            if !parameters.is_empty() {
+                operation.insert(
+                    "parameters".to_owned(),
+                    json!(parameters
+                        .into_iter()
+                        .map(|name| json!({
+                            "name": name,
+                            "in": "path",
+                            "required": true,
+                            "schema": { "type": "string" }
+                        }))
+                        .collect::<Vec<_>>()),
+                );
+            }
             paths
                 .entry(path)
                 .or_default()
-                .insert(route.method.clone(), operation);
+                .insert(route.method.clone(), Value::Object(operation));
         }
         json!({
             "openapi": "3.0.3",
@@ -158,6 +167,34 @@ impl WebApplication {
     pub async fn serve_listener(self, listener: TcpListener) -> io::Result<()> {
         axum::serve(listener, self.router).await
     }
+}
+
+fn openapi_path(path: &str) -> (String, Vec<String>) {
+    let mut parameters = Vec::new();
+    let path = path
+        .split('/')
+        .map(|segment| {
+            let parameter = segment
+                .strip_prefix(':')
+                .or_else(|| segment.strip_prefix('*'))
+                .or_else(|| {
+                    segment
+                        .strip_prefix('{')
+                        .and_then(|parameter| parameter.strip_suffix('}'))
+                });
+            match parameter.filter(|parameter| !parameter.is_empty()) {
+                Some(parameter) => {
+                    if !parameters.iter().any(|existing| existing == parameter) {
+                        parameters.push(parameter.to_owned());
+                    }
+                    format!("{{{parameter}}}")
+                }
+                None => segment.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+    (path, parameters)
 }
 
 #[cfg(test)]
@@ -209,6 +246,19 @@ mod tests {
             .to_bytes();
         let document: Value = serde_json::from_slice(&body).expect("OpenAPI JSON");
         assert!(document["paths"].get("/pets/{id}").is_some());
+    }
+
+    #[test]
+    fn openapi_document_includes_required_path_parameters() {
+        let application = WebApplication::new().get("/pets/:id", || async { "pet" });
+
+        let document = application.openapi_document();
+
+        let parameter = &document["paths"]["/pets/{id}"]["get"]["parameters"][0];
+        assert_eq!(parameter["name"], "id");
+        assert_eq!(parameter["in"], "path");
+        assert_eq!(parameter["required"], Value::Bool(true));
+        assert_eq!(parameter["schema"]["type"], "string");
     }
 
     #[tokio::test]
