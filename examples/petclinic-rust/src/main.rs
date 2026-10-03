@@ -1,7 +1,7 @@
 use linda::data::{InMemoryRepository, Repository};
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
-use linda::{component, linda_application, rest_controller};
+use linda::{component, delete, linda_application, patch, put, rest_controller};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -18,10 +18,16 @@ struct Pet {
     species: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 struct NewPet {
     name: String,
     species: String,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct PetPatch {
+    name: Option<String>,
+    species: Option<String>,
 }
 
 #[component]
@@ -46,6 +52,45 @@ impl PetService {
             species: new_pet.species,
         };
         self.repository.save(pet).await
+    }
+
+    async fn replace(
+        &self,
+        id: i64,
+        replacement: NewPet,
+    ) -> Result<Option<Pet>, linda::data::RepositoryError> {
+        if self.repository.find_by_id(&id).await?.is_none() {
+            return Ok(None);
+        }
+        self.repository
+            .save(Pet {
+                id,
+                name: replacement.name,
+                species: replacement.species,
+            })
+            .await
+            .map(Some)
+    }
+
+    async fn patch(
+        &self,
+        id: i64,
+        changes: PetPatch,
+    ) -> Result<Option<Pet>, linda::data::RepositoryError> {
+        let Some(mut pet) = self.repository.find_by_id(&id).await? else {
+            return Ok(None);
+        };
+        if let Some(name) = changes.name {
+            pet.name = name;
+        }
+        if let Some(species) = changes.species {
+            pet.species = species;
+        }
+        self.repository.save(pet).await.map(Some)
+    }
+
+    async fn delete(&self, id: i64) -> Result<bool, linda::data::RepositoryError> {
+        self.repository.delete_by_id(&id).await
     }
 }
 
@@ -89,6 +134,53 @@ impl PetController {
             .await
             .map(|pet| (StatusCode::CREATED, Json(pet)))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    }
+
+    #[put("/:id")]
+    async fn replace_pet(
+        &self,
+        Path(id): Path<i64>,
+        Json(replacement): Json<NewPet>,
+    ) -> Result<Json<Pet>, StatusCode> {
+        match self
+            .service
+            .replace(id, replacement)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        {
+            Some(pet) => Ok(Json(pet)),
+            None => Err(StatusCode::NOT_FOUND),
+        }
+    }
+
+    #[patch("/:id")]
+    async fn patch_pet(
+        &self,
+        Path(id): Path<i64>,
+        Json(changes): Json<PetPatch>,
+    ) -> Result<Json<Pet>, StatusCode> {
+        match self
+            .service
+            .patch(id, changes)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        {
+            Some(pet) => Ok(Json(pet)),
+            None => Err(StatusCode::NOT_FOUND),
+        }
+    }
+
+    #[delete("/:id")]
+    async fn delete_pet(&self, Path(id): Path<i64>) -> Result<StatusCode, StatusCode> {
+        match self
+            .service
+            .delete(id)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        {
+            true => Ok(StatusCode::NO_CONTENT),
+            false => Err(StatusCode::NOT_FOUND),
+        }
     }
 
     #[get("/admin")]
@@ -221,5 +313,82 @@ mod tests {
             .await
             .expect("veterinarian role request");
         assert_eq!(allowed.status(), StatusCode::OK);
+
+        let created_response = client
+            .post_json(
+                "/api/v1/pets",
+                &NewPet {
+                    name: "Milo".to_owned(),
+                    species: "cat".to_owned(),
+                },
+            )
+            .await
+            .expect("create pet");
+        assert_eq!(created_response.status(), StatusCode::CREATED);
+        let created: Pet = linda_starter_test::response_json(created_response)
+            .await
+            .expect("created pet JSON");
+        let pet_path = format!("/api/v1/pets/{}", created.id);
+
+        let replaced_response = client
+            .request_json(
+                linda::web::http::Method::PUT,
+                &pet_path,
+                &NewPet {
+                    name: "Milo the cat".to_owned(),
+                    species: "cat".to_owned(),
+                },
+            )
+            .await
+            .expect("replace pet");
+        assert_eq!(replaced_response.status(), StatusCode::OK);
+        let replaced: Pet = linda_starter_test::response_json(replaced_response)
+            .await
+            .expect("replaced pet JSON");
+        assert_eq!(replaced.name, "Milo the cat");
+
+        let patched_response = client
+            .request_json(
+                linda::web::http::Method::PATCH,
+                &pet_path,
+                &PetPatch {
+                    name: Some("Milo updated".to_owned()),
+                    species: None,
+                },
+            )
+            .await
+            .expect("patch pet");
+        let patched: Pet = linda_starter_test::response_json(patched_response)
+            .await
+            .expect("patched pet JSON");
+        assert_eq!(patched.name, "Milo updated");
+        assert_eq!(patched.species, "cat");
+
+        let delete_request = linda_starter_test::build_request(
+            linda::web::http::Method::DELETE,
+            &pet_path,
+            linda::web::body::Body::empty(),
+        )
+        .expect("delete request");
+        let deleted = client.request(delete_request).await.expect("delete pet");
+        assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+
+        let missing = client
+            .get(&pet_path)
+            .await
+            .expect("get deleted pet");
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+        let descriptions = PetController::linda_route_descriptions();
+        for method in ["put", "patch", "delete"] {
+            assert!(descriptions.iter().any(|route| route.method == method));
+        }
+        let openapi = linda::WebApplication::from_router(Router::new())
+            .with_route_descriptions(descriptions)
+            .openapi_document();
+        let pet_operations = &openapi["paths"]["/api/v1/pets/{id}"];
+        for method in ["put", "patch", "delete"] {
+            assert!(pet_operations.get(method).is_some());
+        }
     }
 }

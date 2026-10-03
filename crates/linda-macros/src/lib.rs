@@ -247,9 +247,10 @@ pub fn component(_attributes: TokenStream, item: TokenStream) -> TokenStream {
 /// Adds controller metadata and routes to a struct or inherent `impl` block.
 ///
 /// Applied to a struct, it consumes `#[inject]` fields and generates
-/// `from_context`. Applied to an inherent impl, it consumes `#[get]` and
-/// `#[post]` method attributes and generates `linda_register_routes`. Route
-/// methods may use `#[pre_authorize("role1,role2")]` when the facade's
+/// `from_context`. Applied to an inherent impl, it consumes `#[get]`, `#[post]`,
+/// `#[put]`, `#[patch]`, and `#[delete]` method attributes and generates
+/// `linda_register_routes` for those routes. Methods may use
+/// `#[pre_authorize("role1,role2")]` when the facade's
 /// `security` feature is enabled.
 #[proc_macro_attribute]
 pub fn rest_controller(attributes: TokenStream, item: TokenStream) -> TokenStream {
@@ -408,6 +409,12 @@ fn expand_rest_controller_impl(path: LitStr, mut item: ItemImpl) -> TokenStream 
                 Some("get")
             } else if attribute.path().is_ident("post") {
                 Some("post")
+            } else if attribute.path().is_ident("put") {
+                Some("put")
+            } else if attribute.path().is_ident("patch") {
+                Some("patch")
+            } else if attribute.path().is_ident("delete") {
+                Some("delete")
             } else {
                 None
             };
@@ -528,10 +535,19 @@ fn expand_rest_controller_impl(path: LitStr, mut item: ItemImpl) -> TokenStream 
             proc_macro2::Span::call_site(),
         );
         let method_name = &method.sig.ident;
-        let route_builder = if method_kind == "get" {
-            quote!(::linda::web::get)
-        } else {
-            quote!(::linda::web::post)
+        let route_builder = match method_kind {
+            "get" => quote!(::linda::web::get),
+            "post" => quote!(::linda::web::post),
+            "put" => quote!(::linda::web::put),
+            "patch" => quote!(::linda::web::patch),
+            "delete" => quote!(::linda::web::delete),
+            _ => {
+                errors.push(syn::Error::new_spanned(
+                    &method.sig,
+                    "unsupported HTTP route method",
+                ));
+                continue;
+            }
         };
         let route_index = route_registrations.len();
         let captured_controller = format_ident!("__linda_controller_{route_index}");
@@ -610,7 +626,7 @@ fn expand_rest_controller_impl(path: LitStr, mut item: ItemImpl) -> TokenStream 
             /// Base route declared by `#[rest_controller]`.
             pub const LINDA_BASE_PATH: &'static str = #path;
 
-            /// Registers all `#[get]` and `#[post]` methods in this impl block.
+            /// Registers all GET, POST, PUT, PATCH, and DELETE methods in this impl block.
             #[allow(unused_mut, unused_variables)]
             #[allow(dead_code)]
             pub fn linda_register_routes(
@@ -653,6 +669,24 @@ pub fn get(attributes: TokenStream, item: TokenStream) -> TokenStream {
 /// Marks a controller method as a POST endpoint; an annotated controller impl registers it.
 #[proc_macro_attribute]
 pub fn post(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    validate_optional_path(attributes, item)
+}
+
+/// Marks a controller method as a PUT endpoint; an annotated controller impl registers it.
+#[proc_macro_attribute]
+pub fn put(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    validate_optional_path(attributes, item)
+}
+
+/// Marks a controller method as a PATCH endpoint; an annotated controller impl registers it.
+#[proc_macro_attribute]
+pub fn patch(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    validate_optional_path(attributes, item)
+}
+
+/// Marks a controller method as a DELETE endpoint; an annotated controller impl registers it.
+#[proc_macro_attribute]
+pub fn delete(attributes: TokenStream, item: TokenStream) -> TokenStream {
     validate_optional_path(attributes, item)
 }
 

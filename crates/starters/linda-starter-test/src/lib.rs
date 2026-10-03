@@ -56,20 +56,30 @@ impl TestClient {
             .await
     }
 
+    /// Sends a JSON request using any HTTP method.
+    pub async fn request_json<T: serde::Serialize>(
+        &self,
+        method: Method,
+        uri: &str,
+        value: &T,
+    ) -> Result<Response<Body>, TestError> {
+        let body = serde_json::to_vec(value).map_err(|error| TestError::Json(error.to_string()))?;
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body))
+            .map_err(|error| TestError::Request(error.to_string()))?;
+        self.request(request).await
+    }
+
     /// Sends a JSON POST request.
     pub async fn post_json<T: serde::Serialize>(
         &self,
         uri: &str,
         value: &T,
     ) -> Result<Response<Body>, TestError> {
-        let body = serde_json::to_vec(value).map_err(|error| TestError::Json(error.to_string()))?;
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri(uri)
-            .header(http::header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body))
-            .map_err(|error| TestError::Request(error.to_string()))?;
-        self.request(request).await
+        self.request_json(Method::POST, uri, value).await
     }
 }
 
@@ -132,5 +142,31 @@ mod tests {
         let response = client.get("/hello").await.expect("request");
         assert_status(&response, StatusCode::OK);
         assert_eq!(response_text(response).await.expect("body"), "hello linda");
+    }
+
+    #[derive(Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+    struct Echo {
+        message: String,
+    }
+
+    #[tokio::test]
+    async fn sends_json_with_an_arbitrary_http_method() {
+        let router = axum::Router::new().route(
+            "/echo",
+            axum::routing::put(|axum::Json(echo): axum::Json<Echo>| async move {
+                axum::Json(echo)
+            }),
+        );
+        let client = TestClient::new(router);
+        let payload = Echo {
+            message: "hello from PUT".to_owned(),
+        };
+
+        let response = client
+            .request_json(Method::PUT, "/echo", &payload)
+            .await
+            .expect("PUT request");
+        assert_status(&response, StatusCode::OK);
+        assert_eq!(response_json::<Echo>(response).await.expect("echo JSON"), payload);
     }
 }

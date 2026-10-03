@@ -39,7 +39,7 @@ A direct workspace demo is available at `examples/petclinic-rust`:
 cargo run --manifest-path examples/petclinic-rust/Cargo.toml
 ```
 
-It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}` (Axum 0.7 route syntax is `:id`), and `POST /api/v1/pets`.
+It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}`, `POST /api/v1/pets`, `PUT /api/v1/pets/{id}`, `PATCH /api/v1/pets/{id}`, and `DELETE /api/v1/pets/{id}` (Axum 0.7 route syntax is `:id`).
 
 ## Using the facade
 
@@ -84,7 +84,7 @@ struct PetService {
 // let service = PetService::from_context(&context)?;
 ```
 
-The macro consumes the field marker and generates `from_context`. Injected fields must be `Arc<T>`; ordinary fields become constructor arguments. Registration remains explicit and visible in application startup code. Put route methods inside an inherent impl annotated with `#[rest_controller("/api/v1/pets")]`; its `#[get("/:id")]` and `#[post("")]` methods become Axum handlers:
+The macro consumes the field marker and generates `from_context`. Injected fields must be `Arc<T>`; ordinary fields become constructor arguments. Registration remains explicit and visible in application startup code. Put route methods inside an inherent impl annotated with `#[rest_controller("/api/v1/pets")]`; `#[get]`, `#[post]`, `#[put]`, `#[patch]`, and `#[delete]` methods become Axum handlers and are included in generated route metadata:
 
 ```rust
 #[rest_controller("/api/v1/pets")]
@@ -110,7 +110,7 @@ The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_a
 
 With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Entity<Id>` contract using a struct's `id` field (or a field marked `#[id]`); tuple structs use their first field by default. Implementations of the async `Repository<T, Id>` contract include a thread-safe in-memory adapter, and SQLx SQLite pooling plus explicit `begin` / `commit` / `rollback` transactions are available with the `data-sqlx` facade feature.
 
-`WebApplication` wraps an Axum router and offers typed `.get(path, handler)` / `.post(path, handler)` builder methods. Axum extractors and response types are re-exported. Calling `.with_openapi()` installs a small OpenAPI 3.0 document at `/openapi.json`; routes generated from controller impls can be included with `.with_route_descriptions(Controller::linda_route_descriptions())`. For stateful applications, build an Axum router directly and pass it to `WebApplication::from_router`.
+`WebApplication` wraps an Axum router and offers typed `.get`, `.post`, `.put`, `.patch`, and `.delete` builder methods with route metadata. Axum extractors and response types are re-exported. Calling `.with_openapi()` installs a small OpenAPI 3.0 document at `/openapi.json`; routes generated from controller impls can be included with `.with_route_descriptions(Controller::linda_route_descriptions())`. For stateful applications, build an Axum router directly and pass it to `WebApplication::from_router`.
 
 ### Security
 
@@ -141,7 +141,7 @@ let tokens = flow
 
 ### Testing
 
-Enable the facade's `test` feature (which includes `web` and `data`) for `TestContext` slice support, the in-process `TestClient` for HTTP integration tests, and async test attributes. `linda::test::MockRepository<T, Id>` implements the data `Repository` contract; seed records, queue one-shot operation failures, and inspect call counts without a database. It is a repository mock, not a general-purpose mock-generation system; use explicit fakes for other traits.
+Enable the facade's `test` feature (which includes `web` and `data`) for `TestContext` slice support, the in-process `TestClient` for HTTP integration tests, and async test attributes. `TestClient::request_json(Method, uri, value)` sends JSON through any HTTP verb; `post_json` is a convenience wrapper. `linda::test::MockRepository<T, Id>` implements the data `Repository` contract; seed records, queue one-shot operation failures, and inspect call counts without a database. It is a repository mock, not a general-purpose mock-generation system; use explicit fakes for other traits.
 
 ### Auto-configuration
 

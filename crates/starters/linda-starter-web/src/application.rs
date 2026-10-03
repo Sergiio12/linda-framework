@@ -1,5 +1,5 @@
 use axum::handler::Handler;
-use axum::routing::{get, post, MethodRouter};
+use axum::routing::{delete, get, patch, post, put, MethodRouter};
 use axum::{Json, Router};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -71,6 +71,51 @@ impl WebApplication {
         self.routes.push(RouteDescription {
             path,
             method: "post".to_owned(),
+        });
+        self
+    }
+
+    /// Registers a PUT handler.
+    pub fn put<H, T>(mut self, path: impl Into<String>, handler: H) -> Self
+    where
+        H: Handler<T, ()> + Clone + Send + 'static,
+        T: 'static,
+    {
+        let path = path.into();
+        self.router = self.router.route(&path, put(handler));
+        self.routes.push(RouteDescription {
+            path,
+            method: "put".to_owned(),
+        });
+        self
+    }
+
+    /// Registers a PATCH handler.
+    pub fn patch<H, T>(mut self, path: impl Into<String>, handler: H) -> Self
+    where
+        H: Handler<T, ()> + Clone + Send + 'static,
+        T: 'static,
+    {
+        let path = path.into();
+        self.router = self.router.route(&path, patch(handler));
+        self.routes.push(RouteDescription {
+            path,
+            method: "patch".to_owned(),
+        });
+        self
+    }
+
+    /// Registers a DELETE handler.
+    pub fn delete<H, T>(mut self, path: impl Into<String>, handler: H) -> Self
+    where
+        H: Handler<T, ()> + Clone + Send + 'static,
+        T: 'static,
+    {
+        let path = path.into();
+        self.router = self.router.route(&path, delete(handler));
+        self.routes.push(RouteDescription {
+            path,
+            method: "delete".to_owned(),
         });
         self
     }
@@ -201,7 +246,7 @@ fn openapi_path(path: &str) -> (String, Vec<String>) {
 mod tests {
     use super::*;
     use axum::body::Body;
-    use http::{Request, StatusCode};
+    use http::{Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
@@ -220,6 +265,42 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn supports_common_rest_methods_and_openapi_metadata() {
+        let application = WebApplication::new()
+            .get("/resource", || async { "get" })
+            .post("/resource", || async { "post" })
+            .put("/resource", || async { "put" })
+            .patch("/resource", || async { "patch" })
+            .delete("/resource", || async { "delete" });
+        let methods: Vec<_> = application
+            .routes()
+            .iter()
+            .map(|route| route.method.as_str())
+            .collect();
+        assert_eq!(methods, ["get", "post", "put", "patch", "delete"]);
+
+        let document = application.openapi_document();
+        for method in ["get", "post", "put", "patch", "delete"] {
+            assert!(document["paths"]["/resource"].get(method).is_some());
+        }
+
+        for method in [Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            let response = application
+                .router()
+                .oneshot(
+                    Request::builder()
+                        .method(method)
+                        .uri("/resource")
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK);
+        }
     }
 
     #[tokio::test]
