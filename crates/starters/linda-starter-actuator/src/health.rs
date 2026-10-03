@@ -1,9 +1,10 @@
 use async_trait::async_trait;
 use parking_lot::RwLock;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use thiserror::Error;
+use tokio::task::JoinSet;
 
 /// Aggregate service health state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -72,7 +73,7 @@ impl HealthRegistry {
         Ok(())
     }
 
-    /// Runs all indicators and builds a deterministic health report.
+    /// Runs all indicators concurrently and builds a deterministic health report.
     pub async fn report(&self) -> HealthReport {
         let checks: Vec<(String, Arc<dyn HealthCheck>)> = self
             .checks
@@ -80,10 +81,39 @@ impl HealthRegistry {
             .iter()
             .map(|(name, check)| (name.clone(), Arc::clone(check)))
             .collect();
+        let mut tasks = JoinSet::new();
+        let mut task_names = HashMap::new();
+        for (name, check) in checks {
+            let task_name = name.clone();
+            let task = tasks.spawn(async move { (task_name, check.check().await) });
+            task_names.insert(task.id(), name);
+        }
+
         let mut components = BTreeMap::new();
         let mut healthy = true;
-        for (name, check) in checks {
-            let component = match check.check().await {
+        while let Some(result) = tasks.join_next_with_id().await {
+            let (name, check_result) = match result {
+                Ok((task_id, (name, check_result))) => {
+                    task_names.remove(&task_id);
+                    (name, check_result)
+                }
+                Err(error) => {
+                    let task_id = error.id();
+                    let name = task_names
+                        .remove(&task_id)
+                        .unwrap_or_else(|| format!("health-check-task-{task_id:?}"));
+                    components.insert(
+                        name,
+                        ComponentHealth {
+                            status: HealthStatus::Down,
+                            details: Some("health check task failed".to_owned()),
+                        },
+                    );
+                    healthy = false;
+                    continue;
+                }
+            };
+            let component = match check_result {
                 Ok(()) => ComponentHealth {
                     status: HealthStatus::Up,
                     details: None,
@@ -135,6 +165,77 @@ mod tests {
         async fn check(&self) -> Result<(), String> {
             self.result.map_err(str::to_owned)
         }
+    }
+
+    struct CoordinatedCheck {
+        name: &'static str,
+        barrier: Arc<tokio::sync::Barrier>,
+    }
+
+    #[async_trait]
+    impl HealthCheck for CoordinatedCheck {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+
+        async fn check(&self) -> Result<(), String> {
+            let _ = self.barrier.wait().await;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn runs_health_indicators_concurrently() {
+        let registry = HealthRegistry::new();
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        registry
+            .register(CoordinatedCheck {
+                name: "database",
+                barrier: Arc::clone(&barrier),
+            })
+            .expect("register database health check");
+        registry
+            .register(CoordinatedCheck {
+                name: "cache",
+                barrier,
+            })
+            .expect("register cache health check");
+
+        let report = tokio::time::timeout(std::time::Duration::from_secs(2), registry.report())
+            .await
+            .expect("health indicators should run concurrently");
+
+        assert_eq!(report.status, HealthStatus::Up);
+        assert_eq!(report.components.len(), 2);
+    }
+
+    struct PanickingCheck;
+
+    #[async_trait]
+    impl HealthCheck for PanickingCheck {
+        fn name(&self) -> &'static str {
+            "panicking"
+        }
+
+        async fn check(&self) -> Result<(), String> {
+            panic!("sensitive panic payload")
+        }
+    }
+
+    #[tokio::test]
+    async fn turns_panicking_indicators_into_a_safe_down_report() {
+        let registry = HealthRegistry::new();
+        registry
+            .register(PanickingCheck)
+            .expect("register panicking health check");
+
+        let report = registry.report().await;
+
+        assert_eq!(report.status, HealthStatus::Down);
+        assert_eq!(
+            report.components["panicking"].details.as_deref(),
+            Some("health check task failed")
+        );
     }
 
     #[tokio::test]
