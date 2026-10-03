@@ -24,9 +24,11 @@ impl PasswordService {
         encoded_hash: &str,
     ) -> Result<bool, PasswordError> {
         let parsed_hash = PasswordHash::new(encoded_hash)?;
-        Ok(Argon2::default()
-            .verify_password(password.as_ref().as_bytes(), &parsed_hash)
-            .is_ok())
+        match Argon2::default().verify_password(password.as_ref().as_bytes(), &parsed_hash) {
+            Ok(()) => Ok(true),
+            Err(password_hash::Error::Password) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
@@ -56,5 +58,14 @@ mod tests {
         assert!(PasswordService
             .verify("password", "not-a-phc-hash")
             .is_err());
+    }
+
+    #[test]
+    fn reports_unsupported_hash_algorithms_instead_of_password_mismatches() {
+        let service = PasswordService;
+        let argon_hash = service.hash("password").expect("hash");
+        let unsupported_hash = argon_hash.replacen("argon2id", "scrypt", 1);
+
+        assert!(service.verify("password", &unsupported_hash).is_err());
     }
 }
