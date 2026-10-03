@@ -428,6 +428,7 @@ fn source_signature(root: &Path) -> io::Result<u64> {
             .unwrap_or_default()
             .as_nanos()
             .hash(&mut hasher);
+        fs::read(&path)?.hash(&mut hasher);
     }
     Ok(hasher.finish())
 }
@@ -593,7 +594,9 @@ mod tests {
             .args(["-c", "trap '' TERM; : > \"$1\"; sleep 4 & wait", "sh"])
             .arg(&ready);
         configure_process_group(&mut command);
-        let mut child = command.spawn().expect("spawn signal-ignoring process group");
+        let mut child = command
+            .spawn()
+            .expect("spawn signal-ignoring process group");
         let readiness_deadline = std::time::Instant::now() + Duration::from_secs(2);
         while !ready.is_file() && std::time::Instant::now() < readiness_deadline {
             thread::sleep(Duration::from_millis(10));
@@ -604,6 +607,34 @@ mod tests {
         terminate_child_tree(&mut child);
 
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn hot_reload_detects_same_size_content_changes_without_mtime_changes() {
+        let directory = tempfile::tempdir().expect("temporary project directory");
+        let source = directory.path().join("main.rs");
+        fs::write(&source, "fn first() {}\n").expect("initial source");
+        let modified = fs::metadata(&source)
+            .expect("source metadata")
+            .modified()
+            .expect("source modification time");
+        let initial_signature = source_signature(directory.path()).expect("initial signature");
+
+        fs::write(&source, "fn other() {}\n").expect("updated source");
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&source)
+            .expect("open source for timestamp update")
+            .set_times(std::fs::FileTimes::new().set_modified(modified))
+            .expect("restore source modification time");
+        let updated_metadata = fs::metadata(&source).expect("updated source metadata");
+        assert_eq!(updated_metadata.len(), 14);
+        assert_eq!(updated_metadata.modified().expect("modification time"), modified);
+
+        assert_ne!(
+            source_signature(directory.path()).expect("updated signature"),
+            initial_signature
+        );
     }
 
     #[test]
