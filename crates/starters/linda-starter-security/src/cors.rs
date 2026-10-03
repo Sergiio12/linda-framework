@@ -35,11 +35,26 @@ impl CorsPolicy {
         Self::default()
     }
 
-    /// Adds an allowed origin, such as `https://app.example.com`.
+    /// Adds an allowed HTTP or HTTPS origin, such as `https://app.example.com`.
+    ///
+    /// Paths, query strings, fragments, credentials, and wildcard origins are
+    /// rejected. A trailing slash is normalized to the browser's origin form.
     pub fn allow_origin(mut self, origin: &str) -> Result<Self, SecurityError> {
+        let invalid_origin = || SecurityError::InvalidOrigin(origin.to_owned());
+        let parsed = url::Url::parse(origin).map_err(|_| invalid_origin())?;
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.path() != "/"
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err(invalid_origin());
+        }
+        let normalized_origin = parsed.origin().ascii_serialization();
         self.origins.push(
-            HeaderValue::from_str(origin)
-                .map_err(|_| SecurityError::InvalidOrigin(origin.to_owned()))?,
+            HeaderValue::from_str(&normalized_origin).map_err(|_| invalid_origin())?,
         );
         Ok(self)
     }
@@ -114,10 +129,28 @@ mod tests {
         assert!(CorsPolicy::new().allow_header("Bad Header").is_err());
     }
 
+    #[test]
+    fn rejects_wildcard_and_non_origin_urls() {
+        for origin in [
+            "*",
+            "null",
+            "ftp://app.example.test",
+            "https://app.example.test/path",
+            "https://user:password@app.example.test",
+            "https://app.example.test?query=1",
+            "https://app.example.test#fragment",
+        ] {
+            assert!(
+                CorsPolicy::new().allow_origin(origin).is_err(),
+                "expected invalid origin to be rejected: {origin}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn cors_layer_answers_preflight_for_an_allowed_origin() {
         let layer = CorsPolicy::new()
-            .allow_origin("https://app.example.test")
+            .allow_origin("https://app.example.test/")
             .expect("valid origin")
             .layer();
         let router = Router::new()
