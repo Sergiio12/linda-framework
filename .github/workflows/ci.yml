@@ -35,7 +35,16 @@ jobs:
           sudo apt-get install --yes libsqlite3-dev pkg-config
 
       - name: Format and verify Rust sources
-        run: cargo fmt --all -- --check
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all
+          if ! git diff --quiet; then
+            diff="$(git diff -- crates/linda-core/src/environment.rs)"
+            escaped="$(printf '%s' "$diff" | sed 's/%/%25/g; s/\r/%0D/g' | awk '{ printf "%s%%0A", $0 }')"
+            printf '::error file=crates/linda-core/src/environment.rs,title=rustfmt diff::%s\n' "$escaped"
+            exit 1
+          fi
 
       - name: Check workspace and optional features
         shell: bash
