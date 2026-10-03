@@ -4,6 +4,7 @@ use axum::{Json, Router};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
@@ -202,16 +203,66 @@ impl WebApplication {
         })
     }
 
-    /// Starts serving on the given socket address.
+    /// Starts serving on the given socket address and gracefully drains on shutdown.
+    ///
+    /// Ctrl-C and, on Unix, SIGTERM initiate graceful shutdown. Existing requests
+    /// are allowed to finish before this method returns.
     pub async fn serve(self, address: SocketAddr) -> io::Result<()> {
         let listener = TcpListener::bind(address).await?;
-        axum::serve(listener, self.router).await
+        self.serve_listener(listener).await
     }
 
-    /// Starts serving on an already bound listener.
+    /// Starts serving on an already bound listener and gracefully drains on shutdown.
     pub async fn serve_listener(self, listener: TcpListener) -> io::Result<()> {
-        axum::serve(listener, self.router).await
+        self.serve_listener_with_shutdown(listener, shutdown_signal())
+            .await
     }
+
+    /// Starts serving until the supplied future resolves, then drains active requests.
+    pub async fn serve_with_shutdown<F>(
+        self,
+        address: SocketAddr,
+        shutdown: F,
+    ) -> io::Result<()>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let listener = TcpListener::bind(address).await?;
+        self.serve_listener_with_shutdown(listener, shutdown).await
+    }
+
+    /// Serves an already bound listener until the supplied shutdown future resolves.
+    pub async fn serve_listener_with_shutdown<F>(
+        self,
+        listener: TcpListener,
+        shutdown: F,
+    ) -> io::Result<()>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        axum::serve(listener, self.router)
+            .with_graceful_shutdown(shutdown)
+            .await
+    }
+}
+
+#[cfg(unix)]
+async fn shutdown_signal() {
+    use tokio::signal::unix::{signal, SignalKind};
+
+    let Ok(mut terminate) = signal(SignalKind::terminate()) else {
+        let _ = tokio::signal::ctrl_c().await;
+        return;
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = terminate.recv() => {}
+    }
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn openapi_path(path: &str) -> (String, Vec<String>) {
@@ -307,6 +358,74 @@ mod tests {
                 .expect("response");
             assert_eq!(response.status(), StatusCode::OK);
         }
+    }
+
+    #[tokio::test]
+    async fn graceful_shutdown_drains_in_flight_requests() {
+        use std::sync::Arc;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpStream;
+        use tokio::sync::{oneshot, Notify};
+        use tokio::time::{timeout, Duration};
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test listener");
+        let address = listener.local_addr().expect("listener address");
+        let handler_started = Arc::new(Notify::new());
+        let release_handler = Arc::new(Notify::new());
+        let application = WebApplication::new().get("/slow", {
+            let handler_started = Arc::clone(&handler_started);
+            let release_handler = Arc::clone(&release_handler);
+            move || {
+                let handler_started = Arc::clone(&handler_started);
+                let release_handler = Arc::clone(&release_handler);
+                async move {
+                    handler_started.notify_one();
+                    release_handler.notified().await;
+                    "drained"
+                }
+            }
+        });
+        let (shutdown_sender, shutdown_receiver) = oneshot::channel();
+        let mut server = tokio::spawn(application.serve_listener_with_shutdown(
+            listener,
+            async move {
+                let _ = shutdown_receiver.await;
+            },
+        ));
+
+        let mut stream = TcpStream::connect(address).await.expect("connect to server");
+        stream
+            .write_all(b"GET /slow HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n")
+            .await
+            .expect("send request");
+        timeout(Duration::from_secs(1), handler_started.notified())
+            .await
+            .expect("request handler should start");
+        shutdown_sender.send(()).expect("send shutdown signal");
+
+        assert!(
+            timeout(Duration::from_millis(25), &mut server)
+                .await
+                .is_err(),
+            "server must wait for active requests to finish"
+        );
+
+        release_handler.notify_one();
+        let mut response = Vec::new();
+        timeout(Duration::from_secs(1), stream.read_to_end(&mut response))
+            .await
+            .expect("response should finish after the handler is released")
+            .expect("read response");
+        let response = String::from_utf8_lossy(&response);
+        assert!(response.contains("200 OK"));
+        assert!(response.contains("drained"));
+        timeout(Duration::from_secs(1), &mut server)
+            .await
+            .expect("server should stop after draining")
+            .expect("server task")
+            .expect("graceful server shutdown");
     }
 
     #[tokio::test]

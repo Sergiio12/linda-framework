@@ -110,7 +110,7 @@ The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_a
 
 With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Entity<Id>` contract using a struct's `id` field (or a field marked `#[id]`); tuple structs use their first field by default. Implementations of the async `Repository<T, Id>` contract include a thread-safe in-memory adapter, and SQLx SQLite pooling plus explicit `begin` / `commit` / `rollback` transactions are available with the `data-sqlx` facade feature.
 
-`WebApplication` wraps an Axum router and offers typed `.get`, `.post`, `.put`, `.patch`, and `.delete` builder methods with route metadata. Axum extractors and response types are re-exported. Calling `.with_openapi()` installs a small OpenAPI 3.0 document at `/openapi.json`; routes generated from controller impls can be included with `.with_route_descriptions(Controller::linda_route_descriptions())`. For stateful applications, build an Axum router directly and pass it to `WebApplication::from_router`.
+`WebApplication` wraps an Axum router and offers typed `.get`, `.post`, `.put`, `.patch`, and `.delete` builder methods with route metadata. Axum extractors and response types are re-exported. Calling `.with_openapi()` installs a small OpenAPI 3.0 document at `/openapi.json`; routes generated from controller impls can be included with `.with_route_descriptions(Controller::linda_route_descriptions())`. `serve` gracefully drains active requests on Ctrl-C or Unix SIGTERM; use `serve_with_shutdown` to connect application-specific shutdown signals. For stateful applications, build an Axum router directly and pass it to `WebApplication::from_router`.
 
 ### Security
 
