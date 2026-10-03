@@ -66,7 +66,7 @@ context.start()?;
 let bean = context.get::<String>()?;
 ```
 
-`ApplicationContext` is singleton/type-keyed: one bean per concrete Rust type. Register dependencies by bean name with `register_with_dependencies`; `start()` validates missing dependencies and rejects cycles before freezing registration. `Environment::from_directory` reads `application.toml` followed by `application-{profile}.toml`; environment variables prefixed with `LINDA_` override file properties (`LINDA_SERVER__PORT` maps to `server.port`).
+`ApplicationContext` is singleton/type-keyed: one bean per concrete Rust type. Register dependencies by bean name with `register_with_dependencies`; `start()` validates missing dependencies and rejects cycles before freezing registration. `Environment::from_directory` reads `application.toml` followed by `application-{profile}.toml`; nested TOML tables become dotted keys, strings retain their contents, and arrays are flattened to comma-separated values. Profile names allow ASCII letters, digits, hyphens, underscores, and dots. Environment variables prefixed with `LINDA_` override file properties (`LINDA_SERVER__PORT` maps to `server.port`).
 
 A component can request `Arc<T>` fields from the context:
 

@@ -19,7 +19,10 @@ impl Environment {
     }
 
     /// Loads `application.toml`, each selected profile file, then `LINDA_*`
-    /// variables. Later sources override earlier ones.
+    /// variables. Later sources override earlier ones. Nested tables become
+    /// dotted keys, strings retain their contents, arrays become comma-separated
+    /// values, and profile names are limited to ASCII letters, digits, hyphens,
+    /// underscores, and dots.
     pub fn from_directory(
         directory: impl AsRef<Path>,
         profiles: impl IntoIterator<Item = impl Into<String>>,
@@ -42,6 +45,7 @@ impl Environment {
         builder = builder.load_if_exists(base)?;
         let selected_profiles = builder.active_profiles.clone();
         for profile in selected_profiles {
+            validate_profile_name(&profile)?;
             let profile_path = directory.join(format!("application-{profile}.toml"));
             builder = builder.load_if_exists(profile_path)?;
         }
@@ -206,6 +210,21 @@ impl EnvironmentBuilder {
     }
 }
 
+fn validate_profile_name(profile: &str) -> Result<(), EnvironmentError> {
+    if profile.is_empty()
+        || profile == "."
+        || profile == ".."
+        || !profile
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "-_.".contains(character))
+    {
+        return Err(EnvironmentError::InvalidProfile {
+            profile: profile.to_owned(),
+        });
+    }
+    Ok(())
+}
+
 fn flatten_value(prefix: String, value: &toml::Value, output: &mut BTreeMap<String, String>) {
     match value {
         toml::Value::Table(table) => {
@@ -223,20 +242,29 @@ fn flatten_value(prefix: String, value: &toml::Value, output: &mut BTreeMap<Stri
                 prefix,
                 values
                     .iter()
-                    .map(|value| value.to_string())
+                    .map(toml_value_to_string)
                     .collect::<Vec<_>>()
                     .join(","),
             );
         }
         _ => {
-            output.insert(prefix, value.to_string().trim_matches('"').to_owned());
+            output.insert(prefix, toml_value_to_string(value));
         }
+    }
+}
+
+fn toml_value_to_string(value: &toml::Value) -> String {
+    match value {
+        toml::Value::String(value) => value.clone(),
+        _ => value.to_string(),
     }
 }
 
 /// Environment-loading errors include the source file for actionable diagnostics.
 #[derive(Debug, Error)]
 pub enum EnvironmentError {
+    #[error("invalid profile name `{profile}`; use ASCII letters, digits, hyphens, underscores, or dots")]
+    InvalidProfile { profile: String },
     #[error("failed to read configuration file `{path:?}`: {source}")]
     Io {
         path: PathBuf,
@@ -273,6 +301,37 @@ mod tests {
         assert_eq!(environment.get_parse::<u16>("server.port"), Some(8080));
         assert_eq!(environment.get_bool("feature.enabled"), Some(false));
         assert!(environment.active_profiles().contains(&String::from("dev")));
+    }
+
+    #[test]
+    fn preserves_toml_string_contents_when_flattening() {
+        let mut builder = EnvironmentBuilder::new();
+        builder
+            .load_toml_str(
+                PathBuf::from("inline.toml"),
+                r#"message = 'say "hello" and \\path'
+tags = ["one", "two"]
+count = 4
+"#,
+            )
+            .expect("valid inline TOML");
+        let environment = builder.build();
+
+        assert_eq!(environment.get("message"), Some(r#"say "hello" and \\path"#));
+        assert_eq!(environment.get("tags"), Some("one,two"));
+        assert_eq!(environment.get("count"), Some("4"));
+    }
+
+    #[test]
+    fn rejects_profile_names_that_can_escape_the_configuration_directory() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let error = Environment::from_directory(directory.path(), ["../../outside"])
+            .expect_err("path traversal profile must be rejected");
+
+        assert!(matches!(
+            error,
+            EnvironmentError::InvalidProfile { profile } if profile == "../../outside"
+        ));
     }
 
     #[test]
