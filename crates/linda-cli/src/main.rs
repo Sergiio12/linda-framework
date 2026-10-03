@@ -550,7 +550,8 @@ fn next_migration_version(directory: &Path, timestamp: u128) -> io::Result<u128>
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let path = entry.path();
-        if !entry.file_type()?.is_file() || path.extension().and_then(OsStr::to_str) != Some("sql") {
+        if !entry.file_type()?.is_file() || path.extension().and_then(OsStr::to_str) != Some("sql")
+        {
             continue;
         }
         let Some(stem) = path.file_stem().and_then(OsStr::to_str) else {
