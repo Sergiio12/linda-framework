@@ -227,8 +227,8 @@ fn project_main(starters: &[String]) -> String {
     let has_sqlx_actuator = starters
         .iter()
         .any(|starter| starter.as_str() == "actuator-sqlx");
-    let has_actuator =
-        has_sqlx_actuator || starters.iter().any(|starter| starter.as_str() == "actuator");
+    let has_actuator = has_sqlx_actuator
+        || starters.iter().any(|starter| starter.as_str() == "actuator");
     let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
     if has_web {
         let mut source = String::from(
