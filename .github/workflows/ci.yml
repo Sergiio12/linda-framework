@@ -34,6 +34,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libsqlite3-dev pkg-config
 
+      - name: Exercise POSIX installer with a mocked toolchain
+        run: bash tests/install-smoke.sh
+
       - name: Format and verify Rust sources
         run: cargo fmt --all -- --check
 
@@ -184,4 +187,20 @@ jobs:
               $parseErrors | ForEach-Object { Write-Error $_ }
               exit 1
           }
-          Write-Host "PowerShell installer syntax is valid."
+          $testScriptPath = Join-Path $PWD "tests/install-smoke.ps1"
+          $testTokens = $null
+          $testParseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+              $testScriptPath,
+              [ref]$testTokens,
+              [ref]$testParseErrors
+          ) | Out-Null
+          if ($testParseErrors.Count -gt 0) {
+              $testParseErrors | ForEach-Object { Write-Error $_ }
+              exit 1
+          }
+          Write-Host "PowerShell installer and smoke-test syntax are valid."
+
+      - name: Exercise PowerShell installer with a mocked toolchain
+        shell: pwsh
+        run: ./tests/install-smoke.ps1

@@ -11,19 +11,28 @@ command -v cargo >/dev/null 2>&1 || fail "cargo not found; install the Rust tool
 command -v cc >/dev/null 2>&1 || fail 'a C compiler (cc) is required for the optional SQLite adapter'
 
 rustc_version="$(rustc --version)"
-rustc_release="${rustc_version#rustc }"
+case "$rustc_version" in
+  "rustc "*) rustc_release="${rustc_version#rustc }" ;;
+  *) fail "could not parse rustc version: $rustc_version" ;;
+esac
+rustc_release="${rustc_release%% *}"
 case "$rustc_release" in
   *-*) fail "stable Rust is required; found $rustc_version" ;;
 esac
 rustc_major="${rustc_release%%.*}"
-rustc_minor="${rustc_release#*.}"
-rustc_minor="${rustc_minor%%.*}"
-case "$rustc_major" in
-  ''|*[!0-9]*) fail "could not parse rustc version: $rustc_version" ;;
+rustc_remainder="${rustc_release#*.}"
+case "$rustc_remainder" in
+  *.*)
+    rustc_minor="${rustc_remainder%%.*}"
+    rustc_patch="${rustc_remainder#*.}"
+    ;;
+  *) fail "could not parse rustc version: $rustc_version" ;;
 esac
-case "$rustc_minor" in
-  ''|*[!0-9]*) fail "could not parse rustc version: $rustc_version" ;;
-esac
+for version_component in "$rustc_major" "$rustc_minor" "$rustc_patch"; do
+  case "$version_component" in
+    ''|*[!0-9]*) fail "could not parse rustc version: $rustc_version" ;;
+  esac
+done
 if [ "$rustc_major" -lt 1 ] || {
   [ "$rustc_major" -eq 1 ] && [ "$rustc_minor" -lt 75 ]
 }; then
