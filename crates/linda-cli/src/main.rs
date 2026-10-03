@@ -525,7 +525,10 @@ fn create_migration_file(
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 version = version.checked_add(1).ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::InvalidData, "migration version space exhausted")
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "migration version space exhausted",
+                    )
                 })?;
                 continue;
             }
@@ -547,9 +550,7 @@ fn next_migration_version(directory: &Path, timestamp: u128) -> io::Result<u128>
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let path = entry.path();
-        if !entry.file_type()?.is_file()
-            || path.extension().and_then(OsStr::to_str) != Some("sql")
-        {
+        if !entry.file_type()?.is_file() || path.extension().and_then(OsStr::to_str) != Some("sql") {
             continue;
         }
         let Some(stem) = path.file_stem().and_then(OsStr::to_str) else {
@@ -562,7 +563,10 @@ fn next_migration_version(directory: &Path, timestamp: u128) -> io::Result<u128>
             continue;
         };
         let following_version = version.checked_add(1).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "migration version space exhausted")
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "migration version space exhausted",
+            )
         })?;
         next_version = next_version.max(following_version);
     }
@@ -598,7 +602,10 @@ mod tests {
         assert_ne!(migration_version(&first), migration_version(&second));
         assert_ne!(migration_version(&first), migration_version(&third));
         assert_ne!(first, third);
-        assert_eq!(fs::read(&first).expect("read original migration"), first_contents);
+        assert_eq!(
+            fs::read(&first).expect("read original migration"),
+            first_contents
+        );
     }
 
     #[test]
