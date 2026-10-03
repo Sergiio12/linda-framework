@@ -629,7 +629,10 @@ mod tests {
             .expect("restore source modification time");
         let updated_metadata = fs::metadata(&source).expect("updated source metadata");
         assert_eq!(updated_metadata.len(), 14);
-        assert_eq!(updated_metadata.modified().expect("modification time"), modified);
+        assert_eq!(
+            updated_metadata.modified().expect("modification time"),
+            modified
+        );
 
         assert_ne!(
             source_signature(directory.path()).expect("updated signature"),
