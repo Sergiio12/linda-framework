@@ -210,8 +210,7 @@ mod tests {
 
         let (liveness_status, liveness_body) =
             get_endpoint(&actuator, "/actuator/health/liveness").await;
-        let (readiness_status, _) =
-            get_endpoint(&actuator, "/actuator/health/readiness").await;
+        let (readiness_status, _) = get_endpoint(&actuator, "/actuator/health/readiness").await;
 
         assert_eq!(liveness_status, StatusCode::OK);
         assert!(liveness_body.contains("\"status\":\"UP\""));
