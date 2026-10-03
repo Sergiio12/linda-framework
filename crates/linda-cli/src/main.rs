@@ -207,20 +207,28 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
         "[application]\nprofile = \"dev\"\n\n[logging]\nlevel = \"debug\"\n",
     )?;
     fs::write(destination.join(".gitignore"), "/target\n.env\n")?;
-    fs::write(
-        destination.join("README.md"),
-        format!(
-            "# {name}\n\nGenerated with `cargo-linda`.\n\n\
+    let mut readme = format!(
+        "# {name}\n\nGenerated with `cargo-linda`.\n\n\
 Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
-        ),
-    )?;
+    );
+    if starters
+        .iter()
+        .any(|starter| starter.as_str() == "actuator-sqlx")
+    {
+        readme.push_str(
+            "\nThe SQLite health check reads `LINDA_DATABASE_URL`; it defaults to `sqlite::memory:`.\n",
+        );
+    }
+    fs::write(destination.join("README.md"), readme)?;
     Ok(())
 }
 
 fn project_main(starters: &[String]) -> String {
-    let has_actuator = starters
+    let has_sqlx_actuator = starters
         .iter()
-        .any(|starter| matches!(starter.as_str(), "actuator" | "actuator-sqlx"));
+        .any(|starter| starter.as_str() == "actuator-sqlx");
+    let has_actuator =
+        has_sqlx_actuator || starters.iter().any(|starter| starter.as_str() == "actuator");
     let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
     if has_web {
         let mut source = String::from(
@@ -232,7 +240,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/", linda::web::get(|| async { "Linda is ready" }));
 "#,
         );
-        if has_actuator {
+        if has_sqlx_actuator {
+            source.push_str(
+                r#"    let database_url = std::env::var("LINDA_DATABASE_URL")
+        .unwrap_or_else(|_| "sqlite::memory:".to_owned());
+    let database = linda::data::SqliteDatabase::connect(&database_url, 5).await?;
+    let actuator = linda::Actuator::new()
+        .with_health_check(linda::SqliteHealthCheck::new(database))?;
+    let router = router.merge(actuator.router());
+"#,
+            );
+        } else if has_actuator {
             source.push_str("    let router = router.merge(linda::Actuator::new().router());\n");
         }
         source.push_str(
@@ -760,15 +778,21 @@ mod tests {
     }
 
     #[test]
-    fn scaffolds_sqlx_actuator_routes_without_a_separate_actuator_flag() {
+    fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let project_path = directory.path().join("sqlite-app");
         scaffold_project("sqlite-app", &project_path, &["actuator-sqlx".to_owned()])
             .expect("scaffold");
         let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
         let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+        let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
 
         assert!(manifest.contains("features = [\"actuator-sqlx\"]"));
-        assert!(main.contains("merge(linda::Actuator::new().router())"));
+        assert!(readme.contains("LINDA_DATABASE_URL"));
+        assert!(readme.contains("sqlite::memory:"));
+        assert!(main.contains("LINDA_DATABASE_URL"));
+        assert!(main.contains("SqliteDatabase::connect"));
+        assert!(main.contains("SqliteHealthCheck::new(database)"));
+        assert!(main.contains("router.merge(actuator.router())"));
     }
 }

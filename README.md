@@ -31,7 +31,7 @@ cd hello-linda
 cargo run
 ```
 
-The generator supports `web`, `data`, `data-sqlx`, `security`, `actuator`, `actuator-sqlx`, and `test` starters. `actuator-sqlx` includes SQLx data support and a SQLite health indicator. It writes an isolated Cargo workspace; when `cargo-linda` is built from this checkout, the generated manifest uses this checkout as its Linda dependency so the example works before publication. Keep the checkout available while building that generated project. The generated project defaults to `0.0.0.0:8080`. The development command `cargo linda run` watches Rust sources, TOML files, and `Cargo.lock`, then restarts `cargo run` after changes; Ctrl-C stops the watcher and its application process tree. Use `cargo linda run --no-watch` for a single run.
+The generator supports `web`, `data`, `data-sqlx`, `security`, `actuator`, `actuator-sqlx`, and `test` starters. `actuator-sqlx` includes SQLx data support and generates an Actuator SQLite health check that reads `LINDA_DATABASE_URL` (defaulting to `sqlite::memory:`). It writes an isolated Cargo workspace; when `cargo-linda` is built from this checkout, the generated manifest uses this checkout as its Linda dependency so the example works before publication. Keep the checkout available while building that generated project. The generated project defaults to `0.0.0.0:8080`. The development command `cargo linda run` watches Rust sources, TOML files, and `Cargo.lock`, then restarts `cargo run` after changes; Ctrl-C stops the watcher and its application process tree. Use `cargo linda run --no-watch` for a single run.
 
 A direct workspace demo is available at `examples/petclinic-rust`:
 
