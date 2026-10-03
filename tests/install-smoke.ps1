@@ -15,7 +15,7 @@ function global:rustc {
 
 function global:cargo {
     $global:MockCargoCalls.Add(($args -join ' '))
-    $global:LASTEXITCODE = $global:MockCargoExitCode
+    Set-Variable -Scope 1 -Name LASTEXITCODE -Value $global:MockCargoExitCode
 }
 
 function global:cc { }
