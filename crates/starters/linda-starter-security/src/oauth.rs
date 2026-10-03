@@ -10,6 +10,9 @@ use subtle::ConstantTimeEq;
 use thiserror::Error;
 
 /// OAuth2 Authorization Code client using PKCE with the S256 challenge method.
+///
+/// Authorization, token and redirect URLs must use HTTPS, except HTTP URLs on
+/// loopback hosts, which are permitted for local development and testing.
 pub struct OAuth2Flow {
     client: BasicClient,
 }
@@ -38,6 +41,9 @@ pub struct OAuth2Tokens {
 
 impl OAuth2Flow {
     /// Creates an Authorization Code client for one OAuth2 provider.
+    ///
+    /// Provider endpoints and redirect URLs must use HTTPS. Plain HTTP is
+    /// permitted only for loopback hosts such as `localhost` during development.
     pub fn new(
         client_id: impl Into<String>,
         client_secret: impl Into<String>,
@@ -82,10 +88,32 @@ impl OAuth2Flow {
     ) -> Result<Self, OAuth2Error> {
         let authorization_url = AuthUrl::new(authorization_url)
             .map_err(|error| invalid_configuration("authorization URL", error))?;
+        let authorization_endpoint = authorization_url.url();
+        validate_secure_url(
+            "authorization URL",
+            authorization_endpoint.scheme(),
+            authorization_endpoint.host_str(),
+            !authorization_endpoint.username().is_empty()
+                || authorization_endpoint.password().is_some(),
+        )?;
         let token_url =
             TokenUrl::new(token_url).map_err(|error| invalid_configuration("token URL", error))?;
+        let token_endpoint = token_url.url();
+        validate_secure_url(
+            "token URL",
+            token_endpoint.scheme(),
+            token_endpoint.host_str(),
+            !token_endpoint.username().is_empty() || token_endpoint.password().is_some(),
+        )?;
         let redirect_url = RedirectUrl::new(redirect_url)
             .map_err(|error| invalid_configuration("redirect URL", error))?;
+        let redirect_endpoint = redirect_url.url();
+        validate_secure_url(
+            "redirect URL",
+            redirect_endpoint.scheme(),
+            redirect_endpoint.host_str(),
+            !redirect_endpoint.username().is_empty() || redirect_endpoint.password().is_some(),
+        )?;
         let client = BasicClient::new(
             ClientId::new(client_id),
             client_secret.map(ClientSecret::new),
@@ -158,6 +186,39 @@ impl OAuth2Flow {
             token_type: response.token_type().as_ref().to_owned(),
         })
     }
+}
+
+fn validate_secure_url(
+    field: &'static str,
+    scheme: &str,
+    host: Option<&str>,
+    has_credentials: bool,
+) -> Result<(), OAuth2Error> {
+    if has_credentials {
+        return Err(invalid_configuration(
+            field,
+            "URL must not contain embedded credentials",
+        ));
+    }
+
+    let is_https = scheme == "https" && host.is_some();
+    let is_loopback_http = scheme == "http" && host.is_some_and(is_loopback_host);
+    if is_https || is_loopback_http {
+        Ok(())
+    } else {
+        Err(invalid_configuration(
+            field,
+            "URL must use HTTPS; HTTP is allowed only for loopback hosts",
+        ))
+    }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.to_ascii_lowercase().ends_with(".localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
 }
 
 fn invalid_configuration(field: &'static str, error: impl Display) -> OAuth2Error {
@@ -341,6 +402,66 @@ mod tests {
             ),
             Err(OAuth2Error::InvalidConfiguration {
                 field: "authorization URL",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_plain_http_for_non_loopback_oauth_urls() {
+        assert!(matches!(
+            OAuth2Flow::new(
+                "client",
+                "secret",
+                "http://identity.example.test/authorize",
+                "https://identity.example.test/token",
+                "https://app.example.test/callback",
+            ),
+            Err(OAuth2Error::InvalidConfiguration {
+                field: "authorization URL",
+                ..
+            })
+        ));
+        assert!(matches!(
+            OAuth2Flow::new(
+                "client",
+                "secret",
+                "https://identity.example.test/authorize",
+                "http://identity.example.test/token",
+                "https://app.example.test/callback",
+            ),
+            Err(OAuth2Error::InvalidConfiguration {
+                field: "token URL",
+                ..
+            })
+        ));
+        assert!(matches!(
+            OAuth2Flow::new(
+                "client",
+                "secret",
+                "https://identity.example.test/authorize",
+                "https://identity.example.test/token",
+                "http://app.example.test/callback",
+            ),
+            Err(OAuth2Error::InvalidConfiguration {
+                field: "redirect URL",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_credentials_embedded_in_oauth_urls() {
+        assert!(matches!(
+            OAuth2Flow::new(
+                "client",
+                "secret",
+                "https://identity.example.test/authorize",
+                "https://user:password@identity.example.test/token",
+                "https://app.example.test/callback",
+            ),
+            Err(OAuth2Error::InvalidConfiguration {
+                field: "token URL",
                 ..
             })
         ));
