@@ -287,7 +287,13 @@ mod tests {
             assert!(document["paths"]["/resource"].get(method).is_some());
         }
 
-        for method in [Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+        for method in [
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ] {
             let response = application
                 .router()
                 .oneshot(

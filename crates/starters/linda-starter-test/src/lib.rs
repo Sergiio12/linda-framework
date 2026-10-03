@@ -153,9 +153,9 @@ mod tests {
     async fn sends_json_with_an_arbitrary_http_method() {
         let router = axum::Router::new().route(
             "/echo",
-            axum::routing::put(|axum::Json(echo): axum::Json<Echo>| async move {
-                axum::Json(echo)
-            }),
+            axum::routing::put(
+                |axum::Json(echo): axum::Json<Echo>| async move { axum::Json(echo) },
+            ),
         );
         let client = TestClient::new(router);
         let payload = Echo {
@@ -167,6 +167,9 @@ mod tests {
             .await
             .expect("PUT request");
         assert_status(&response, StatusCode::OK);
-        assert_eq!(response_json::<Echo>(response).await.expect("echo JSON"), payload);
+        assert_eq!(
+            response_json::<Echo>(response).await.expect("echo JSON"),
+            payload
+        );
     }
 }

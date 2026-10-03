@@ -373,10 +373,7 @@ mod tests {
         let deleted = client.request(delete_request).await.expect("delete pet");
         assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
 
-        let missing = client
-            .get(&pet_path)
-            .await
-            .expect("get deleted pet");
+        let missing = client.get(&pet_path).await.expect("get deleted pet");
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 
         let descriptions = PetController::linda_route_descriptions();
