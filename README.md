@@ -48,7 +48,7 @@ It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}` (Axum 0.7 route syntax is
 linda = { version = "0.1", default-features = false, features = ["web", "data", "actuator"] }
 ```
 
-Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`.
+Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`. The actuator health endpoint hides check failure details by default; call `.expose_health_details(true)` only when access to the endpoint is restricted to trusted clients.
 
 ### IoC and environment
 

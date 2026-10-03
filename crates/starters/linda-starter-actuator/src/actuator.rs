@@ -13,6 +13,7 @@ use tracing_subscriber::EnvFilter;
 pub struct Actuator {
     health: HealthRegistry,
     metrics: MetricsRegistry,
+    expose_health_details: bool,
 }
 
 impl Actuator {
@@ -29,6 +30,16 @@ impl Actuator {
     /// Returns the shared metrics registry.
     pub fn metrics_registry(&self) -> &MetricsRegistry {
         &self.metrics
+    }
+
+    /// Controls whether `/actuator/health` includes diagnostic error messages.
+    ///
+    /// Details are hidden by default because health-check errors may contain
+    /// internal addresses or secrets. Enable them only when endpoint access is
+    /// restricted to trusted clients.
+    pub fn expose_health_details(mut self, expose: bool) -> Self {
+        self.expose_health_details = expose;
+        self
     }
 
     /// Registers a health check and returns this actuator for builder-style setup.
@@ -50,12 +61,17 @@ impl Actuator {
 }
 
 async fn health_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
-    let report: HealthReport = actuator.health.report().await;
+    let mut report: HealthReport = actuator.health.report().await;
     let status = if report.status == HealthStatus::Up {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
+    if !actuator.expose_health_details {
+        for component in report.components.values_mut() {
+            component.details = None;
+        }
+    }
     (status, Json(report))
 }
 
@@ -84,6 +100,40 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
+    struct UnhealthyDatabase;
+
+    #[async_trait::async_trait]
+    impl HealthCheck for UnhealthyDatabase {
+        fn name(&self) -> &'static str {
+            "database"
+        }
+
+        async fn check(&self) -> Result<(), String> {
+            Err("private-db.internal:5432 password=example".to_owned())
+        }
+    }
+
+    async fn get_health(actuator: &Actuator) -> (StatusCode, String) {
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri("/actuator/health")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
     #[tokio::test]
     async fn health_endpoint_returns_up_by_default() {
         let response = Actuator::new()
@@ -97,6 +147,36 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn health_endpoint_hides_diagnostic_details_by_default() {
+        let actuator = Actuator::new();
+        actuator
+            .health_registry()
+            .register(UnhealthyDatabase)
+            .expect("register health check");
+
+        let (status, body) = get_health(&actuator).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!body.contains("private-db.internal"));
+        assert!(!body.contains("password=example"));
+        assert!(!body.contains("details"));
+    }
+
+    #[tokio::test]
+    async fn health_endpoint_exposes_details_only_when_enabled() {
+        let actuator = Actuator::new().expose_health_details(true);
+        actuator
+            .health_registry()
+            .register(UnhealthyDatabase)
+            .expect("register health check");
+
+        let (status, body) = get_health(&actuator).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body.contains("private-db.internal:5432 password=example"));
     }
 
     #[tokio::test]

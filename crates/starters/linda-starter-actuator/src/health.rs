@@ -20,6 +20,9 @@ pub trait HealthCheck: Send + Sync + 'static {
     fn name(&self) -> &'static str;
 
     /// Returns `Ok(())` when healthy and a diagnostic message otherwise.
+    ///
+    /// `HealthRegistry::report` retains failure details. The HTTP actuator hides
+    /// them by default; keep diagnostic messages non-sensitive regardless.
     async fn check(&self) -> Result<(), String>;
 }
 
