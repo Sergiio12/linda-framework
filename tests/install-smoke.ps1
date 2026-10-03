@@ -6,6 +6,7 @@ $global:MockCargoCalls = [System.Collections.Generic.List[string]]::new()
 $global:MockRustcVersion = 'rustc 1.75.0 (abc123 2024-10-15)'
 $global:MockCargoExitCode = 0
 $global:LASTEXITCODE = 0
+$currentStage = 'stable toolchain installation flow'
 
 function global:rustc {
     $global:LASTEXITCODE = 0
@@ -69,13 +70,13 @@ try {
         }
     }
 
-    Assert-InstallerRejectsRustVersion `
-        -Version 'rustc 1.74.0 (abc123 2024-10-15)' `
-        -ExpectedMessage 'Rust 1.75 or newer'
-    Assert-InstallerRejectsRustVersion `
-        -Version 'rustc 1.75.0-nightly (abc123 2024-10-15)' `
-        -ExpectedMessage 'Stable Rust is required'
+    $currentStage = 'rejecting an old stable toolchain'
+    Assert-InstallerRejectsRustVersion -Version 'rustc 1.74.0 (abc123 2024-10-15)' -ExpectedMessage 'Rust 1.75 or newer'
 
+    $currentStage = 'rejecting a nightly toolchain'
+    Assert-InstallerRejectsRustVersion -Version 'rustc 1.75.0-nightly (abc123 2024-10-15)' -ExpectedMessage 'Stable Rust is required'
+
+    $currentStage = 'propagating a Cargo failure'
     $global:MockCargoCalls.Clear()
     $global:MockCargoExitCode = 23
     $failedAsExpected = $false
@@ -92,6 +93,11 @@ try {
     }
 
     Write-Host 'install.ps1 smoke tests passed.'
+} catch {
+    $message = "PowerShell installer smoke test failed during '${currentStage}': $($_.Exception.Message)"
+    $escapedMessage = $message.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    Write-Output "::error file=tests/install-smoke.ps1,title=PowerShell installer smoke test::$escapedMessage"
+    throw $message
 } finally {
     Pop-Location
 }
