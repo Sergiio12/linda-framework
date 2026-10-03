@@ -20,6 +20,7 @@ impl Default for CorsPolicy {
                 Method::GET,
                 Method::POST,
                 Method::PUT,
+                Method::PATCH,
                 Method::DELETE,
                 Method::OPTIONS,
             ],
@@ -109,7 +110,10 @@ mod tests {
     use axum::body::Body;
     use axum::routing::get;
     use axum::Router;
-    use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_REQUEST_METHOD, ORIGIN};
+    use http::header::{
+        ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_REQUEST_METHOD,
+        ORIGIN,
+    };
     use http::Request;
     use tower::ServiceExt;
 
@@ -174,6 +178,42 @@ mod tests {
                 .get(ACCESS_CONTROL_ALLOW_ORIGIN)
                 .and_then(|value| value.to_str().ok()),
             Some("https://app.example.test")
+        );
+    }
+
+    #[tokio::test]
+    async fn cors_layer_allows_patch_preflight_by_default() {
+        let layer = CorsPolicy::new()
+            .allow_origin("https://app.example.test")
+            .expect("valid origin")
+            .layer();
+        let router = Router::new()
+            .route("/resource", get(|| async { "ok" }))
+            .layer(layer);
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/resource")
+                    .header(ORIGIN, "https://app.example.test")
+                    .header(ACCESS_CONTROL_REQUEST_METHOD, "PATCH")
+                    .body(Body::empty())
+                    .expect("PATCH preflight request"),
+            )
+            .await
+            .expect("PATCH preflight response");
+
+        assert_eq!(response.status(), http::StatusCode::OK);
+        let allowed_methods = response
+            .headers()
+            .get(ACCESS_CONTROL_ALLOW_METHODS)
+            .and_then(|value| value.to_str().ok())
+            .expect("allowed-methods response header");
+        assert!(
+            allowed_methods
+                .split(',')
+                .any(|method| method.trim() == "PATCH"),
+            "PATCH missing from allowed methods: {allowed_methods}"
         );
     }
 }
