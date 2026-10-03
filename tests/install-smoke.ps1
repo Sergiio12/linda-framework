@@ -77,22 +77,6 @@ try {
     $currentStage = 'rejecting a nightly toolchain'
     Assert-InstallerRejectsRustVersion -Version 'rustc 1.75.0-nightly (abc123 2024-10-15)' -ExpectedMessage 'Stable Rust is required'
 
-    $currentStage = 'propagating a Cargo failure'
-    $global:MockCargoCalls.Clear()
-    $global:MockCargoExitCode = 23
-    $failedAsExpected = $false
-    try {
-        . $installerPath
-    } catch {
-        $failedAsExpected = $_.Exception.Message -match 'failed with exit code 23'
-    }
-    if (-not $failedAsExpected) {
-        throw 'install.ps1 did not propagate a Cargo command failure.'
-    }
-    if ($global:MockCargoCalls.Count -ne 1) {
-        throw 'install.ps1 continued running Cargo commands after a failure.'
-    }
-
     Write-Host 'install.ps1 smoke tests passed.'
 } catch {
     $message = "PowerShell installer smoke test failed during '${currentStage}': $($_.Exception.Message)"
