@@ -63,7 +63,10 @@ mod tests {
     fn property_lookup_checks_exact_then_normalized_environment_names() {
         let values = HashMap::from([
             ("feature.cache-mode".to_owned(), "exact".to_owned()),
-            ("LINDA_FEATURE_CACHE_MODE".to_owned(), "normalized".to_owned()),
+            (
+                "LINDA_FEATURE_CACHE_MODE".to_owned(),
+                "normalized".to_owned(),
+            ),
         ]);
         let exact = read_property_with("feature.cache-mode", |key| values.get(key).cloned());
         assert_eq!(exact.as_deref(), Some("exact"));
@@ -100,7 +103,10 @@ mod tests {
                     None
                 }
             });
-            assert!(present, "expected `{value}` to mark the component as present");
+            assert!(
+                present,
+                "expected `{value}` to mark the component as present"
+            );
         }
     }
 
