@@ -180,7 +180,14 @@ impl EnvironmentBuilder {
     }
 
     fn load_prefixed_environment(&mut self) {
-        for (key, value) in env::vars() {
+        self.load_prefixed_environment_from(env::vars());
+    }
+
+    fn load_prefixed_environment_from(
+        &mut self,
+        variables: impl IntoIterator<Item = (String, String)>,
+    ) {
+        for (key, value) in variables {
             if key == "LINDA_PROFILE" {
                 for profile in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
                     if !self
@@ -335,6 +342,29 @@ count = 4
             error,
             EnvironmentError::InvalidProfile { profile } if profile == "../../outside"
         ));
+    }
+
+    #[test]
+    fn prefixed_environment_overrides_properties_and_normalizes_names() {
+        let mut builder = EnvironmentBuilder::new()
+            .property("server.port", "8080")
+            .property("feature.enabled", "false")
+            .profile("dev");
+        builder.load_prefixed_environment_from([
+            ("LINDA_SERVER__PORT".to_owned(), "9090".to_owned()),
+            ("LINDA_FEATURE_ENABLED".to_owned(), "true".to_owned()),
+            ("LINDA_PROFILE".to_owned(), "dev, prod".to_owned()),
+            ("APP_DEBUG".to_owned(), "true".to_owned()),
+        ]);
+
+        let environment = builder.build();
+        assert_eq!(environment.get_parse::<u16>("server.port"), Some(9090));
+        assert_eq!(environment.get_bool("feature.enabled"), Some(true));
+        assert_eq!(environment.get("app.debug"), None);
+        assert_eq!(
+            environment.active_profiles(),
+            &["dev".to_owned(), "prod".to_owned()]
+        );
     }
 
     #[test]
