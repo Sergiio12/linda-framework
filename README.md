@@ -166,4 +166,4 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-`cargo expand` can be installed with `cargo install cargo-expand`; inspect the component and controller-route expansions with `cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust`. The installer runs formatting, checking, tests and clippy before installing `cargo-linda`, then builds the demo. If a Rust toolchain is unavailable, install Rust via <https://rustup.rs> first.
+CI also checks all workspace targets and every facade feature on Rust 1.75, the declared minimum supported Rust version. `cargo expand` can be installed with `cargo install cargo-expand`; inspect the component and controller-route expansions with `cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust`. The installer runs formatting, checking, tests and clippy before installing `cargo-linda`, then builds the demo. If a Rust toolchain is unavailable, install Rust via <https://rustup.rs> first.

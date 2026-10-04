@@ -183,6 +183,29 @@ jobs:
       - name: Build the Petclinic demo
         run: cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
 
+  msrv:
+    name: Minimum supported Rust 1.75
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install the declared minimum Rust version
+        uses: dtolnay/rust-toolchain@1.75.0
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install SQLite build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libsqlite3-dev pkg-config
+
+      - name: Check workspace and optional features on Rust 1.75
+        run: |
+          cargo check --workspace --all-targets
+          cargo check -p linda --all-features --all-targets
+
   validate-powershell-installer:
     name: Validate PowerShell installer syntax
     runs-on: windows-latest
