@@ -104,6 +104,8 @@ impl PetController {
 let router = PetController::linda_register_routes(Router::new(), Arc::new(controller));
 ```
 
+Controller base paths and endpoints may include or omit leading and trailing slashes. Generated routes and their metadata are normalized to absolute paths; for example, `api/v1/` plus `pets/` becomes `/api/v1/pets`.
+
 The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_authorize("admin,editor")]` on a generated route enforces any listed role against JWT claims; enable the facade's `security` feature and install `jwt_auth` so verified claims reach the handler. `#[configuration]`, `#[bean]`, and `#[transactional]` remain syntax markers; use the explicit configuration and data APIs for those behaviors.
 
 ### Data and web
