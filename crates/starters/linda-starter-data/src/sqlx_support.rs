@@ -1,5 +1,6 @@
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{Sqlite, SqlitePool, Transaction};
+use std::time::Duration;
 use thiserror::Error;
 
 /// A managed SQLx SQLite connection pool.
@@ -10,11 +11,23 @@ pub struct SqliteDatabase {
 
 impl SqliteDatabase {
     /// Opens a SQLite database URL and initializes a connection pool.
+    ///
+    /// In-memory databases use one persistent connection regardless of
+    /// `max_connections`, because each private SQLite memory connection owns a
+    /// separate database. File-backed databases use the requested pool size,
+    /// clamped to at least one connection.
     pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self, SqlxError> {
-        let pool = SqlitePoolOptions::new()
-            .max_connections(max_connections.max(1))
-            .connect(database_url)
-            .await?;
+        let pool_options = SqlitePoolOptions::new();
+        let pool_options = if is_in_memory_database_url(database_url) {
+            pool_options
+                .max_connections(1)
+                .min_connections(1)
+                .idle_timeout(None::<Duration>)
+                .max_lifetime(None::<Duration>)
+        } else {
+            pool_options.max_connections(max_connections.max(1))
+        };
+        let pool = pool_options.connect(database_url).await?;
         Ok(Self { pool })
     }
 
@@ -58,6 +71,12 @@ impl SqliteDatabase {
     }
 }
 
+fn is_in_memory_database_url(database_url: &str) -> bool {
+    let (filename, query) = database_url.split_once('?').unwrap_or((database_url, ""));
+    let has_memory_mode = query.split('&').any(|parameter| parameter == "mode=memory");
+    filename.contains(":memory:") || has_memory_mode
+}
+
 /// SQLx adapter error.
 #[derive(Debug, Error)]
 #[error(transparent)]
@@ -67,6 +86,22 @@ pub struct SqlxError(#[from] pub sqlx::Error);
 mod tests {
     use super::*;
 
+    #[test]
+    fn detects_private_and_uri_in_memory_database_urls() {
+        for database_url in [
+            "sqlite::memory:",
+            "sqlite::memory:?cache=shared",
+            "sqlite:file::memory:?cache=shared",
+            "sqlite:file:linda?mode=memory&cache=shared",
+        ] {
+            assert!(
+                is_in_memory_database_url(database_url),
+                "expected an in-memory URL: {database_url}"
+            );
+        }
+        assert!(!is_in_memory_database_url("sqlite://linda.db?mode=rwc"));
+    }
+
     #[tokio::test]
     async fn ping_succeeds_for_a_connected_database() {
         let database = SqliteDatabase::connect("sqlite::memory:", 1)
@@ -74,6 +109,40 @@ mod tests {
             .expect("open in-memory SQLite");
 
         database.ping().await.expect("ping database");
+    }
+
+    #[tokio::test]
+    async fn private_memory_database_is_limited_to_one_connection() {
+        let database = SqliteDatabase::connect("sqlite::memory:", 5)
+            .await
+            .expect("open in-memory SQLite");
+        let mut first_connection = database
+            .pool()
+            .acquire()
+            .await
+            .expect("acquire in-memory connection");
+        sqlx::query("CREATE TABLE retained_entries (id INTEGER PRIMARY KEY)")
+            .execute(&mut *first_connection)
+            .await
+            .expect("create table on the first connection");
+
+        let second_connection = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            database.pool().acquire(),
+        )
+        .await;
+        assert!(
+            second_connection.is_err(),
+            "a private in-memory database must not open an isolated second connection"
+        );
+        drop(first_connection);
+
+        let (table_count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM sqlite_master WHERE name = 'retained_entries'")
+                .fetch_one(database.pool())
+                .await
+                .expect("query the original in-memory database");
+        assert_eq!(table_count, 1);
     }
 
     #[tokio::test]
