@@ -22,7 +22,7 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 
 ## Quick start
 
-Install Rust (stable, 1.86 or newer) and a C compiler (needed when checking the optional SQLite adapter), then from this checkout run:
+Install Rust (stable, 1.88 or newer) and a C compiler (needed when checking the optional SQLite adapter), then from this checkout run:
 
 ```sh
 ./install.sh
@@ -166,4 +166,4 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The workspace MSRV is Rust 1.86, matching the minimum required by the current dependency set. CI checks all workspace targets and every facade feature on that version. `cargo expand` can be installed with `cargo install cargo-expand`; inspect the component and controller-route expansions with `cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust`. The installer runs formatting, checking, tests and clippy before installing `cargo-linda`, then builds the demo. If a Rust toolchain is unavailable, install Rust via <https://rustup.rs> first.
+The workspace MSRV is Rust 1.88, matching the minimum required by the current dependency set. CI checks all workspace targets and every facade feature on that version. `cargo expand` can be installed with `cargo install cargo-expand`; inspect the component and controller-route expansions with `cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust`. The installer runs formatting, checking, tests and clippy before installing `cargo-linda`, then builds the demo. If a Rust toolchain is unavailable, install Rust via <https://rustup.rs> first.
