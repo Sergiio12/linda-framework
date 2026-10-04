@@ -201,9 +201,8 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
     let has_sqlx_data = starters
         .iter()
         .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
-    let mut application_config = format!(
-        "[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n"
-    );
+    let mut application_config =
+        format!("[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n");
     if has_sqlx_data {
         application_config.push_str("\n[database]\nurl = \"sqlite::memory:\"\n");
     }
@@ -226,9 +225,7 @@ Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
         .iter()
         .any(|starter| starter.as_str() == "actuator-sqlx")
     {
-        readme.push_str(
-            "The generated Actuator health check probes this configured database.\n",
-        );
+        readme.push_str("The generated Actuator health check probes this configured database.\n");
     }
     fs::write(destination.join("README.md"), readme)?;
     Ok(())
@@ -829,8 +826,7 @@ mod tests {
     fn scaffolds_non_web_application_with_file_environment() {
         let directory = tempfile::tempdir().expect("temporary directory");
         let project_path = directory.path().join("worker-app");
-        scaffold_project("worker-app", &project_path, &["security".to_owned()])
-            .expect("scaffold");
+        scaffold_project("worker-app", &project_path, &["security".to_owned()]).expect("scaffold");
 
         let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
 
