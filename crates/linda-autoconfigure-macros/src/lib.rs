@@ -3,13 +3,11 @@
 //! These macros run while the compiler expands a consuming crate. Use the
 //! runtime condition API when values should come from application TOML.
 
+mod options;
+
+use options::{bool_option, parse_options, string_option, validate_options};
 use proc_macro::TokenStream;
-use proc_macro2::TokenStream as TokenStream2;
-use std::collections::BTreeMap;
 use std::env;
-use syn::parse::Parser;
-use syn::punctuated::Punctuated;
-use syn::{Expr, ExprLit, Lit, Meta, Token};
 
 /// Keeps an item when a build-time environment property matches a value.
 ///
@@ -21,13 +19,34 @@ pub fn conditional_on_property(attributes: TokenStream, item: TokenStream) -> To
         Ok(options) => options,
         Err(error) => return error.to_compile_error().into(),
     };
-    let Some(name) = string_option(&options, "name") else {
-        return syn::Error::new(proc_macro2::Span::call_site(), "expected `name = \"...\"`")
+    if let Err(error) = validate_options(
+        &options,
+        &["name", "having_value", "match_if_missing"],
+    ) {
+        return error.to_compile_error().into();
+    }
+    let name = match string_option(&options, "name") {
+        Ok(Some(name)) => name,
+        Ok(None) => {
+            return syn::Error::new(
+                proc_macro2::Span::call_site(),
+                "expected `name = \"...\"`",
+            )
             .to_compile_error()
             .into();
+        }
+        Err(error) => return error.to_compile_error().into(),
     };
-    let expected = string_option(&options, "having_value").unwrap_or_else(|| "true".to_owned());
-    let match_if_missing = bool_option(&options, "match_if_missing").unwrap_or(false);
+    let expected = match string_option(&options, "having_value") {
+        Ok(Some(value)) => value,
+        Ok(None) => "true".to_owned(),
+        Err(error) => return error.to_compile_error().into(),
+    };
+    let match_if_missing = match bool_option(&options, "match_if_missing") {
+        Ok(Some(value)) => value,
+        Ok(None) => false,
+        Err(error) => return error.to_compile_error().into(),
+    };
     let is_enabled = read_property(&name)
         .map(|value| value == expected)
         .unwrap_or(match_if_missing);
@@ -48,13 +67,20 @@ pub fn conditional_on_missing_component(attributes: TokenStream, item: TokenStre
         Ok(options) => options,
         Err(error) => return error.to_compile_error().into(),
     };
-    let Some(name) = string_option(&options, "name") else {
-        return syn::Error::new(
-            proc_macro2::Span::call_site(),
-            "expected `name = \"ComponentName\"`",
-        )
-        .to_compile_error()
-        .into();
+    if let Err(error) = validate_options(&options, &["name"]) {
+        return error.to_compile_error().into();
+    }
+    let name = match string_option(&options, "name") {
+        Ok(Some(name)) => name,
+        Ok(None) => {
+            return syn::Error::new(
+                proc_macro2::Span::call_site(),
+                "expected `name = \"ComponentName\"`",
+            )
+            .to_compile_error()
+            .into();
+        }
+        Err(error) => return error.to_compile_error().into(),
     };
 
     let marker_name = format!("LINDA_COMPONENT_{}", normalize(&name));
@@ -80,54 +106,6 @@ pub fn conditional_on_missing_component(attributes: TokenStream, item: TokenStre
     } else {
         item
     }
-}
-
-fn parse_options(tokens: TokenStream2) -> Result<BTreeMap<String, Expr>, syn::Error> {
-    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
-    let metas = parser.parse2(tokens)?;
-    let mut options = BTreeMap::new();
-    for meta in metas {
-        match meta {
-            Meta::NameValue(value) => {
-                let Some(name) = value.path.get_ident() else {
-                    return Err(syn::Error::new_spanned(
-                        value.path,
-                        "expected a simple option name",
-                    ));
-                };
-                options.insert(name.to_string(), value.value);
-            }
-            other => {
-                return Err(syn::Error::new_spanned(
-                    other,
-                    "expected options in `key = value` form",
-                ));
-            }
-        }
-    }
-    Ok(options)
-}
-
-fn string_option(options: &BTreeMap<String, Expr>, key: &str) -> Option<String> {
-    let Expr::Lit(ExprLit {
-        lit: Lit::Str(value),
-        ..
-    }) = options.get(key)?
-    else {
-        return None;
-    };
-    Some(value.value())
-}
-
-fn bool_option(options: &BTreeMap<String, Expr>, key: &str) -> Option<bool> {
-    let Expr::Lit(ExprLit {
-        lit: Lit::Bool(value),
-        ..
-    }) = options.get(key)?
-    else {
-        return None;
-    };
-    Some(value.value)
 }
 
 fn read_property(name: &str) -> Option<String> {

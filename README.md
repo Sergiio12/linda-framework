@@ -155,7 +155,7 @@ let condition = PropertyCondition::equals("feature.cache", "true");
 assert!(condition.matches(&context));
 ```
 
-`#[conditional_on_property(name = "LINDA_CACHE_ENABLED", having_value = "true")]` and `#[conditional_on_missing_component(name = "CACHE")]` are compile-time gates. They consult build-process environment variables; they do not parse application TOML. Use runtime conditions for application-profile configuration.
+`#[conditional_on_property(name = "LINDA_CACHE_ENABLED", having_value = "true")]` and `#[conditional_on_missing_component(name = "CACHE")]` are compile-time gates. They consult build-process environment variables; they do not parse application TOML. The macros reject duplicate or unknown options and invalid literal types at compile time. `having_value` defaults to `"true"`, and `match_if_missing` defaults to `false`. Use runtime conditions for application-profile configuration.
 
 ## Verification
 
