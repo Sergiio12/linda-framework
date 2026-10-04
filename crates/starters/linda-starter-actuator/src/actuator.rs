@@ -224,6 +224,10 @@ mod tests {
             .metrics_registry()
             .increment("linda_jobs_total")
             .expect("counter");
+        actuator
+            .metrics_registry()
+            .observe("linda_job_duration_seconds", 0.125)
+            .expect("histogram observation");
         let response = actuator
             .router()
             .oneshot(
@@ -240,6 +244,9 @@ mod tests {
             .await
             .expect("body")
             .to_bytes();
-        assert!(String::from_utf8_lossy(&body).contains("linda_jobs_total 1"));
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("linda_jobs_total 1"));
+        assert!(body.contains("# TYPE linda_job_duration_seconds histogram"));
+        assert!(body.contains("linda_job_duration_seconds_bucket{le=\"0.25\"} 1"));
     }
 }

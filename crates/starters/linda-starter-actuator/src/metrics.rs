@@ -3,10 +3,67 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use thiserror::Error;
 
-#[derive(Debug, Clone, Copy)]
+const DEFAULT_HISTOGRAM_BUCKETS: [f64; 11] = [
+    0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MetricKind {
+    Counter,
+    Gauge,
+    Histogram,
+}
+
+#[derive(Debug, Clone)]
+struct HistogramValue {
+    bounds: Vec<f64>,
+    bucket_counts: Vec<u64>,
+    count: u64,
+    sum: f64,
+}
+
+impl HistogramValue {
+    fn new(bounds: &[f64]) -> Self {
+        Self {
+            bounds: bounds.to_vec(),
+            bucket_counts: vec![0; bounds.len()],
+            count: 0,
+            sum: 0.0,
+        }
+    }
+
+    fn observe(&mut self, name: &str, value: f64) -> Result<(), MetricError> {
+        let sum = self.sum + value;
+        if !sum.is_finite() {
+            return Err(MetricError::HistogramSumOverflow(name.to_owned()));
+        }
+
+        for (count, bound) in self.bucket_counts.iter_mut().zip(&self.bounds) {
+            if value <= *bound {
+                *count = count.saturating_add(1);
+            }
+        }
+        self.count = self.count.saturating_add(1);
+        self.sum = sum;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
 enum MetricValue {
     Counter(u64),
     Gauge(f64),
+    Histogram(HistogramValue),
+}
+
+impl MetricValue {
+    fn kind(&self) -> MetricKind {
+        match self {
+            Self::Counter(_) => MetricKind::Counter,
+            Self::Gauge(_) => MetricKind::Gauge,
+            Self::Histogram(_) => MetricKind::Histogram,
+        }
+    }
 }
 
 /// Thread-safe Prometheus text-format metric registry.
@@ -30,15 +87,20 @@ impl MetricsRegistry {
     pub fn add(&self, name: &str, amount: u64) -> Result<u64, MetricError> {
         validate_name(name)?;
         let mut metrics = self.metrics.write();
-        let value = metrics
-            .entry(name.to_owned())
-            .or_insert(MetricValue::Counter(0));
-        match value {
-            MetricValue::Counter(current) => {
-                *current = current.saturating_add(amount);
-                Ok(*current)
+        match metrics.get(name).map(MetricValue::kind) {
+            Some(MetricKind::Counter) => match metrics.get_mut(name) {
+                Some(MetricValue::Counter(current)) => {
+                    *current = current.saturating_add(amount);
+                    Ok(*current)
+                }
+                _ => Err(MetricError::TypeConflict(name.to_owned())),
+            },
+            Some(_) => Err(MetricError::TypeConflict(name.to_owned())),
+            None => {
+                ensure_name_available(&metrics, name, MetricKind::Counter)?;
+                metrics.insert(name.to_owned(), MetricValue::Counter(amount));
+                Ok(amount)
             }
-            MetricValue::Gauge(_) => Err(MetricError::TypeConflict(name.to_owned())),
         }
     }
 
@@ -49,10 +111,75 @@ impl MetricsRegistry {
             return Err(MetricError::NonFiniteGauge(name.to_owned()));
         }
         let mut metrics = self.metrics.write();
-        match metrics.get(name) {
-            Some(MetricValue::Counter(_)) => Err(MetricError::TypeConflict(name.to_owned())),
-            Some(MetricValue::Gauge(_)) | None => {
+        match metrics.get(name).map(MetricValue::kind) {
+            Some(MetricKind::Gauge) => {
                 metrics.insert(name.to_owned(), MetricValue::Gauge(value));
+                Ok(())
+            }
+            Some(_) => Err(MetricError::TypeConflict(name.to_owned())),
+            None => {
+                ensure_name_available(&metrics, name, MetricKind::Gauge)?;
+                metrics.insert(name.to_owned(), MetricValue::Gauge(value));
+                Ok(())
+            }
+        }
+    }
+
+    /// Registers a histogram with finite, strictly increasing bucket boundaries.
+    ///
+    /// Call this before the first [`MetricsRegistry::observe`] to choose custom
+    /// buckets. An empty boundary list is valid and emits only the `+Inf` bucket.
+    pub fn register_histogram<I>(&self, name: &str, bounds: I) -> Result<(), MetricError>
+    where
+        I: IntoIterator<Item = f64>,
+    {
+        validate_name(name)?;
+        let bounds: Vec<f64> = bounds.into_iter().collect();
+        if bounds.iter().any(|bound| !bound.is_finite())
+            || bounds.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(MetricError::InvalidHistogramBuckets(name.to_owned()));
+        }
+
+        let mut metrics = self.metrics.write();
+        match metrics.get(name).map(MetricValue::kind) {
+            Some(MetricKind::Histogram) => Err(MetricError::AlreadyRegistered(name.to_owned())),
+            Some(_) => Err(MetricError::TypeConflict(name.to_owned())),
+            None => {
+                ensure_name_available(&metrics, name, MetricKind::Histogram)?;
+                metrics.insert(
+                    name.to_owned(),
+                    MetricValue::Histogram(HistogramValue::new(&bounds)),
+                );
+                Ok(())
+            }
+        }
+    }
+
+    /// Records a finite observation in a Prometheus histogram.
+    ///
+    /// Histograms use the standard boundaries `0.005`, `0.01`, `0.025`, `0.05`,
+    /// `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, and `10` unless a custom histogram
+    /// was registered first. Bucket counts are cumulative and a `+Inf` bucket is
+    /// always emitted. The histogram sum must remain finite.
+    pub fn observe(&self, name: &str, value: f64) -> Result<(), MetricError> {
+        validate_name(name)?;
+        if !value.is_finite() {
+            return Err(MetricError::NonFiniteObservation(name.to_owned()));
+        }
+
+        let mut metrics = self.metrics.write();
+        match metrics.get(name).map(MetricValue::kind) {
+            Some(MetricKind::Histogram) => match metrics.get_mut(name) {
+                Some(MetricValue::Histogram(histogram)) => histogram.observe(name, value),
+                _ => Err(MetricError::TypeConflict(name.to_owned())),
+            },
+            Some(_) => Err(MetricError::TypeConflict(name.to_owned())),
+            None => {
+                ensure_name_available(&metrics, name, MetricKind::Histogram)?;
+                let mut histogram = HistogramValue::new(&DEFAULT_HISTOGRAM_BUCKETS);
+                histogram.observe(name, value)?;
+                metrics.insert(name.to_owned(), MetricValue::Histogram(histogram));
                 Ok(())
             }
         }
@@ -63,22 +190,86 @@ impl MetricsRegistry {
         let metrics = self.metrics.read();
         let mut output = String::new();
         for (name, value) in metrics.iter() {
-            let (kind, rendered) = match value {
-                MetricValue::Counter(value) => ("counter", value.to_string()),
-                MetricValue::Gauge(value) => ("gauge", value.to_string()),
-            };
-            output.push_str("# TYPE ");
-            output.push_str(name);
-            output.push(' ');
-            output.push_str(kind);
-            output.push('\n');
-            output.push_str(name);
-            output.push(' ');
-            output.push_str(&rendered);
-            output.push('\n');
+            match value {
+                MetricValue::Counter(value) => {
+                    push_scalar_metric(&mut output, name, "counter", *value)
+                },
+                MetricValue::Gauge(value) => push_scalar_metric(&mut output, name, "gauge", *value),
+                MetricValue::Histogram(histogram) => {
+                    push_metric_type(&mut output, name, "histogram");
+                    for (bound, count) in histogram.bounds.iter().zip(&histogram.bucket_counts) {
+                        push_histogram_bucket(&mut output, name, &bound.to_string(), *count);
+                    }
+                    push_histogram_bucket(&mut output, name, "+Inf", histogram.count);
+                    output.push_str(name);
+                    output.push_str("_sum ");
+                    output.push_str(&histogram.sum.to_string());
+                    output.push('\n');
+                    output.push_str(name);
+                    output.push_str("_count ");
+                    output.push_str(&histogram.count.to_string());
+                    output.push('\n');
+                }
+            }
         }
         output
     }
+}
+
+fn push_scalar_metric(output: &mut String, name: &str, kind: &str, value: impl ToString) {
+    push_metric_type(output, name, kind);
+    output.push_str(name);
+    output.push(' ');
+    output.push_str(&value.to_string());
+    output.push('\n');
+}
+
+fn push_metric_type(output: &mut String, name: &str, kind: &str) {
+    output.push_str("# TYPE ");
+    output.push_str(name);
+    output.push(' ');
+    output.push_str(kind);
+    output.push('\n');
+}
+
+fn push_histogram_bucket(output: &mut String, name: &str, bound: &str, count: u64) {
+    output.push_str(name);
+    output.push_str("_bucket{le=\"");
+    output.push_str(bound);
+    output.push_str("\"} ");
+    output.push_str(&count.to_string());
+    output.push('\n');
+}
+
+fn ensure_name_available(
+    metrics: &BTreeMap<String, MetricValue>,
+    name: &str,
+    kind: MetricKind,
+) -> Result<(), MetricError> {
+    let requested_samples = sample_names(name, kind);
+    let conflicts = metrics.iter().any(|(registered_name, registered_value)| {
+        let registered_samples = sample_names(registered_name, registered_value.kind());
+        requested_samples
+            .iter()
+            .any(|sample| registered_samples.contains(sample))
+    });
+    if conflicts {
+        Err(MetricError::NameConflict(name.to_owned()))
+    } else {
+        Ok(())
+    }
+}
+
+fn sample_names(name: &str, kind: MetricKind) -> Vec<String> {
+    let mut names = vec![name.to_owned()];
+    if kind == MetricKind::Histogram {
+        names.extend(
+            ["_bucket", "_sum", "_count"]
+                .into_iter()
+                .map(|suffix| format!("{name}{suffix}")),
+        );
+    }
+    names
 }
 
 fn validate_name(name: &str) -> Result<(), MetricError> {
@@ -105,8 +296,18 @@ fn is_valid_rest(character: char) -> bool {
 pub enum MetricError {
     #[error("`{0}` is not a valid Prometheus metric name")]
     InvalidName(String),
-    #[error("metric `{0}` cannot be both a counter and a gauge")]
+    #[error("metric `{0}` cannot be both a counter and a gauge or histogram")]
     TypeConflict(String),
+    #[error("metric `{0}` conflicts with the sample names of another metric")]
+    NameConflict(String),
+    #[error("metric `{0}` is already registered")]
+    AlreadyRegistered(String),
+    #[error("histogram `{0}` requires finite, strictly increasing bucket boundaries")]
+    InvalidHistogramBuckets(String),
+    #[error("histogram observation for `{0}` must be finite")]
+    NonFiniteObservation(String),
+    #[error("histogram `{0}` sum exceeded the finite floating-point range")]
+    HistogramSumOverflow(String),
     #[error("gauge `{0}` must be a finite number")]
     NonFiniteGauge(String),
 }
@@ -114,6 +315,119 @@ pub enum MetricError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observes_default_cumulative_histogram_buckets() {
+        let metrics = MetricsRegistry::new();
+        for observation in [0.5, 1.0, 2.5] {
+            metrics
+                .observe("linda_operation_duration_seconds", observation)
+                .expect("observe duration");
+        }
+
+        let rendered = metrics.render_prometheus();
+
+        assert!(rendered.contains("# TYPE linda_operation_duration_seconds histogram\n"));
+        assert!(rendered.contains("linda_operation_duration_seconds_bucket{le=\"0.5\"} 1\n"));
+        assert!(rendered.contains("linda_operation_duration_seconds_bucket{le=\"1\"} 2\n"));
+        assert!(rendered.contains("linda_operation_duration_seconds_bucket{le=\"2.5\"} 3\n"));
+        assert!(rendered.contains("linda_operation_duration_seconds_bucket{le=\"+Inf\"} 3\n"));
+        assert!(rendered.contains("linda_operation_duration_seconds_sum 4\n"));
+        assert!(rendered.contains("linda_operation_duration_seconds_count 3\n"));
+    }
+
+    #[test]
+    fn allows_custom_histogram_buckets() {
+        let metrics = MetricsRegistry::new();
+        metrics
+            .register_histogram("linda_queue_wait_seconds", [1.0, 5.0])
+            .expect("register custom buckets");
+        for observation in [0.5, 2.0, 7.0] {
+            metrics
+                .observe("linda_queue_wait_seconds", observation)
+                .expect("observe queue wait");
+        }
+
+        let rendered = metrics.render_prometheus();
+
+        assert!(rendered.contains("linda_queue_wait_seconds_bucket{le=\"1\"} 1\n"));
+        assert!(rendered.contains("linda_queue_wait_seconds_bucket{le=\"5\"} 2\n"));
+        assert!(rendered.contains("linda_queue_wait_seconds_bucket{le=\"+Inf\"} 3\n"));
+        assert!(rendered.contains("linda_queue_wait_seconds_sum 9.5\n"));
+    }
+
+    #[test]
+    fn rejects_invalid_histogram_values_and_bucket_boundaries() {
+        let metrics = MetricsRegistry::new();
+        for boundaries in [vec![1.0, 0.5], vec![1.0, 1.0], vec![f64::INFINITY]] {
+            assert!(matches!(
+                metrics.register_histogram("invalid_histogram", boundaries),
+                Err(MetricError::InvalidHistogramBuckets(_))
+            ));
+        }
+        assert!(matches!(
+            metrics.observe("invalid_observation", f64::NAN),
+            Err(MetricError::NonFiniteObservation(_))
+        ));
+        assert!(matches!(
+            metrics.observe("invalid_observation", f64::INFINITY),
+            Err(MetricError::NonFiniteObservation(_))
+        ));
+        assert!(metrics.render_prometheus().is_empty());
+    }
+
+    #[test]
+    fn rejects_metric_names_that_overlap_histogram_samples() {
+        let metrics = MetricsRegistry::new();
+        metrics
+            .increment("linda_duration_sum")
+            .expect("register sum counter");
+        assert!(matches!(
+            metrics.register_histogram("linda_duration", [1.0]),
+            Err(MetricError::NameConflict(name)) if name == "linda_duration"
+        ));
+
+        let metrics = MetricsRegistry::new();
+        metrics
+            .register_histogram("linda_requests", [1.0])
+            .expect("register histogram");
+        assert!(matches!(
+            metrics.increment("linda_requests_bucket"),
+            Err(MetricError::NameConflict(name)) if name == "linda_requests_bucket"
+        ));
+    }
+
+    #[test]
+    fn rejected_histogram_sum_overflow_does_not_record_the_observation() {
+        let metrics = MetricsRegistry::new();
+        metrics
+            .observe("linda_large_values", f64::MAX)
+            .expect("record first finite value");
+
+        assert!(matches!(
+            metrics.observe("linda_large_values", f64::MAX),
+            Err(MetricError::HistogramSumOverflow(name)) if name == "linda_large_values"
+        ));
+        assert!(metrics
+            .render_prometheus()
+            .contains("linda_large_values_count 1\n"));
+    }
+
+    #[test]
+    fn rejects_duplicate_histogram_registration_and_type_changes() {
+        let metrics = MetricsRegistry::new();
+        metrics
+            .register_histogram("linda_latency", [0.5, 1.0])
+            .expect("register histogram");
+        assert!(matches!(
+            metrics.register_histogram("linda_latency", [1.0, 2.0]),
+            Err(MetricError::AlreadyRegistered(name)) if name == "linda_latency"
+        ));
+        assert!(matches!(
+            metrics.increment("linda_latency"),
+            Err(MetricError::TypeConflict(name)) if name == "linda_latency"
+        ));
+    }
 
     #[test]
     fn renders_counters_and_gauges() {
