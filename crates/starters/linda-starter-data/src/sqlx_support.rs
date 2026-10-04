@@ -40,6 +40,18 @@ impl SqliteDatabase {
         Ok(result.rows_affected())
     }
 
+    /// Applies pending SQLx migrations from a directory of `.sql` files.
+    ///
+    /// Migrations already recorded by SQLx are skipped, so this may be called
+    /// repeatedly during application startup.
+    pub async fn run_migrations(
+        &self,
+        directory: impl AsRef<std::path::Path>,
+    ) -> Result<(), sqlx::migrate::MigrateError> {
+        let migrator = sqlx::migrate::Migrator::new(directory.as_ref()).await?;
+        migrator.run(&self.pool).await
+    }
+
     /// Closes all pool connections and waits for completion.
     pub async fn close(self) {
         self.pool.close().await;
@@ -62,6 +74,39 @@ mod tests {
             .expect("open in-memory SQLite");
 
         database.ping().await.expect("ping database");
+    }
+
+    #[tokio::test]
+    async fn applies_pending_migrations_idempotently() {
+        let migrations = tempfile::tempdir().expect("temporary migrations directory");
+        std::fs::write(
+            migrations.path().join("1_create_entries.sql"),
+            "CREATE TABLE entries (id INTEGER PRIMARY KEY, label TEXT NOT NULL);",
+        )
+        .expect("create table migration");
+        std::fs::write(
+            migrations.path().join("2_seed_entries.sql"),
+            "INSERT INTO entries (id, label) VALUES (1, 'first'), (2, 'second');",
+        )
+        .expect("seed migration");
+        let database = SqliteDatabase::connect("sqlite::memory:", 1)
+            .await
+            .expect("open in-memory SQLite");
+
+        database
+            .run_migrations(migrations.path())
+            .await
+            .expect("run migrations");
+        database
+            .run_migrations(migrations.path())
+            .await
+            .expect("re-run migrations");
+
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM entries")
+            .fetch_one(database.pool())
+            .await
+            .expect("count migrated entries");
+        assert_eq!(count, 2);
     }
 
     #[tokio::test]
