@@ -1,6 +1,6 @@
 use crate::shared::{arc_inner_type, combine_errors, take_inject_attribute};
 use proc_macro::TokenStream;
-use quote::quote;
+use quote::{format_ident, quote};
 use syn::{Fields, ItemStruct, LitStr};
 
 pub(super) fn expand(path: LitStr, mut item: ItemStruct) -> TokenStream {
