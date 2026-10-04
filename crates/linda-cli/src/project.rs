@@ -155,6 +155,14 @@ pub(super) fn scaffold_project(
         .map(|starter| format!("\"{starter}\""))
         .collect::<Vec<_>>()
         .join(", ");
+    let has_sqlx_data = starters
+        .iter()
+        .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
+    let serde_dependency = if has_sqlx_data {
+        "serde = { version = \"1\", features = [\"derive\"] }"
+    } else {
+        ""
+    };
     let linda_source = match local_linda_package_path() {
         Some(path) => {
             let normalized_path = path.to_string_lossy().replace('\\', "/");
@@ -170,15 +178,13 @@ edition = "2021"
 
 [dependencies]
 linda = {{ {linda_source}, default-features = false, features = [{feature_list}] }}
+{serde_dependency}
 
 [workspace]
 "#
     );
     fs::write(destination.join("Cargo.toml"), cargo_toml)?;
     fs::write(destination.join("src/main.rs"), project_main(starters))?;
-    let has_sqlx_data = starters
-        .iter()
-        .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
     let mut application_config =
         format!("[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n");
     if has_sqlx_data {
@@ -195,9 +201,12 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
 Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
     );
     if has_sqlx_data {
-        readme.push_str(
-            "\nSQLx uses `database.url` from `application.toml` (default `sqlite::memory:`); `LINDA_DATABASE_URL` overrides it.\n",
-        );
+        readme.push_str(concat!(
+            "\nSQLx uses `database.url` from `application.toml` ",
+            "(default `sqlite::memory:`); `LINDA_DATABASE_URL` overrides it. ",
+            "The generated app initializes a `SqliteJsonRepository` ",
+            "and seeds one example record.\n",
+        ));
     }
     if starters
         .iter()
@@ -213,16 +222,30 @@ fn project_main(starters: &[String]) -> String {
     let has_sqlx_actuator = starters
         .iter()
         .any(|starter| starter.as_str() == "actuator-sqlx");
+    let has_sqlx_data = starters
+        .iter()
+        .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
     let has_actuator = has_sqlx_actuator
         || starters
             .iter()
             .any(|starter| starter.as_str() == "actuator");
     let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
-    let mut source = String::from(
-        r#"use linda::linda_application;
-use linda::core::Environment;
+    let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
+    if has_sqlx_data {
+        source.push_str(
+            r#"use linda::data::Repository;
 
-#[linda_application]
+#[derive(serde::Serialize, serde::Deserialize, linda::Repository)]
+struct GeneratedRecord {
+    id: u64,
+    value: String,
+}
+
+"#,
+        );
+    }
+    source.push_str(
+        r#"#[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let profiles = if std::env::var_os("LINDA_PROFILE").is_some() {
         Vec::new()
@@ -232,6 +255,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let environment = Environment::from_directory(".", profiles)?;
 "#,
     );
+    if has_sqlx_data {
+        source.push_str(
+            r#"    let database_url = environment.get_or("database.url", "sqlite::memory:");
+    let database = linda::data::SqliteDatabase::connect(&database_url, 5).await?;
+    let repository = linda::data::SqliteJsonRepository::<GeneratedRecord, u64>::new(
+        database.clone(),
+        "generated_records",
+    )
+    .await?;
+    repository
+        .save(GeneratedRecord {
+            id: 1,
+            value: "generated starter record".to_owned(),
+        })
+        .await?;
+    let _records = repository.find_all().await?;
+"#,
+        );
+    }
     if has_web {
         source.push_str(
             r#"    let router = linda::web::Router::new()
@@ -240,10 +282,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         if has_sqlx_actuator {
             source.push_str(
-                r#"    let database_url = environment.get_or("database.url", "sqlite::memory:");
-    let database = linda::data::SqliteDatabase::connect(&database_url, 5).await?;
-    let actuator = linda::Actuator::new()
-        .with_health_check(linda::SqliteHealthCheck::new(database))?;
+                r#"    let actuator = linda::Actuator::new()
+        .with_health_check(linda::SqliteHealthCheck::new(database.clone()))?;
     let router = router.merge(actuator.router());
 "#,
             );

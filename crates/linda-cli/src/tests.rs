@@ -243,9 +243,29 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(application.contains("url = \"sqlite::memory:\""));
     let database_url_setting = "environment.get_or(\"database.url\", \"sqlite::memory:\")";
     assert!(main.contains(database_url_setting));
+    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
     assert!(main.contains("SqliteDatabase::connect"));
-    assert!(main.contains("SqliteHealthCheck::new(database)"));
+    assert!(main.contains("SqliteJsonRepository::<GeneratedRecord, u64>"));
+    assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
+}
+
+#[test]
+fn scaffolds_data_sqlx_repository_without_actuator() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("data-app");
+    scaffold_project("data-app", &project_path, &["data-sqlx".to_owned()]).expect("scaffold");
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"data-sqlx\"]"));
+    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
+    assert!(main.contains("SqliteDatabase::connect"));
+    assert!(main.contains("SqliteJsonRepository::<GeneratedRecord, u64>"));
+    assert!(main.contains("repository.find_all().await"));
+    assert!(!main.contains("Actuator"));
+    assert!(readme.contains("SqliteJsonRepository"));
 }
 
 #[test]
