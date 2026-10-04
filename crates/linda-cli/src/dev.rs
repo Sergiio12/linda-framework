@@ -266,8 +266,7 @@ mod tests {
         let root = tempdir().expect("temporary project directory");
         let removed_directory = root.path().join("removed");
         fs::create_dir_all(&removed_directory).expect("create source directory");
-        fs::write(removed_directory.join("main.rs"), "fn main() {}\n")
-            .expect("write source");
+        fs::write(removed_directory.join("main.rs"), "fn main() {}\n").expect("write source");
         fs::remove_dir_all(&removed_directory).expect("remove source directory");
 
         let mut files = Vec::new();
