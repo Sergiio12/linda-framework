@@ -149,27 +149,43 @@ mod tests {
         message: String,
     }
 
+    async fn echo_json(axum::Json(echo): axum::Json<Echo>) -> axum::Json<Echo> {
+        axum::Json(echo)
+    }
+
     #[tokio::test]
-    async fn sends_json_with_an_arbitrary_http_method() {
+    async fn sends_json_with_common_http_methods() {
         let router = axum::Router::new().route(
             "/echo",
-            axum::routing::put(
-                |axum::Json(echo): axum::Json<Echo>| async move { axum::Json(echo) },
-            ),
+            axum::routing::get(echo_json)
+                .post(echo_json)
+                .put(echo_json)
+                .patch(echo_json)
+                .delete(echo_json),
         );
         let client = TestClient::new(router);
-        let payload = Echo {
-            message: "hello from PUT".to_owned(),
-        };
 
-        let response = client
-            .request_json(Method::PUT, "/echo", &payload)
-            .await
-            .expect("PUT request");
-        assert_status(&response, StatusCode::OK);
-        assert_eq!(
-            response_json::<Echo>(response).await.expect("echo JSON"),
-            payload
-        );
+        for method in [
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ] {
+            let payload = Echo {
+                message: format!("hello from {}", method.as_str()),
+            };
+            let response = client
+                .request_json(method.clone(), "/echo", &payload)
+                .await
+                .unwrap_or_else(|error| panic!("{} request: {error}", method.as_str()));
+            assert_status(&response, StatusCode::OK);
+            assert_eq!(
+                response_json::<Echo>(response)
+                    .await
+                    .expect("echo JSON"),
+                payload
+            );
+        }
     }
 }
