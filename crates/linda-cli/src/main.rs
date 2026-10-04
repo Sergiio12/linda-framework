@@ -497,7 +497,10 @@ fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     match arguments {
         [action, name] if action == "add" => create_migration(name),
         [action] if action == "run" => {
-            let status = Command::new("sqlx").args(["migrate", "run"]).status()?;
+            let status = Command::new("sqlx")
+                .args(["migrate", "run"])
+                .status()
+                .map_err(sqlx_cli_spawn_error)?;
             if status.success() {
                 Ok(())
             } else {
@@ -509,6 +512,17 @@ fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         _ => Err(input_error(
             "use `cargo linda migrate add <name>` or `cargo linda migrate run`",
         )),
+    }
+}
+
+fn sqlx_cli_spawn_error(error: io::Error) -> Box<dyn Error> {
+    if error.kind() == io::ErrorKind::NotFound {
+        input_error(concat!(
+            "`sqlx` CLI is required for `cargo linda migrate run`; install it with `",
+            "cargo install sqlx-cli --no-default-features --features sqlite`",
+        ))
+    } else {
+        Box::new(error)
     }
 }
 
@@ -648,6 +662,19 @@ mod tests {
             vec![String::from("actuator-sqlx")]
         );
         assert!(parse_starters("web,unknown").is_err());
+    }
+
+    #[test]
+    fn reports_how_to_install_sqlx_cli_when_it_is_missing() {
+        let error = sqlx_cli_spawn_error(io::Error::new(
+            io::ErrorKind::NotFound,
+            "executable was not found",
+        ));
+
+        assert!(error.to_string().contains("cargo linda migrate run"));
+        assert!(error
+            .to_string()
+            .contains("cargo install sqlx-cli --no-default-features --features sqlite"));
     }
 
     #[test]
