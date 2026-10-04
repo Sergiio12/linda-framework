@@ -3,11 +3,12 @@
 //! These macros run while the compiler expands a consuming crate. Use the
 //! runtime condition API when values should come from application TOML.
 
+mod environment;
 mod options;
 
+use environment::{component_is_present, read_property};
 use options::{bool_option, parse_options, string_option, validate_options};
 use proc_macro::TokenStream;
-use std::env;
 
 /// Keeps an item when a build-time environment property matches a value.
 ///
@@ -77,49 +78,11 @@ pub fn conditional_on_missing_component(attributes: TokenStream, item: TokenStre
         Err(error) => return error.to_compile_error().into(),
     };
 
-    let marker_name = format!("LINDA_COMPONENT_{}", normalize(&name));
-    let explicitly_present = env::var(&marker_name)
-        .map(|value| {
-            matches!(
-                value.to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false)
-        || env::var("LINDA_COMPONENTS")
-            .map(|components| {
-                components
-                    .split(',')
-                    .map(str::trim)
-                    .any(|component| normalize(component) == normalize(&name))
-            })
-            .unwrap_or(false);
+    let explicitly_present = component_is_present(&name);
 
     if explicitly_present {
         TokenStream::new()
     } else {
         item
     }
-}
-
-fn read_property(name: &str) -> Option<String> {
-    env::var(name).ok().or_else(|| {
-        let normalized = normalize(name);
-        let key = if normalized.starts_with("LINDA_") {
-            normalized
-        } else {
-            format!("LINDA_{normalized}")
-        };
-        env::var(key).ok()
-    })
-}
-
-fn normalize(value: &str) -> String {
-    value
-        .chars()
-        .map(|character| match character {
-            '.' | '-' => '_',
-            other => other.to_ascii_uppercase(),
-        })
-        .collect()
 }
