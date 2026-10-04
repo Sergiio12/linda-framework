@@ -38,7 +38,22 @@ jobs:
         run: bash tests/install-smoke.sh
 
       - name: Format and verify Rust sources
-        run: cargo fmt --all -- --check
+        shell: bash
+        run: |
+          set -euo pipefail
+          format_log="$(mktemp)"
+          if CARGO_TERM_COLOR=never cargo fmt --all -- --check >"$format_log" 2>&1; then
+            cat "$format_log"
+          else
+            cat "$format_log"
+            excerpt="$(
+              awk 'NR > 1 { printf " | " } { printf "%s", $0 }' "$format_log" |
+                sed 's/%/%25/g; s/\r/%0D/g' |
+                cut -c1-50000
+            )"
+            printf '::error title=Rust formatting differs::%s\n' "$excerpt"
+            exit 1
+          fi
 
       - name: Check workspace and optional features
         shell: bash
