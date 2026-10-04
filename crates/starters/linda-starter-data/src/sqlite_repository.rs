@@ -1,0 +1,436 @@
+use crate::{Entity, Repository, RepositoryError, SqliteDatabase, SqlxError};
+use async_trait::async_trait;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use sqlx::{Sqlite, Transaction};
+use std::marker::PhantomData;
+use thiserror::Error;
+
+/// A SQLx repository that stores serialized entities in SQLite JSON payloads.
+///
+/// Each table contains a canonical text identifier and a JSON payload. The
+/// entity must support Serde serialization, and its identifier's `ToString`
+/// implementation must be stable and collision-free. Use a distinct table for
+/// each entity type. `find_all` returns rows in binary text-key order. This
+/// adapter is useful for simple document-like records; use
+/// [`SqliteDatabase::pool`] for relational queries, joins, and application-specific schemas.
+pub struct SqliteJsonRepository<T, Id> {
+    database: SqliteDatabase,
+    table_name: String,
+    entity: PhantomData<fn() -> (T, Id)>,
+}
+
+impl<T, Id> Clone for SqliteJsonRepository<T, Id> {
+    fn clone(&self) -> Self {
+        Self {
+            database: self.database.clone(),
+            table_name: self.table_name.clone(),
+            entity: PhantomData,
+        }
+    }
+}
+
+impl<T, Id> SqliteJsonRepository<T, Id> {
+    /// Creates the table if necessary and returns a repository for that table.
+    ///
+    /// Table names are restricted to ASCII SQL identifiers (`[A-Za-z_][A-Za-z0-9_]*`)
+    /// and may not use SQLite's reserved `sqlite_` prefix.
+    pub async fn new(
+        database: SqliteDatabase,
+        table_name: impl Into<String>,
+    ) -> Result<Self, SqliteRepositoryError> {
+        let table_name = table_name.into();
+        if !is_valid_table_name(&table_name) {
+            return Err(SqliteRepositoryError::InvalidTableName(table_name));
+        }
+        let statement = format!(
+            "CREATE TABLE IF NOT EXISTS \"{table_name}\" (\
+                \"id\" TEXT NOT NULL PRIMARY KEY, \
+                \"payload\" TEXT NOT NULL\
+            )"
+        );
+        database.execute(&statement).await?;
+        Ok(Self {
+            database,
+            table_name,
+            entity: PhantomData,
+        })
+    }
+
+    /// Returns the validated SQLite table name.
+    pub fn table_name(&self) -> &str {
+        &self.table_name
+    }
+}
+
+impl<T, Id> SqliteJsonRepository<T, Id>
+where
+    T: Entity<Id> + Serialize + DeserializeOwned + Send + Sync + 'static,
+    Id: ToString + Send + Sync + 'static,
+{
+    /// Finds an entity using an existing SQLite transaction.
+    pub async fn find_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        id: &Id,
+    ) -> Result<Option<T>, RepositoryError> {
+        let statement = self.select_by_id_statement();
+        let row = sqlx::query_as::<_, (String, String)>(&statement)
+            .bind(id.to_string())
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        row.map(|(stored_id, payload)| self.decode_record(&stored_id, &payload))
+            .transpose()
+    }
+
+    /// Returns all entities using an existing SQLite transaction.
+    pub async fn find_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        let statement = self.select_all_statement();
+        let rows = sqlx::query_as::<_, (String, String)>(&statement)
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        rows.into_iter()
+            .map(|(stored_id, payload)| self.decode_record(&stored_id, &payload))
+            .collect()
+    }
+
+    /// Inserts or replaces an entity inside the supplied transaction.
+    pub async fn save_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        entity: T,
+    ) -> Result<T, RepositoryError> {
+        let (id, payload) = self.encode_record(&entity)?;
+        let statement = self.upsert_statement();
+        sqlx::query(&statement)
+            .bind(id)
+            .bind(payload)
+            .execute(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(entity)
+    }
+
+    /// Deletes an entity inside the supplied transaction.
+    pub async fn delete_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        id: &Id,
+    ) -> Result<bool, RepositoryError> {
+        let statement = self.delete_statement();
+        let result = sqlx::query(&statement)
+            .bind(id.to_string())
+            .execute(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    fn encode_record(&self, entity: &T) -> Result<(String, String), RepositoryError> {
+        let id = entity.id().to_string();
+        let payload = serde_json::to_string(entity)
+            .map_err(|error| storage_error("could not serialize SQLite repository entity", error))?;
+        Ok((id, payload))
+    }
+
+    fn decode_record(&self, stored_id: &str, payload: &str) -> Result<T, RepositoryError> {
+        let entity: T = serde_json::from_str(payload).map_err(|error| {
+            storage_error("could not deserialize SQLite repository entity", error)
+        })?;
+        if entity.id().to_string() != stored_id {
+            return Err(RepositoryError::Storage(
+                "SQLite repository entity identifier does not match its stored key".to_owned(),
+            ));
+        }
+        Ok(entity)
+    }
+
+    fn select_by_id_statement(&self) -> String {
+        format!(
+            "SELECT \"id\", \"payload\" FROM \"{}\" WHERE \"id\" = ?",
+            self.table_name
+        )
+    }
+
+    fn select_all_statement(&self) -> String {
+        format!(
+            "SELECT \"id\", \"payload\" FROM \"{}\" ORDER BY \"id\" COLLATE BINARY",
+            self.table_name
+        )
+    }
+
+    fn upsert_statement(&self) -> String {
+        format!(
+            "INSERT INTO \"{}\" (\"id\", \"payload\") VALUES (?, ?) \
+             ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = excluded.\"payload\"",
+            self.table_name
+        )
+    }
+
+    fn delete_statement(&self) -> String {
+        format!(
+            "DELETE FROM \"{}\" WHERE \"id\" = ?",
+            self.table_name
+        )
+    }
+}
+
+#[async_trait]
+impl<T, Id> Repository<T, Id> for SqliteJsonRepository<T, Id>
+where
+    T: Entity<Id> + Serialize + DeserializeOwned + Send + Sync + 'static,
+    Id: ToString + Send + Sync + 'static,
+{
+    async fn find_by_id(&self, id: &Id) -> Result<Option<T>, RepositoryError> {
+        let statement = self.select_by_id_statement();
+        let row = sqlx::query_as::<_, (String, String)>(&statement)
+            .bind(id.to_string())
+            .fetch_optional(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        row.map(|(stored_id, payload)| self.decode_record(&stored_id, &payload))
+            .transpose()
+    }
+
+    async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
+        let statement = self.select_all_statement();
+        let rows = sqlx::query_as::<_, (String, String)>(&statement)
+            .fetch_all(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        rows.into_iter()
+            .map(|(stored_id, payload)| self.decode_record(&stored_id, &payload))
+            .collect()
+    }
+
+    async fn save(&self, entity: T) -> Result<T, RepositoryError> {
+        let (id, payload) = self.encode_record(&entity)?;
+        let statement = self.upsert_statement();
+        sqlx::query(&statement)
+            .bind(id)
+            .bind(payload)
+            .execute(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(entity)
+    }
+
+    async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let statement = self.delete_statement();
+        let result = sqlx::query(&statement)
+            .bind(id.to_string())
+            .execute(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(result.rows_affected() > 0)
+    }
+}
+
+fn is_valid_table_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
+        && !name
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("sqlite_"))
+}
+
+fn map_sqlx_error(error: sqlx::Error) -> RepositoryError {
+    storage_error("SQLite repository query failed", error)
+}
+
+fn storage_error(context: &str, error: impl std::fmt::Display) -> RepositoryError {
+    RepositoryError::Storage(format!("{context}: {error}"))
+}
+
+/// Errors creating a SQLx-backed JSON repository.
+#[derive(Debug, Error)]
+pub enum SqliteRepositoryError {
+    /// The table name is not a safe, supported SQLite identifier.
+    #[error("invalid SQLite repository table name `{0}`")]
+    InvalidTableName(String),
+    /// The SQLite table could not be created or accessed.
+    #[error(transparent)]
+    Sqlx(#[from] SqlxError),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SqliteJsonRepository, SqliteRepositoryError};
+    use crate::{Entity, Repository, RepositoryError, SqliteDatabase};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    struct Record {
+        id: String,
+        label: String,
+    }
+
+    impl Entity<String> for Record {
+        fn id(&self) -> String {
+            self.id.clone()
+        }
+    }
+
+    async fn database() -> SqliteDatabase {
+        SqliteDatabase::connect("sqlite::memory:", 4)
+            .await
+            .expect("open in-memory SQLite")
+    }
+
+    #[tokio::test]
+    async fn sqlite_json_repository_performs_crud_and_upsert() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
+            .await
+            .expect("create SQLite repository");
+        let alpha = Record {
+            id: "alpha".to_owned(),
+            label: "first".to_owned(),
+        };
+        let zeta = Record {
+            id: "zeta".to_owned(),
+            label: "last".to_owned(),
+        };
+        let updated_alpha = Record {
+            id: "alpha".to_owned(),
+            label: "updated".to_owned(),
+        };
+
+        assert_eq!(repository.table_name(), "records");
+        assert_eq!(repository.find_by_id(&alpha.id).await.expect("find"), None);
+        assert_eq!(
+            repository.save(alpha.clone()).await.expect("insert alpha"),
+            Record {
+                id: "alpha".to_owned(),
+                label: "first".to_owned(),
+            }
+        );
+        repository.save(zeta.clone()).await.expect("insert zeta");
+        repository
+            .save(updated_alpha.clone())
+            .await
+            .expect("upsert alpha");
+
+        assert_eq!(
+            repository
+                .find_by_id(&updated_alpha.id)
+                .await
+                .expect("find updated alpha"),
+            Some(updated_alpha.clone())
+        );
+        assert_eq!(
+            repository.find_all().await.expect("list entities"),
+            vec![updated_alpha, zeta]
+        );
+        assert!(repository
+            .delete_by_id(&"alpha".to_owned())
+            .await
+            .expect("delete alpha"));
+        assert!(!repository
+            .delete_by_id(&"alpha".to_owned())
+            .await
+            .expect("delete missing alpha"));
+        assert_eq!(
+            repository.find_all().await.expect("list after delete").len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn repository_operations_participate_in_sqlite_transactions() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database.clone(), "records")
+            .await
+            .expect("create SQLite repository");
+        let record = Record {
+            id: "transactional".to_owned(),
+            label: "pending".to_owned(),
+        };
+
+        let mut rolled_back = database.begin().await.expect("begin rollback transaction");
+        repository
+            .save_in_transaction(&mut rolled_back, record.clone())
+            .await
+            .expect("insert inside transaction");
+        assert_eq!(
+            repository
+                .find_by_id_in_transaction(&mut rolled_back, &record.id)
+                .await
+                .expect("read inside transaction"),
+            Some(record.clone())
+        );
+        rolled_back.rollback().await.expect("rollback transaction");
+        assert_eq!(
+            repository
+                .find_by_id(&record.id)
+                .await
+                .expect("read after rollback"),
+            None
+        );
+
+        let mut committed = database.begin().await.expect("begin commit transaction");
+        repository
+            .save_in_transaction(&mut committed, record.clone())
+            .await
+            .expect("insert in transaction");
+        committed.commit().await.expect("commit transaction");
+        assert_eq!(
+            repository
+                .find_by_id(&record.id)
+                .await
+                .expect("read committed entity"),
+            Some(record)
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_unsafe_table_names_before_creating_sql() {
+        let database = database().await;
+        let result = SqliteJsonRepository::<Record, String>::new(
+            database,
+            "records; DROP TABLE users;--",
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(SqliteRepositoryError::InvalidTableName(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn reports_corrupted_payloads_and_identifier_mismatches() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database.clone(), "records")
+            .await
+            .expect("create SQLite repository");
+        let record = Record {
+            id: "expected".to_owned(),
+            label: "valid".to_owned(),
+        };
+        repository.save(record).await.expect("insert record");
+        let corrupt_payload_update = concat!(
+            "UPDATE \"records\" SET \"payload\" = ",
+            "'{\"id\":\"different\",\"label\":\"tampered\"}' ",
+            "WHERE \"id\" = 'expected'"
+        );
+        database
+            .execute(corrupt_payload_update)
+            .await
+            .expect("tamper with stored payload");
+
+        assert!(matches!(
+            repository.find_by_id(&"expected".to_owned()).await,
+            Err(RepositoryError::Storage(_))
+        ));
+    }
+}
