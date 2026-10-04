@@ -38,7 +38,8 @@ fn component_and_controller_macros_support_named_tuple_and_unit_structs() {
     assert_eq!(component.1, 7);
     UnitComponent::from_context(&context).expect("unit component");
 
-    let named = NamedController::from_context(&context, "clinic".to_owned()).expect("named controller");
+    let named =
+        NamedController::from_context(&context, "clinic".to_owned()).expect("named controller");
     assert_eq!(named.dependency.as_str(), "injected value");
     assert_eq!(named.label, "clinic");
     assert_eq!(NamedController::LINDA_BASE_PATH, "api/v1/named/");
