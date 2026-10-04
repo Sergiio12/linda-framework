@@ -27,12 +27,28 @@ impl Environment {
         directory: impl AsRef<Path>,
         profiles: impl IntoIterator<Item = impl Into<String>>,
     ) -> Result<Self, EnvironmentError> {
-        let directory = directory.as_ref();
+        Self::from_directory_with_environment(
+            directory.as_ref(),
+            profiles,
+            env::vars().collect::<Vec<_>>(),
+        )
+    }
+
+    fn from_directory_with_environment(
+        directory: &Path,
+        profiles: impl IntoIterator<Item = impl Into<String>>,
+        variables: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self, EnvironmentError> {
+        let variables = variables.into_iter().collect::<Vec<_>>();
         let mut builder = EnvironmentBuilder::new();
         for profile in profiles {
             builder = builder.profile(profile);
         }
-        if let Ok(profile_list) = env::var("LINDA_PROFILE") {
+        let profile_list = variables
+            .iter()
+            .find(|(name, _)| name.as_str() == "LINDA_PROFILE")
+            .map(|(_, profile_list)| profile_list);
+        if let Some(profile_list) = profile_list {
             for profile in profile_list
                 .split(',')
                 .map(str::trim)
@@ -49,7 +65,7 @@ impl Environment {
             let profile_path = directory.join(format!("application-{profile}.toml"));
             builder = builder.load_if_exists(profile_path)?;
         }
-        builder.load_prefixed_environment();
+        builder.load_prefixed_environment_from(variables);
         Ok(builder.build())
     }
 
@@ -342,6 +358,44 @@ count = 4
             error,
             EnvironmentError::InvalidProfile { profile } if profile == "../../outside"
         ));
+    }
+
+    #[test]
+    fn directory_loading_applies_profiles_and_environment_overrides_in_layer_order() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        fs::write(
+            directory.path().join("application.toml"),
+            "[server]\nport = 8080\n[feature]\nenabled = false\n",
+        )
+        .expect("write base config");
+        fs::write(
+            directory.path().join("application-dev.toml"),
+            "[server]\nport = 8500\n",
+        )
+        .expect("write development config");
+        fs::write(
+            directory.path().join("application-prod.toml"),
+            "[server]\nport = 9090\n[feature]\nenabled = false\n",
+        )
+        .expect("write production config");
+
+        let environment = Environment::from_directory_with_environment(
+            directory.path(),
+            ["dev"],
+            [
+                ("LINDA_PROFILE".to_owned(), "prod".to_owned()),
+                ("LINDA_SERVER__PORT".to_owned(), "10000".to_owned()),
+                ("LINDA_FEATURE_ENABLED".to_owned(), "true".to_owned()),
+            ],
+        )
+        .expect("load layered environment");
+
+        assert_eq!(
+            environment.active_profiles(),
+            &["dev".to_owned(), "prod".to_owned()]
+        );
+        assert_eq!(environment.get_parse::<u16>("server.port"), Some(10000));
+        assert_eq!(environment.get_bool("feature.enabled"), Some(true));
     }
 
     #[test]
