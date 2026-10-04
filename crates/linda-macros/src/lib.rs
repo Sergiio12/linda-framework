@@ -650,13 +650,13 @@ fn expand_rest_controller_impl(path: LitStr, mut item: ItemImpl) -> TokenStream 
 }
 
 fn join_route_paths(base: &str, endpoint: &str) -> String {
-    let base = base.trim_end_matches('/');
+    let base = base.trim_matches('/');
     let endpoint = endpoint.trim_matches('/');
     match (base.is_empty(), endpoint.is_empty()) {
         (true, true) => "/".to_owned(),
         (true, false) => format!("/{endpoint}"),
-        (false, true) => base.to_owned(),
-        (false, false) => format!("{base}/{endpoint}"),
+        (false, true) => format!("/{base}"),
+        (false, false) => format!("/{base}/{endpoint}"),
     }
 }
 
@@ -823,4 +823,25 @@ fn combine_errors(errors: Vec<syn::Error>) -> TokenStream {
         .map(|error| error.to_compile_error())
         .collect::<Vec<_>>();
     quote!(#(#errors)*).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join_route_paths;
+
+    #[test]
+    fn route_paths_are_absolute_and_normalize_boundary_slashes() {
+        let cases = [
+            ("api/v1/", "pets/", "/api/v1/pets"),
+            ("/api/v1/", "/pets/", "/api/v1/pets"),
+            ("", "", "/"),
+            ("/api/v1", "", "/api/v1"),
+            ("", "pets", "/pets"),
+            ("/", "/", "/"),
+        ];
+
+        for (base, endpoint, expected) in cases {
+            assert_eq!(join_route_paths(base, endpoint), expected);
+        }
+    }
 }
