@@ -1,0 +1,242 @@
+use super::dev::source_signature;
+#[cfg(unix)]
+use super::dev::{configure_process_group, terminate_child_tree};
+use super::error::input_error;
+use super::migration::{create_migration_file, sqlx_cli_spawn_error};
+use super::project::{
+    local_linda_package_path, parse_starters, scaffold_project, validate_project_name,
+};
+use std::ffi::OsStr;
+use std::fs;
+use std::io;
+use std::path::Path;
+#[cfg(unix)]
+use std::process::Command;
+#[cfg(unix)]
+use std::thread;
+#[cfg(unix)]
+use std::time::Duration;
+
+#[test]
+fn migration_versions_are_unique_and_existing_files_are_preserved() {
+    let directory = tempfile::tempdir().expect("temporary migrations directory");
+    let first = create_migration_file(directory.path(), "add_users", 1_000)
+        .expect("create first migration");
+    let first_contents = fs::read(&first).expect("read first migration");
+    let second = create_migration_file(directory.path(), "add_posts", 1_000)
+        .expect("create second migration");
+    let third = create_migration_file(directory.path(), "add_users", 1_000)
+        .expect("create another migration with the same name");
+
+    let migration_version = |path: &Path| {
+        path.file_stem()
+            .and_then(OsStr::to_str)
+            .and_then(|stem| stem.split_once('_'))
+            .and_then(|(version, _)| version.parse::<u128>().ok())
+            .expect("numeric SQLx migration version")
+    };
+    assert_ne!(migration_version(&first), migration_version(&second));
+    assert_ne!(migration_version(&first), migration_version(&third));
+    assert_ne!(first, third);
+    assert_eq!(
+        fs::read(&first).expect("read original migration"),
+        first_contents
+    );
+}
+
+#[test]
+fn parses_starters_and_deduplicates_them() {
+    assert_eq!(
+        parse_starters("web,data-sqlx,web").expect("starters"),
+        vec![String::from("web"), String::from("data-sqlx")]
+    );
+    assert_eq!(
+        parse_starters("actuator-sqlx").expect("SQLx actuator starter"),
+        vec![String::from("actuator-sqlx")]
+    );
+    assert!(parse_starters("web,unknown").is_err());
+}
+
+#[test]
+fn reports_how_to_install_sqlx_cli_when_it_is_missing() {
+    let error = sqlx_cli_spawn_error(io::Error::new(
+        io::ErrorKind::NotFound,
+        "executable was not found",
+    ));
+
+    assert!(error.to_string().contains("cargo linda migrate run"));
+    assert!(error
+        .to_string()
+        .contains("cargo install sqlx-cli --no-default-features --features sqlite"));
+}
+
+#[test]
+fn input_error_preserves_invalid_input_kind_when_boxed() {
+    let error = input_error("invalid input");
+
+    assert_eq!(error.to_string(), "invalid input");
+    assert_eq!(
+        error
+            .downcast_ref::<io::Error>()
+            .expect("input error type")
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+}
+
+#[test]
+fn validates_project_names_without_path_traversal() {
+    assert!(validate_project_name("petclinic-rust").is_ok());
+    assert!(validate_project_name("../outside").is_err());
+    assert!(validate_project_name("").is_err());
+}
+
+#[test]
+fn hot_reload_tracks_sources_and_lockfiles_but_ignores_target() {
+    let directory = tempfile::tempdir().expect("temporary project directory");
+    let root = directory.path();
+    fs::create_dir_all(root.join("src")).expect("source directory");
+    fs::write(root.join("Cargo.toml"), "[package]\n").expect("manifest");
+    fs::write(root.join("Cargo.lock"), "version = 3\n").expect("lockfile");
+    fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("source");
+    let initial_signature = source_signature(root).expect("initial signature");
+
+    fs::create_dir_all(root.join("target")).expect("target directory");
+    fs::write(root.join("target/ignored.rs"), "changed\n").expect("build artifact");
+    assert_eq!(
+        source_signature(root).expect("signature after build artifact"),
+        initial_signature
+    );
+
+    fs::write(root.join("Cargo.lock"), "version = 4\n").expect("updated lockfile");
+    let lock_signature = source_signature(root).expect("signature after lockfile change");
+    assert_ne!(lock_signature, initial_signature);
+
+    fs::write(
+        root.join("src/main.rs"),
+        "fn main() { println!(\"reload\"); }\n",
+    )
+    .expect("updated source");
+    assert_ne!(
+        source_signature(root).expect("signature after source change"),
+        lock_signature
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn terminate_child_tree_kills_processes_that_ignore_sigterm() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let ready = directory.path().join("ready");
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "trap '' TERM; : > \"$1\"; sleep 4 & wait", "sh"])
+        .arg(&ready);
+    configure_process_group(&mut command);
+    let mut child = command
+        .spawn()
+        .expect("spawn signal-ignoring process group");
+    let readiness_deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while !ready.is_file() && std::time::Instant::now() < readiness_deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(ready.is_file(), "child process did not become ready");
+
+    let started = std::time::Instant::now();
+    terminate_child_tree(&mut child);
+
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn hot_reload_detects_same_size_content_changes_without_mtime_changes() {
+    let directory = tempfile::tempdir().expect("temporary project directory");
+    let source = directory.path().join("main.rs");
+    fs::write(&source, "fn first() {}\n").expect("initial source");
+    let modified = fs::metadata(&source)
+        .expect("source metadata")
+        .modified()
+        .expect("source modification time");
+    let initial_signature = source_signature(directory.path()).expect("initial signature");
+
+    fs::write(&source, "fn other() {}\n").expect("updated source");
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&source)
+        .expect("open source for timestamp update")
+        .set_times(std::fs::FileTimes::new().set_modified(modified))
+        .expect("restore source modification time");
+    let updated_metadata = fs::metadata(&source).expect("updated source metadata");
+    assert_eq!(updated_metadata.len(), 14);
+    assert_eq!(
+        updated_metadata.modified().expect("modification time"),
+        modified
+    );
+
+    assert_ne!(
+        source_signature(directory.path()).expect("updated signature"),
+        initial_signature
+    );
+}
+
+#[test]
+fn scaffolds_a_working_web_application() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("demo-app");
+    let starters = ["web".to_owned(), "data-sqlx".to_owned()];
+    scaffold_project("demo-app", &project_path, &starters).expect("scaffold");
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    assert!(manifest.contains("features = [\"web\", \"data-sqlx\"]"));
+    assert!(manifest.contains("[workspace]"));
+    if let Some(linda_path) = local_linda_package_path() {
+        let linda_path = linda_path.to_string_lossy().replace('\\', "/");
+        assert!(manifest.contains(&format!("path = \"{linda_path}\"")));
+    } else {
+        assert!(manifest.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
+    }
+    assert!(main.contains("WebApplication::from_router"));
+    assert!(main.contains("Environment::from_directory"));
+    assert!(main.contains("var_os(\"LINDA_PROFILE\")"));
+    let address_setting = "get_or(\"server.address\", \"0.0.0.0:8080\")";
+    assert!(main.contains(address_setting));
+    assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
+}
+
+#[test]
+fn scaffolds_non_web_application_with_file_environment() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("worker-app");
+    scaffold_project("worker-app", &project_path, &["security".to_owned()]).expect("scaffold");
+
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+
+    assert!(main.contains("Environment::from_directory"));
+    assert!(main.contains("ApplicationContext::new(environment)"));
+    assert!(!main.contains("linda::web::Router"));
+}
+
+#[test]
+fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("sqlite-app");
+    scaffold_project("sqlite-app", &project_path, &["actuator-sqlx".to_owned()])
+        .expect("scaffold");
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"actuator-sqlx\"]"));
+    assert!(readme.contains("LINDA_DATABASE_URL"));
+    assert!(readme.contains("database.url"));
+    assert!(readme.contains("sqlite::memory:"));
+    let application = fs::read_to_string(project_path.join("application.toml"))
+        .expect("application configuration");
+    assert!(application.contains("[database]"));
+    assert!(application.contains("url = \"sqlite::memory:\""));
+    let database_url_setting = "environment.get_or(\"database.url\", \"sqlite::memory:\")";
+    assert!(main.contains(database_url_setting));
+    assert!(main.contains("SqliteDatabase::connect"));
+    assert!(main.contains("SqliteHealthCheck::new(database)"));
+    assert!(main.contains("router.merge(actuator.router())"));
+}

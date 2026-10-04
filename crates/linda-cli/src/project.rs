@@ -1,0 +1,243 @@
+use crate::error::input_error;
+use std::error::Error;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+const VALID_STARTERS: &[&str] = &[
+    "web",
+    "data",
+    "data-sqlx",
+    "security",
+    "actuator",
+    "actuator-sqlx",
+    "test",
+];
+
+pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
+    let Some(name) = arguments.first() else {
+        return Err(input_error("`new` requires a project name"));
+    };
+    validate_project_name(name)?;
+
+    let mut starters = vec!["web".to_owned()];
+    let mut explicit_path = None;
+    let mut index = 1;
+    while index < arguments.len() {
+        match arguments[index].as_str() {
+            "--starters" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--starters` requires a comma-separated list"))?;
+                starters = parse_starters(value)?;
+            }
+            "--path" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--path` requires a directory"))?;
+                explicit_path = Some(PathBuf::from(value));
+            }
+            option => return Err(input_error(format!("unexpected option `{option}`"))),
+        }
+        index += 1;
+    }
+
+    let destination = match explicit_path {
+        Some(path) => path,
+        None => std::env::current_dir()?.join(name),
+    };
+    scaffold_project(name, &destination, &starters)?;
+    println!(
+        "Created Linda application `{name}` at {}",
+        destination.display()
+    );
+    println!("Next: cd {} && cargo run", destination.display());
+    Ok(())
+}
+
+pub(super) fn parse_starters(value: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut starters: Vec<String> = Vec::new();
+    for starter in value
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        if !VALID_STARTERS.contains(&starter) {
+            return Err(input_error(format!(
+                "unknown starter `{starter}` (available: {})",
+                VALID_STARTERS.join(", ")
+            )));
+        }
+        if !starters.iter().any(|selected| selected.as_str() == starter) {
+            starters.push(starter.to_owned());
+        }
+    }
+    Ok(starters)
+}
+
+pub(super) fn validate_project_name(name: &str) -> Result<(), Box<dyn Error>> {
+    let mut characters = name.chars();
+    let valid_first = characters
+        .next()
+        .is_some_and(|character| character.is_ascii_alphanumeric());
+    if !valid_first
+        || !characters.all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        })
+    {
+        return Err(input_error(concat!(
+            "project names must start with an ASCII letter or digit and contain only ",
+            "letters, digits, `-` or `_`",
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn local_linda_package_path() -> Option<PathBuf> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|directory| directory.join("crates/linda"))
+        .find(|package| package.join("Cargo.toml").is_file())
+}
+
+fn toml_string(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+pub(super) fn scaffold_project(name: &str, destination: &Path, starters: &[String]) -> io::Result<()> {
+    if destination.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("destination `{}` already exists", destination.display()),
+        ));
+    }
+    let parent = destination
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty());
+    if let Some(parent) = parent {
+        fs::create_dir_all(parent)?;
+    }
+    fs::create_dir_all(destination.join("src"))?;
+    let feature_list = starters
+        .iter()
+        .map(|starter| format!("\"{starter}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let linda_source = match local_linda_package_path() {
+        Some(path) => {
+            let normalized_path = path.to_string_lossy().replace('\\', "/");
+            format!("path = \"{}\"", toml_string(&normalized_path))
+        }
+        None => format!("version = \"{}\"", env!("CARGO_PKG_VERSION")),
+    };
+    let cargo_toml = format!(
+        r#"[package]
+name = "{name}"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+linda = {{ {linda_source}, default-features = false, features = [{feature_list}] }}
+
+[workspace]
+"#
+    );
+    fs::write(destination.join("Cargo.toml"), cargo_toml)?;
+    fs::write(destination.join("src/main.rs"), project_main(starters))?;
+    let has_sqlx_data = starters
+        .iter()
+        .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
+    let mut application_config =
+        format!("[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n");
+    if has_sqlx_data {
+        application_config.push_str("\n[database]\nurl = \"sqlite::memory:\"\n");
+    }
+    fs::write(destination.join("application.toml"), application_config)?;
+    fs::write(
+        destination.join("application-dev.toml"),
+        "[application]\nprofile = \"dev\"\n\n[logging]\nlevel = \"debug\"\n",
+    )?;
+    fs::write(destination.join(".gitignore"), "/target\n.env\n")?;
+    let mut readme = format!(
+        "# {name}\n\nGenerated with `cargo-linda`.\n\n\
+Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
+    );
+    if has_sqlx_data {
+        readme.push_str(
+            "\nSQLx uses `database.url` from `application.toml` (default `sqlite::memory:`); `LINDA_DATABASE_URL` overrides it.\n",
+        );
+    }
+    if starters
+        .iter()
+        .any(|starter| starter.as_str() == "actuator-sqlx")
+    {
+        readme.push_str("The generated Actuator health check probes this configured database.\n");
+    }
+    fs::write(destination.join("README.md"), readme)?;
+    Ok(())
+}
+
+fn project_main(starters: &[String]) -> String {
+    let has_sqlx_actuator = starters
+        .iter()
+        .any(|starter| starter.as_str() == "actuator-sqlx");
+    let has_actuator = has_sqlx_actuator
+        || starters
+            .iter()
+            .any(|starter| starter.as_str() == "actuator");
+    let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
+    let mut source = String::from(
+        r#"use linda::linda_application;
+use linda::core::Environment;
+
+#[linda_application]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let profiles = if std::env::var_os("LINDA_PROFILE").is_some() {
+        Vec::new()
+    } else {
+        vec![String::from("dev")]
+    };
+    let environment = Environment::from_directory(".", profiles)?;
+"#,
+    );
+    if has_web {
+        source.push_str(
+            r#"    let router = linda::web::Router::new()
+        .route("/", linda::web::get(|| async { "Linda is ready" }));
+"#,
+        );
+        if has_sqlx_actuator {
+            source.push_str(
+                r#"    let database_url = environment.get_or("database.url", "sqlite::memory:");
+    let database = linda::data::SqliteDatabase::connect(&database_url, 5).await?;
+    let actuator = linda::Actuator::new()
+        .with_health_check(linda::SqliteHealthCheck::new(database))?;
+    let router = router.merge(actuator.router());
+"#,
+            );
+        } else if has_actuator {
+            source.push_str("    let router = router.merge(linda::Actuator::new().router());\n");
+        }
+        source.push_str(
+            r#"    let address: std::net::SocketAddr = environment
+        .get_or("server.address", "0.0.0.0:8080")
+        .parse()?;
+    linda::WebApplication::from_router(router).serve(address).await?;
+    Ok(())
+}
+"#,
+        );
+    } else {
+        source.push_str(
+            r#"    let context = linda::core::ApplicationContext::new(environment);
+    context.start()?;
+    println!("Linda application context started");
+    Ok(())
+}
+"#,
+        );
+    }
+    source
+}
