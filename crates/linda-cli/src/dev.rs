@@ -174,12 +174,22 @@ fn process_group_exists(process_group: i32) -> bool {
 
 pub(super) fn source_signature(root: &Path) -> io::Result<u64> {
     let mut files = Vec::new();
-    collect_sources(root, &mut files)?;
+    let entries = fs::read_dir(root)?;
+    collect_source_entries(entries, &mut files)?;
     files.sort();
+    source_signature_for_files(&files)
+}
+
+fn source_signature_for_files(files: &[PathBuf]) -> io::Result<u64> {
     let mut hasher = DefaultHasher::new();
     for path in files {
+        let Some(metadata) = ignore_not_found(fs::metadata(path))? else {
+            continue;
+        };
+        let Some(contents) = ignore_not_found(fs::read(path))? else {
+            continue;
+        };
         path.hash(&mut hasher);
-        let metadata = fs::metadata(&path)?;
         metadata.len().hash(&mut hasher);
         metadata
             .modified()?
@@ -187,20 +197,33 @@ pub(super) fn source_signature(root: &Path) -> io::Result<u64> {
             .unwrap_or_default()
             .as_nanos()
             .hash(&mut hasher);
-        fs::read(&path)?.hash(&mut hasher);
+        contents.hash(&mut hasher);
     }
     Ok(hasher.finish())
 }
 
 fn collect_sources(directory: &Path, output: &mut Vec<PathBuf>) -> io::Result<()> {
-    for entry in fs::read_dir(directory)? {
-        let entry = entry?;
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    collect_source_entries(entries, output)
+}
+
+fn collect_source_entries(entries: fs::ReadDir, output: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in entries {
+        let Some(entry) = ignore_not_found(entry)? else {
+            continue;
+        };
         let path = entry.path();
         let name = entry.file_name();
         if should_skip_directory(&name) {
             continue;
         }
-        let file_type = entry.file_type()?;
+        let Some(file_type) = ignore_not_found(entry.file_type())? else {
+            continue;
+        };
         if file_type.is_dir() {
             collect_sources(&path, output)?;
         } else if file_type.is_file() && is_watched_file(&path) {
@@ -208,6 +231,14 @@ fn collect_sources(directory: &Path, output: &mut Vec<PathBuf>) -> io::Result<()
         }
     }
     Ok(())
+}
+
+fn ignore_not_found<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 fn should_skip_directory(name: &OsStr) -> bool {
@@ -222,4 +253,43 @@ fn is_watched_file(path: &Path) -> bool {
         .extension()
         .and_then(OsStr::to_str)
         .is_some_and(|extension| extension == "rs" || extension == "toml")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{collect_sources, source_signature_for_files};
+    use std::fs;
+    use tempfile::tempdir;
+
+    #[test]
+    fn ignores_directories_removed_after_discovery() {
+        let root = tempdir().expect("temporary project directory");
+        let removed_directory = root.path().join("removed");
+        fs::create_dir_all(&removed_directory).expect("create source directory");
+        fs::write(removed_directory.join("main.rs"), "fn main() {}\n")
+            .expect("write source");
+        fs::remove_dir_all(&removed_directory).expect("remove source directory");
+
+        let mut files = Vec::new();
+        collect_sources(&removed_directory, &mut files).expect("ignore removed source directory");
+
+        assert!(files.is_empty());
+    }
+
+    #[test]
+    fn ignores_sources_removed_after_collection() {
+        let root = tempdir().expect("temporary project directory");
+        let stable_source = root.path().join("main.rs");
+        let removed_source = root.path().join("removed.rs");
+        fs::write(&stable_source, "fn main() {}\n").expect("write stable source");
+        fs::write(&removed_source, "fn removed() {}\n").expect("write removable source");
+        let discovered_files = vec![stable_source.clone(), removed_source.clone()];
+        let remaining_files = vec![stable_source];
+        fs::remove_file(removed_source).expect("remove source after discovery");
+
+        assert_eq!(
+            source_signature_for_files(&discovered_files).expect("signature after source removal"),
+            source_signature_for_files(&remaining_files).expect("signature for remaining source")
+        );
+    }
 }
