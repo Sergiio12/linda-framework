@@ -315,10 +315,7 @@ impl ApplicationContext {
         }
         Err(ContextError::AmbiguousBean {
             type_name: type_name::<T>(),
-            names: matches
-                .iter()
-                .map(|(name, _)| name.to_string())
-                .collect(),
+            names: matches.iter().map(|(name, _)| name.to_string()).collect(),
         })
     }
 
@@ -380,10 +377,7 @@ impl ApplicationContext {
     }
 }
 
-fn downcast_bean<T>(
-    name: &str,
-    value: Arc<dyn Any + Send + Sync>,
-) -> Result<Arc<T>, ContextError>
+fn downcast_bean<T>(name: &str, value: Arc<dyn Any + Send + Sync>) -> Result<Arc<T>, ContextError>
 where
     T: Any + Send + Sync,
 {
@@ -515,7 +509,10 @@ mod tests {
             .register_named("admin-port", 9090_u16)
             .expect("register named alternative");
 
-        assert!(Arc::ptr_eq(&context.get::<u16>().expect("type default"), &primary));
+        assert!(Arc::ptr_eq(
+            &context.get::<u16>().expect("type default"),
+            &primary
+        ));
         assert_eq!(
             *context
                 .get_named::<u16>("admin-port")
