@@ -84,7 +84,7 @@ struct PetService {
 // let service = PetService::from_context(&context)?;
 ```
 
-The macro consumes the field marker and generates `from_context`. Injected fields must be `Arc<T>`; ordinary fields become constructor arguments. Registration remains explicit and visible in application startup code. Put route methods inside an inherent impl annotated with `#[rest_controller("/api/v1/pets")]`; `#[get]`, `#[post]`, `#[put]`, `#[patch]`, and `#[delete]` methods become Axum handlers and are included in generated route metadata:
+The macro consumes the field marker and generates `from_context`. Injected fields must be `Arc<T>`; ordinary fields become constructor arguments. Named, tuple, and unit components are supported. `#[rest_controller]` on a struct also generates its `from_context` constructor and base-path constant; on an inherent impl, it registers method routes. Registration remains explicit and visible in application startup code. Put route methods inside an inherent impl annotated with `#[rest_controller("/api/v1/pets")]`; `#[get]`, `#[post]`, `#[put]`, `#[patch]`, and `#[delete]` methods become Axum handlers and are included in generated route metadata:
 
 ```rust
 #[rest_controller("/api/v1/pets")]

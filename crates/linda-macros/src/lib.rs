@@ -31,8 +31,9 @@ pub fn repository_derive(input: TokenStream) -> TokenStream {
 
 /// Marks a component and generates `from_context` for its injected fields.
 ///
-/// `#[inject]` fields must have type `std::sync::Arc<T>` (or `Arc<T>`). Any
-/// other fields become arguments to `from_context`.
+/// Named, tuple, and unit structs are supported. `#[inject]` fields must have
+/// type `std::sync::Arc<T>` (or `Arc<T>`); other fields become `from_context`
+/// arguments.
 #[proc_macro_attribute]
 pub fn component(_attributes: TokenStream, item: TokenStream) -> TokenStream {
     component::expand(item)
