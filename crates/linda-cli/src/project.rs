@@ -130,6 +130,12 @@ pub(super) fn scaffold_project(
     destination: &Path,
     starters: &[String],
 ) -> io::Result<()> {
+    if destination.as_os_str().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "project destination must not be empty",
+        ));
+    }
     if destination.exists() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
@@ -142,7 +148,8 @@ pub(super) fn scaffold_project(
     if let Some(parent) = parent {
         fs::create_dir_all(parent)?;
     }
-    fs::create_dir_all(destination.join("src"))?;
+    fs::create_dir(destination)?;
+    fs::create_dir(destination.join("src"))?;
     let feature_list = starters
         .iter()
         .map(|starter| format!("\"{starter}\""))

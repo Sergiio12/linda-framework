@@ -180,6 +180,14 @@ fn hot_reload_detects_same_size_content_changes_without_mtime_changes() {
 }
 
 #[test]
+fn rejects_an_empty_project_destination_before_writing_to_the_working_directory() {
+    let error = scaffold_project("unsafe", Path::new(""), &["web".to_owned()])
+        .expect_err("empty project destination should be rejected");
+
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+}
+
+#[test]
 fn scaffolds_a_working_web_application() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let project_path = directory.path().join("demo-app");
