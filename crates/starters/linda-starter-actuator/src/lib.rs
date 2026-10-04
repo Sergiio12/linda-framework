@@ -7,7 +7,7 @@ mod metrics;
 mod sqlx_health;
 
 pub use actuator::{
-    init_tracing, Actuator, HTTP_REQUEST_DURATION_SECONDS_METRIC, HTTP_REQUESTS_TOTAL_METRIC,
+    init_tracing, Actuator, HTTP_REQUESTS_TOTAL_METRIC, HTTP_REQUEST_DURATION_SECONDS_METRIC,
 };
 pub use health::{
     ComponentHealth, HealthCheck, HealthError, HealthRegistry, HealthReport, HealthStatus,

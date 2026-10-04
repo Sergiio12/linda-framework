@@ -290,9 +290,7 @@ mod tests {
         let rendered = actuator.metrics_registry().render_prometheus();
         assert!(rendered.contains("linda_http_requests_total 2\n"));
         assert!(rendered.contains("linda_http_request_duration_seconds_count 2\n"));
-        assert!(rendered.contains(
-            "linda_http_request_duration_seconds_bucket{le=\"+Inf\"} 2\n"
-        ));
+        assert!(rendered.contains("linda_http_request_duration_seconds_bucket{le=\"+Inf\"} 2\n"));
     }
 
     #[test]
