@@ -182,9 +182,10 @@ impl ApplicationContext {
                 .add_dependency(name.clone(), dependency.clone());
         }
         registry.graph.add_node(name.clone());
-        registry
-            .definitions
-            .insert(name.clone(), BeanDefinition::new::<T>(name.clone(), dependencies));
+        registry.definitions.insert(
+            name.clone(),
+            BeanDefinition::new::<T>(name.clone(), dependencies),
+        );
         registry.named_beans.insert(name, value.clone());
         registry.beans.insert(type_id, value.clone());
         Ok(value)
