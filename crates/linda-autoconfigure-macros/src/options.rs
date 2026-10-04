@@ -97,16 +97,24 @@ mod tests {
 
     #[test]
     fn reads_supported_string_and_boolean_literals() {
-        let options = parse(
-            "name = \"feature.cache\", having_value = \"ready\", match_if_missing = true",
-        )
-        .expect("parse options");
+        let options =
+            parse("name = \"feature.cache\", having_value = \"ready\", match_if_missing = true")
+                .expect("parse options");
         validate_options(&options, &["name", "having_value", "match_if_missing"])
             .expect("supported options");
 
-        assert_eq!(string_option(&options, "name").unwrap().as_deref(), Some("feature.cache"));
-        assert_eq!(string_option(&options, "having_value").unwrap().as_deref(), Some("ready"));
-        assert_eq!(bool_option(&options, "match_if_missing").unwrap(), Some(true));
+        assert_eq!(
+            string_option(&options, "name").unwrap().as_deref(),
+            Some("feature.cache")
+        );
+        assert_eq!(
+            string_option(&options, "having_value").unwrap().as_deref(),
+            Some("ready")
+        );
+        assert_eq!(
+            bool_option(&options, "match_if_missing").unwrap(),
+            Some(true)
+        );
         assert_eq!(bool_option(&options, "not_set").unwrap(), None);
     }
 
@@ -122,7 +130,9 @@ mod tests {
         let options = parse("name = \"cache\", match_if_mising = true").expect("parse options");
         let error = validate_options(&options, &["name", "match_if_missing"])
             .expect_err("unknown keys must be rejected");
-        assert!(error.to_string().contains("unknown option `match_if_mising`"));
+        assert!(error
+            .to_string()
+            .contains("unknown option `match_if_mising`"));
     }
 
     #[test]

@@ -19,21 +19,15 @@ pub fn conditional_on_property(attributes: TokenStream, item: TokenStream) -> To
         Ok(options) => options,
         Err(error) => return error.to_compile_error().into(),
     };
-    if let Err(error) = validate_options(
-        &options,
-        &["name", "having_value", "match_if_missing"],
-    ) {
+    if let Err(error) = validate_options(&options, &["name", "having_value", "match_if_missing"]) {
         return error.to_compile_error().into();
     }
     let name = match string_option(&options, "name") {
         Ok(Some(name)) => name,
         Ok(None) => {
-            return syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "expected `name = \"...\"`",
-            )
-            .to_compile_error()
-            .into();
+            return syn::Error::new(proc_macro2::Span::call_site(), "expected `name = \"...\"`")
+                .to_compile_error()
+                .into();
         }
         Err(error) => return error.to_compile_error().into(),
     };
