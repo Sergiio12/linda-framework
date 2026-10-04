@@ -28,6 +28,8 @@ axum = { version = "0.7", features = ["macros"] }
 http = "1"
 http-body-util = "0.1"
 jsonwebtoken = "9"
+# idna 1.x permits this pin; 1.2.0 uses ICU4X 1.x and preserves the workspace MSRV.
+idna_adapter = "=1.2.0"
 oauth2 = { version = "4.4", default-features = false, features = ["reqwest", "rustls-tls"] }
 parking_lot = "0.12"
 proc-macro2 = "1"
