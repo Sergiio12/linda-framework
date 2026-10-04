@@ -102,8 +102,27 @@ pub(super) fn local_linda_package_path() -> Option<PathBuf> {
         .find(|package| package.join("Cargo.toml").is_file())
 }
 
-fn toml_string(value: &str) -> String {
-    value.replace('\\', "\\\\").replace('"', "\\\"")
+pub(super) fn toml_string(value: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\u{0008}' => escaped.push_str("\\b"),
+            '\t' => escaped.push_str("\\t"),
+            '\n' => escaped.push_str("\\n"),
+            '\u{000C}' => escaped.push_str("\\f"),
+            '\r' => escaped.push_str("\\r"),
+            '\u{0000}'..='\u{001F}' | '\u{007F}' => {
+                write!(&mut escaped, "\\u{:04X}", character as u32)
+                    .expect("writing to a String cannot fail");
+            }
+            character => escaped.push(character),
+        }
+    }
+    escaped
 }
 
 pub(super) fn scaffold_project(

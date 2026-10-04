@@ -4,7 +4,7 @@ use super::dev::{configure_process_group, terminate_child_tree};
 use super::error::input_error;
 use super::migration::{create_migration_file, sqlx_cli_spawn_error};
 use super::project::{
-    local_linda_package_path, parse_starters, scaffold_project, validate_project_name,
+    local_linda_package_path, parse_starters, scaffold_project, toml_string, validate_project_name,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -238,4 +238,13 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("SqliteDatabase::connect"));
     assert!(main.contains("SqliteHealthCheck::new(database)"));
     assert!(main.contains("router.merge(actuator.router())"));
+}
+
+#[test]
+fn toml_string_escapes_paths_and_control_characters_for_round_trip() {
+    let value = "C:\\Linda \"workspace\"\nline\tone\r\u{0001}";
+    let document = format!("path = \"{}\"", toml_string(value));
+    let parsed: toml::Table = toml::from_str(&document).expect("valid TOML string");
+
+    assert_eq!(parsed.get("path").and_then(toml::Value::as_str), Some(value));
 }
