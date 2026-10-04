@@ -193,7 +193,7 @@ impl MetricsRegistry {
             match value {
                 MetricValue::Counter(value) => {
                     push_scalar_metric(&mut output, name, "counter", *value)
-                },
+                }
                 MetricValue::Gauge(value) => push_scalar_metric(&mut output, name, "gauge", *value),
                 MetricValue::Histogram(histogram) => {
                     push_metric_type(&mut output, name, "histogram");
