@@ -226,7 +226,9 @@ Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
         .iter()
         .any(|starter| starter.as_str() == "actuator-sqlx")
     {
-        readme.push_str("The generated Actuator health check probes this configured database.\n");
+        readme.push_str(
+            "The generated Actuator health check probes this configured database.\n",
+        );
     }
     fs::write(destination.join("README.md"), readme)?;
     Ok(())
