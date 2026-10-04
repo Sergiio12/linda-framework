@@ -181,9 +181,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{} request: {error}", method.as_str()));
             assert_status(&response, StatusCode::OK);
             assert_eq!(
-                response_json::<Echo>(response)
-                    .await
-                    .expect("echo JSON"),
+                response_json::<Echo>(response).await.expect("echo JSON"),
                 payload
             );
         }
