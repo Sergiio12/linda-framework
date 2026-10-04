@@ -42,10 +42,15 @@ impl BeanDefinition {
     }
 }
 
+struct NamedBean {
+    type_id: TypeId,
+    value: Arc<dyn Any + Send + Sync>,
+}
+
 #[derive(Default)]
 struct Registry {
     beans: HashMap<TypeId, Arc<dyn Any + Send + Sync>>,
-    named_beans: HashMap<String, Arc<dyn Any + Send + Sync>>,
+    named_beans: BTreeMap<String, NamedBean>,
     definitions: BTreeMap<String, BeanDefinition>,
     graph: DependencyGraph,
     phase: Option<ContextPhase>,
@@ -56,7 +61,11 @@ struct ContextInner {
     registry: RwLock<Registry>,
 }
 
-/// A cloneable application context containing one singleton per concrete type.
+/// A cloneable application context containing type-resolved and named singletons.
+///
+/// Each concrete type may have one default registration and any number of
+/// explicitly named registrations. When no default exists, type-based lookup
+/// requires exactly one matching named bean.
 ///
 /// Registration is explicit and allowed only before [`ApplicationContext::start`].
 /// This keeps startup order deterministic and avoids hidden runtime field injection.
@@ -100,7 +109,7 @@ impl ApplicationContext {
             .unwrap_or(ContextPhase::Stopped)
     }
 
-    /// Registers a value as a singleton named after its Rust type.
+    /// Registers the unique type-default singleton named after its Rust type.
     pub fn register<T>(&self, value: T) -> Result<Arc<T>, ContextError>
     where
         T: Any + Send + Sync,
@@ -108,13 +117,13 @@ impl ApplicationContext {
         self.register_arc(Arc::new(value))
     }
 
-    /// Registers an existing `Arc` as a singleton named after its Rust type.
+    /// Registers an existing `Arc` as the unique type-default singleton.
     pub fn register_arc<T>(&self, value: Arc<T>) -> Result<Arc<T>, ContextError>
     where
         T: Any + Send + Sync,
     {
         let name = type_name::<T>().to_owned();
-        self.register_named_arc(name, value, Vec::new())
+        self.register_bean(name, value, Vec::new(), true)
     }
 
     /// Registers a singleton with an explicit dependency list.
@@ -138,6 +147,7 @@ impl ApplicationContext {
     }
 
     /// Registers a singleton under a stable, application-chosen name.
+    /// Multiple named beans may share a concrete type.
     pub fn register_named<T>(
         &self,
         name: impl Into<String>,
@@ -150,6 +160,7 @@ impl ApplicationContext {
     }
 
     /// Registers an existing `Arc` under a stable, application-chosen name.
+    /// Multiple named beans may share a concrete type.
     pub fn register_named_arc<T>(
         &self,
         name: impl Into<String>,
@@ -159,7 +170,19 @@ impl ApplicationContext {
     where
         T: Any + Send + Sync,
     {
-        let name = name.into();
+        self.register_bean(name.into(), value, dependencies, false)
+    }
+
+    fn register_bean<T>(
+        &self,
+        name: String,
+        value: Arc<T>,
+        dependencies: Vec<String>,
+        register_by_type: bool,
+    ) -> Result<Arc<T>, ContextError>
+    where
+        T: Any + Send + Sync,
+    {
         let type_id = TypeId::of::<T>();
         let mut registry = self.inner.registry.write();
         match registry.phase.unwrap_or(ContextPhase::Stopped) {
@@ -167,12 +190,18 @@ impl ApplicationContext {
             ContextPhase::Running => return Err(ContextError::ContextFrozen),
             ContextPhase::Stopped => return Err(ContextError::ContextStopped),
         }
-        if registry.beans.contains_key(&type_id) {
+        if register_by_type
+            && (registry.beans.contains_key(&type_id)
+                || registry
+                    .named_beans
+                    .values()
+                    .any(|bean| bean.type_id == type_id))
+        {
             return Err(ContextError::DuplicateType {
                 type_name: type_name::<T>(),
             });
         }
-        if registry.definitions.contains_key(&name) {
+        if registry.named_beans.contains_key(&name) {
             return Err(ContextError::DuplicateName { name });
         }
 
@@ -186,34 +215,40 @@ impl ApplicationContext {
             name.clone(),
             BeanDefinition::new::<T>(name.clone(), dependencies),
         );
-        registry.named_beans.insert(name, value.clone());
-        registry.beans.insert(type_id, value.clone());
+        registry.named_beans.insert(
+            name,
+            NamedBean {
+                type_id,
+                value: value.clone(),
+            },
+        );
+        if register_by_type {
+            registry.beans.insert(type_id, value.clone());
+        }
         Ok(value)
     }
 
     /// Resolves a singleton by concrete type.
+    ///
+    /// A value registered with [`ApplicationContext::register`] takes
+    /// precedence. Without one, exactly one named bean of this type must exist.
     pub fn get<T>(&self) -> Result<Arc<T>, ContextError>
     where
         T: Any + Send + Sync,
     {
-        self.get_optional::<T>().ok_or(ContextError::BeanNotFound {
-            type_name: type_name::<T>(),
-        })
+        self.resolve_by_type()
     }
 
-    /// Resolves a singleton, returning `None` when it has not been registered.
+    /// Resolves a singleton when type lookup is unambiguous.
+    ///
+    /// Returns `None` when no matching bean exists or multiple named beans make
+    /// type-based lookup ambiguous. Use [`ApplicationContext::get_all_named`]
+    /// to inspect all matching registrations.
     pub fn get_optional<T>(&self) -> Option<Arc<T>>
     where
         T: Any + Send + Sync,
     {
-        let value = self
-            .inner
-            .registry
-            .read()
-            .beans
-            .get(&TypeId::of::<T>())?
-            .clone();
-        value.downcast::<T>().ok()
+        self.resolve_by_type().ok()
     }
 
     /// Resolves a singleton by its explicit registration name and concrete type.
@@ -221,22 +256,70 @@ impl ApplicationContext {
     where
         T: Any + Send + Sync,
     {
-        let value = self
+        let bean = self
             .inner
             .registry
             .read()
             .named_beans
             .get(name)
-            .cloned()
+            .map(|bean| bean.value.clone())
             .ok_or_else(|| ContextError::NamedBeanNotFound {
                 name: name.to_owned(),
             })?;
-        value
-            .downcast::<T>()
-            .map_err(|_| ContextError::BeanTypeMismatch {
-                name: name.to_owned(),
-                expected_type: type_name::<T>(),
+        downcast_bean(name, bean)
+    }
+
+    /// Returns all beans of a concrete type in stable registration-name order.
+    pub fn get_all_named<T>(&self) -> Vec<(String, Arc<T>)>
+    where
+        T: Any + Send + Sync,
+    {
+        let registry = self.inner.registry.read();
+        registry
+            .named_beans
+            .iter()
+            .filter(|(_, bean)| bean.type_id == TypeId::of::<T>())
+            .filter_map(|(name, bean)| {
+                bean.value
+                    .clone()
+                    .downcast::<T>()
+                    .ok()
+                    .map(|value| (name.clone(), value))
             })
+            .collect()
+    }
+
+    fn resolve_by_type<T>(&self) -> Result<Arc<T>, ContextError>
+    where
+        T: Any + Send + Sync,
+    {
+        let registry = self.inner.registry.read();
+        let type_id = TypeId::of::<T>();
+        if let Some(bean) = registry.beans.get(&type_id) {
+            return downcast_bean(type_name::<T>(), bean.clone());
+        }
+
+        let matches = registry
+            .named_beans
+            .iter()
+            .filter(|(_, bean)| bean.type_id == type_id)
+            .collect::<Vec<_>>();
+        if matches.is_empty() {
+            return Err(ContextError::BeanNotFound {
+                type_name: type_name::<T>(),
+            });
+        }
+        if matches.len() == 1 {
+            let (name, bean) = matches[0];
+            return downcast_bean(name, bean.value.clone());
+        }
+        Err(ContextError::AmbiguousBean {
+            type_name: type_name::<T>(),
+            names: matches
+                .iter()
+                .map(|(name, _)| name.to_string())
+                .collect(),
+        })
     }
 
     /// Returns whether a bean of the given concrete type is registered.
@@ -244,11 +327,13 @@ impl ApplicationContext {
     where
         T: Any + Send + Sync,
     {
-        self.inner
-            .registry
-            .read()
-            .beans
-            .contains_key(&TypeId::of::<T>())
+        let registry = self.inner.registry.read();
+        let type_id = TypeId::of::<T>();
+        registry.beans.contains_key(&type_id)
+            || registry
+                .named_beans
+                .values()
+                .any(|bean| bean.type_id == type_id)
     }
 
     /// Returns a stable snapshot of all bean definitions.
@@ -295,6 +380,21 @@ impl ApplicationContext {
     }
 }
 
+fn downcast_bean<T>(
+    name: &str,
+    value: Arc<dyn Any + Send + Sync>,
+) -> Result<Arc<T>, ContextError>
+where
+    T: Any + Send + Sync,
+{
+    value
+        .downcast::<T>()
+        .map_err(|_| ContextError::BeanTypeMismatch {
+            name: name.to_owned(),
+            expected_type: type_name::<T>(),
+        })
+}
+
 /// Errors raised while configuring or resolving an application context.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ContextError {
@@ -310,6 +410,11 @@ pub enum ContextError {
     BeanTypeMismatch {
         name: String,
         expected_type: &'static str,
+    },
+    #[error("type `{type_name}` has multiple named beans; select one of {names:?}")]
+    AmbiguousBean {
+        type_name: &'static str,
+        names: Vec<String>,
     },
     #[error("bean registration is frozen because the context has started")]
     ContextFrozen,
@@ -373,6 +478,51 @@ mod tests {
             context.get_named::<u16>("missing"),
             Err(ContextError::NamedBeanNotFound { name }) if name == "missing"
         ));
+    }
+
+    #[test]
+    fn resolves_multiple_named_beans_of_the_same_type_and_reports_ambiguity() {
+        let context = ApplicationContext::default();
+        context
+            .register_named("secondary", 2_u32)
+            .expect("register secondary bean");
+        context
+            .register_named("primary", 1_u32)
+            .expect("register primary bean");
+
+        let named = context.get_all_named::<u32>();
+        assert_eq!(
+            named
+                .iter()
+                .map(|(name, bean)| (name.as_str(), **bean))
+                .collect::<Vec<_>>(),
+            vec![("primary", 1_u32), ("secondary", 2_u32)]
+        );
+        assert!(matches!(
+            context.get::<u32>(),
+            Err(ContextError::AmbiguousBean { type_name, names })
+                if type_name == std::any::type_name::<u32>()
+                    && names == vec!["primary".to_owned(), "secondary".to_owned()]
+        ));
+        assert!(context.get_optional::<u32>().is_none());
+    }
+
+    #[test]
+    fn type_registered_bean_remains_default_beside_named_alternatives() {
+        let context = ApplicationContext::default();
+        let primary = context.register(8080_u16).expect("register type default");
+        context
+            .register_named("admin-port", 9090_u16)
+            .expect("register named alternative");
+
+        assert!(Arc::ptr_eq(&context.get::<u16>().expect("type default"), &primary));
+        assert_eq!(
+            *context
+                .get_named::<u16>("admin-port")
+                .expect("named alternative"),
+            9090
+        );
+        assert_eq!(context.get_all_named::<u16>().len(), 2);
     }
 
     #[test]
