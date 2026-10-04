@@ -246,5 +246,8 @@ fn toml_string_escapes_paths_and_control_characters_for_round_trip() {
     let document = format!("path = \"{}\"", toml_string(value));
     let parsed: toml::Table = toml::from_str(&document).expect("valid TOML string");
 
-    assert_eq!(parsed.get("path").and_then(toml::Value::as_str), Some(value));
+    assert_eq!(
+        parsed.get("path").and_then(toml::Value::as_str),
+        Some(value)
+    );
 }
