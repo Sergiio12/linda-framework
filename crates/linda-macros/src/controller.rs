@@ -5,7 +5,9 @@ mod structure;
 use proc_macro::TokenStream;
 use syn::{parse_macro_input, Item, LitStr};
 
-pub(super) use path::validate_optional_path;
+pub(super) fn validate_optional_path(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    path::validate_optional_path(attributes, item)
+}
 
 pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream {
     let path = if attributes.is_empty() {
