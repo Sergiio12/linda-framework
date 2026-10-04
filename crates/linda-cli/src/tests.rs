@@ -220,8 +220,7 @@ fn scaffolds_non_web_application_with_file_environment() {
 fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let project_path = directory.path().join("sqlite-app");
-    scaffold_project("sqlite-app", &project_path, &["actuator-sqlx".to_owned()])
-        .expect("scaffold");
+    scaffold_project("sqlite-app", &project_path, &["actuator-sqlx".to_owned()]).expect("scaffold");
     let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
     let readme = fs::read_to_string(project_path.join("README.md")).expect("README");

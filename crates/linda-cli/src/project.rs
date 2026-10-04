@@ -106,7 +106,11 @@ fn toml_string(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-pub(super) fn scaffold_project(name: &str, destination: &Path, starters: &[String]) -> io::Result<()> {
+pub(super) fn scaffold_project(
+    name: &str,
+    destination: &Path,
+    starters: &[String],
+) -> io::Result<()> {
     if destination.exists() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
