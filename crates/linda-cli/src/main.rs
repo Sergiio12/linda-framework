@@ -198,10 +198,16 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
     );
     fs::write(destination.join("Cargo.toml"), cargo_toml)?;
     fs::write(destination.join("src/main.rs"), project_main(starters))?;
-    fs::write(
-        destination.join("application.toml"),
-        format!("[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n"),
-    )?;
+    let has_sqlx_data = starters
+        .iter()
+        .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
+    let mut application_config = format!(
+        "[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n"
+    );
+    if has_sqlx_data {
+        application_config.push_str("\n[database]\nurl = \"sqlite::memory:\"\n");
+    }
+    fs::write(destination.join("application.toml"), application_config)?;
     fs::write(
         destination.join("application-dev.toml"),
         "[application]\nprofile = \"dev\"\n\n[logging]\nlevel = \"debug\"\n",
@@ -211,13 +217,16 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
         "# {name}\n\nGenerated with `cargo-linda`.\n\n\
 Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
     );
+    if has_sqlx_data {
+        readme.push_str(
+            "\nSQLx uses `database.url` from `application.toml` (default `sqlite::memory:`); `LINDA_DATABASE_URL` overrides it.\n",
+        );
+    }
     if starters
         .iter()
         .any(|starter| starter.as_str() == "actuator-sqlx")
     {
-        readme.push_str(
-            "\nThe SQLite health check reads `LINDA_DATABASE_URL`; it defaults to `sqlite::memory:`.\n",
-        );
+        readme.push_str("The generated Actuator health check probes this configured database.\n");
     }
     fs::write(destination.join("README.md"), readme)?;
     Ok(())
@@ -232,20 +241,29 @@ fn project_main(starters: &[String]) -> String {
             .iter()
             .any(|starter| starter.as_str() == "actuator");
     let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
-    if has_web {
-        let mut source = String::from(
-            r#"use linda::linda_application;
+    let mut source = String::from(
+        r#"use linda::linda_application;
+use linda::core::Environment;
 
 #[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let router = linda::web::Router::new()
+    let profiles = if std::env::var_os("LINDA_PROFILE").is_some() {
+        Vec::new()
+    } else {
+        vec![String::from("dev")]
+    };
+    let environment = Environment::from_directory(".", profiles)?;
+"#,
+    );
+    if has_web {
+        source.push_str(
+            r#"    let router = linda::web::Router::new()
         .route("/", linda::web::get(|| async { "Linda is ready" }));
 "#,
         );
         if has_sqlx_actuator {
             source.push_str(
-                r#"    let database_url = std::env::var("LINDA_DATABASE_URL")
-        .unwrap_or_else(|_| "sqlite::memory:".to_owned());
+                r#"    let database_url = environment.get_or("database.url", "sqlite::memory:");
     let database = linda::data::SqliteDatabase::connect(&database_url, 5).await?;
     let actuator = linda::Actuator::new()
         .with_health_check(linda::SqliteHealthCheck::new(database))?;
@@ -256,30 +274,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             source.push_str("    let router = router.merge(linda::Actuator::new().router());\n");
         }
         source.push_str(
-            r#"    let address: std::net::SocketAddr = std::env::var("LINDA_SERVER_ADDRESS")
-        .unwrap_or_else(|_| "0.0.0.0:8080".to_owned())
+            r#"    let address: std::net::SocketAddr = environment
+        .get_or("server.address", "0.0.0.0:8080")
         .parse()?;
     linda::WebApplication::from_router(router).serve(address).await?;
     Ok(())
 }
 "#,
         );
-        source
     } else {
-        String::from(
-            r#"use linda::linda_application;
-use linda::core::ApplicationContext;
-
-#[linda_application]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let context = ApplicationContext::default();
+        source.push_str(
+            r#"    let context = linda::core::ApplicationContext::new(environment);
     context.start()?;
     println!("Linda application context started");
     Ok(())
 }
 "#,
-        )
+        );
     }
+    source
 }
 
 fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
@@ -803,7 +816,24 @@ mod tests {
             assert!(manifest.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
         }
         assert!(main.contains("WebApplication::from_router"));
+        assert!(main.contains("Environment::from_directory"));
+        assert!(main.contains("var_os(\"LINDA_PROFILE\")"));
+        assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:8080\")"));
         assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
+    }
+
+    #[test]
+    fn scaffolds_non_web_application_with_file_environment() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let project_path = directory.path().join("worker-app");
+        scaffold_project("worker-app", &project_path, &["security".to_owned()])
+            .expect("scaffold");
+
+        let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+
+        assert!(main.contains("Environment::from_directory"));
+        assert!(main.contains("ApplicationContext::new(environment)"));
+        assert!(!main.contains("linda::web::Router"));
     }
 
     #[test]
@@ -818,8 +848,13 @@ mod tests {
 
         assert!(manifest.contains("features = [\"actuator-sqlx\"]"));
         assert!(readme.contains("LINDA_DATABASE_URL"));
+        assert!(readme.contains("database.url"));
         assert!(readme.contains("sqlite::memory:"));
-        assert!(main.contains("LINDA_DATABASE_URL"));
+        let application = fs::read_to_string(project_path.join("application.toml"))
+            .expect("application configuration");
+        assert!(application.contains("[database]"));
+        assert!(application.contains("url = \"sqlite::memory:\""));
+        assert!(main.contains("environment.get_or(\"database.url\", \"sqlite::memory:\")"));
         assert!(main.contains("SqliteDatabase::connect"));
         assert!(main.contains("SqliteHealthCheck::new(database)"));
         assert!(main.contains("router.merge(actuator.router())"));
