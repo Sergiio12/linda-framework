@@ -29,8 +29,8 @@ if ($rustcVersion -match '^rustc\s+(\d+)\.(\d+)\.(\d+)') {
 } else {
     throw "Could not parse rustc version '$rustcVersion'."
 }
-if ($rustcMajor -lt 1 -or ($rustcMajor -eq 1 -and $rustcMinor -lt 75)) {
-    throw "Rust 1.75 or newer on stable is required; found '$rustcVersion'."
+if ($rustcMajor -lt 1 -or ($rustcMajor -eq 1 -and $rustcMinor -lt 86)) {
+    throw "Rust 1.86 or newer on stable is required; found '$rustcVersion'."
 }
 
 Write-Host "Using $rustcVersion"

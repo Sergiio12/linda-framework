@@ -9,8 +9,6 @@ rust-version.workspace = true
 argon2.workspace = true
 axum.workspace = true
 http.workspace = true
-# Constrain url's transitive IDNA backend to the workspace MSRV-compatible release.
-idna_adapter.workspace = true
 jsonwebtoken.workspace = true
 oauth2.workspace = true
 password-hash = { version = "0.5", features = ["rand_core", "std"] }

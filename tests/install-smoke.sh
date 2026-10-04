@@ -30,7 +30,7 @@ cargo_log="$temporary_directory/cargo.log"
 installer_output="$temporary_directory/install.out"
 : > "$cargo_log"
 
-MOCK_RUSTC_VERSION='rustc 1.75.0 (abc123 2024-10-15)' \
+MOCK_RUSTC_VERSION='rustc 1.86.0 (abc123 2024-10-15)' \
   MOCK_CARGO_LOG="$cargo_log" \
   PATH="$fake_bin" \
   /bin/sh "$repo_root/install.sh" > "$installer_output"
@@ -56,21 +56,21 @@ done
 grep -Fq 'cargo-expand not installed; skipping optional macro-expansion inspection.' "$installer_output"
 
 : > "$cargo_log"
-if MOCK_RUSTC_VERSION='rustc 1.74.0 (abc123 2024-10-15)' \
+if MOCK_RUSTC_VERSION='rustc 1.85.0 (abc123 2024-10-15)' \
   MOCK_CARGO_LOG="$cargo_log" \
   PATH="$fake_bin" \
   /bin/sh "$repo_root/install.sh" > "$installer_output" 2>&1; then
-  printf '%s\n' 'install.sh unexpectedly accepted Rust 1.74.' >&2
+  printf '%s\n' 'install.sh unexpectedly accepted Rust 1.85.' >&2
   exit 1
 fi
-grep -Fq 'Rust 1.75 or newer' "$installer_output"
+grep -Fq 'Rust 1.86 or newer' "$installer_output"
 if [ -s "$cargo_log" ]; then
   printf '%s\n' 'install.sh ran Cargo before rejecting an old toolchain.' >&2
   cat "$cargo_log" >&2
   exit 1
 fi
 
-if MOCK_RUSTC_VERSION='rustc 1.75.0-nightly (abc123 2024-10-15)' \
+if MOCK_RUSTC_VERSION='rustc 1.86.0-nightly (abc123 2024-10-15)' \
   MOCK_CARGO_LOG="$cargo_log" \
   PATH="$fake_bin" \
   /bin/sh "$repo_root/install.sh" > "$installer_output" 2>&1; then
@@ -88,7 +88,7 @@ fake_bin_without_cc="$temporary_directory/bin-without-cc"
 mkdir -p "$fake_bin_without_cc"
 cp "$fake_bin/rustc" "$fake_bin/cargo" "$fake_bin_without_cc/"
 : > "$cargo_log"
-if MOCK_RUSTC_VERSION='rustc 1.75.0 (abc123 2024-10-15)' \
+if MOCK_RUSTC_VERSION='rustc 1.86.0 (abc123 2024-10-15)' \
   MOCK_CARGO_LOG="$cargo_log" \
   PATH="$fake_bin_without_cc" \
   /bin/sh "$repo_root/install.sh" > "$installer_output" 2>&1; then
@@ -103,7 +103,7 @@ if [ -s "$cargo_log" ]; then
 fi
 
 : > "$cargo_log"
-if MOCK_RUSTC_VERSION='rustc 1.75.0 (abc123 2024-10-15)' \
+if MOCK_RUSTC_VERSION='rustc 1.86.0 (abc123 2024-10-15)' \
   MOCK_CARGO_LOG="$cargo_log" \
   MOCK_CARGO_EXIT=23 \
   PATH="$fake_bin" \

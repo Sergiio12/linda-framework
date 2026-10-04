@@ -34,9 +34,9 @@ for version_component in "$rustc_major" "$rustc_minor" "$rustc_patch"; do
   esac
 done
 if [ "$rustc_major" -lt 1 ] || {
-  [ "$rustc_major" -eq 1 ] && [ "$rustc_minor" -lt 75 ]
+  [ "$rustc_major" -eq 1 ] && [ "$rustc_minor" -lt 86 ]
 }; then
-  fail "Rust 1.75 or newer on stable is required; found $rustc_version"
+  fail "Rust 1.86 or newer on stable is required; found $rustc_version"
 fi
 
 printf 'Using %s\n' "$rustc_version"

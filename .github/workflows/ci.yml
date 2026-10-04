@@ -184,14 +184,14 @@ jobs:
         run: cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
 
   msrv:
-    name: Minimum supported Rust 1.75
+    name: Minimum supported Rust 1.86
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
       - name: Install the declared minimum Rust version
-        uses: dtolnay/rust-toolchain@1.75.0
+        uses: dtolnay/rust-toolchain@1.86.0
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -201,7 +201,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes libsqlite3-dev pkg-config
 
-      - name: Check workspace and optional features on Rust 1.75
+      - name: Check workspace and optional features on Rust 1.86
         shell: bash
         run: |
           set -euo pipefail
