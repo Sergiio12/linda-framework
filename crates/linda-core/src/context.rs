@@ -45,6 +45,7 @@ impl BeanDefinition {
 #[derive(Default)]
 struct Registry {
     beans: HashMap<TypeId, Arc<dyn Any + Send + Sync>>,
+    named_beans: HashMap<String, Arc<dyn Any + Send + Sync>>,
     definitions: BTreeMap<String, BeanDefinition>,
     graph: DependencyGraph,
     phase: Option<ContextPhase>,
@@ -183,7 +184,8 @@ impl ApplicationContext {
         registry.graph.add_node(name.clone());
         registry
             .definitions
-            .insert(name.clone(), BeanDefinition::new::<T>(name, dependencies));
+            .insert(name.clone(), BeanDefinition::new::<T>(name.clone(), dependencies));
+        registry.named_beans.insert(name, value.clone());
         registry.beans.insert(type_id, value.clone());
         Ok(value)
     }
@@ -211,6 +213,29 @@ impl ApplicationContext {
             .get(&TypeId::of::<T>())?
             .clone();
         value.downcast::<T>().ok()
+    }
+
+    /// Resolves a singleton by its explicit registration name and concrete type.
+    pub fn get_named<T>(&self, name: &str) -> Result<Arc<T>, ContextError>
+    where
+        T: Any + Send + Sync,
+    {
+        let value = self
+            .inner
+            .registry
+            .read()
+            .named_beans
+            .get(name)
+            .cloned()
+            .ok_or_else(|| ContextError::NamedBeanNotFound {
+                name: name.to_owned(),
+            })?;
+        value
+            .downcast::<T>()
+            .map_err(|_| ContextError::BeanTypeMismatch {
+                name: name.to_owned(),
+                expected_type: type_name::<T>(),
+            })
     }
 
     /// Returns whether a bean of the given concrete type is registered.
@@ -278,6 +303,13 @@ pub enum ContextError {
     DuplicateName { name: String },
     #[error("no bean of type `{type_name}` is registered")]
     BeanNotFound { type_name: &'static str },
+    #[error("no bean named `{name}` is registered")]
+    NamedBeanNotFound { name: String },
+    #[error("bean `{name}` cannot be resolved as type `{expected_type}`")]
+    BeanTypeMismatch {
+        name: String,
+        expected_type: &'static str,
+    },
     #[error("bean registration is frozen because the context has started")]
     ContextFrozen,
     #[error("the application context has stopped")]
@@ -297,7 +329,11 @@ mod tests {
         let context = ApplicationContext::default();
         let registered = context.register(String::from("linda")).expect("register");
         let resolved = context.get::<String>().expect("resolve");
+        let named = context
+            .get_named::<String>(std::any::type_name::<String>())
+            .expect("resolve registered type name");
         assert!(Arc::ptr_eq(&registered, &resolved));
+        assert!(Arc::ptr_eq(&registered, &named));
         assert_eq!(resolved.as_str(), "linda");
     }
 
@@ -313,6 +349,28 @@ mod tests {
         assert!(matches!(
             context.register(true),
             Err(ContextError::ContextFrozen)
+        ));
+    }
+
+    #[test]
+    fn resolves_named_beans_and_reports_missing_names_or_wrong_types() {
+        let context = ApplicationContext::default();
+        context
+            .register_named("primary-port", 8080_u16)
+            .expect("register named bean");
+
+        let port = context
+            .get_named::<u16>("primary-port")
+            .expect("resolve named bean");
+        assert_eq!(*port, 8080);
+        assert!(matches!(
+            context.get_named::<String>("primary-port"),
+            Err(ContextError::BeanTypeMismatch { name, expected_type })
+                if name == "primary-port" && expected_type == std::any::type_name::<String>()
+        ));
+        assert!(matches!(
+            context.get_named::<u16>("missing"),
+            Err(ContextError::NamedBeanNotFound { name }) if name == "missing"
         ));
     }
 
