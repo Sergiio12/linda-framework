@@ -133,8 +133,9 @@ where
 
     fn encode_record(&self, entity: &T) -> Result<(String, String), RepositoryError> {
         let id = entity.id().to_string();
-        let payload = serde_json::to_string(entity)
-            .map_err(|error| storage_error("could not serialize SQLite repository entity", error))?;
+        let payload = serde_json::to_string(entity).map_err(|error| {
+            storage_error("could not serialize SQLite repository entity", error)
+        })?;
         Ok((id, payload))
     }
 
@@ -173,10 +174,7 @@ where
     }
 
     fn delete_statement(&self) -> String {
-        format!(
-            "DELETE FROM \"{}\" WHERE \"id\" = ?",
-            self.table_name
-        )
+        format!("DELETE FROM \"{}\" WHERE \"id\" = ?", self.table_name)
     }
 }
 
@@ -340,7 +338,11 @@ mod tests {
             .await
             .expect("delete missing alpha"));
         assert_eq!(
-            repository.find_all().await.expect("list after delete").len(),
+            repository
+                .find_all()
+                .await
+                .expect("list after delete")
+                .len(),
             1
         );
     }
@@ -395,11 +397,9 @@ mod tests {
     #[tokio::test]
     async fn rejects_unsafe_table_names_before_creating_sql() {
         let database = database().await;
-        let result = SqliteJsonRepository::<Record, String>::new(
-            database,
-            "records; DROP TABLE users;--",
-        )
-        .await;
+        let result =
+            SqliteJsonRepository::<Record, String>::new(database, "records; DROP TABLE users;--")
+                .await;
 
         assert!(matches!(
             result,
