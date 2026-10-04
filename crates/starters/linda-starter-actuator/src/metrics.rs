@@ -104,6 +104,53 @@ impl MetricsRegistry {
         }
     }
 
+    pub(crate) fn register_http_metrics(
+        &self,
+        requests_counter: &str,
+        request_duration: &str,
+    ) -> Result<(), MetricError> {
+        validate_name(requests_counter)?;
+        validate_name(request_duration)?;
+        let mut metrics = self.metrics.write();
+        let counter_exists = match metrics.get(requests_counter).map(MetricValue::kind) {
+            Some(MetricKind::Counter) => true,
+            Some(_) => return Err(MetricError::TypeConflict(requests_counter.to_owned())),
+            None => false,
+        };
+        let histogram_exists = match metrics.get(request_duration).map(MetricValue::kind) {
+            Some(MetricKind::Histogram) => true,
+            Some(_) => return Err(MetricError::TypeConflict(request_duration.to_owned())),
+            None => false,
+        };
+
+        if !counter_exists {
+            ensure_name_available(&metrics, requests_counter, MetricKind::Counter)?;
+        }
+        if !histogram_exists {
+            ensure_name_available(&metrics, request_duration, MetricKind::Histogram)?;
+        }
+        if !counter_exists
+            && !histogram_exists
+            && sample_names_overlap(
+                &sample_names(requests_counter, MetricKind::Counter),
+                &sample_names(request_duration, MetricKind::Histogram),
+            )
+        {
+            return Err(MetricError::NameConflict(request_duration.to_owned()));
+        }
+
+        if !counter_exists {
+            metrics.insert(requests_counter.to_owned(), MetricValue::Counter(0));
+        }
+        if !histogram_exists {
+            metrics.insert(
+                request_duration.to_owned(),
+                MetricValue::Histogram(HistogramValue::new(&DEFAULT_HISTOGRAM_BUCKETS)),
+            );
+        }
+        Ok(())
+    }
+
     /// Sets a named gauge to a finite value.
     pub fn set_gauge(&self, name: &str, value: f64) -> Result<(), MetricError> {
         validate_name(name)?;
@@ -241,6 +288,10 @@ fn push_histogram_bucket(output: &mut String, name: &str, bound: &str, count: u6
     output.push('\n');
 }
 
+fn sample_names_overlap(left: &[String], right: &[String]) -> bool {
+    left.iter().any(|sample| right.contains(sample))
+}
+
 fn ensure_name_available(
     metrics: &BTreeMap<String, MetricValue>,
     name: &str,
@@ -249,9 +300,7 @@ fn ensure_name_available(
     let requested_samples = sample_names(name, kind);
     let conflicts = metrics.iter().any(|(registered_name, registered_value)| {
         let registered_samples = sample_names(registered_name, registered_value.kind());
-        requested_samples
-            .iter()
-            .any(|sample| registered_samples.contains(sample))
+        sample_names_overlap(&requested_samples, &registered_samples)
     });
     if conflicts {
         Err(MetricError::NameConflict(name.to_owned()))

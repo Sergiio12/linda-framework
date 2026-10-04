@@ -1,13 +1,22 @@
-use crate::{HealthCheck, HealthRegistry, HealthReport, HealthStatus, MetricsRegistry};
-use axum::extract::State;
+use crate::{
+    HealthCheck, HealthRegistry, HealthReport, HealthStatus, MetricError, MetricsRegistry,
+};
+use axum::extract::{Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::middleware::{from_fn_with_state, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use std::error::Error;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
+
+/// Prometheus counter name recorded by [`Actuator::instrument_router`].
+pub const HTTP_REQUESTS_TOTAL_METRIC: &str = "linda_http_requests_total";
+
+/// Prometheus histogram name recorded by [`Actuator::instrument_router`].
+pub const HTTP_REQUEST_DURATION_SECONDS_METRIC: &str = "linda_http_request_duration_seconds";
 
 /// Actuator state exposing health and Prometheus-compatible metrics endpoints.
 #[derive(Clone, Default)]
@@ -67,6 +76,38 @@ impl Actuator {
             .route("/actuator/prometheus", get(metrics_endpoint))
             .with_state(self.clone())
     }
+
+    /// Wraps a fully assembled application router with HTTP request metrics.
+    ///
+    /// The layer counts every response, including `404` responses, and records
+    /// request duration in seconds. Apply it once after adding or merging routes.
+    /// The two built-in metric names are reserved, and a conflicting metric type
+    /// is reported before the router is wrapped.
+    pub fn instrument_router(&self, router: Router) -> Result<Router, MetricError> {
+        self.metrics.register_http_metrics(
+            HTTP_REQUESTS_TOTAL_METRIC,
+            HTTP_REQUEST_DURATION_SECONDS_METRIC,
+        )?;
+        Ok(router.layer(from_fn_with_state(
+            self.metrics.clone(),
+            record_http_metrics,
+        )))
+    }
+}
+
+async fn record_http_metrics(
+    State(metrics): State<MetricsRegistry>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let started = Instant::now();
+    let response = next.run(request).await;
+    let _ = metrics.increment(HTTP_REQUESTS_TOTAL_METRIC);
+    let _ = metrics.observe(
+        HTTP_REQUEST_DURATION_SECONDS_METRIC,
+        started.elapsed().as_secs_f64(),
+    );
+    response
 }
 
 async fn liveness_endpoint() -> impl IntoResponse {
@@ -215,6 +256,64 @@ mod tests {
         assert_eq!(liveness_status, StatusCode::OK);
         assert!(liveness_body.contains("\"status\":\"UP\""));
         assert_eq!(readiness_status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn instrumented_router_records_request_count_and_duration() {
+        let actuator = Actuator::new();
+        let application = Router::new().route("/ok", get(|| async { "ok" }));
+        let application = actuator
+            .instrument_router(application)
+            .expect("instrument application router");
+        let response = application
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/ok")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let missing = application
+            .oneshot(
+                Request::builder()
+                    .uri("/missing")
+                    .body(Body::empty())
+                    .expect("missing request"),
+            )
+            .await
+            .expect("missing response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        let rendered = actuator.metrics_registry().render_prometheus();
+        assert!(rendered.contains("linda_http_requests_total 2\n"));
+        assert!(rendered.contains("linda_http_request_duration_seconds_count 2\n"));
+        assert!(rendered.contains(
+            "linda_http_request_duration_seconds_bucket{le=\"+Inf\"} 2\n"
+        ));
+    }
+
+    #[test]
+    fn rejects_conflicting_http_metric_types_without_partial_registration() {
+        let actuator = Actuator::new();
+        actuator
+            .metrics_registry()
+            .set_gauge(HTTP_REQUEST_DURATION_SECONDS_METRIC, 1.0)
+            .expect("register conflicting gauge");
+
+        let result = actuator.instrument_router(Router::new());
+
+        assert!(matches!(
+            result,
+            Err(MetricError::TypeConflict(name))
+                if name == HTTP_REQUEST_DURATION_SECONDS_METRIC
+        ));
+        assert!(!actuator
+            .metrics_registry()
+            .render_prometheus()
+            .contains(HTTP_REQUESTS_TOTAL_METRIC));
     }
 
     #[tokio::test]

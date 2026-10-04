@@ -6,7 +6,9 @@ mod metrics;
 #[cfg(feature = "sqlx")]
 mod sqlx_health;
 
-pub use actuator::{init_tracing, Actuator};
+pub use actuator::{
+    init_tracing, Actuator, HTTP_REQUEST_DURATION_SECONDS_METRIC, HTTP_REQUESTS_TOTAL_METRIC,
+};
 pub use health::{
     ComponentHealth, HealthCheck, HealthError, HealthRegistry, HealthReport, HealthStatus,
 };
