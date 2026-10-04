@@ -818,7 +818,8 @@ mod tests {
         assert!(main.contains("WebApplication::from_router"));
         assert!(main.contains("Environment::from_directory"));
         assert!(main.contains("var_os(\"LINDA_PROFILE\")"));
-        assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:8080\")"));
+        let address_setting = "get_or(\"server.address\", \"0.0.0.0:8080\")";
+        assert!(main.contains(address_setting));
         assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
     }
 
@@ -854,7 +855,8 @@ mod tests {
             .expect("application configuration");
         assert!(application.contains("[database]"));
         assert!(application.contains("url = \"sqlite::memory:\""));
-        assert!(main.contains("environment.get_or(\"database.url\", \"sqlite::memory:\")"));
+        let database_url_setting = "environment.get_or(\"database.url\", \"sqlite::memory:\")";
+        assert!(main.contains(database_url_setting));
         assert!(main.contains("SqliteDatabase::connect"));
         assert!(main.contains("SqliteHealthCheck::new(database)"));
         assert!(main.contains("router.merge(actuator.router())"));
