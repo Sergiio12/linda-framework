@@ -250,10 +250,9 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
     assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
-    let migration = fs::read_to_string(
-        project_path.join("migrations/1_create_generated_records.sql"),
-    )
-    .expect("generated relational schema migration");
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated relational schema migration");
     assert!(migration.contains("CREATE TABLE generated_records"));
     assert!(migration.contains("id INTEGER PRIMARY KEY"));
 }
@@ -275,10 +274,9 @@ fn scaffolds_data_sqlx_repository_without_actuator() {
     assert!(main.contains("repository.find_all().await"));
     assert!(!main.contains("Actuator"));
     assert!(readme.contains("SqliteRepository"));
-    let migration = fs::read_to_string(
-        project_path.join("migrations/1_create_generated_records.sql"),
-    )
-    .expect("generated relational schema migration");
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated relational schema migration");
     assert!(migration.contains("CREATE TABLE generated_records"));
 }
 
