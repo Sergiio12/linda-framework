@@ -36,10 +36,11 @@ The generator supports `web`, `data`, `data-sqlx`, `security`, `actuator`, `actu
 A direct workspace demo is available at `examples/petclinic-rust`:
 
 ```sh
-cargo run --manifest-path examples/petclinic-rust/Cargo.toml
+cd examples/petclinic-rust
+cargo run
 ```
 
-It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}`, `POST /api/v1/pets`, `PUT /api/v1/pets/{id}`, `PATCH /api/v1/pets/{id}`, and `DELETE /api/v1/pets/{id}` (Axum 0.7 route syntax is `:id`).
+The example runs its SQLx migration from `migrations/` and persists relational pet records to `petclinic.db`; `/actuator/health` also checks the SQLite pool. It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}`, `POST /api/v1/pets`, `PUT /api/v1/pets/{id}`, `PATCH /api/v1/pets/{id}`, and `DELETE /api/v1/pets/{id}` (Axum 0.7 route syntax is `:id`).
 
 ## Using the facade
 

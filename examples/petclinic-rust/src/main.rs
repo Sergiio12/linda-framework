@@ -1,21 +1,72 @@
-use linda::data::{InMemoryRepository, Repository};
+use linda::data::{
+    Repository, RepositoryError, SqliteDatabase, SqliteRecord, SqliteRepository, SqliteRow,
+    SqliteRowExt, SqliteValue, SqlxError,
+};
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
 use linda::{component, linda_application, rest_controller};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
+use std::path::Path as FilePath;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
-static NEXT_PET_ID: AtomicI64 = AtomicI64::new(1);
+static NEXT_PET_ID: AtomicI64 = AtomicI64::new(0);
 
-type PetRepository = InMemoryRepository<Pet, i64>;
+type PetRepository = SqliteRepository<Pet, i64>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, linda::Repository)]
 struct Pet {
     id: i64,
     name: String,
     species: String,
+}
+
+impl SqliteRecord<i64> for Pet {
+    const TABLE_NAME: &'static str = "pets";
+    const COLUMNS: &'static [&'static str] = &["name", "species"];
+
+    fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            species: row.try_get("species")?,
+        })
+    }
+
+    fn sqlite_values(&self) -> Vec<SqliteValue> {
+        vec![self.name.clone().into(), self.species.clone().into()]
+    }
+}
+
+async fn seed_pets(repository: &PetRepository) -> Result<i64, RepositoryError> {
+    if let Some(last_id) = repository
+        .find_all()
+        .await?
+        .iter()
+        .map(|pet| pet.id)
+        .max()
+    {
+        return Ok(last_id);
+    }
+
+    repository
+        .save(Pet {
+            id: 1,
+            name: "Milo".to_owned(),
+            species: "cat".to_owned(),
+        })
+        .await?;
+    Ok(1)
+}
+
+fn reserve_next_pet_id(sequence: &AtomicI64) -> Result<i64, RepositoryError> {
+    sequence
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last_id| {
+            last_id.checked_add(1)
+        })
+        .map(|last_id| last_id + 1)
+        .map_err(|_| RepositoryError::Storage("pet ID sequence is exhausted".to_owned()))
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -47,7 +98,7 @@ impl PetService {
 
     async fn create(&self, new_pet: NewPet) -> Result<Pet, linda::data::RepositoryError> {
         let pet = Pet {
-            id: NEXT_PET_ID.fetch_add(1, Ordering::Relaxed) + 1,
+            id: reserve_next_pet_id(&NEXT_PET_ID)?,
             name: new_pet.name,
             species: new_pet.species,
         };
@@ -192,17 +243,17 @@ impl PetController {
 
 #[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let environment = linda::core::Environment::from_directory(".", ["dev"])?;
-    let context = linda::core::ApplicationContext::new(environment);
-    let repository = Arc::new(PetRepository::new());
-    repository
-        .save(Pet {
-            id: 1,
-            name: "Milo".to_owned(),
-            species: "cat".to_owned(),
-        })
+    let environment =
+        linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])?;
+    let database_url = environment.get_or("database.url", "sqlite://petclinic.db?mode=rwc");
+    let database = SqliteDatabase::connect(&database_url, 5).await?;
+    database
+        .run_migrations(FilePath::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
         .await?;
 
+    let context = linda::core::ApplicationContext::new(environment);
+    let repository = Arc::new(PetRepository::new(database.clone())?);
+    NEXT_PET_ID.store(seed_pets(&repository).await?, Ordering::Relaxed);
     context.register_named_arc("pet_repository", repository, Vec::new())?;
     let service = Arc::new(PetService::from_context(&context)?);
     context.register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])?;
@@ -215,7 +266,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     context.start()?;
 
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
-    let router = pets_router.merge(linda::Actuator::new().router());
+    let actuator = linda::Actuator::new()
+        .with_health_check(linda::SqliteHealthCheck::new(database))?;
+    let router = pets_router.merge(actuator.router());
 
     let address: SocketAddr = context
         .environment()
@@ -235,15 +288,67 @@ mod tests {
     use super::*;
     use linda::linda_data_test;
 
+    async fn test_repository() -> Arc<PetRepository> {
+        let database = SqliteDatabase::connect("sqlite::memory:", 1)
+            .await
+            .expect("open test SQLite database");
+        let migrations = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        database
+            .run_migrations(migrations)
+            .await
+            .expect("run Petclinic migrations");
+        Arc::new(PetRepository::new(database).expect("create Pet repository"))
+    }
+
     #[linda_data_test]
     async fn component_macro_resolves_injected_arc_fields() {
         let context = linda::core::ApplicationContext::default();
-        let repository = Arc::new(PetRepository::new());
+        let repository = test_repository().await;
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("repository registration");
         let service = PetService::from_context(&context).expect("component constructor");
         assert!(service.all().await.expect("empty repository").is_empty());
+    }
+
+    #[linda_data_test]
+    async fn seeding_is_idempotent_and_resumes_after_the_highest_persisted_id() {
+        let repository = test_repository().await;
+
+        assert_eq!(seed_pets(&repository).await.expect("initial seed"), 1);
+        assert_eq!(seed_pets(&repository).await.expect("repeat seed"), 1);
+        assert_eq!(
+            repository.find_all().await.expect("seeded pets"),
+            vec![Pet {
+                id: 1,
+                name: "Milo".to_owned(),
+                species: "cat".to_owned(),
+            }]
+        );
+
+        repository
+            .save(Pet {
+                id: 12,
+                name: "Luna".to_owned(),
+                species: "dog".to_owned(),
+            })
+            .await
+            .expect("save existing pet");
+        assert_eq!(seed_pets(&repository).await.expect("resume seed"), 12);
+    }
+
+    #[test]
+    fn pet_id_sequence_advances_and_rejects_overflow() {
+        let sequence = AtomicI64::new(7);
+        assert_eq!(reserve_next_pet_id(&sequence).expect("next pet ID"), 8);
+        assert_eq!(reserve_next_pet_id(&sequence).expect("next pet ID"), 9);
+
+        let exhausted = AtomicI64::new(i64::MAX);
+        assert!(matches!(
+            reserve_next_pet_id(&exhausted),
+            Err(linda::data::RepositoryError::Storage(_))
+        ));
+        assert_eq!(exhausted.load(Ordering::Relaxed), i64::MAX);
     }
 
     #[test]
@@ -254,7 +359,7 @@ mod tests {
     #[linda::linda_web_test]
     async fn controller_macro_registers_annotated_routes() {
         let context = linda::core::ApplicationContext::default();
-        let repository = Arc::new(PetRepository::new());
+        let repository = test_repository().await;
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("repository registration");

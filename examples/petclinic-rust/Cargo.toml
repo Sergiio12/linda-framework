@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-linda = { path = "../../crates/linda", default-features = false, features = ["web", "data", "actuator", "security"] }
+linda = { path = "../../crates/linda", default-features = false, features = ["web", "data-sqlx", "actuator-sqlx", "security"] }
 serde.workspace = true
 
 [dev-dependencies]
