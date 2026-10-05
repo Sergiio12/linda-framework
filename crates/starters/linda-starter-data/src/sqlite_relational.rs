@@ -197,7 +197,7 @@ where
         transaction: &mut Transaction<'_, Sqlite>,
         entity: T,
     ) -> Result<T, RepositoryError> {
-        let query = build_upsert_query::<T, Id>(&entity)?;
+        let mut query = build_upsert_query::<T, Id>(&entity)?;
         query
             .build()
             .execute(&mut **transaction)
@@ -248,7 +248,7 @@ where
     }
 
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
-        let query = build_upsert_query::<T, Id>(&entity)?;
+        let mut query = build_upsert_query::<T, Id>(&entity)?;
         query
             .build()
             .execute(self.database.pool())
