@@ -62,12 +62,8 @@ fn reserve_next_pet_id(sequence: &AtomicI64) -> Result<i64, RepositoryError> {
                 "pet ID sequence is exhausted".to_owned(),
             ));
         };
-        match sequence.compare_exchange_weak(
-            last_id,
-            next_id,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        ) {
+        match sequence.compare_exchange_weak(last_id, next_id, Ordering::Relaxed, Ordering::Relaxed)
+        {
             Ok(_) => return Ok(next_id),
             Err(current_id) => last_id = current_id,
         }
