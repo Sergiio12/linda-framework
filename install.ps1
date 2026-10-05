@@ -20,7 +20,7 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -and
 }
 
 $rustcVersion = (& rustc --version).Trim()
-if ($rustcVersion -match '-(nightly|beta|dev|rc)(\.|\b)') {
+if ($rustcVersion -match '^rustc\s+\d+\.\d+\.\d+-') {
     throw "Stable Rust is required; found '$rustcVersion'. Install the stable toolchain from https://rustup.rs."
 }
 if ($rustcVersion -match '^rustc\s+(\d+)\.(\d+)\.(\d+)') {

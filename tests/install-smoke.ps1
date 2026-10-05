@@ -77,6 +77,9 @@ try {
     $currentStage = 'rejecting a nightly toolchain'
     Assert-InstallerRejectsRustVersion -Version 'rustc 1.88.0-nightly (abc123 2024-10-15)' -ExpectedMessage 'Stable Rust is required'
 
+    $currentStage = 'rejecting an unrecognized prerelease toolchain'
+    Assert-InstallerRejectsRustVersion -Version 'rustc 1.88.0-custom (abc123 2024-10-15)' -ExpectedMessage 'Stable Rust is required'
+
     Write-Host 'install.ps1 smoke tests passed.'
 } catch {
     $message = "PowerShell installer smoke test failed during '${currentStage}': $($_.Exception.Message)"
