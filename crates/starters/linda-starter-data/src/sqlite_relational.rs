@@ -1,3 +1,4 @@
+use super::sqlite_repository::map_sqlx_error;
 use crate::{
     Entity, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError, SqlxError,
 };

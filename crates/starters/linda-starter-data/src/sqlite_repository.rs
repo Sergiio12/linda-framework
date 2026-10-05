@@ -241,7 +241,7 @@ pub(crate) fn is_valid_table_name(name: &str) -> bool {
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("sqlite_"))
 }
 
-fn map_sqlx_error(error: sqlx::Error) -> RepositoryError {
+pub(crate) fn map_sqlx_error(error: sqlx::Error) -> RepositoryError {
     storage_error("SQLite repository query failed", error)
 }
 
