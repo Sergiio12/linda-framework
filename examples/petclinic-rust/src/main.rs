@@ -290,6 +290,17 @@ mod tests {
     use super::*;
     use linda::linda_data_test;
 
+    fn sqlite_file_url(path: &FilePath) -> String {
+        let file_url = url::Url::from_file_path(path).expect("format SQLite file URL");
+        format!(
+            "sqlite{}?mode=rwc",
+            file_url
+                .as_str()
+                .strip_prefix("file:")
+                .expect("file URL scheme")
+        )
+    }
+
     async fn test_repository() -> Arc<PetRepository> {
         let database = SqliteDatabase::connect("sqlite::memory:", 1)
             .await
@@ -362,6 +373,61 @@ mod tests {
             .await
             .expect("save existing pet");
         assert_eq!(seed_pets(&repository).await.expect("resume seed"), 12);
+    }
+
+    #[linda_data_test]
+    async fn pets_and_migrations_survive_reopening_a_file_database() {
+        let directory = tempfile::tempdir().expect("temporary SQLite directory");
+        let database_url = sqlite_file_url(&directory.path().join("petclinic.db"));
+        let migrations = FilePath::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let first_database = SqliteDatabase::connect(&database_url, 1)
+            .await
+            .expect("open first SQLite connection");
+        first_database
+            .run_migrations(&migrations)
+            .await
+            .expect("apply first database migration");
+        let first_sqlite_repository =
+            SqliteRepository::<Pet, i64>::new(first_database.clone())
+                .expect("create first relational repository");
+        let first_repository = PetRepository::new(first_sqlite_repository);
+
+        assert_eq!(seed_pets(&first_repository).await.expect("initial seed"), 1);
+        let persisted_pet = Pet {
+            id: 9,
+            name: "Luna".to_owned(),
+            species: "dog".to_owned(),
+        };
+        first_repository
+            .save(persisted_pet.clone())
+            .await
+            .expect("save file-backed pet");
+        drop(first_repository);
+        first_database.close().await;
+
+        let second_database = SqliteDatabase::connect(&database_url, 1)
+            .await
+            .expect("reopen SQLite database");
+        second_database
+            .run_migrations(&migrations)
+            .await
+            .expect("skip already applied migration");
+        let second_sqlite_repository =
+            SqliteRepository::<Pet, i64>::new(second_database.clone())
+                .expect("create reopened relational repository");
+        let second_repository = PetRepository::new(second_sqlite_repository);
+
+        assert_eq!(
+            second_repository
+                .find_by_id(&9)
+                .await
+                .expect("find persisted pet"),
+            Some(persisted_pet)
+        );
+        assert_eq!(seed_pets(&second_repository).await.expect("resume seed"), 9);
+        assert_eq!(second_repository.find_all().await.expect("list persisted pets").len(), 2);
+        drop(second_repository);
+        second_database.close().await;
     }
 
     #[test]
