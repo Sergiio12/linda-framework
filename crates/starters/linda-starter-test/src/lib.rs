@@ -166,14 +166,14 @@ mod tests {
 
         assert_eq!(start_order, vec!["pet_repository", "pet_service"]);
         assert_eq!(
-            context.application_context.environment().get("feature.repository"),
-            Some("mock")
-        );
-        assert_eq!(
             context
                 .application_context
                 .environment()
-                .active_profiles(),
+                .get("feature.repository"),
+            Some("mock")
+        );
+        assert_eq!(
+            context.application_context.environment().active_profiles(),
             &[String::from("slice")]
         );
     }
