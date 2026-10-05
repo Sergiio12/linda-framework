@@ -1,3 +1,4 @@
+use crate::url_safety::has_authority_userinfo;
 use http::header::{HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
 use http::Method;
 use thiserror::Error;
@@ -45,6 +46,8 @@ impl CorsPolicy {
         let parsed = url::Url::parse(origin).map_err(|_| invalid_origin())?;
         if !matches!(parsed.scheme(), "http" | "https")
             || parsed.host_str().is_none()
+            || has_authority_userinfo(origin)
+            || has_authority_userinfo(parsed.as_str())
             || !parsed.username().is_empty()
             || parsed.password().is_some()
             || parsed.path() != "/"
@@ -140,6 +143,7 @@ mod tests {
             "ftp://app.example.test",
             "https://app.example.test/path",
             "https://user:password@app.example.test",
+            "https://@app.example.test",
             "https://app.example.test?query=1",
             "https://app.example.test#fragment",
         ] {

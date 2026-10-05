@@ -1,3 +1,4 @@
+use crate::url_safety::has_authority_userinfo;
 use oauth2::basic::BasicClient;
 use oauth2::reqwest::async_http_client;
 use oauth2::{
@@ -92,34 +93,22 @@ impl OAuth2Flow {
         token_url: String,
         redirect_url: String,
     ) -> Result<Self, OAuth2Error> {
+        let authorization_has_userinfo = has_authority_userinfo(&authorization_url);
         let authorization_url = AuthUrl::new(authorization_url)
             .map_err(|error| invalid_configuration("authorization URL", error))?;
-        let authorization_endpoint = authorization_url.url();
         validate_secure_url(
             "authorization URL",
-            authorization_endpoint.scheme(),
-            authorization_endpoint.host_str(),
-            !authorization_endpoint.username().is_empty()
-                || authorization_endpoint.password().is_some(),
+            authorization_url.url(),
+            authorization_has_userinfo,
         )?;
+        let token_has_userinfo = has_authority_userinfo(&token_url);
         let token_url =
             TokenUrl::new(token_url).map_err(|error| invalid_configuration("token URL", error))?;
-        let token_endpoint = token_url.url();
-        validate_secure_url(
-            "token URL",
-            token_endpoint.scheme(),
-            token_endpoint.host_str(),
-            !token_endpoint.username().is_empty() || token_endpoint.password().is_some(),
-        )?;
+        validate_secure_url("token URL", token_url.url(), token_has_userinfo)?;
+        let redirect_has_userinfo = has_authority_userinfo(&redirect_url);
         let redirect_url = RedirectUrl::new(redirect_url)
             .map_err(|error| invalid_configuration("redirect URL", error))?;
-        let redirect_endpoint = redirect_url.url();
-        validate_secure_url(
-            "redirect URL",
-            redirect_endpoint.scheme(),
-            redirect_endpoint.host_str(),
-            !redirect_endpoint.username().is_empty() || redirect_endpoint.password().is_some(),
-        )?;
+        validate_secure_url("redirect URL", redirect_url.url(), redirect_has_userinfo)?;
         let client = BasicClient::new(
             ClientId::new(client_id),
             client_secret.map(ClientSecret::new),
@@ -214,10 +203,13 @@ impl OAuth2Flow {
 
 fn validate_secure_url(
     field: &'static str,
-    scheme: &str,
-    host: Option<&str>,
-    has_credentials: bool,
+    endpoint: &url::Url,
+    original_has_userinfo: bool,
 ) -> Result<(), OAuth2Error> {
+    let has_credentials = original_has_userinfo
+        || has_authority_userinfo(endpoint.as_str())
+        || !endpoint.username().is_empty()
+        || endpoint.password().is_some();
     if has_credentials {
         return Err(invalid_configuration(
             field,
@@ -225,8 +217,9 @@ fn validate_secure_url(
         ));
     }
 
-    let is_https = scheme == "https" && host.is_some();
-    let is_loopback_http = scheme == "http" && host.is_some_and(is_loopback_host);
+    let is_https = endpoint.scheme() == "https" && endpoint.host_str().is_some();
+    let is_loopback_http = endpoint.scheme() == "http"
+        && endpoint.host_str().is_some_and(is_loopback_host);
     if is_https || is_loopback_http {
         Ok(())
     } else {
@@ -533,5 +526,42 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn rejects_empty_userinfo_in_oauth_url_authorities() {
+        for (authorization_url, token_url, redirect_url, expected_field) in [
+            (
+                "https://@identity.example.test/authorize",
+                "https://identity.example.test/token",
+                "https://app.example.test/callback",
+                "authorization URL",
+            ),
+            (
+                "https://identity.example.test/authorize",
+                "https://@identity.example.test/token",
+                "https://app.example.test/callback",
+                "token URL",
+            ),
+            (
+                "https://identity.example.test/authorize",
+                "https://identity.example.test/token",
+                "https://@app.example.test/callback",
+                "redirect URL",
+            ),
+        ] {
+            let result = OAuth2Flow::new(
+                "client",
+                "secret",
+                authorization_url,
+                token_url,
+                redirect_url,
+            );
+
+            assert!(matches!(
+                result,
+                Err(OAuth2Error::InvalidConfiguration { field, .. }) if field == expected_field
+            ));
+        }
     }
 }

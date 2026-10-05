@@ -6,6 +6,7 @@ mod jwt;
 mod oauth;
 mod password;
 mod rbac;
+mod url_safety;
 
 pub use auth::{jwt_auth, jwt_rbac_auth, JwtRbacPolicy};
 pub use cors::{CorsPolicy, SecurityError};
