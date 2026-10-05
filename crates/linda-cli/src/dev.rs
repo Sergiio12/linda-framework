@@ -42,7 +42,7 @@ pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
             return Ok(());
         }
-        println!("Starting application (watching Rust, TOML, and Cargo.lock files)…");
+        println!("Starting application (watching Rust, TOML, SQL, and Cargo.lock files)…");
         let mut child = spawn_cargo_run(&cargo_arguments)?;
         let mut changed_during_run = false;
         loop {
@@ -252,14 +252,41 @@ fn is_watched_file(path: &Path) -> bool {
     ) || path
         .extension()
         .and_then(OsStr::to_str)
-        .is_some_and(|extension| extension == "rs" || extension == "toml")
+        .is_some_and(|extension| matches!(extension, "rs" | "toml" | "sql"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_sources, source_signature_for_files};
+    use super::{collect_sources, source_signature, source_signature_for_files};
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn watches_sql_migrations_but_ignores_unrelated_markdown() {
+        let root = tempdir().expect("temporary project directory");
+        let migrations = root.path().join("migrations");
+        fs::create_dir_all(&migrations).expect("create migrations directory");
+        let migration = migrations.join("1_create_records.sql");
+        let readme = root.path().join("README.md");
+        fs::write(&migration, "CREATE TABLE records (id INTEGER PRIMARY KEY);")
+            .expect("write migration");
+        fs::write(&readme, "initial documentation").expect("write README");
+        let initial_signature = source_signature(root.path()).expect("initial signature");
+
+        fs::write(
+            &migration,
+            "CREATE TABLE records (id INTEGER PRIMARY KEY, label TEXT NOT NULL);",
+        )
+        .expect("update migration");
+        let migration_signature = source_signature(root.path()).expect("migration signature");
+
+        fs::write(&readme, "updated documentation").expect("update README");
+        let documentation_signature =
+            source_signature(root.path()).expect("documentation signature");
+
+        assert_ne!(initial_signature, migration_signature);
+        assert_eq!(migration_signature, documentation_signature);
+    }
 
     #[test]
     fn ignores_directories_removed_after_discovery() {
