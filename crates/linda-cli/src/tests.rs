@@ -234,20 +234,28 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
 
     assert!(manifest.contains("features = [\"actuator-sqlx\"]"));
+    assert!(!manifest.contains("serde = "));
     assert!(readme.contains("LINDA_DATABASE_URL"));
     assert!(readme.contains("database.url"));
     assert!(readme.contains("sqlite::memory:"));
+    assert!(readme.contains("SqliteRepository"));
     let application = fs::read_to_string(project_path.join("application.toml"))
         .expect("application configuration");
     assert!(application.contains("[database]"));
     assert!(application.contains("url = \"sqlite::memory:\""));
     let database_url_setting = "environment.get_or(\"database.url\", \"sqlite::memory:\")";
     assert!(main.contains(database_url_setting));
-    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
     assert!(main.contains("SqliteDatabase::connect"));
-    assert!(main.contains("SqliteJsonRepository::<GeneratedRecord, u64>"));
+    assert!(main.contains("run_migrations(\"migrations\")"));
+    assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
     assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
+    let migration = fs::read_to_string(
+        project_path.join("migrations/1_create_generated_records.sql"),
+    )
+    .expect("generated relational schema migration");
+    assert!(migration.contains("CREATE TABLE generated_records"));
+    assert!(migration.contains("id INTEGER PRIMARY KEY"));
 }
 
 #[test]
@@ -260,12 +268,18 @@ fn scaffolds_data_sqlx_repository_without_actuator() {
     let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
 
     assert!(manifest.contains("features = [\"data-sqlx\"]"));
-    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
+    assert!(!manifest.contains("serde = "));
     assert!(main.contains("SqliteDatabase::connect"));
-    assert!(main.contains("SqliteJsonRepository::<GeneratedRecord, u64>"));
+    assert!(main.contains("run_migrations(\"migrations\")"));
+    assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
     assert!(main.contains("repository.find_all().await"));
     assert!(!main.contains("Actuator"));
-    assert!(readme.contains("SqliteJsonRepository"));
+    assert!(readme.contains("SqliteRepository"));
+    let migration = fs::read_to_string(
+        project_path.join("migrations/1_create_generated_records.sql"),
+    )
+    .expect("generated relational schema migration");
+    assert!(migration.contains("CREATE TABLE generated_records"));
 }
 
 #[test]

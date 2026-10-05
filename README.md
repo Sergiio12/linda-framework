@@ -140,7 +140,7 @@ impl SqliteRecord<i64> for Pet {
 }
 ```
 
-`COLUMNS` and `sqlite_values` must have matching order and length. `cargo linda migrate add <name>` creates migration files compatible with this API. `cargo linda migrate run` delegates to SQLx CLI; install it with `cargo install sqlx-cli --no-default-features --features sqlite` and set `DATABASE_URL` first.
+`COLUMNS` and `sqlite_values` must have matching order and length. The CLI's `data-sqlx` starter includes a sample migration and initializes this relational adapter; `SqliteJsonRepository` remains available for document-like data. `cargo linda migrate add <name>` creates migration files compatible with this API. `cargo linda migrate run` delegates to SQLx CLI; install it with `cargo install sqlx-cli --no-default-features --features sqlite` and set `DATABASE_URL` first.
 
 `WebApplication` wraps an Axum router and offers typed `.get`, `.post`, `.put`, `.patch`, and `.delete` builder methods with route metadata. Axum extractors and response types are re-exported. Calling `.with_openapi()` installs a small OpenAPI 3.0 document at `/openapi.json`; routes generated from controller impls can be included with `.with_route_descriptions(Controller::linda_route_descriptions())`. `serve` gracefully drains active requests on Ctrl-C or Unix SIGTERM; use `serve_with_shutdown` to connect application-specific shutdown signals. For stateful applications, build an Axum router directly and pass it to `WebApplication::from_router`.
 

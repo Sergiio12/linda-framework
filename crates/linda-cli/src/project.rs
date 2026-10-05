@@ -158,11 +158,6 @@ pub(super) fn scaffold_project(
     let has_sqlx_data = starters
         .iter()
         .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
-    let serde_dependency = if has_sqlx_data {
-        "serde = { version = \"1\", features = [\"derive\"] }"
-    } else {
-        ""
-    };
     let linda_source = match local_linda_package_path() {
         Some(path) => {
             let normalized_path = path.to_string_lossy().replace('\\', "/");
@@ -178,13 +173,20 @@ edition = "2021"
 
 [dependencies]
 linda = {{ {linda_source}, default-features = false, features = [{feature_list}] }}
-{serde_dependency}
 
 [workspace]
 "#
     );
     fs::write(destination.join("Cargo.toml"), cargo_toml)?;
     fs::write(destination.join("src/main.rs"), project_main(starters))?;
+    if has_sqlx_data {
+        let migrations = destination.join("migrations");
+        fs::create_dir(&migrations)?;
+        fs::write(
+            migrations.join("1_create_generated_records.sql"),
+            "CREATE TABLE generated_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL);\n",
+        )?;
+    }
     let mut application_config =
         format!("[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n");
     if has_sqlx_data {
@@ -204,8 +206,8 @@ Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
         readme.push_str(concat!(
             "\nSQLx uses `database.url` from `application.toml` ",
             "(default `sqlite::memory:`); `LINDA_DATABASE_URL` overrides it. ",
-            "The generated app initializes a `SqliteJsonRepository` ",
-            "and seeds one example record.\n",
+            "The generated app applies the migration in `migrations/` at startup, ",
+            "then seeds and reads a record with `SqliteRepository`.\n",
         ));
     }
     if starters
@@ -233,12 +235,35 @@ fn project_main(starters: &[String]) -> String {
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
     if has_sqlx_data {
         source.push_str(
-            r#"use linda::data::Repository;
+            r#"use linda::data::{
+    Entity, Repository, SqliteRecord, SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
+};
 
-#[derive(serde::Serialize, serde::Deserialize, linda::Repository)]
 struct GeneratedRecord {
-    id: u64,
+    id: i64,
     value: String,
+}
+
+impl Entity<i64> for GeneratedRecord {
+    fn id(&self) -> i64 {
+        self.id
+    }
+}
+
+impl SqliteRecord<i64> for GeneratedRecord {
+    const TABLE_NAME: &'static str = "generated_records";
+    const COLUMNS: &'static [&'static str] = &["value"];
+
+    fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            value: row.try_get("value")?,
+        })
+    }
+
+    fn sqlite_values(&self) -> Vec<SqliteValue> {
+        vec![self.value.clone().into()]
+    }
 }
 
 "#,
@@ -259,11 +284,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         source.push_str(
             r#"    let database_url = environment.get_or("database.url", "sqlite::memory:");
     let database = linda::data::SqliteDatabase::connect(&database_url, 5).await?;
-    let repository = linda::data::SqliteJsonRepository::<GeneratedRecord, u64>::new(
+    database.run_migrations("migrations").await?;
+    let repository = linda::data::SqliteRepository::<GeneratedRecord, i64>::new(
         database.clone(),
-        "generated_records",
-    )
-    .await?;
+    )?;
     repository
         .save(GeneratedRecord {
             id: 1,
