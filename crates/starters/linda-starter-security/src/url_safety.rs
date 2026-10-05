@@ -17,7 +17,11 @@ mod tests {
         assert!(has_authority_userinfo("https://@example.test/path"));
         assert!(has_authority_userinfo("https://user:password@example.test"));
         assert!(!has_authority_userinfo("https://example.test/@user"));
-        assert!(!has_authority_userinfo("https://example.test/?user=@example.test"));
-        assert!(!has_authority_userinfo("https://example.test/#user@example.test"));
+        assert!(!has_authority_userinfo(
+            "https://example.test/?user=@example.test"
+        ));
+        assert!(!has_authority_userinfo(
+            "https://example.test/#user@example.test"
+        ));
     }
 }

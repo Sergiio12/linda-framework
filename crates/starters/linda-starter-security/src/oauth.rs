@@ -218,8 +218,8 @@ fn validate_secure_url(
     }
 
     let is_https = endpoint.scheme() == "https" && endpoint.host_str().is_some();
-    let is_loopback_http = endpoint.scheme() == "http"
-        && endpoint.host_str().is_some_and(is_loopback_host);
+    let is_loopback_http =
+        endpoint.scheme() == "http" && endpoint.host_str().is_some_and(is_loopback_host);
     if is_https || is_loopback_http {
         Ok(())
     } else {
