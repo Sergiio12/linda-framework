@@ -174,7 +174,7 @@ let tokens = flow
 
 ### Testing
 
-Enable the facade's `test` feature (which includes `web` and `data`) for `TestContext` slice support, the in-process `TestClient` for HTTP integration tests, and async test attributes. `TestClient::request_json(Method, uri, value)` sends JSON through any HTTP verb; `post_json` is a convenience wrapper. `linda::test::MockRepository<T, Id>` implements the data `Repository` contract; seed records, queue one-shot operation failures, and inspect call counts without a database. Wrap it with `RepositoryHandle<T, Id>` to inject the mock into a component using the same bean type as a production adapter. It is a repository mock, not a general-purpose mock-generation system; use explicit fakes for other traits.
+Enable the facade's `test` feature (which includes `web` and `data`) for `TestContext` slice support, the in-process `TestClient` for HTTP integration tests, and async test attributes. Use `TestContext::with_environment` to give each slice test explicit profiles and properties without reading application files. `TestClient::request_json(Method, uri, value)` sends JSON through any HTTP verb; `post_json` is a convenience wrapper. `linda::test::MockRepository<T, Id>` implements the data `Repository` contract; seed records, queue one-shot operation failures, and inspect call counts without a database. Wrap it with `RepositoryHandle<T, Id>` to inject the mock into a component using the same bean type as a production adapter. It is a repository mock, not a general-purpose mock-generation system; use explicit fakes for other traits.
 
 ### Auto-configuration
 

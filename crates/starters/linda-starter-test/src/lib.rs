@@ -3,7 +3,7 @@
 use axum::body::Body;
 use http::{Method, Request, Response, StatusCode};
 use http_body_util::BodyExt;
-use linda_core::ApplicationContext;
+use linda_core::{ApplicationContext, Environment};
 use linda_starter_web::Router;
 use serde::de::DeserializeOwned;
 use std::convert::Infallible;
@@ -15,7 +15,7 @@ mod mock_repository;
 pub use linda_macros::{linda_data_test, linda_web_test};
 pub use mock_repository::{MockRepository, RepositoryOperation};
 
-/// Minimal context wrapper for application and slice tests.
+/// Isolated application context wrapper for slice tests.
 #[derive(Clone, Default)]
 pub struct TestContext {
     /// IoC container under test.
@@ -26,6 +26,13 @@ impl TestContext {
     /// Creates a test context with the default environment.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Creates an isolated test context with a custom environment.
+    pub fn with_environment(environment: Environment) -> Self {
+        Self {
+            application_context: ApplicationContext::new(environment),
+        }
     }
 }
 
@@ -133,7 +140,43 @@ pub fn assert_status(response: &Response<Body>, expected: StatusCode) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use linda_core::EnvironmentBuilder;
     use linda_starter_web::WebApplication;
+
+    #[test]
+    fn test_context_supports_configured_slice_lifecycles() {
+        let environment = EnvironmentBuilder::new()
+            .profile("slice")
+            .property("feature.repository", "mock")
+            .build();
+        let context = TestContext::with_environment(environment);
+        context
+            .application_context
+            .register_named("pet_repository", 7_u64)
+            .expect("register repository stub");
+        context
+            .application_context
+            .register_with_dependencies("pet_service", String::from("slice"), ["pet_repository"])
+            .expect("register service slice");
+
+        let start_order = context
+            .application_context
+            .start()
+            .expect("start test slice");
+
+        assert_eq!(start_order, vec!["pet_repository", "pet_service"]);
+        assert_eq!(
+            context.application_context.environment().get("feature.repository"),
+            Some("mock")
+        );
+        assert_eq!(
+            context
+                .application_context
+                .environment()
+                .active_profiles(),
+            &[String::from("slice")]
+        );
+    }
 
     #[tokio::test]
     async fn requests_routes_without_opening_a_port() {
