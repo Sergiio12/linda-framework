@@ -187,9 +187,7 @@ where
             .fetch_all(&mut **transaction)
             .await
             .map_err(map_sqlx_error)?;
-        rows.into_iter()
-            .map(decode_sqlite_row::<T, Id>)
-            .collect()
+        rows.into_iter().map(decode_sqlite_row::<T, Id>).collect()
     }
 
     /// Inserts or updates an entity inside the supplied transaction.
@@ -245,9 +243,7 @@ where
             .fetch_all(self.database.pool())
             .await
             .map_err(map_sqlx_error)?;
-        rows.into_iter()
-            .map(decode_sqlite_row::<T, Id>)
-            .collect()
+        rows.into_iter().map(decode_sqlite_row::<T, Id>).collect()
     }
 
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
@@ -296,9 +292,7 @@ where
             ));
         }
         if !column_names.insert(column.to_ascii_lowercase()) {
-            return Err(SqliteRepositoryError::DuplicateColumn(
-                (*column).to_owned(),
-            ));
+            return Err(SqliteRepositoryError::DuplicateColumn((*column).to_owned()));
         }
     }
     Ok(())
@@ -354,9 +348,7 @@ where
         .join(", ")
 }
 
-fn build_upsert_query<T, Id>(
-    entity: &T,
-) -> Result<QueryBuilder<'static, Sqlite>, RepositoryError>
+fn build_upsert_query<T, Id>(entity: &T) -> Result<QueryBuilder<'static, Sqlite>, RepositoryError>
 where
     T: SqliteRecord<Id>,
     Id: ToString + Send + Sync + 'static,
@@ -437,8 +429,8 @@ fn quote_identifier(identifier: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{SqliteRecord, SqliteRepository, SqliteRepositoryError, SqliteValue};
-    use crate::{Entity, Repository, RepositoryError, SqliteDatabase, SqliteRow, SqlxError};
     use crate::SqliteRowExt as _;
+    use crate::{Entity, Repository, RepositoryError, SqliteDatabase, SqliteRow, SqlxError};
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Person {
@@ -480,7 +472,8 @@ mod tests {
             )
             .await
             .expect("create relational table");
-        let repository = SqliteRepository::new(database.clone()).expect("validate repository mapping");
+        let repository =
+            SqliteRepository::new(database.clone()).expect("validate repository mapping");
         (database, repository)
     }
 
@@ -504,15 +497,24 @@ mod tests {
         };
 
         assert_eq!(repository.table_name(), "people");
-        assert_eq!(repository.find_by_id(&7).await.expect("missing person"), None);
+        assert_eq!(
+            repository.find_by_id(&7).await.expect("missing person"),
+            None
+        );
         repository.save(first).await.expect("insert person");
         repository
             .save(updated.clone())
             .await
             .expect("upsert person");
-        repository.save(second.clone()).await.expect("insert second person");
+        repository
+            .save(second.clone())
+            .await
+            .expect("insert second person");
         assert_eq!(
-            repository.find_by_id(&7).await.expect("find updated person"),
+            repository
+                .find_by_id(&7)
+                .await
+                .expect("find updated person"),
             Some(updated.clone())
         );
         assert_eq!(
@@ -527,7 +529,10 @@ mod tests {
         assert_eq!(name, "Milo the cat");
         assert_eq!(active, 0);
         assert!(repository.delete_by_id(&7).await.expect("delete person"));
-        assert!(!repository.delete_by_id(&7).await.expect("delete missing person"));
+        assert!(!repository
+            .delete_by_id(&7)
+            .await
+            .expect("delete missing person"));
     }
 
     #[tokio::test]
