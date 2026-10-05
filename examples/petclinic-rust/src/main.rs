@@ -293,7 +293,7 @@ mod tests {
     fn sqlite_file_url(path: &FilePath) -> String {
         let file_url = url::Url::from_file_path(path).expect("format SQLite file URL");
         format!(
-            "sqlite{}?mode=rwc",
+            "sqlite:{}?mode=rwc",
             file_url
                 .as_str()
                 .strip_prefix("file:")
@@ -387,9 +387,8 @@ mod tests {
             .run_migrations(&migrations)
             .await
             .expect("apply first database migration");
-        let first_sqlite_repository =
-            SqliteRepository::<Pet, i64>::new(first_database.clone())
-                .expect("create first relational repository");
+        let first_sqlite_repository = SqliteRepository::<Pet, i64>::new(first_database.clone())
+            .expect("create first relational repository");
         let first_repository = PetRepository::new(first_sqlite_repository);
 
         assert_eq!(seed_pets(&first_repository).await.expect("initial seed"), 1);
@@ -412,9 +411,8 @@ mod tests {
             .run_migrations(&migrations)
             .await
             .expect("skip already applied migration");
-        let second_sqlite_repository =
-            SqliteRepository::<Pet, i64>::new(second_database.clone())
-                .expect("create reopened relational repository");
+        let second_sqlite_repository = SqliteRepository::<Pet, i64>::new(second_database.clone())
+            .expect("create reopened relational repository");
         let second_repository = PetRepository::new(second_sqlite_repository);
 
         assert_eq!(
@@ -425,7 +423,14 @@ mod tests {
             Some(persisted_pet)
         );
         assert_eq!(seed_pets(&second_repository).await.expect("resume seed"), 9);
-        assert_eq!(second_repository.find_all().await.expect("list persisted pets").len(), 2);
+        assert_eq!(
+            second_repository
+                .find_all()
+                .await
+                .expect("list persisted pets")
+                .len(),
+            2
+        );
         drop(second_repository);
         second_database.close().await;
     }
