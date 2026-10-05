@@ -229,7 +229,7 @@ where
     }
 }
 
-fn is_valid_table_name(name: &str) -> bool {
+pub(crate) fn is_valid_table_name(name: &str) -> bool {
     let mut characters = name.chars();
     let Some(first) = characters.next() else {
         return false;
@@ -249,12 +249,18 @@ fn storage_error(context: &str, error: impl std::fmt::Display) -> RepositoryErro
     RepositoryError::Storage(format!("{context}: {error}"))
 }
 
-/// Errors creating a SQLx-backed JSON repository.
+/// Errors constructing a SQLite repository.
 #[derive(Debug, Error)]
 pub enum SqliteRepositoryError {
     /// The table name is not a safe, supported SQLite identifier.
     #[error("invalid SQLite repository table name `{0}`")]
     InvalidTableName(String),
+    /// A mapped column name is not a safe, supported SQLite identifier.
+    #[error("invalid SQLite repository column name `{0}`")]
+    InvalidColumnName(String),
+    /// The mapping declares the same column more than once.
+    #[error("duplicate SQLite repository column `{0}`")]
+    DuplicateColumn(String),
     /// The SQLite table could not be created or accessed.
     #[error(transparent)]
     Sqlx(#[from] SqlxError),

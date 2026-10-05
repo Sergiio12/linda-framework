@@ -13,7 +13,7 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 | `linda-autoconfigure` | Runtime property / missing-bean conditions |
 | `linda-autoconfigure-macros` | Compile-time property / component-presence gates |
 | `linda-starter-web` | Axum app builder, typed handlers, route metadata and OpenAPI document endpoint |
-| `linda-starter-data` | Async repository contract, in-memory repository, optional SQLx/SQLite pool and JSON-backed SQLx repository |
+| `linda-starter-data` | Async repository contract, in-memory repository, optional SQLx/SQLite pool, JSON repository, and explicit relational row mapping |
 | `linda-starter-security` | HS256 JWT, OAuth2 Authorization Code with PKCE, Argon2 password hashing, role checks and CORS policy |
 | `linda-starter-actuator` | Health and liveness/readiness probes, Prometheus counters/gauges/histograms, automatic HTTP request metrics, tracing setup; optional SQLx health checks |
 | `linda-starter-test` | In-process web client and test context |
@@ -48,7 +48,7 @@ It exposes `GET /api/v1/pets`, `GET /api/v1/pets/{id}`, `POST /api/v1/pets`, `PU
 linda = { version = "0.1", default-features = false, features = ["web", "data", "actuator"] }
 ```
 
-Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `actuator-sqlx`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`; `actuator-sqlx` also enables `SqliteHealthCheck`. `data-sqlx` provides `SqliteJsonRepository<T, Id>` for generic upsert/find/list/delete operations and transaction-scoped variants; it stores a Serde JSON payload with a stable, unique `ToString` ID in a dedicated text table. It is intended for document-like records, not as a relational ORM; use `SqliteDatabase::pool()` for joins and normalized schemas. `save` uses SQLite upsert semantics. The actuator exposes `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, and `/actuator/prometheus`. Health checks run concurrently with a five-second per-check timeout, configurable with `.with_health_timeout(Duration)`. The aggregate and readiness endpoints return `503` if a check fails; liveness is independent of dependencies. Health-check details are hidden by default; call `.expose_health_details(true)` only when access to the endpoint is restricted to trusted clients. With `actuator-sqlx`, register `linda::SqliteHealthCheck::new(database)` as a health indicator; it probes the pool with `SELECT 1` and uses a generic failure detail. `MetricsRegistry::observe` records Prometheus histograms with cumulative default buckets; call `register_histogram` first to configure finite, strictly increasing custom buckets. The registry rejects non-finite samples and metric names that would collide with histogram-generated samples. `Actuator::instrument_router(router)` can wrap a fully assembled Axum router once to record `linda_http_requests_total` and `linda_http_request_duration_seconds`; merge the actuator routes first if they should be counted too. These metric names are reserved by the middleware.
+Available facade features are `web` (enabled by default), `data`, `data-sqlx`, `security`, `actuator`, `actuator-sqlx`, `test`, and `all`. The SQLx SQLite adapter is opt-in through `linda`'s `data-sqlx` feature or `linda-starter-data/sqlx`; `actuator-sqlx` also enables `SqliteHealthCheck`. `data-sqlx` provides `SqliteJsonRepository<T, Id>` for document-like records, plus `SqliteRepository<T, Id>` for relational tables. The JSON adapter stores a Serde payload and a stable, unique `ToString` ID in a dedicated text table. The relational adapter requires an explicit `SqliteRecord<Id>` mapping and application-owned migrations; `SqliteRecord::COLUMNS` must match the order of `sqlite_values`, while `from_sqlite_row` decodes selected columns. Neither adapter is an ORM or creates a relational schema implicitly. Both implement generic find/list/save/delete operations, with transaction-scoped variants; `save` uses SQLite upsert semantics. The actuator exposes `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`, and `/actuator/prometheus`. Health checks run concurrently with a five-second per-check timeout, configurable with `.with_health_timeout(Duration)`. The aggregate and readiness endpoints return `503` if a check fails; liveness is independent of dependencies. Health-check details are hidden by default; call `.expose_health_details(true)` only when access to the endpoint is restricted to trusted clients. With `actuator-sqlx`, register `linda::SqliteHealthCheck::new(database)` as a health indicator; it probes the pool with `SELECT 1` and uses a generic failure detail. `MetricsRegistry::observe` records Prometheus histograms with cumulative default buckets; call `register_histogram` first to configure finite, strictly increasing custom buckets. The registry rejects non-finite samples and metric names that would collide with histogram-generated samples. `Actuator::instrument_router(router)` can wrap a fully assembled Axum router once to record `linda_http_requests_total` and `linda_http_request_duration_seconds`; merge the actuator routes first if they should be counted too. These metric names are reserved by the middleware.
 
 ### IoC and environment
 
@@ -110,7 +110,37 @@ The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_a
 
 ### Data and web
 
-With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Entity<Id>` contract using a struct's `id` field (or a field marked `#[id]`); tuple structs use their first field by default. Implementations of the async `Repository<T, Id>` contract include a thread-safe in-memory adapter, and SQLx SQLite pooling, explicit `begin` / `commit` / `rollback` transactions, and runtime application of `.sql` migration directories with `SqliteDatabase::run_migrations` are available with the `data-sqlx` facade feature. `cargo linda migrate add <name>` creates migration files compatible with this API. `cargo linda migrate run` delegates to SQLx CLI; install it with `cargo install sqlx-cli --no-default-features --features sqlite` and set `DATABASE_URL` first.
+With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Entity<Id>` contract using a struct's `id` field (or a field marked `#[id]`); tuple structs use their first field by default. Implementations of the async `Repository<T, Id>` contract include a thread-safe in-memory adapter. The `data-sqlx` facade feature adds SQLite pooling, explicit `begin` / `commit` / `rollback` transactions, runtime `.sql` migration support through `SqliteDatabase::run_migrations`, and two distinct adapters: `SqliteJsonRepository<T, Id>` stores serialized documents, while `SqliteRepository<T, Id>` maps an entity to columns in an existing relational table. The relational adapter leaves schema ownership to application migrations and requires an explicit row/value mapping:
+
+```rust
+use linda::data::{
+    Entity, SqliteRecord, SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
+};
+
+struct Pet {
+    id: i64,
+    name: String,
+}
+
+impl Entity<i64> for Pet {
+    fn id(&self) -> i64 { self.id }
+}
+
+impl SqliteRecord<i64> for Pet {
+    const TABLE_NAME: &'static str = "pets";
+    const COLUMNS: &'static [&'static str] = &["name"];
+
+    fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+        Ok(Self { id: row.try_get("id")?, name: row.try_get("name")? })
+    }
+
+    fn sqlite_values(&self) -> Vec<SqliteValue> {
+        vec![self.name.clone().into()]
+    }
+}
+```
+
+`COLUMNS` and `sqlite_values` must have matching order and length. `cargo linda migrate add <name>` creates migration files compatible with this API. `cargo linda migrate run` delegates to SQLx CLI; install it with `cargo install sqlx-cli --no-default-features --features sqlite` and set `DATABASE_URL` first.
 
 `WebApplication` wraps an Axum router and offers typed `.get`, `.post`, `.put`, `.patch`, and `.delete` builder methods with route metadata. Axum extractors and response types are re-exported. Calling `.with_openapi()` installs a small OpenAPI 3.0 document at `/openapi.json`; routes generated from controller impls can be included with `.with_route_descriptions(Controller::linda_route_descriptions())`. `serve` gracefully drains active requests on Ctrl-C or Unix SIGTERM; use `serve_with_shutdown` to connect application-specific shutdown signals. For stateful applications, build an Axum router directly and pass it to `WebApplication::from_router`.
 

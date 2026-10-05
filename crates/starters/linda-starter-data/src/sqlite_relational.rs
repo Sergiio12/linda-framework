@@ -1,0 +1,710 @@
+use crate::{
+    Entity, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError, SqlxError,
+};
+use async_trait::async_trait;
+use sqlx::query_builder::QueryBuilder;
+use sqlx::sqlite::SqliteRow;
+use sqlx::{Sqlite, Transaction};
+use std::collections::BTreeSet;
+use std::marker::PhantomData;
+
+/// A value that can be bound to a SQLite column by [`SqliteRepository`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum SqliteValue {
+    /// SQL `NULL`.
+    Null,
+    /// A signed 64-bit integer.
+    Integer(i64),
+    /// A floating-point value.
+    Real(f64),
+    /// UTF-8 text.
+    Text(String),
+    /// A binary blob.
+    Blob(Vec<u8>),
+}
+
+macro_rules! impl_integer_sqlite_value {
+    ($($number:ty),+ $(,)?) => {
+        $(
+            impl From<$number> for SqliteValue {
+                fn from(value: $number) -> Self {
+                    Self::Integer(i64::from(value))
+                }
+            }
+        )+
+    };
+}
+
+impl_integer_sqlite_value!(i8, i16, i32, u8, u16, u32);
+
+impl From<i64> for SqliteValue {
+    fn from(value: i64) -> Self {
+        Self::Integer(value)
+    }
+}
+
+impl From<bool> for SqliteValue {
+    fn from(value: bool) -> Self {
+        Self::Integer(if value { 1 } else { 0 })
+    }
+}
+
+impl From<f32> for SqliteValue {
+    fn from(value: f32) -> Self {
+        Self::Real(f64::from(value))
+    }
+}
+
+impl From<f64> for SqliteValue {
+    fn from(value: f64) -> Self {
+        Self::Real(value)
+    }
+}
+
+impl From<String> for SqliteValue {
+    fn from(value: String) -> Self {
+        Self::Text(value)
+    }
+}
+
+impl From<&str> for SqliteValue {
+    fn from(value: &str) -> Self {
+        Self::Text(value.to_owned())
+    }
+}
+
+impl From<Vec<u8>> for SqliteValue {
+    fn from(value: Vec<u8>) -> Self {
+        Self::Blob(value)
+    }
+}
+
+impl From<&[u8]> for SqliteValue {
+    fn from(value: &[u8]) -> Self {
+        Self::Blob(value.to_vec())
+    }
+}
+
+impl<T> From<Option<T>> for SqliteValue
+where
+    T: Into<SqliteValue>,
+{
+    fn from(value: Option<T>) -> Self {
+        value.map(Into::into).unwrap_or(Self::Null)
+    }
+}
+
+/// Relational row mapping required by [`SqliteRepository`].
+///
+/// `COLUMNS` lists non-identifier columns in exactly the order returned by
+/// `sqlite_values`. Migrations must create `TABLE_NAME` with those columns and
+/// `ID_COLUMN` as its key. `from_sqlite_row` should decode columns by name.
+/// Identifiers are stored through `ToString`, so that representation must be
+/// stable and collision-free for the lifetime of the stored records.
+pub trait SqliteRecord<Id>: Entity<Id> + Send + Sync + Sized + 'static
+where
+    Id: ToString + Send + Sync + 'static,
+{
+    /// Existing table managed by application migrations.
+    const TABLE_NAME: &'static str;
+    /// Primary-key column name.
+    const ID_COLUMN: &'static str = "id";
+    /// Non-ID columns in the same order as [`SqliteRecord::sqlite_values`].
+    const COLUMNS: &'static [&'static str];
+
+    /// Decodes one selected row. Import `SqliteRowExt` to use `try_get` by name.
+    fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError>;
+
+    /// Returns values for `COLUMNS`, in the declared order.
+    fn sqlite_values(&self) -> Vec<SqliteValue>;
+}
+
+/// Repository implementation for an existing, migration-managed SQLite table.
+pub struct SqliteRepository<T, Id> {
+    database: SqliteDatabase,
+    entity: PhantomData<fn() -> (T, Id)>,
+}
+
+impl<T, Id> Clone for SqliteRepository<T, Id> {
+    fn clone(&self) -> Self {
+        Self {
+            database: self.database.clone(),
+            entity: PhantomData,
+        }
+    }
+}
+
+impl<T, Id> SqliteRepository<T, Id>
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    /// Creates a repository after validating its table and column identifiers.
+    ///
+    /// This does not create or alter the table; apply migrations before using
+    /// repository operations.
+    pub fn new(database: SqliteDatabase) -> Result<Self, SqliteRepositoryError> {
+        validate_record_mapping::<T, Id>()?;
+        Ok(Self {
+            database,
+            entity: PhantomData,
+        })
+    }
+
+    /// Returns the table name declared by the record mapping.
+    pub fn table_name(&self) -> &'static str {
+        T::TABLE_NAME
+    }
+}
+
+impl<T, Id> SqliteRepository<T, Id>
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    /// Finds an entity using an existing SQLite transaction.
+    pub async fn find_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        id: &Id,
+    ) -> Result<Option<T>, RepositoryError> {
+        let statement = select_by_id_statement::<T, Id>();
+        let row = sqlx::query(&statement)
+            .bind(id.to_string())
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        row.map(decode_sqlite_row::<T, Id>).transpose()
+    }
+
+    /// Returns all entities using an existing SQLite transaction.
+    pub async fn find_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        let statement = select_all_statement::<T, Id>();
+        let rows = sqlx::query(&statement)
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        rows.into_iter()
+            .map(decode_sqlite_row::<T, Id>)
+            .collect()
+    }
+
+    /// Inserts or updates an entity inside the supplied transaction.
+    pub async fn save_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        entity: T,
+    ) -> Result<T, RepositoryError> {
+        let query = build_upsert_query::<T, Id>(&entity)?;
+        query
+            .build()
+            .execute(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(entity)
+    }
+
+    /// Deletes an entity inside the supplied transaction.
+    pub async fn delete_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        id: &Id,
+    ) -> Result<bool, RepositoryError> {
+        let statement = delete_statement::<T, Id>();
+        let result = sqlx::query(&statement)
+            .bind(id.to_string())
+            .execute(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(result.rows_affected() > 0)
+    }
+}
+
+#[async_trait]
+impl<T, Id> Repository<T, Id> for SqliteRepository<T, Id>
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    async fn find_by_id(&self, id: &Id) -> Result<Option<T>, RepositoryError> {
+        let statement = select_by_id_statement::<T, Id>();
+        let row = sqlx::query(&statement)
+            .bind(id.to_string())
+            .fetch_optional(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        row.map(decode_sqlite_row::<T, Id>).transpose()
+    }
+
+    async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
+        let statement = select_all_statement::<T, Id>();
+        let rows = sqlx::query(&statement)
+            .fetch_all(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        rows.into_iter()
+            .map(decode_sqlite_row::<T, Id>)
+            .collect()
+    }
+
+    async fn save(&self, entity: T) -> Result<T, RepositoryError> {
+        let query = build_upsert_query::<T, Id>(&entity)?;
+        query
+            .build()
+            .execute(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(entity)
+    }
+
+    async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let statement = delete_statement::<T, Id>();
+        let result = sqlx::query(&statement)
+            .bind(id.to_string())
+            .execute(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(result.rows_affected() > 0)
+    }
+}
+
+fn validate_record_mapping<T, Id>() -> Result<(), SqliteRepositoryError>
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    if !super::sqlite_repository::is_valid_table_name(T::TABLE_NAME) {
+        return Err(SqliteRepositoryError::InvalidTableName(
+            T::TABLE_NAME.to_owned(),
+        ));
+    }
+    if !super::sqlite_repository::is_valid_table_name(T::ID_COLUMN) {
+        return Err(SqliteRepositoryError::InvalidColumnName(
+            T::ID_COLUMN.to_owned(),
+        ));
+    }
+
+    let mut column_names = BTreeSet::new();
+    column_names.insert(T::ID_COLUMN.to_ascii_lowercase());
+    for column in T::COLUMNS {
+        if !super::sqlite_repository::is_valid_table_name(column) {
+            return Err(SqliteRepositoryError::InvalidColumnName(
+                (*column).to_owned(),
+            ));
+        }
+        if !column_names.insert(column.to_ascii_lowercase()) {
+            return Err(SqliteRepositoryError::DuplicateColumn(
+                (*column).to_owned(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn select_by_id_statement<T, Id>() -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    format!(
+        "SELECT {} FROM {} WHERE {} = ?",
+        select_columns::<T, Id>(),
+        quote_identifier(T::TABLE_NAME),
+        quote_identifier(T::ID_COLUMN)
+    )
+}
+
+fn select_all_statement<T, Id>() -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    format!(
+        "SELECT {} FROM {} ORDER BY {} COLLATE BINARY",
+        select_columns::<T, Id>(),
+        quote_identifier(T::TABLE_NAME),
+        quote_identifier(T::ID_COLUMN)
+    )
+}
+
+fn delete_statement<T, Id>() -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    format!(
+        "DELETE FROM {} WHERE {} = ?",
+        quote_identifier(T::TABLE_NAME),
+        quote_identifier(T::ID_COLUMN)
+    )
+}
+
+fn select_columns<T, Id>() -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    std::iter::once(T::ID_COLUMN)
+        .chain(T::COLUMNS.iter().copied())
+        .map(quote_identifier)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn build_upsert_query<T, Id>(
+    entity: &T,
+) -> Result<QueryBuilder<'static, Sqlite>, RepositoryError>
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    let values = entity.sqlite_values();
+    if values.len() != T::COLUMNS.len() {
+        return Err(RepositoryError::Storage(format!(
+            "SQLite record `{}` declared {} columns but provided {} values",
+            T::TABLE_NAME,
+            T::COLUMNS.len(),
+            values.len()
+        )));
+    }
+
+    let columns = std::iter::once(T::ID_COLUMN)
+        .chain(T::COLUMNS.iter().copied())
+        .map(quote_identifier)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut query = QueryBuilder::<Sqlite>::new(format!(
+        "INSERT INTO {} ({columns}) VALUES (",
+        quote_identifier(T::TABLE_NAME)
+    ));
+    query.push_bind(entity.id().to_string());
+    for value in values {
+        query.push(", ");
+        match value {
+            SqliteValue::Null => {
+                query.push_bind(Option::<String>::None);
+            }
+            SqliteValue::Integer(value) => {
+                query.push_bind(value);
+            }
+            SqliteValue::Real(value) => {
+                query.push_bind(value);
+            }
+            SqliteValue::Text(value) => {
+                query.push_bind(value);
+            }
+            SqliteValue::Blob(value) => {
+                query.push_bind(value);
+            }
+        }
+    }
+    query.push(") ON CONFLICT (");
+    query.push(quote_identifier(T::ID_COLUMN));
+    query.push(") ");
+    if T::COLUMNS.is_empty() {
+        query.push("DO NOTHING");
+    } else {
+        query.push("DO UPDATE SET ");
+        for (index, column) in T::COLUMNS.iter().enumerate() {
+            if index > 0 {
+                query.push(", ");
+            }
+            query.push(quote_identifier(column));
+            query.push(" = excluded.");
+            query.push(quote_identifier(column));
+        }
+    }
+    Ok(query)
+}
+
+fn decode_sqlite_row<T, Id>(row: SqliteRow) -> Result<T, RepositoryError>
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    T::from_sqlite_row(row).map_err(|error| {
+        RepositoryError::Storage(format!("could not decode SQLite record: {error}"))
+    })
+}
+
+fn quote_identifier(identifier: &str) -> String {
+    format!("\"{identifier}\"")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SqliteRecord, SqliteRepository, SqliteRepositoryError, SqliteValue};
+    use crate::{Entity, Repository, RepositoryError, SqliteDatabase, SqliteRow, SqlxError};
+    use crate::SqliteRowExt as _;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Person {
+        id: i64,
+        name: String,
+        active: bool,
+    }
+
+    impl Entity<i64> for Person {
+        fn id(&self) -> i64 {
+            self.id
+        }
+    }
+
+    impl SqliteRecord<i64> for Person {
+        const TABLE_NAME: &'static str = "people";
+        const COLUMNS: &'static [&'static str] = &["name", "active"];
+
+        fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+            Ok(Self {
+                id: row.try_get("id")?,
+                name: row.try_get("name")?,
+                active: row.try_get::<i64, _>("active")? != 0,
+            })
+        }
+
+        fn sqlite_values(&self) -> Vec<SqliteValue> {
+            vec![self.name.clone().into(), self.active.into()]
+        }
+    }
+
+    async fn setup() -> (SqliteDatabase, SqliteRepository<Person, i64>) {
+        let database = SqliteDatabase::connect("sqlite::memory:", 4)
+            .await
+            .expect("open in-memory SQLite");
+        database
+            .execute(
+                "CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL, active INTEGER NOT NULL)",
+            )
+            .await
+            .expect("create relational table");
+        let repository = SqliteRepository::new(database.clone()).expect("validate repository mapping");
+        (database, repository)
+    }
+
+    #[tokio::test]
+    async fn sqlite_repository_performs_relational_crud_and_upsert() {
+        let (database, repository) = setup().await;
+        let first = Person {
+            id: 7,
+            name: "Milo".to_owned(),
+            active: true,
+        };
+        let updated = Person {
+            id: 7,
+            name: "Milo the cat".to_owned(),
+            active: false,
+        };
+        let second = Person {
+            id: 9,
+            name: "Ada".to_owned(),
+            active: true,
+        };
+
+        assert_eq!(repository.table_name(), "people");
+        assert_eq!(repository.find_by_id(&7).await.expect("missing person"), None);
+        repository.save(first).await.expect("insert person");
+        repository
+            .save(updated.clone())
+            .await
+            .expect("upsert person");
+        repository.save(second.clone()).await.expect("insert second person");
+        assert_eq!(
+            repository.find_by_id(&7).await.expect("find updated person"),
+            Some(updated.clone())
+        );
+        assert_eq!(
+            repository.find_all().await.expect("list people"),
+            vec![updated, second]
+        );
+        let (name, active): (String, i64) =
+            sqlx::query_as("SELECT name, active FROM people WHERE id = 7")
+                .fetch_one(database.pool())
+                .await
+                .expect("read relational columns");
+        assert_eq!(name, "Milo the cat");
+        assert_eq!(active, 0);
+        assert!(repository.delete_by_id(&7).await.expect("delete person"));
+        assert!(!repository.delete_by_id(&7).await.expect("delete missing person"));
+    }
+
+    #[tokio::test]
+    async fn relational_crud_methods_use_the_callers_transaction() {
+        let (database, repository) = setup().await;
+        let person = Person {
+            id: 42,
+            name: "transactional".to_owned(),
+            active: true,
+        };
+
+        let mut transaction = database.begin().await.expect("begin transaction");
+        repository
+            .save_in_transaction(&mut transaction, person.clone())
+            .await
+            .expect("insert in transaction");
+        assert_eq!(
+            repository
+                .find_by_id_in_transaction(&mut transaction, &person.id)
+                .await
+                .expect("read in transaction"),
+            Some(person.clone())
+        );
+        assert!(repository
+            .delete_by_id_in_transaction(&mut transaction, &person.id)
+            .await
+            .expect("delete in transaction"));
+        assert!(repository
+            .find_all_in_transaction(&mut transaction)
+            .await
+            .expect("list in transaction")
+            .is_empty());
+        transaction.rollback().await.expect("rollback transaction");
+        assert_eq!(
+            repository
+                .find_by_id(&person.id)
+                .await
+                .expect("read after rollback"),
+            None
+        );
+
+        let mut transaction = database.begin().await.expect("begin commit transaction");
+        repository
+            .save_in_transaction(&mut transaction, person.clone())
+            .await
+            .expect("insert before commit");
+        transaction.commit().await.expect("commit transaction");
+        assert_eq!(
+            repository
+                .find_by_id(&person.id)
+                .await
+                .expect("read after commit"),
+            Some(person)
+        );
+    }
+
+    #[tokio::test]
+    async fn rejects_unsafe_relational_column_names() {
+        let database = SqliteDatabase::connect("sqlite::memory:", 1)
+            .await
+            .expect("open in-memory SQLite");
+        let result = SqliteRepository::<UnsafeColumn, i64>::new(database);
+
+        assert!(matches!(
+            result,
+            Err(SqliteRepositoryError::InvalidColumnName(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn rejects_duplicate_relational_column_names() {
+        let database = SqliteDatabase::connect("sqlite::memory:", 1)
+            .await
+            .expect("open in-memory SQLite");
+        let result = SqliteRepository::<DuplicateColumn, i64>::new(database);
+
+        assert!(matches!(
+            result,
+            Err(SqliteRepositoryError::DuplicateColumn(_))
+        ));
+    }
+
+    #[derive(Debug)]
+    struct DuplicateColumn {
+        id: i64,
+    }
+
+    impl Entity<i64> for DuplicateColumn {
+        fn id(&self) -> i64 {
+            self.id
+        }
+    }
+
+    impl SqliteRecord<i64> for DuplicateColumn {
+        const TABLE_NAME: &'static str = "duplicate_columns";
+        const COLUMNS: &'static [&'static str] = &["ID"];
+
+        fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+            Ok(Self {
+                id: row.try_get("id")?,
+            })
+        }
+
+        fn sqlite_values(&self) -> Vec<SqliteValue> {
+            vec![0_i64.into()]
+        }
+    }
+
+    #[derive(Debug)]
+    struct UnsafeColumn {
+        id: i64,
+    }
+
+    impl Entity<i64> for UnsafeColumn {
+        fn id(&self) -> i64 {
+            self.id
+        }
+    }
+
+    impl SqliteRecord<i64> for UnsafeColumn {
+        const TABLE_NAME: &'static str = "unsafe_columns";
+        const COLUMNS: &'static [&'static str] = &["name; DROP TABLE people;--"];
+
+        fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+            Ok(Self {
+                id: row.try_get("id")?,
+            })
+        }
+
+        fn sqlite_values(&self) -> Vec<SqliteValue> {
+            Vec::new()
+        }
+    }
+
+    #[tokio::test]
+    async fn reports_a_record_value_count_that_does_not_match_its_columns() {
+        let database = SqliteDatabase::connect("sqlite::memory:", 1)
+            .await
+            .expect("open in-memory SQLite");
+        database
+            .execute("CREATE TABLE mismatched_values (id TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            .await
+            .expect("create table");
+        let repository = SqliteRepository::<MismatchedValues, String>::new(database)
+            .expect("validate repository mapping");
+        let result = repository
+            .save(MismatchedValues {
+                id: "entry".to_owned(),
+            })
+            .await;
+
+        assert!(matches!(result, Err(RepositoryError::Storage(_))));
+    }
+
+    #[derive(Debug)]
+    struct MismatchedValues {
+        id: String,
+    }
+
+    impl Entity<String> for MismatchedValues {
+        fn id(&self) -> String {
+            self.id.clone()
+        }
+    }
+
+    impl SqliteRecord<String> for MismatchedValues {
+        const TABLE_NAME: &'static str = "mismatched_values";
+        const COLUMNS: &'static [&'static str] = &["value"];
+
+        fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+            Ok(Self {
+                id: row.try_get("id")?,
+            })
+        }
+
+        fn sqlite_values(&self) -> Vec<SqliteValue> {
+            Vec::new()
+        }
+    }
+}
