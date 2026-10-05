@@ -217,7 +217,10 @@ mod tests {
         };
 
         assert_eq!(repository.save(record.clone()).await.expect("save"), record);
-        assert_eq!(cloned.find_by_id(&11).await.expect("find"), Some(record.clone()));
+        assert_eq!(
+            cloned.find_by_id(&11).await.expect("find"),
+            Some(record.clone())
+        );
         assert_eq!(cloned.find_all().await.expect("list"), vec![record.clone()]);
         assert!(cloned.delete_by_id(&11).await.expect("delete"));
         assert_eq!(repository.find_by_id(&11).await.expect("deleted"), None);

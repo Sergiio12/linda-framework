@@ -1,6 +1,6 @@
 use linda::data::{
-    Repository, RepositoryError, RepositoryHandle, SqliteDatabase, SqliteRecord,
-    SqliteRepository, SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
+    Repository, RepositoryError, RepositoryHandle, SqliteDatabase, SqliteRecord, SqliteRepository,
+    SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
 };
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
