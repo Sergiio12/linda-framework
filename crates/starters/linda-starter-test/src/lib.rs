@@ -16,6 +16,9 @@ pub use linda_macros::{linda_data_test, linda_web_test};
 pub use mock_repository::{MockRepository, RepositoryOperation};
 
 /// Isolated application context wrapper for slice tests.
+///
+/// It dereferences to the underlying context so bean registration and
+/// resolution APIs remain available directly.
 #[derive(Clone, Default)]
 pub struct TestContext {
     /// IoC container under test.
@@ -33,6 +36,14 @@ impl TestContext {
         Self {
             application_context: ApplicationContext::new(environment),
         }
+    }
+}
+
+impl std::ops::Deref for TestContext {
+    type Target = ApplicationContext;
+
+    fn deref(&self) -> &Self::Target {
+        &self.application_context
     }
 }
 
@@ -151,29 +162,21 @@ mod tests {
             .build();
         let context = TestContext::with_environment(environment);
         context
-            .application_context
             .register_named("pet_repository", 7_u64)
             .expect("register repository stub");
         context
-            .application_context
             .register_with_dependencies("pet_service", String::from("slice"), ["pet_repository"])
             .expect("register service slice");
 
-        let start_order = context
-            .application_context
-            .start()
-            .expect("start test slice");
+        let start_order = context.start().expect("start test slice");
 
         assert_eq!(start_order, vec!["pet_repository", "pet_service"]);
         assert_eq!(
-            context
-                .application_context
-                .environment()
-                .get("feature.repository"),
+            context.environment().get("feature.repository"),
             Some("mock")
         );
         assert_eq!(
-            context.application_context.environment().active_profiles(),
+            context.environment().active_profiles(),
             &[String::from("slice")]
         );
     }
