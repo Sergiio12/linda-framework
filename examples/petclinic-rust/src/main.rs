@@ -1,6 +1,6 @@
 use linda::data::{
-    Repository, RepositoryError, SqliteDatabase, SqliteRecord, SqliteRepository, SqliteRow,
-    SqliteRowExt, SqliteValue, SqlxError,
+    Repository, RepositoryError, RepositoryHandle, SqliteDatabase, SqliteRecord,
+    SqliteRepository, SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
 };
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 static NEXT_PET_ID: AtomicI64 = AtomicI64::new(0);
 
-type PetRepository = SqliteRepository<Pet, i64>;
+type PetRepository = RepositoryHandle<Pet, i64>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, linda::Repository)]
 struct Pet {
@@ -253,7 +253,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
 
     let context = linda::core::ApplicationContext::new(environment);
-    let repository = Arc::new(PetRepository::new(database.clone())?);
+    let sqlite_repository = SqliteRepository::<Pet, i64>::new(database.clone())?;
+    let repository = Arc::new(PetRepository::new(sqlite_repository));
     NEXT_PET_ID.store(seed_pets(&repository).await?, Ordering::Relaxed);
     context.register_named_arc("pet_repository", repository, Vec::new())?;
     let service = Arc::new(PetService::from_context(&context)?);
@@ -298,7 +299,9 @@ mod tests {
             .run_migrations(migrations)
             .await
             .expect("run Petclinic migrations");
-        Arc::new(PetRepository::new(database).expect("create Pet repository"))
+        let sqlite_repository =
+            SqliteRepository::<Pet, i64>::new(database).expect("create SQLite pet repository");
+        Arc::new(PetRepository::new(sqlite_repository))
     }
 
     #[linda_data_test]
@@ -310,6 +313,29 @@ mod tests {
             .expect("repository registration");
         let service = PetService::from_context(&context).expect("component constructor");
         assert!(service.all().await.expect("empty repository").is_empty());
+    }
+
+    #[linda_data_test]
+    async fn service_slice_accepts_a_mock_repository_behind_the_handle() {
+        let mock = Arc::new(linda_starter_test::MockRepository::<Pet, i64>::new());
+        let pet = Pet {
+            id: 7,
+            name: "Luna".to_owned(),
+            species: "dog".to_owned(),
+        };
+        mock.seed(pet.clone());
+        let repository = Arc::new(PetRepository::from_arc(Arc::clone(&mock)));
+        let context = linda::core::ApplicationContext::default();
+        context
+            .register_named_arc("pet_repository", repository, Vec::new())
+            .expect("mock repository registration");
+        let service = PetService::from_context(&context).expect("service slice constructor");
+
+        assert_eq!(service.all().await.expect("list mocked pets"), vec![pet]);
+        assert_eq!(
+            mock.call_count(linda_starter_test::RepositoryOperation::FindAll),
+            1
+        );
     }
 
     #[linda_data_test]

@@ -2,7 +2,7 @@
 
 mod repository;
 
-pub use repository::{Entity, InMemoryRepository, Repository, RepositoryError};
+pub use repository::{Entity, InMemoryRepository, Repository, RepositoryError, RepositoryHandle};
 
 #[cfg(feature = "sqlx")]
 mod sqlx_support;

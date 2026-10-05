@@ -2,6 +2,8 @@ use async_trait::async_trait;
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::marker::PhantomData;
+use std::sync::Arc;
 use thiserror::Error;
 
 /// An entity with a stable repository identifier.
@@ -28,6 +30,81 @@ where
 
     /// Removes an entity, returning whether a row existed.
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError>;
+}
+
+/// A cloneable, type-erased repository for dependency injection.
+///
+/// The handle gives components one stable concrete bean type while allowing an
+/// application to swap repository implementations, including test doubles,
+/// without coupling services to a particular adapter.
+pub struct RepositoryHandle<T, Id>
+where
+    T: Send + Sync + 'static,
+    Id: Send + Sync + 'static,
+{
+    repository: Arc<dyn Repository<T, Id>>,
+    entity: PhantomData<fn() -> (T, Id)>,
+}
+
+impl<T, Id> Clone for RepositoryHandle<T, Id>
+where
+    T: Send + Sync + 'static,
+    Id: Send + Sync + 'static,
+{
+    fn clone(&self) -> Self {
+        Self {
+            repository: Arc::clone(&self.repository),
+            entity: PhantomData,
+        }
+    }
+}
+
+impl<T, Id> RepositoryHandle<T, Id>
+where
+    T: Send + Sync + 'static,
+    Id: Send + Sync + 'static,
+{
+    /// Wraps a repository value for registration in an application context.
+    pub fn new<R>(repository: R) -> Self
+    where
+        R: Repository<T, Id> + 'static,
+    {
+        Self::from_arc(Arc::new(repository))
+    }
+
+    /// Wraps a shared repository while preserving the caller's `Arc` handle.
+    pub fn from_arc<R>(repository: Arc<R>) -> Self
+    where
+        R: Repository<T, Id> + 'static,
+    {
+        Self {
+            repository,
+            entity: PhantomData,
+        }
+    }
+}
+
+#[async_trait]
+impl<T, Id> Repository<T, Id> for RepositoryHandle<T, Id>
+where
+    T: Send + Sync + 'static,
+    Id: Send + Sync + 'static,
+{
+    async fn find_by_id(&self, id: &Id) -> Result<Option<T>, RepositoryError> {
+        self.repository.find_by_id(id).await
+    }
+
+    async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
+        self.repository.find_all().await
+    }
+
+    async fn save(&self, entity: T) -> Result<T, RepositoryError> {
+        self.repository.save(entity).await
+    }
+
+    async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        self.repository.delete_by_id(id).await
+    }
 }
 
 /// Thread-safe in-memory repository useful for tests and small applications.
@@ -128,5 +205,21 @@ mod tests {
         assert!(repository.delete_by_id(&7).await.expect("delete"));
         assert!(!repository.delete_by_id(&7).await.expect("delete absent"));
         assert!(repository.is_empty());
+    }
+
+    #[tokio::test]
+    async fn repository_handle_forwards_operations_and_shares_cloned_state() {
+        let repository = RepositoryHandle::new(InMemoryRepository::<Record, u64>::new());
+        let cloned = repository.clone();
+        let record = Record {
+            id: 11,
+            label: "type-erased".to_owned(),
+        };
+
+        assert_eq!(repository.save(record.clone()).await.expect("save"), record);
+        assert_eq!(cloned.find_by_id(&11).await.expect("find"), Some(record.clone()));
+        assert_eq!(cloned.find_all().await.expect("list"), vec![record.clone()]);
+        assert!(cloned.delete_by_id(&11).await.expect("delete"));
+        assert_eq!(repository.find_by_id(&11).await.expect("deleted"), None);
     }
 }

@@ -111,7 +111,7 @@ The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_a
 
 ### Data and web
 
-With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Entity<Id>` contract using a struct's `id` field (or a field marked `#[id]`); tuple structs use their first field by default. Implementations of the async `Repository<T, Id>` contract include a thread-safe in-memory adapter. The `data-sqlx` facade feature adds SQLite pooling, explicit `begin` / `commit` / `rollback` transactions, runtime `.sql` migration support through `SqliteDatabase::run_migrations`, and two distinct adapters: `SqliteJsonRepository<T, Id>` stores serialized documents, while `SqliteRepository<T, Id>` maps an entity to columns in an existing relational table. The relational adapter leaves schema ownership to application migrations and requires an explicit row/value mapping:
+With the `data` feature, `#[derive(linda::Repository)]` implements Linda's `Entity<Id>` contract using a struct's `id` field (or a field marked `#[id]`); tuple structs use their first field by default. Implementations of the async `Repository<T, Id>` contract include a thread-safe in-memory adapter. The `data-sqlx` facade feature adds SQLite pooling, explicit `begin` / `commit` / `rollback` transactions, runtime `.sql` migration support through `SqliteDatabase::run_migrations`, and two distinct adapters: `SqliteJsonRepository<T, Id>` stores serialized documents, while `SqliteRepository<T, Id>` maps an entity to columns in an existing relational table. `RepositoryHandle<T, Id>` type-erases any repository behind one stable, cloneable bean type, allowing services to switch adapters or receive a test double without changing their injected type. The relational adapter leaves schema ownership to application migrations and requires an explicit row/value mapping:
 
 ```rust
 use linda::data::{
@@ -174,7 +174,7 @@ let tokens = flow
 
 ### Testing
 
-Enable the facade's `test` feature (which includes `web` and `data`) for `TestContext` slice support, the in-process `TestClient` for HTTP integration tests, and async test attributes. `TestClient::request_json(Method, uri, value)` sends JSON through any HTTP verb; `post_json` is a convenience wrapper. `linda::test::MockRepository<T, Id>` implements the data `Repository` contract; seed records, queue one-shot operation failures, and inspect call counts without a database. It is a repository mock, not a general-purpose mock-generation system; use explicit fakes for other traits.
+Enable the facade's `test` feature (which includes `web` and `data`) for `TestContext` slice support, the in-process `TestClient` for HTTP integration tests, and async test attributes. `TestClient::request_json(Method, uri, value)` sends JSON through any HTTP verb; `post_json` is a convenience wrapper. `linda::test::MockRepository<T, Id>` implements the data `Repository` contract; seed records, queue one-shot operation failures, and inspect call counts without a database. Wrap it with `RepositoryHandle<T, Id>` to inject the mock into a component using the same bean type as a production adapter. It is a repository mock, not a general-purpose mock-generation system; use explicit fakes for other traits.
 
 ### Auto-configuration
 
