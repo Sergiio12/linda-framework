@@ -40,13 +40,7 @@ impl SqliteRecord<i64> for Pet {
 }
 
 async fn seed_pets(repository: &PetRepository) -> Result<i64, RepositoryError> {
-    if let Some(last_id) = repository
-        .find_all()
-        .await?
-        .iter()
-        .map(|pet| pet.id)
-        .max()
-    {
+    if let Some(last_id) = repository.find_all().await?.iter().map(|pet| pet.id).max() {
         return Ok(last_id);
     }
 
@@ -266,8 +260,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     context.start()?;
 
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
-    let actuator = linda::Actuator::new()
-        .with_health_check(linda::SqliteHealthCheck::new(database))?;
+    let actuator =
+        linda::Actuator::new().with_health_check(linda::SqliteHealthCheck::new(database))?;
     let router = pets_router.merge(actuator.router());
 
     let address: SocketAddr = context
