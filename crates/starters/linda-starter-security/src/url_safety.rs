@@ -3,7 +3,7 @@ pub(super) fn has_authority_userinfo(url: &str) -> bool {
         return false;
     };
     let authority_end = authority_and_path
-        .find(|character| matches!(character, '/' | '?' | '#'))
+        .find(['/', '?', '#'])
         .unwrap_or(authority_and_path.len());
     authority_and_path[..authority_end].contains('@')
 }
