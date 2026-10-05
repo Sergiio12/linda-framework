@@ -55,12 +55,23 @@ async fn seed_pets(repository: &PetRepository) -> Result<i64, RepositoryError> {
 }
 
 fn reserve_next_pet_id(sequence: &AtomicI64) -> Result<i64, RepositoryError> {
-    sequence
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last_id| {
-            last_id.checked_add(1)
-        })
-        .map(|last_id| last_id + 1)
-        .map_err(|_| RepositoryError::Storage("pet ID sequence is exhausted".to_owned()))
+    let mut last_id = sequence.load(Ordering::Relaxed);
+    loop {
+        let Some(next_id) = last_id.checked_add(1) else {
+            return Err(RepositoryError::Storage(
+                "pet ID sequence is exhausted".to_owned(),
+            ));
+        };
+        match sequence.compare_exchange_weak(
+            last_id,
+            next_id,
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return Ok(next_id),
+            Err(current_id) => last_id = current_id,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
