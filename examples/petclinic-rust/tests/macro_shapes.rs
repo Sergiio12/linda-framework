@@ -44,6 +44,12 @@ struct DefaultTupleId(i64, String);
 #[derive(linda::Repository)]
 struct MarkedTupleId(String, #[id] u64);
 
+#[derive(linda::Repository)]
+struct GenericIdEntity<Id> {
+    id: Id,
+    label: String,
+}
+
 #[test]
 fn component_and_controller_macros_support_named_tuple_and_unit_structs() {
     let context = ApplicationContext::default();
@@ -92,4 +98,15 @@ fn repository_derive_uses_the_first_or_explicit_tuple_identifier() {
     assert_eq!(first_field_id.1, "pet");
     assert_eq!(marked_field_id.id(), 99);
     assert_eq!(marked_field_id.0, "pet");
+}
+
+#[test]
+fn repository_derive_supports_generic_identifier_types() {
+    let entity = GenericIdEntity {
+        id: 314_u64,
+        label: "generic".to_owned(),
+    };
+
+    assert_eq!(entity.id(), 314);
+    assert_eq!(entity.label, "generic");
 }

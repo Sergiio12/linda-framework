@@ -5,7 +5,7 @@ use syn::{parse_macro_input, Data, DeriveInput, Fields, Member};
 pub(super) fn expand(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = input.ident;
-    let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
+    let mut generics = input.generics;
 
     let (id_type, member) = match input.data {
         Data::Struct(data) => match data.fields {
@@ -97,6 +97,12 @@ pub(super) fn expand(input: TokenStream) -> TokenStream {
             .into();
         }
     };
+
+    generics
+        .make_where_clause()
+        .predicates
+        .push(syn::parse_quote!(#id_type: ::core::clone::Clone));
+    let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
 
     quote! {
         impl #impl_generics ::linda::data::Entity<#id_type> for #name #type_generics #where_clause {

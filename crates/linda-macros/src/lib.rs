@@ -25,7 +25,8 @@ pub fn linda_application(_attributes: TokenStream, item: TokenStream) -> TokenSt
 /// Derives the Linda `Entity<Id>` contract from a struct's `id` field.
 ///
 /// For tuple structs, the first field is the default identifier. A field marked
-/// `#[id]` takes precedence. The facade's `data` feature must be enabled.
+/// `#[id]` takes precedence. Generic identifier types must implement `Clone`.
+/// The facade's `data` feature must be enabled.
 #[proc_macro_derive(Repository, attributes(id))]
 pub fn repository_derive(input: TokenStream) -> TokenStream {
     repository::expand(input)

@@ -8,7 +8,7 @@ use thiserror::Error;
 
 /// An entity with a stable repository identifier.
 pub trait Entity<Id> {
-    /// Returns a copy of this entity's identifier.
+    /// Returns this entity's identifier by value.
     fn id(&self) -> Id;
 }
 
