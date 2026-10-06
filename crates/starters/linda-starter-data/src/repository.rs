@@ -12,6 +12,66 @@ pub trait Entity<Id> {
     fn id(&self) -> Id;
 }
 
+/// A valid offset-and-limit request for repository pagination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageRequest {
+    offset: usize,
+    limit: usize,
+}
+
+impl PageRequest {
+    /// Creates a page request. Limits must be greater than zero.
+    pub fn new(offset: usize, limit: usize) -> Result<Self, PageRequestError> {
+        if limit == 0 {
+            return Err(PageRequestError::ZeroLimit);
+        }
+        Ok(Self { offset, limit })
+    }
+
+    /// Returns the number of records to skip.
+    pub fn offset(self) -> usize {
+        self.offset
+    }
+
+    /// Returns the maximum number of records in the page.
+    pub fn limit(self) -> usize {
+        self.limit
+    }
+}
+
+/// A repository page and its total result count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page<T> {
+    /// Records in this page, in the repository's `find_all` order.
+    pub items: Vec<T>,
+    /// Number of records matching the repository query before pagination.
+    pub total: usize,
+    /// Number of records skipped before this page.
+    pub offset: usize,
+    /// Maximum number of records requested for this page.
+    pub limit: usize,
+}
+
+impl<T> Page<T> {
+    /// Returns whether another page follows this one.
+    pub fn has_next(&self) -> bool {
+        self.offset.saturating_add(self.items.len()) < self.total
+    }
+
+    /// Returns whether records precede this page.
+    pub fn has_previous(&self) -> bool {
+        self.offset > 0 && self.total > 0
+    }
+}
+
+/// An invalid repository page request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum PageRequestError {
+    /// A page must request at least one record.
+    #[error("page limit must be greater than zero")]
+    ZeroLimit,
+}
+
 /// Asynchronous repository contract for an entity type.
 #[async_trait]
 pub trait Repository<T, Id>: Send + Sync
@@ -24,6 +84,26 @@ where
 
     /// Returns all entities in this repository.
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError>;
+
+    /// Returns a page of entities without changing the `find_all` ordering.
+    ///
+    /// This default implementation loads the full collection. Storage-backed
+    /// adapters should override it to apply pagination in their query.
+    async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
+        let all = self.find_all().await?;
+        let total = all.len();
+        let items = all
+            .into_iter()
+            .skip(request.offset())
+            .take(request.limit())
+            .collect();
+        Ok(Page {
+            items,
+            total,
+            offset: request.offset(),
+            limit: request.limit(),
+        })
+    }
 
     /// Inserts or replaces an entity and returns the stored value.
     async fn save(&self, entity: T) -> Result<T, RepositoryError>;
@@ -96,6 +176,10 @@ where
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         self.repository.find_all().await
+    }
+
+    async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
+        self.repository.find_page(request).await
     }
 
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
@@ -207,6 +291,57 @@ mod tests {
         assert!(repository.is_empty());
     }
 
+    #[test]
+    fn page_requests_reject_zero_limits() {
+        assert_eq!(PageRequest::new(0, 0), Err(PageRequestError::ZeroLimit));
+    }
+
+    #[tokio::test]
+    async fn memory_repository_pages_results_and_reports_navigation() {
+        let repository = InMemoryRepository::<Record, u64>::new();
+        for id in [11, 22, 33] {
+            repository
+                .save(Record {
+                    id,
+                    label: id.to_string(),
+                })
+                .await
+                .expect("seed record");
+        }
+        let all = repository.find_all().await.expect("list all records");
+
+        let first = repository
+            .find_page(PageRequest::new(0, 2).expect("first page"))
+            .await
+            .expect("read first page");
+        assert_eq!(first.items, all.iter().take(2).cloned().collect::<Vec<_>>());
+        assert_eq!(first.total, 3);
+        assert_eq!(first.offset, 0);
+        assert_eq!(first.limit, 2);
+        assert!(first.has_next());
+        assert!(!first.has_previous());
+
+        let second = repository
+            .find_page(PageRequest::new(2, 2).expect("second page"))
+            .await
+            .expect("read second page");
+        assert_eq!(second.items, all.iter().skip(2).cloned().collect::<Vec<_>>());
+        assert_eq!(second.total, 3);
+        assert_eq!(second.offset, 2);
+        assert_eq!(second.limit, 2);
+        assert!(!second.has_next());
+        assert!(second.has_previous());
+
+        let outside = repository
+            .find_page(PageRequest::new(9, 2).expect("outside page"))
+            .await
+            .expect("read outside page");
+        assert!(outside.items.is_empty());
+        assert_eq!(outside.total, 3);
+        assert!(!outside.has_next());
+        assert!(outside.has_previous());
+    }
+
     #[tokio::test]
     async fn repository_handle_forwards_operations_and_shares_cloned_state() {
         let repository = RepositoryHandle::new(InMemoryRepository::<Record, u64>::new());
@@ -222,6 +357,12 @@ mod tests {
             Some(record.clone())
         );
         assert_eq!(cloned.find_all().await.expect("list"), vec![record.clone()]);
+        let page = cloned
+            .find_page(PageRequest::new(0, 1).expect("one-record page"))
+            .await
+            .expect("list through repository handle");
+        assert_eq!(page.items, vec![record.clone()]);
+        assert_eq!(page.total, 1);
         assert!(cloned.delete_by_id(&11).await.expect("delete"));
         assert_eq!(repository.find_by_id(&11).await.expect("deleted"), None);
     }

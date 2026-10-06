@@ -1,4 +1,4 @@
-use crate::{Entity, Repository, RepositoryError, SqliteDatabase, SqlxError};
+use crate::{Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase, SqlxError};
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -99,6 +99,26 @@ where
             .collect()
     }
 
+    /// Returns a page using an existing SQLite transaction.
+    pub async fn find_page_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        request: PageRequest,
+    ) -> Result<Page<T>, RepositoryError> {
+        let (limit, offset) = sqlite_page_bindings(request)?;
+        let total = sqlx::query_scalar::<_, i64>(&self.select_count_statement())
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        let rows = sqlx::query_as::<_, (String, String)>(&self.select_page_statement())
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        self.build_page(rows, total, request)
+    }
+
     /// Inserts or replaces an entity inside the supplied transaction.
     pub async fn save_in_transaction(
         &self,
@@ -151,6 +171,25 @@ where
         Ok(entity)
     }
 
+    fn build_page(
+        &self,
+        rows: Vec<(String, String)>,
+        total: i64,
+        request: PageRequest,
+    ) -> Result<Page<T>, RepositoryError> {
+        let total = sqlite_page_total(total)?;
+        let items = rows
+            .into_iter()
+            .map(|(stored_id, payload)| self.decode_record(&stored_id, &payload))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Page {
+            items,
+            total,
+            offset: request.offset(),
+            limit: request.limit(),
+        })
+    }
+
     fn select_by_id_statement(&self) -> String {
         format!(
             "SELECT \"id\", \"payload\" FROM \"{}\" WHERE \"id\" = ?",
@@ -161,6 +200,18 @@ where
     fn select_all_statement(&self) -> String {
         format!(
             "SELECT \"id\", \"payload\" FROM \"{}\" ORDER BY \"id\" COLLATE BINARY",
+            self.table_name
+        )
+    }
+
+    fn select_count_statement(&self) -> String {
+        format!("SELECT COUNT(*) FROM \"{}\"", self.table_name)
+    }
+
+    fn select_page_statement(&self) -> String {
+        format!(
+            "SELECT \"id\", \"payload\" FROM \"{}\" \
+             ORDER BY \"id\" COLLATE BINARY LIMIT ? OFFSET ?",
             self.table_name
         )
     }
@@ -206,6 +257,15 @@ where
             .collect()
     }
 
+    async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let page = self
+            .find_page_in_transaction(&mut transaction, request)
+            .await?;
+        transaction.commit().await.map_err(RepositoryError::from)?;
+        Ok(page)
+    }
+
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
         let (id, payload) = self.encode_record(&entity)?;
         let statement = self.upsert_statement();
@@ -245,6 +305,24 @@ pub(crate) fn map_sqlx_error(error: sqlx::Error) -> RepositoryError {
     storage_error("SQLite repository query failed", error)
 }
 
+pub(crate) fn sqlite_page_bindings(
+    request: PageRequest,
+) -> Result<(i64, i64), RepositoryError> {
+    let limit = i64::try_from(request.limit()).map_err(|_| {
+        RepositoryError::Storage("SQLite page limit is outside the supported range".to_owned())
+    })?;
+    let offset = i64::try_from(request.offset()).map_err(|_| {
+        RepositoryError::Storage("SQLite page offset is outside the supported range".to_owned())
+    })?;
+    Ok((limit, offset))
+}
+
+pub(crate) fn sqlite_page_total(total: i64) -> Result<usize, RepositoryError> {
+    usize::try_from(total).map_err(|_| {
+        RepositoryError::Storage("SQLite page total is outside the supported range".to_owned())
+    })
+}
+
 impl From<SqlxError> for RepositoryError {
     fn from(error: SqlxError) -> Self {
         storage_error("SQLite transaction failed", error)
@@ -275,7 +353,7 @@ pub enum SqliteRepositoryError {
 #[cfg(test)]
 mod tests {
     use super::{SqliteJsonRepository, SqliteRepositoryError};
-    use crate::{Entity, Repository, RepositoryError, SqliteDatabase};
+    use crate::{Entity, PageRequest, Repository, RepositoryError, SqliteDatabase};
     use serde::{Deserialize, Serialize};
 
     #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -360,6 +438,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sqlite_json_repository_pages_by_binary_identifier_order() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
+            .await
+            .expect("create SQLite repository");
+        for id in ["zeta", "gamma", "alpha"] {
+            repository
+                .save(Record {
+                    id: id.to_owned(),
+                    label: id.to_owned(),
+                })
+                .await
+                .expect("insert record");
+        }
+
+        let first = repository
+            .find_page(PageRequest::new(0, 2).expect("first page"))
+            .await
+            .expect("read first page");
+        assert_eq!(
+            first.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            vec!["alpha", "gamma"]
+        );
+        assert_eq!(first.total, 3);
+        assert!(first.has_next());
+        assert!(!first.has_previous());
+
+        let second = repository
+            .find_page(PageRequest::new(2, 2).expect("second page"))
+            .await
+            .expect("read second page");
+        assert_eq!(
+            second.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            vec!["zeta"]
+        );
+        assert!(!second.has_next());
+        assert!(second.has_previous());
+
+        let outside = repository
+            .find_page(PageRequest::new(10, 2).expect("outside page"))
+            .await
+            .expect("read outside page");
+        assert!(outside.items.is_empty());
+        assert_eq!(outside.total, 3);
+    }
+
+    #[tokio::test]
     async fn repository_operations_participate_in_sqlite_transactions() {
         let database = database().await;
         let repository = SqliteJsonRepository::<Record, String>::new(database.clone(), "records")
@@ -382,6 +507,15 @@ mod tests {
                 .expect("read inside transaction"),
             Some(record.clone())
         );
+        let transaction_page = repository
+            .find_page_in_transaction(
+                &mut rolled_back,
+                PageRequest::new(0, 1).expect("transaction page"),
+            )
+            .await
+            .expect("read page inside transaction");
+        assert_eq!(transaction_page.items, vec![record.clone()]);
+        assert_eq!(transaction_page.total, 1);
         rolled_back.rollback().await.expect("rollback transaction");
         assert_eq!(
             repository

@@ -1,6 +1,7 @@
-use super::sqlite_repository::map_sqlx_error;
+use super::sqlite_repository::{map_sqlx_error, sqlite_page_bindings, sqlite_page_total};
 use crate::{
-    Entity, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError, SqlxError,
+    Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase,
+    SqliteRepositoryError, SqlxError,
 };
 use async_trait::async_trait;
 use sqlx::query_builder::QueryBuilder;
@@ -191,6 +192,26 @@ where
         rows.into_iter().map(decode_sqlite_row::<T, Id>).collect()
     }
 
+    /// Returns a page using an existing SQLite transaction.
+    pub async fn find_page_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        request: PageRequest,
+    ) -> Result<Page<T>, RepositoryError> {
+        let (limit, offset) = sqlite_page_bindings(request)?;
+        let total = sqlx::query_scalar::<_, i64>(&select_count_statement::<T, Id>())
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        let rows = sqlx::query(&select_page_statement::<T, Id>())
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        build_page::<T, Id>(rows, total, request)
+    }
+
     /// Inserts or updates an entity inside the supplied transaction.
     pub async fn save_in_transaction(
         &self,
@@ -245,6 +266,15 @@ where
             .await
             .map_err(map_sqlx_error)?;
         rows.into_iter().map(decode_sqlite_row::<T, Id>).collect()
+    }
+
+    async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let page = self
+            .find_page_in_transaction(&mut transaction, request)
+            .await?;
+        transaction.commit().await.map_err(RepositoryError::from)?;
+        Ok(page)
     }
 
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
@@ -323,6 +353,51 @@ where
         quote_identifier(T::TABLE_NAME),
         quote_identifier(T::ID_COLUMN)
     )
+}
+
+fn select_count_statement<T, Id>() -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    format!(
+        "SELECT COUNT(*) FROM {}",
+        quote_identifier(T::TABLE_NAME)
+    )
+}
+
+fn select_page_statement<T, Id>() -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    format!(
+        "SELECT {} FROM {} ORDER BY {} COLLATE BINARY LIMIT ? OFFSET ?",
+        select_columns::<T, Id>(),
+        quote_identifier(T::TABLE_NAME),
+        quote_identifier(T::ID_COLUMN)
+    )
+}
+
+fn build_page<T, Id>(
+    rows: Vec<SqliteRow>,
+    total: i64,
+    request: PageRequest,
+) -> Result<Page<T>, RepositoryError>
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    let items = rows
+        .into_iter()
+        .map(decode_sqlite_row::<T, Id>)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Page {
+        items,
+        total: sqlite_page_total(total)?,
+        offset: request.offset(),
+        limit: request.limit(),
+    })
 }
 
 fn delete_statement<T, Id>() -> String
@@ -431,7 +506,9 @@ fn quote_identifier(identifier: &str) -> String {
 mod tests {
     use super::{SqliteRecord, SqliteRepository, SqliteRepositoryError, SqliteValue};
     use crate::SqliteRowExt as _;
-    use crate::{Entity, Repository, RepositoryError, SqliteDatabase, SqliteRow, SqlxError};
+    use crate::{
+        Entity, PageRequest, Repository, RepositoryError, SqliteDatabase, SqliteRow, SqlxError,
+    };
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Person {
@@ -537,6 +614,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn relational_repository_pages_by_primary_key_without_loading_all_rows() {
+        let (_, repository) = setup().await;
+        for id in [11, 7, 9] {
+            repository
+                .save(Person {
+                    id,
+                    name: format!("person-{id}"),
+                    active: true,
+                })
+                .await
+                .expect("insert person");
+        }
+
+        let first = repository
+            .find_page(PageRequest::new(0, 2).expect("first page"))
+            .await
+            .expect("read first page");
+        assert_eq!(
+            first.items.iter().map(|person| person.id).collect::<Vec<_>>(),
+            vec![7, 9]
+        );
+        assert_eq!(first.total, 3);
+        assert!(first.has_next());
+        assert!(!first.has_previous());
+
+        let second = repository
+            .find_page(PageRequest::new(2, 2).expect("second page"))
+            .await
+            .expect("read second page");
+        assert_eq!(
+            second.items.iter().map(|person| person.id).collect::<Vec<_>>(),
+            vec![11]
+        );
+        assert!(!second.has_next());
+        assert!(second.has_previous());
+
+        let outside = repository
+            .find_page(PageRequest::new(10, 2).expect("outside page"))
+            .await
+            .expect("read outside page");
+        assert!(outside.items.is_empty());
+        assert_eq!(outside.total, 3);
+    }
+
+    #[tokio::test]
     async fn relational_crud_methods_use_the_callers_transaction() {
         let (database, repository) = setup().await;
         let person = Person {
@@ -557,6 +679,15 @@ mod tests {
                 .expect("read in transaction"),
             Some(person.clone())
         );
+        let transaction_page = repository
+            .find_page_in_transaction(
+                &mut transaction,
+                PageRequest::new(0, 1).expect("transaction page"),
+            )
+            .await
+            .expect("read page in transaction");
+        assert_eq!(transaction_page.items, vec![person.clone()]);
+        assert_eq!(transaction_page.total, 1);
         assert!(repository
             .delete_by_id_in_transaction(&mut transaction, &person.id)
             .await
