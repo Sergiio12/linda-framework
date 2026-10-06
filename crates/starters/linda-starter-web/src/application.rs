@@ -27,6 +27,7 @@ pub struct OpenApiOperation {
     tags: Vec<String>,
     request_body: Option<Value>,
     responses: BTreeMap<String, Value>,
+    bearer_auth: bool,
 }
 
 impl OpenApiOperation {
@@ -43,6 +44,7 @@ impl OpenApiOperation {
             tags: Vec::new(),
             request_body: None,
             responses: BTreeMap::new(),
+            bearer_auth: false,
         }
     }
 
@@ -64,6 +66,15 @@ impl OpenApiOperation {
         if !self.tags.contains(&tag) {
             self.tags.push(tag);
         }
+        self
+    }
+
+    /// Marks this operation as requiring an HTTP Bearer JWT.
+    ///
+    /// The generated document includes a shared `bearerAuth` security scheme.
+    /// This documents the contract; it does not install authentication middleware.
+    pub fn bearer_auth(mut self) -> Self {
+        self.bearer_auth = true;
         self
     }
 
@@ -292,6 +303,9 @@ impl WebApplication {
                 ((path, operation.method.clone()), operation)
             })
             .collect::<BTreeMap<_, _>>();
+        let includes_bearer_auth = metadata_by_route
+            .values()
+            .any(|metadata| metadata.bearer_auth);
         for ((path, method), metadata) in &metadata_by_route {
             let (_, parameters) = openapi_path(&metadata.path);
             route_parameters
@@ -333,6 +347,9 @@ impl WebApplication {
                 if let Some(request_body) = &metadata.request_body {
                     operation.insert("requestBody".to_owned(), request_body.clone());
                 }
+                if metadata.bearer_auth {
+                    operation.insert("security".to_owned(), json!([{ "bearerAuth": [] }]));
+                }
             }
             if !parameters.is_empty() {
                 operation.insert(
@@ -353,11 +370,28 @@ impl WebApplication {
                 .or_default()
                 .insert(method, Value::Object(operation));
         }
-        json!({
-            "openapi": "3.0.3",
-            "info": { "title": "Linda API", "version": "0.1.0" },
-            "paths": paths
-        })
+        let mut document = Map::new();
+        document.insert("openapi".to_owned(), json!("3.0.3"));
+        document.insert(
+            "info".to_owned(),
+            json!({ "title": "Linda API", "version": "0.1.0" }),
+        );
+        document.insert("paths".to_owned(), json!(paths));
+        if includes_bearer_auth {
+            document.insert(
+                "components".to_owned(),
+                json!({
+                    "securitySchemes": {
+                        "bearerAuth": {
+                            "type": "http",
+                            "scheme": "bearer",
+                            "bearerFormat": "JWT"
+                        }
+                    }
+                }),
+            );
+        }
+        Value::Object(document)
     }
 
     /// Starts serving on the given socket address and gracefully drains on shutdown.
@@ -661,6 +695,35 @@ mod tests {
         assert_eq!(parameter["in"], "path");
         assert_eq!(parameter["required"], Value::Bool(true));
         assert_eq!(parameter["schema"]["type"], "string");
+    }
+
+    #[test]
+    fn documents_bearer_auth_only_for_marked_operations() {
+        let application = WebApplication::new()
+            .get("/public", || async { "public" })
+            .get("/private", || async { "private" })
+            .with_openapi_operation(OpenApiOperation::new("/private", "get").bearer_auth());
+
+        let document = application.openapi_document();
+
+        assert_eq!(
+            document["components"]["securitySchemes"]["bearerAuth"],
+            serde_json::json!({
+                "type": "http",
+                "scheme": "bearer",
+                "bearerFormat": "JWT"
+            })
+        );
+        assert_eq!(
+            document["paths"]["/private"]["get"]["security"],
+            serde_json::json!([{ "bearerAuth": [] }])
+        );
+        assert!(document["paths"]["/public"]["get"]["security"].is_null());
+
+        let public_only = WebApplication::new()
+            .get("/public", || async { "public" })
+            .openapi_document();
+        assert!(public_only.get("components").is_none());
     }
 
     #[test]

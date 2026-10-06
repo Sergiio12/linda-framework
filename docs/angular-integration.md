@@ -58,7 +58,7 @@ Protect API routes on the server with Linda's JWT middleware and, where appropri
 
 ## API contracts and deployment
 
-`WebApplication::with_openapi()` serves `/openapi.json`. Route descriptions and `OpenApiOperation` can document request and response schemas explicitly. Linda does not infer all handler schemas or generate an Angular client automatically; keep the OpenAPI document accurate before using an external TypeScript client generator.
+`WebApplication::with_openapi()` serves `/openapi.json`. Route descriptions and `OpenApiOperation` can document request and response schemas explicitly. Mark protected operations with `.bearer_auth()` to emit an OpenAPI HTTP Bearer JWT scheme and an operation-level security requirement; this documents the contract but does not install middleware. Linda does not infer all handler schemas or generate an Angular client automatically; keep the OpenAPI document accurate before using an external TypeScript client generator, then configure the generated client or an Angular interceptor to supply the bearer token.
 
 For production, build Angular separately and serve its static output from a CDN or web server. A reverse proxy can serve the frontend and forward `/api/*` to Linda, keeping browser requests same-origin. Alternatively, deploy them on separate origins and configure Linda's exact CORS allow-list. The generated Linda project and its restart-on-change runner manage the Rust backend only.
 
