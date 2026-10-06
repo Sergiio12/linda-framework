@@ -377,7 +377,10 @@ mod tests {
             cloned.find_by_id(&11).await.expect("find"),
             Some(record.clone())
         );
-        assert!(cloned.exists_by_id(&11).await.expect("check through handle"));
+        assert!(cloned
+            .exists_by_id(&11)
+            .await
+            .expect("check through handle"));
         assert_eq!(cloned.find_all().await.expect("list"), vec![record.clone()]);
         let page = cloned
             .find_page(PageRequest::new(0, 1).expect("one-record page"))

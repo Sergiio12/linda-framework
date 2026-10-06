@@ -660,7 +660,10 @@ mod tests {
             .exists_by_id(&person.id)
             .await
             .expect("missing person does not exist"));
-        repository.save(person.clone()).await.expect("insert person");
+        repository
+            .save(person.clone())
+            .await
+            .expect("insert person");
         assert!(repository
             .exists_by_id(&person.id)
             .await

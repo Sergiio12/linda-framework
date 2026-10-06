@@ -529,7 +529,10 @@ mod tests {
             id: "present".to_owned(),
             label: "stored".to_owned(),
         };
-        repository.save(record.clone()).await.expect("insert record");
+        repository
+            .save(record.clone())
+            .await
+            .expect("insert record");
         database
             .execute("UPDATE records SET payload = 'not-json' WHERE id = 'present'")
             .await
