@@ -338,11 +338,7 @@ mod tests {
 
     impl TransactionalPetService {
         #[transactional]
-        async fn save(
-            &self,
-            database: &SqliteDatabase,
-            pet: Pet,
-        ) -> Result<Pet, RepositoryError> {
+        async fn save(&self, database: &SqliteDatabase, pet: Pet) -> Result<Pet, RepositoryError> {
             self.repository
                 .save_in_transaction(&mut transaction, pet)
                 .await
@@ -354,14 +350,8 @@ mod tests {
             database: &SqliteDatabase,
             pet: Pet,
         ) -> Result<Pet, RepositoryError> {
-            let saved = self
-                .repository
-                .save_in_transaction(&mut tx, pet)
-                .await?;
-            Err(RepositoryError::Storage(format!(
-                "reject pet {}",
-                saved.id
-            )))
+            let saved = self.repository.save_in_transaction(&mut tx, pet).await?;
+            Err(RepositoryError::Storage(format!("reject pet {}", saved.id)))
         }
     }
 
