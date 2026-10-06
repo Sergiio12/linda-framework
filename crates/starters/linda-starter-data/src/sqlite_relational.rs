@@ -1,7 +1,7 @@
 use super::sqlite_repository::{map_sqlx_error, sqlite_page_bindings, sqlite_page_total};
 use crate::{
-    Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase,
-    SqliteRepositoryError, SqlxError,
+    Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError,
+    SqlxError,
 };
 use async_trait::async_trait;
 use sqlx::query_builder::QueryBuilder;
@@ -629,7 +629,11 @@ mod tests {
             .await
             .expect("read first page");
         assert_eq!(
-            first.items.iter().map(|person| person.id).collect::<Vec<_>>(),
+            first
+                .items
+                .iter()
+                .map(|person| person.id)
+                .collect::<Vec<_>>(),
             vec![7, 9]
         );
         assert_eq!(first.total, 3);
@@ -641,7 +645,11 @@ mod tests {
             .await
             .expect("read second page");
         assert_eq!(
-            second.items.iter().map(|person| person.id).collect::<Vec<_>>(),
+            second
+                .items
+                .iter()
+                .map(|person| person.id)
+                .collect::<Vec<_>>(),
             vec![11]
         );
         assert!(!second.has_next());

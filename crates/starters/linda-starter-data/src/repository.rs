@@ -325,7 +325,10 @@ mod tests {
             .find_page(PageRequest::new(2, 2).expect("second page"))
             .await
             .expect("read second page");
-        assert_eq!(second.items, all.iter().skip(2).cloned().collect::<Vec<_>>());
+        assert_eq!(
+            second.items,
+            all.iter().skip(2).cloned().collect::<Vec<_>>()
+        );
         assert_eq!(second.total, 3);
         assert_eq!(second.offset, 2);
         assert_eq!(second.limit, 2);

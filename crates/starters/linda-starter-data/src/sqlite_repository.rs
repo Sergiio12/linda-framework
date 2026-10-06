@@ -456,7 +456,11 @@ mod tests {
             .await
             .expect("read first page");
         assert_eq!(
-            first.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            first
+                .items
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["alpha", "gamma"]
         );
         assert_eq!(first.total, 3);
@@ -468,7 +472,11 @@ mod tests {
             .await
             .expect("read second page");
         assert_eq!(
-            second.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            second
+                .items
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["zeta"]
         );
         assert!(!second.has_next());
