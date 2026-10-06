@@ -10,6 +10,7 @@ mod controller;
 mod repository;
 mod shared;
 mod testing;
+mod transactional;
 
 use proc_macro::TokenStream;
 
@@ -111,10 +112,18 @@ pub fn bean(_attributes: TokenStream, _item: TokenStream) -> TokenStream {
     .into()
 }
 
-/// Marker for transaction-aware functions; data adapters provide the transaction boundaries.
+/// Wraps an async method in an explicit SQLite transaction.
+///
+/// The method must accept exactly one `&SqliteDatabase` and return `Result<T, E>`.
+/// Its body can use the generated `transaction` binding with repository
+/// `*_in_transaction` methods. The transaction commits on success and rolls
+/// back on error; `E` must implement `From<linda::data::SqlxError>`.
+///
+/// Use `#[transactional(transaction = "tx")]` to choose a different binding.
+/// The facade's `data-sqlx` feature must be enabled.
 #[proc_macro_attribute]
-pub fn transactional(_attributes: TokenStream, item: TokenStream) -> TokenStream {
-    item
+pub fn transactional(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    transactional::expand(attributes, item)
 }
 
 /// Declares a comma-separated role policy for routes inside `#[rest_controller]` impls.

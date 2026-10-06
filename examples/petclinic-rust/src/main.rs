@@ -288,7 +288,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use linda::{configuration, linda_data_test};
+    use linda::{configuration, linda_data_test, transactional};
 
     struct SyncTestConfiguration;
 
@@ -329,6 +329,39 @@ mod tests {
         fn registration_count(&mut self) -> usize {
             self.registration_count += 1;
             self.registration_count
+        }
+    }
+
+    struct TransactionalPetService {
+        repository: SqliteRepository<Pet, i64>,
+    }
+
+    impl TransactionalPetService {
+        #[transactional]
+        async fn save(
+            &self,
+            database: &SqliteDatabase,
+            pet: Pet,
+        ) -> Result<Pet, RepositoryError> {
+            self.repository
+                .save_in_transaction(&mut transaction, pet)
+                .await
+        }
+
+        #[transactional(transaction = "tx")]
+        async fn save_then_fail(
+            &self,
+            database: &SqliteDatabase,
+            pet: Pet,
+        ) -> Result<Pet, RepositoryError> {
+            let saved = self
+                .repository
+                .save_in_transaction(&mut tx, pet)
+                .await?;
+            Err(RepositoryError::Storage(format!(
+                "reject pet {}",
+                saved.id
+            )))
         }
     }
 
@@ -400,6 +433,63 @@ mod tests {
             .position(|bean| bean == "derived-value")
             .expect("derived bean in startup order");
         assert!(base_position < derived_position);
+    }
+
+    #[linda_data_test]
+    async fn transactional_macro_commits_success_and_rolls_back_errors() {
+        let database = SqliteDatabase::connect("sqlite::memory:", 1)
+            .await
+            .expect("open transactional SQLite database");
+        let migrations = FilePath::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        database
+            .run_migrations(&migrations)
+            .await
+            .expect("run transactional Petclinic migrations");
+        let service = TransactionalPetService {
+            repository: SqliteRepository::<Pet, i64>::new(database.clone())
+                .expect("create transactional repository"),
+        };
+        let committed_pet = Pet {
+            id: 21,
+            name: "Committed".to_owned(),
+            species: "cat".to_owned(),
+        };
+
+        assert_eq!(
+            service
+                .save(&database, committed_pet.clone())
+                .await
+                .expect("commit pet transaction"),
+            committed_pet
+        );
+        let rejected_pet = Pet {
+            id: 22,
+            name: "Rejected".to_owned(),
+            species: "dog".to_owned(),
+        };
+        assert!(service
+            .save_then_fail(&database, rejected_pet)
+            .await
+            .is_err());
+        assert_eq!(
+            service
+                .repository
+                .find_by_id(&22)
+                .await
+                .expect("query rolled-back pet"),
+            None
+        );
+        assert_eq!(
+            service
+                .repository
+                .find_by_id(&21)
+                .await
+                .expect("query committed pet"),
+            Some(committed_pet)
+        );
+
+        drop(service);
+        database.close().await;
     }
 
     #[linda_data_test]

@@ -141,7 +141,31 @@ PetConfiguration
 context.start()?; // validates the declared dependencies and freezes registration
 ```
 
-Factory methods may be associated functions or take `&self` / `&mut self`; in addition to the receiver, they may accept at most one `&ApplicationContext`. They return either a value or `Result<T, E>` (`E: Error + Send + Sync + 'static`), and may be `async`; if any factory is async, call `register_beans(&context).await`. Factories run in source order, so register dependencies before factories that resolve them. `depends_on` is a comma-separated list of registered bean names used by `ApplicationContext::start` to detect missing dependencies and cycles. The `#[transactional]` attribute is still only a syntax marker; data transactions remain explicit through the data adapter's transaction APIs.
+Factory methods may be associated functions or take `&self` / `&mut self`; in addition to the receiver, they may accept at most one `&ApplicationContext`. They return either a value or `Result<T, E>` (`E: Error + Send + Sync + 'static`), and may be `async`; if any factory is async, call `register_beans(&context).await`. Factories run in source order, so register dependencies before factories that resolve them. `depends_on` is a comma-separated list of registered bean names used by `ApplicationContext::start` to detect missing dependencies and cycles.
+
+### SQLx transaction boundaries
+
+With the facade's `data-sqlx` feature, `#[transactional]` wraps an async inherent method in a SQLite transaction. The method must accept exactly one `&SqliteDatabase` and return `Result<T, E>`, where `E: From<SqlxError>`. The generated local is named `transaction` by default; use `#[transactional(transaction = "tx")]` to choose another name. Use transaction-scoped adapter methods in the body—ordinary repository methods still use the pool directly:
+
+```rust
+use linda::data::{RepositoryError, SqliteDatabase, SqliteRepository};
+use linda::transactional;
+
+impl PetService {
+    #[transactional]
+    async fn save(
+        &self,
+        database: &SqliteDatabase,
+        pet: Pet,
+    ) -> Result<Pet, RepositoryError> {
+        self.repository
+            .save_in_transaction(&mut transaction, pet)
+            .await
+    }
+}
+```
+
+`Ok` commits and `Err` rolls back; begin, commit, and rollback failures are converted through `SqlxError` into the method's error type. The SQLite `RepositoryError` implements that conversion when SQLx support is enabled. For other databases or transaction models, use their explicit APIs rather than this SQLite-specific macro.
 
 ### Data and web
 

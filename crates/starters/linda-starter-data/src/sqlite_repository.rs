@@ -245,6 +245,12 @@ pub(crate) fn map_sqlx_error(error: sqlx::Error) -> RepositoryError {
     storage_error("SQLite repository query failed", error)
 }
 
+impl From<SqlxError> for RepositoryError {
+    fn from(error: SqlxError) -> Self {
+        storage_error("SQLite transaction failed", error)
+    }
+}
+
 fn storage_error(context: &str, error: impl std::fmt::Display) -> RepositoryError {
     RepositoryError::Storage(format!("{context}: {error}"))
 }
