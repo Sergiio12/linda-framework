@@ -35,8 +35,9 @@ pub fn repository_derive(input: TokenStream) -> TokenStream {
 /// Marks a component and generates `from_context` for its injected fields.
 ///
 /// Named, tuple, and unit structs are supported. Injected fields use `Arc<T>`;
-/// `Option<Arc<T>>` fields resolve optionally. `#[inject(name = "bean")]` selects
-/// a named registration for either required or optional fields. Other fields
+/// `Option<Arc<T>>` fields resolve optionally, and `Vec<Arc<T>>` collects all
+/// registrations of a type in stable name order. `#[inject(name = "bean")]`
+/// selects a named registration for required or optional fields. Other fields
 /// become `from_context` arguments.
 #[proc_macro_attribute]
 pub fn component(_attributes: TokenStream, item: TokenStream) -> TokenStream {

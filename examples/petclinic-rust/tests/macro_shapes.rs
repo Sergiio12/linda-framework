@@ -5,7 +5,7 @@ use linda::rest_controller;
 use std::sync::Arc;
 
 #[component]
-struct TupleComponent(#[inject] Arc<String>, usize);
+struct TupleComponent(#[inject] Arc<String>, usize, #[inject] Vec<Arc<String>>);
 
 #[component]
 struct UnitComponent;
@@ -22,6 +22,10 @@ struct OptionalComponent {
     missing: Option<Arc<u64>>,
     #[inject(name = "named_dependency")]
     named: Option<Arc<String>>,
+    #[inject]
+    all_strings: Vec<Arc<String>>,
+    #[inject]
+    no_numbers: Vec<Arc<u32>>,
 }
 
 #[rest_controller("api/v1/named/")]
@@ -32,6 +36,10 @@ struct NamedController {
     named_dependency: Arc<String>,
     #[inject]
     optional_missing: Option<Arc<u64>>,
+    #[inject]
+    all_dependencies: Vec<Arc<String>>,
+    #[inject]
+    no_numbers: Vec<Arc<u32>>,
     label: String,
 }
 
@@ -63,6 +71,14 @@ fn component_and_controller_macros_support_named_tuple_and_unit_structs() {
     let component = TupleComponent::from_context(&context, 7).expect("tuple component");
     assert_eq!(component.0.as_str(), "injected value");
     assert_eq!(component.1, 7);
+    assert_eq!(
+        component
+            .2
+            .iter()
+            .map(|dependency| dependency.as_str())
+            .collect::<Vec<_>>(),
+        vec!["injected value", "named value"]
+    );
     UnitComponent::from_context(&context).expect("unit component");
 
     let named_component = NamedComponent::from_context(&context).expect("named component");
@@ -74,12 +90,30 @@ fn component_and_controller_macros_support_named_tuple_and_unit_structs() {
         optional.named.expect("optional named dependency").as_str(),
         "named value"
     );
+    assert_eq!(
+        optional
+            .all_strings
+            .iter()
+            .map(|dependency| dependency.as_str())
+            .collect::<Vec<_>>(),
+        vec!["injected value", "named value"]
+    );
+    assert!(optional.no_numbers.is_empty());
 
     let named =
         NamedController::from_context(&context, "clinic".to_owned()).expect("named controller");
     assert_eq!(named.dependency.as_str(), "injected value");
     assert_eq!(named.named_dependency.as_str(), "named value");
     assert!(named.optional_missing.is_none());
+    assert_eq!(
+        named
+            .all_dependencies
+            .iter()
+            .map(|dependency| dependency.as_str())
+            .collect::<Vec<_>>(),
+        vec!["injected value", "named value"]
+    );
+    assert!(named.no_numbers.is_empty());
     assert_eq!(named.label, "clinic");
     assert_eq!(NamedController::LINDA_BASE_PATH, "api/v1/named/");
 

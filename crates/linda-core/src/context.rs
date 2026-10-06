@@ -277,7 +277,10 @@ impl ApplicationContext {
         downcast_bean(name, bean)
     }
 
-    /// Returns all beans of a concrete type in stable registration-name order.
+    /// Returns all registrations of a concrete type in stable name order.
+    ///
+    /// The type-default registration, when present, is included under its Rust
+    /// type name, along with all explicitly named registrations.
     pub fn get_all_named<T>(&self) -> Vec<(String, Arc<T>)>
     where
         T: Any + Send + Sync,
@@ -294,6 +297,20 @@ impl ApplicationContext {
                     .ok()
                     .map(|value| (name.clone(), value))
             })
+            .collect()
+    }
+
+    /// Returns every registration of a concrete type in stable name order.
+    ///
+    /// This includes the type-default bean and any explicitly named beans. Use
+    /// [`ApplicationContext::get_all_named`] when the registration names are needed.
+    pub fn get_all<T>(&self) -> Vec<Arc<T>>
+    where
+        T: Any + Send + Sync,
+    {
+        self.get_all_named::<T>()
+            .into_iter()
+            .map(|(_, bean)| bean)
             .collect()
     }
 
@@ -528,6 +545,24 @@ mod tests {
     }
 
     #[test]
+    fn resolves_all_type_registrations_in_stable_name_order() {
+        let context = ApplicationContext::default();
+        context
+            .register_named("secondary", 2_u32)
+            .expect("register secondary bean");
+        context
+            .register_named("primary", 1_u32)
+            .expect("register primary bean");
+
+        let all = context.get_all::<u32>();
+
+        assert_eq!(
+            all.iter().map(|bean| **bean).collect::<Vec<_>>(),
+            vec![1_u32, 2_u32]
+        );
+    }
+
+    #[test]
     fn type_registered_bean_remains_default_beside_named_alternatives() {
         let context = ApplicationContext::default();
         let primary = context.register(8080_u16).expect("register type default");
@@ -546,6 +581,10 @@ mod tests {
             9090
         );
         assert_eq!(context.get_all_named::<u16>().len(), 2);
+        let all = context.get_all::<u16>();
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().any(|bean| **bean == 8080));
+        assert!(all.iter().any(|bean| **bean == 9090));
     }
 
     #[test]

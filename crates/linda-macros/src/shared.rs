@@ -11,6 +11,13 @@ pub(super) struct InjectOptions {
     pub(super) name: Option<LitStr>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum InjectionKind {
+    Required,
+    Optional,
+    All,
+}
+
 pub(super) fn take_inject_attribute(
     attributes: &mut Vec<Attribute>,
 ) -> syn::Result<Option<InjectOptions>> {
@@ -91,35 +98,53 @@ fn parse_inject_attribute(attribute: &Attribute) -> syn::Result<InjectOptions> {
     Ok(options)
 }
 
-pub(super) fn inject_value(inner: &Type, options: &InjectOptions, optional: bool) -> TokenStream2 {
-    match (&options.name, optional) {
-        (Some(name), true) => quote!(context.get_optional_named::<#inner>(#name)),
-        (Some(name), false) => quote!(context.get_named::<#inner>(#name)?),
-        (None, true) => quote!(context.get_optional::<#inner>()),
-        (None, false) => quote!(context.get::<#inner>()?),
+pub(super) fn inject_value(
+    inner: &Type,
+    options: &InjectOptions,
+    kind: InjectionKind,
+) -> syn::Result<TokenStream2> {
+    match (&options.name, kind) {
+        (Some(name), InjectionKind::Required) => {
+            Ok(quote!(context.get_named::<#inner>(#name)?))
+        }
+        (Some(name), InjectionKind::Optional) => {
+            Ok(quote!(context.get_optional_named::<#inner>(#name)))
+        }
+        (Some(name), InjectionKind::All) => Err(syn::Error::new_spanned(
+            name,
+            "`name` cannot be used with Vec<Arc<T>> injection; use `#[inject]` to collect all beans",
+        )),
+        (None, InjectionKind::Required) => Ok(quote!(context.get::<#inner>()?)),
+        (None, InjectionKind::Optional) => Ok(quote!(context.get_optional::<#inner>())),
+        (None, InjectionKind::All) => Ok(quote!(context.get_all::<#inner>())),
     }
 }
 
-pub(super) fn injected_arc_type(ty: &Type) -> Option<(&Type, bool)> {
+pub(super) fn injected_arc_type(ty: &Type) -> Option<(&Type, InjectionKind)> {
     let Type::Path(type_path) = ty else {
         return None;
     };
     let segment = type_path.path.segments.last()?;
     if segment.ident == "Arc" {
-        return generic_type_argument(&segment.arguments).map(|inner| (inner, false));
+        return generic_type_argument(&segment.arguments)
+            .map(|inner| (inner, InjectionKind::Required));
     }
-    if segment.ident != "Option" {
-        return None;
-    }
-    let optional_inner = generic_type_argument(&segment.arguments)?;
-    let Type::Path(optional_inner_path) = optional_inner else {
+    let kind = if segment.ident == "Option" {
+        InjectionKind::Optional
+    } else if segment.ident == "Vec" {
+        InjectionKind::All
+    } else {
         return None;
     };
-    let arc_segment = optional_inner_path.path.segments.last()?;
+    let wrapped_inner = generic_type_argument(&segment.arguments)?;
+    let Type::Path(wrapped_path) = wrapped_inner else {
+        return None;
+    };
+    let arc_segment = wrapped_path.path.segments.last()?;
     if arc_segment.ident != "Arc" {
         return None;
     }
-    generic_type_argument(&arc_segment.arguments).map(|inner| (inner, true))
+    generic_type_argument(&arc_segment.arguments).map(|inner| (inner, kind))
 }
 
 fn generic_type_argument(arguments: &PathArguments) -> Option<&Type> {

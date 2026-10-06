@@ -16,13 +16,13 @@ pub(super) fn expand(path: LitStr, mut item: ItemStruct) -> TokenStream {
                 let field_name = field.ident.clone().expect("named field has an identifier");
                 match take_inject_attribute(&mut field.attrs) {
                     Ok(Some(options)) => match injected_arc_type(&field.ty) {
-                        Some((inner, optional)) => {
-                            let value = inject_value(inner, &options, optional);
-                            values.push(quote!(#field_name: #value));
-                        }
+                        Some((inner, kind)) => match inject_value(inner, &options, kind) {
+                            Ok(value) => values.push(quote!(#field_name: #value)),
+                            Err(error) => errors.push(error),
+                        },
                         None => errors.push(syn::Error::new_spanned(
                             &field.ty,
-                            "injected controller fields must have type Arc<T> or Option<Arc<T>>",
+                            "injected controller fields must have type Arc<T>, Option<Arc<T>>, or Vec<Arc<T>>",
                         )),
                     },
                     Ok(None) => {
@@ -59,12 +59,13 @@ pub(super) fn expand(path: LitStr, mut item: ItemStruct) -> TokenStream {
                 let argument_name = format_ident!("field_{index}");
                 match take_inject_attribute(&mut field.attrs) {
                     Ok(Some(options)) => match injected_arc_type(&field.ty) {
-                        Some((inner, optional)) => {
-                            values.push(inject_value(inner, &options, optional))
-                        }
+                        Some((inner, kind)) => match inject_value(inner, &options, kind) {
+                            Ok(value) => values.push(value),
+                            Err(error) => errors.push(error),
+                        },
                         None => errors.push(syn::Error::new_spanned(
                             &field.ty,
-                            "injected controller fields must have type Arc<T> or Option<Arc<T>>",
+                            "injected controller fields must have type Arc<T>, Option<Arc<T>>, or Vec<Arc<T>>",
                         )),
                     },
                     Ok(None) => {
