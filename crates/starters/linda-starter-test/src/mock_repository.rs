@@ -13,6 +13,8 @@ pub enum RepositoryOperation {
     FindAllById,
     /// `exists_by_id` calls.
     ExistsById,
+    /// `exists_all_by_id` calls.
+    ExistsAllById,
     /// `find_all` calls.
     FindAll,
     /// `count` calls.
@@ -146,6 +148,15 @@ where
         let mut state = self.state.write();
         state.begin_call(RepositoryOperation::ExistsById)?;
         Ok(state.entities.contains_key(id))
+    }
+
+    async fn exists_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<bool>, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::ExistsAllById)?;
+        Ok(ids
+            .into_iter()
+            .map(|id| state.entities.contains_key(&id))
+            .collect())
     }
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
@@ -286,6 +297,37 @@ mod tests {
         assert!(!repository.exists_by_id(&8).await.expect("missing record"));
         assert_eq!(repository.call_count(RepositoryOperation::ExistsById), 3);
         assert_eq!(repository.call_count(RepositoryOperation::FindById), 0);
+    }
+
+    #[tokio::test]
+    async fn exists_all_by_id_tracks_one_ordered_operation_and_failure() {
+        let repository = MockRepository::<Record, u64>::new();
+        repository.seed(Record {
+            id: 7,
+            value: "first",
+        });
+        repository.seed(Record {
+            id: 8,
+            value: "second",
+        });
+        let failure = RepositoryError::Storage("planned batch existence failure".to_owned());
+        repository.expect_failure(RepositoryOperation::ExistsAllById, failure.clone());
+
+        assert_eq!(repository.exists_all_by_id(vec![8, 7]).await, Err(failure));
+        assert_eq!(
+            repository
+                .exists_all_by_id(vec![8, 99, 7, 8])
+                .await
+                .expect("check batch"),
+            vec![true, false, true, true]
+        );
+        assert!(repository
+            .exists_all_by_id(Vec::new())
+            .await
+            .expect("check empty batch")
+            .is_empty());
+        assert_eq!(repository.call_count(RepositoryOperation::ExistsAllById), 3);
+        assert_eq!(repository.call_count(RepositoryOperation::ExistsById), 0);
     }
 
     #[tokio::test]

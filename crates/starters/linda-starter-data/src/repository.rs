@@ -90,6 +90,21 @@ where
         Ok(self.find_by_id(id).await?.is_some())
     }
 
+    /// Checks whether each requested primary key exists, preserving input order.
+    ///
+    /// Missing IDs produce `false`, and repeated IDs produce repeated results.
+    /// The default implementation calls [`Repository::exists_by_id`] for each ID.
+    async fn exists_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<bool>, RepositoryError>
+    where
+        Id: 'async_trait,
+    {
+        let mut existing = Vec::with_capacity(ids.len());
+        for id in ids {
+            existing.push(self.exists_by_id(&id).await?);
+        }
+        Ok(existing)
+    }
+
     /// Returns all entities in this repository.
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError>;
 
@@ -250,6 +265,10 @@ where
         self.repository.exists_by_id(id).await
     }
 
+    async fn exists_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<bool>, RepositoryError> {
+        self.repository.exists_all_by_id(ids).await
+    }
+
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         self.repository.find_all().await
     }
@@ -324,6 +343,14 @@ where
 
     async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         Ok(self.entries.read().contains_key(id))
+    }
+
+    async fn exists_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<bool>, RepositoryError> {
+        let entries = self.entries.read();
+        Ok(ids
+            .into_iter()
+            .map(|id| entries.contains_key(&id))
+            .collect())
     }
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
@@ -442,7 +469,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn default_find_all_by_id_fallback_preserves_order_and_stops_on_failure() {
+    async fn default_batch_lookup_fallbacks_preserve_order_and_stop_on_failure() {
         let repository = RecordingRepository::default();
         let first = Record {
             id: 7,
@@ -464,12 +491,31 @@ mod tests {
             vec![second.clone(), first.clone(), second.clone()]
         );
         assert_eq!(repository.find_calls.read().as_slice(), &[8, 99, 7, 8]);
+        assert_eq!(
+            repository
+                .exists_all_by_id(vec![8, 99, 7, 8])
+                .await
+                .expect("check batch"),
+            vec![true, false, true, true]
+        );
+        assert_eq!(
+            repository.find_calls.read().as_slice(),
+            &[8, 99, 7, 8, 8, 99, 7, 8]
+        );
         assert!(repository
             .find_all_by_id(Vec::new())
             .await
             .expect("find empty batch")
             .is_empty());
-        assert_eq!(repository.find_calls.read().as_slice(), &[8, 99, 7, 8]);
+        assert!(repository
+            .exists_all_by_id(Vec::new())
+            .await
+            .expect("check empty batch")
+            .is_empty());
+        assert_eq!(
+            repository.find_calls.read().as_slice(),
+            &[8, 99, 7, 8, 8, 99, 7, 8]
+        );
 
         let failing_repository = RecordingRepository {
             fail_find_on: Some(8),
@@ -487,6 +533,12 @@ mod tests {
         }
         assert_eq!(
             failing_repository.find_all_by_id(vec![7, 8, 9]).await,
+            Err(RepositoryError::Storage("planned find failure".to_owned()))
+        );
+        assert_eq!(failing_repository.find_calls.read().as_slice(), &[7, 8]);
+        failing_repository.find_calls.write().clear();
+        assert_eq!(
+            failing_repository.exists_all_by_id(vec![7, 8, 9]).await,
             Err(RepositoryError::Storage("planned find failure".to_owned()))
         );
         assert_eq!(failing_repository.find_calls.read().as_slice(), &[7, 8]);
@@ -717,7 +769,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn memory_repository_finds_batches_in_input_order_and_repeats() {
+    async fn memory_repository_finds_and_checks_batches_in_input_order() {
         let repository = InMemoryRepository::<Record, u64>::new();
         let first = Record {
             id: 7,
@@ -743,6 +795,18 @@ mod tests {
             .find_all_by_id(Vec::new())
             .await
             .expect("find empty batch")
+            .is_empty());
+        assert_eq!(
+            repository
+                .exists_all_by_id(vec![8, 99, 7, 8])
+                .await
+                .expect("check batch"),
+            vec![true, false, true, true]
+        );
+        assert!(repository
+            .exists_all_by_id(Vec::new())
+            .await
+            .expect("check empty batch")
             .is_empty());
     }
 
@@ -825,6 +889,13 @@ mod tests {
             .exists_by_id(&11)
             .await
             .expect("check through handle"));
+        assert_eq!(
+            cloned
+                .exists_all_by_id(vec![11, 99, 11])
+                .await
+                .expect("check batch through handle"),
+            vec![true, false, true]
+        );
         assert_eq!(
             cloned
                 .find_all_by_id(vec![11, 99, 11])

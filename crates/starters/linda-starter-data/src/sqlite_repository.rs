@@ -133,6 +133,40 @@ where
         Ok(found.is_some())
     }
 
+    /// Checks each requested ID inside the supplied transaction, preserving input order.
+    ///
+    /// Missing IDs yield `false`, and repeated IDs produce repeated results.
+    pub async fn exists_all_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        ids: Vec<Id>,
+    ) -> Result<Vec<bool>, RepositoryError> {
+        let mut existing = Vec::with_capacity(ids.len());
+        for requested_ids in ids.chunks(SQLITE_ID_BATCH_SIZE) {
+            let placeholders = sqlite_id_batch_values_placeholder(requested_ids.len());
+            let statement = format!(
+                r#"WITH requested(id, position) AS (VALUES {placeholders})
+                   SELECT EXISTS (
+                       SELECT 1 FROM "{}" AS target
+                       WHERE target."id" = requested.id
+                   )
+                   FROM requested
+                   ORDER BY requested.position"#,
+                self.table_name
+            );
+            let mut query = sqlx::query_scalar::<_, i64>(&statement);
+            for id in requested_ids {
+                query = query.bind(id.to_string());
+            }
+            let rows = query
+                .fetch_all(&mut **transaction)
+                .await
+                .map_err(map_sqlx_error)?;
+            existing.extend(rows.into_iter().map(|found| found != 0));
+        }
+        Ok(existing)
+    }
+
     /// Returns all entities using an existing SQLite transaction.
     pub async fn find_all_in_transaction(
         &self,
@@ -380,6 +414,18 @@ where
             .await
             .map_err(map_sqlx_error)?;
         Ok(found.is_some())
+    }
+
+    async fn exists_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<bool>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let existing = self
+            .exists_all_by_id_in_transaction(&mut transaction, ids)
+            .await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(existing)
     }
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
@@ -658,6 +704,18 @@ mod tests {
                 .expect("find requested IDs"),
             vec![second.clone(), updated_first.clone(), second.clone()]
         );
+        assert_eq!(
+            repository
+                .exists_all_by_id(vec![
+                    second.id.clone(),
+                    "missing".to_owned(),
+                    first.id.clone(),
+                    second.id.clone(),
+                ])
+                .await
+                .expect("check requested IDs"),
+            vec![true, false, true, true]
+        );
         let mut boundary_ids = vec!["missing".to_owned(); SQLITE_ID_BATCH_SIZE + 1];
         boundary_ids[SQLITE_ID_BATCH_SIZE - 1] = second.id.clone();
         boundary_ids[SQLITE_ID_BATCH_SIZE] = first.id.clone();
@@ -672,6 +730,24 @@ mod tests {
             .find_all_by_id(Vec::new())
             .await
             .expect("find empty batch")
+            .is_empty());
+        let mut boundary_existence_ids = vec!["missing".to_owned(); SQLITE_ID_BATCH_SIZE + 1];
+        boundary_existence_ids[SQLITE_ID_BATCH_SIZE - 1] = second.id.clone();
+        boundary_existence_ids[SQLITE_ID_BATCH_SIZE] = first.id.clone();
+        let mut expected_existence = vec![false; SQLITE_ID_BATCH_SIZE + 1];
+        expected_existence[SQLITE_ID_BATCH_SIZE - 1] = true;
+        expected_existence[SQLITE_ID_BATCH_SIZE] = true;
+        assert_eq!(
+            repository
+                .exists_all_by_id(boundary_existence_ids)
+                .await
+                .expect("check IDs across SQLite chunks"),
+            expected_existence
+        );
+        assert!(repository
+            .exists_all_by_id(Vec::new())
+            .await
+            .expect("check empty batch")
             .is_empty());
         assert!(repository
             .save_all(Vec::new())
@@ -876,6 +952,13 @@ mod tests {
             .exists_by_id(&"missing".to_owned())
             .await
             .expect("missing key does not exist"));
+        assert_eq!(
+            repository
+                .exists_all_by_id(vec![record.id.clone(), "missing".to_owned(), record.id.clone()])
+                .await
+                .expect("batch keys exist despite corrupted payload"),
+            vec![true, false, true]
+        );
         assert!(matches!(
             repository.find_by_id(&record.id).await,
             Err(RepositoryError::Storage(_))
@@ -929,6 +1012,16 @@ mod tests {
                 .await
                 .expect("find IDs inside transaction"),
             vec![record.clone(), record.clone()]
+        );
+        assert_eq!(
+            repository
+                .exists_all_by_id_in_transaction(
+                    &mut rolled_back,
+                    vec![record.id.clone(), "missing".to_owned(), record.id.clone()],
+                )
+                .await
+                .expect("check IDs inside transaction"),
+            vec![true, false, true]
         );
         let transaction_page = repository
             .find_page_in_transaction(
