@@ -1,6 +1,6 @@
 use super::sqlite_repository::{
     map_sqlx_error, sqlite_count_to_usize, sqlite_id_batch_values_placeholder,
-    sqlite_page_bindings, SQLITE_ID_BATCH_SIZE,
+    sqlite_page_bindings, sqlite_rows_affected_to_usize, SQLITE_ID_BATCH_SIZE,
 };
 use crate::{
     Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError,
@@ -375,6 +375,19 @@ where
         Ok(deleted)
     }
 
+    /// Deletes all entities using the supplied transaction.
+    pub async fn delete_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+    ) -> Result<usize, RepositoryError> {
+        let statement = format!("DELETE FROM {}", quote_identifier(T::TABLE_NAME));
+        let result = sqlx::query(&statement)
+            .execute(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        sqlite_rows_affected_to_usize(result.rows_affected())
+    }
+
     /// Deletes an entity inside the supplied transaction.
     pub async fn delete_by_id_in_transaction(
         &self,
@@ -497,6 +510,17 @@ where
             .await
             .map_err(map_sqlx_error)?;
         Ok(result.rows_affected() > 0)
+    }
+
+    async fn delete_all(&self) -> Result<usize, RepositoryError>
+    where
+        T: Entity<Id> + 'async_trait,
+        Id: 'async_trait,
+    {
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let deleted = self.delete_all_in_transaction(&mut transaction).await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(deleted)
     }
 
     async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
@@ -851,6 +875,9 @@ mod tests {
             .delete_by_id(&7)
             .await
             .expect("delete missing person"));
+        assert_eq!(repository.delete_all().await.expect("delete all"), 1);
+        assert_eq!(repository.count().await.expect("count after delete-all"), 0);
+        assert_eq!(repository.delete_all().await.expect("delete empty"), 0);
     }
 
     #[tokio::test]
@@ -1189,6 +1216,56 @@ mod tests {
             .expect("read outside page");
         assert!(outside.items.is_empty());
         assert_eq!(outside.total, 3);
+    }
+
+    #[tokio::test]
+    async fn relational_delete_all_respects_caller_transactions() {
+        let (database, repository) = setup().await;
+        let people = vec![
+            Person {
+                id: 7,
+                name: "Ada".to_owned(),
+                active: true,
+            },
+            Person {
+                id: 9,
+                name: "Grace".to_owned(),
+                active: false,
+            },
+        ];
+        repository
+            .save_all(people.clone())
+            .await
+            .expect("seed people");
+
+        let mut rolled_back = database.begin().await.expect("begin rollback transaction");
+        assert_eq!(
+            repository
+                .delete_all_in_transaction(&mut rolled_back)
+                .await
+                .expect("delete all in transaction"),
+            2
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut rolled_back)
+                .await
+                .expect("count after transactional delete-all"),
+            0
+        );
+        rolled_back.rollback().await.expect("rollback delete-all");
+        assert_eq!(repository.count().await.expect("count after rollback"), 2);
+
+        let mut committed = database.begin().await.expect("begin commit transaction");
+        assert_eq!(
+            repository
+                .delete_all_in_transaction(&mut committed)
+                .await
+                .expect("delete all before commit"),
+            2
+        );
+        committed.commit().await.expect("commit delete-all");
+        assert_eq!(repository.count().await.expect("count after commit"), 0);
     }
 
     #[tokio::test]

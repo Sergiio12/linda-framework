@@ -176,6 +176,27 @@ where
     /// Removes an entity, returning whether a row existed.
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError>;
 
+    /// Removes every entity and returns the number actually deleted.
+    ///
+    /// This default implementation loads all entities and deletes them in the
+    /// order returned by `find_all`. If a later deletion fails, earlier deletes
+    /// may remain. Storage-backed adapters should override it atomically.
+    async fn delete_all(&self) -> Result<usize, RepositoryError>
+    where
+        T: Entity<Id> + 'async_trait,
+        Id: 'async_trait,
+    {
+        let entities = self.find_all().await?;
+        let mut deleted = 0;
+        for entity in entities {
+            let id = entity.id();
+            if self.delete_by_id(&id).await? {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
+    }
+
     /// Removes entities by primary key and returns the number of IDs deleted.
     ///
     /// Missing and repeated IDs do not increase the returned count. The default
@@ -293,6 +314,14 @@ where
         self.repository.delete_by_id(id).await
     }
 
+    async fn delete_all(&self) -> Result<usize, RepositoryError>
+    where
+        T: Entity<Id> + 'async_trait,
+        Id: 'async_trait,
+    {
+        self.repository.delete_all().await
+    }
+
     async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
         self.repository.delete_all_by_id(ids).await
     }
@@ -386,6 +415,17 @@ where
         Ok(self.entries.write().remove(id).is_some())
     }
 
+    async fn delete_all(&self) -> Result<usize, RepositoryError>
+    where
+        T: Entity<Id> + 'async_trait,
+        Id: 'async_trait,
+    {
+        let mut entries = self.entries.write();
+        let deleted = entries.len();
+        entries.clear();
+        Ok(deleted)
+    }
+
     async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
         let mut entries = self.entries.write();
         let mut deleted = 0;
@@ -445,7 +485,9 @@ mod tests {
         }
 
         async fn find_all(&self) -> Result<Vec<Record>, RepositoryError> {
-            Ok(self.entries.read().values().cloned().collect())
+            let mut entries = self.entries.read().values().cloned().collect::<Vec<_>>();
+            entries.sort_by_key(|record| record.id);
+            Ok(entries)
         }
 
         async fn save(&self, entity: Record) -> Result<Record, RepositoryError> {
@@ -612,6 +654,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn default_delete_all_fallback_clears_records_and_stops_on_failure() {
+        let repository = RecordingRepository::default();
+        for id in [9, 7, 8] {
+            repository
+                .save(Record {
+                    id,
+                    label: id.to_string(),
+                })
+                .await
+                .expect("seed record");
+        }
+
+        assert_eq!(repository.delete_all().await.expect("delete all"), 3);
+        assert_eq!(repository.delete_calls.read().as_slice(), &[7, 8, 9]);
+        assert!(repository.entries.read().is_empty());
+        assert_eq!(repository.delete_all().await.expect("delete empty repository"), 0);
+        assert_eq!(repository.delete_calls.read().as_slice(), &[7, 8, 9]);
+
+        let failing_repository = RecordingRepository {
+            fail_delete_on: Some(8),
+            ..RecordingRepository::default()
+        };
+        for id in [7, 8, 9] {
+            failing_repository
+                .save(Record {
+                    id,
+                    label: id.to_string(),
+                })
+                .await
+                .expect("seed record");
+        }
+        assert_eq!(
+            failing_repository.delete_all().await,
+            Err(RepositoryError::Storage("planned delete failure".to_owned()))
+        );
+        assert_eq!(failing_repository.delete_calls.read().as_slice(), &[7, 8]);
+        assert!(!failing_repository.entries.read().contains_key(&7));
+        assert!(failing_repository.entries.read().contains_key(&8));
+        assert!(failing_repository.entries.read().contains_key(&9));
+    }
+
+    #[tokio::test]
     async fn default_save_all_fallback_saves_sequentially_and_stops_on_failure() {
         let repository = RecordingRepository::default();
         let first = Record {
@@ -766,6 +850,28 @@ mod tests {
                 .expect("delete empty batch"),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn memory_repository_deletes_all_records_atomically() {
+        let repository = InMemoryRepository::<Record, u64>::new();
+        repository
+            .save_all(vec![
+                Record {
+                    id: 7,
+                    label: "first".to_owned(),
+                },
+                Record {
+                    id: 8,
+                    label: "second".to_owned(),
+                },
+            ])
+            .await
+            .expect("seed records");
+
+        assert_eq!(repository.delete_all().await.expect("delete all"), 2);
+        assert!(repository.is_empty());
+        assert_eq!(repository.delete_all().await.expect("delete empty"), 0);
     }
 
     #[tokio::test]
@@ -929,7 +1035,11 @@ mod tests {
                 .expect("delete batch through handle"),
             1
         );
-        assert!(cloned.delete_by_id(&11).await.expect("delete"));
+        assert_eq!(
+            cloned.delete_all().await.expect("delete all through handle"),
+            1
+        );
+        assert_eq!(cloned.delete_all().await.expect("delete empty through handle"), 0);
         assert_eq!(repository.find_by_id(&11).await.expect("deleted"), None);
     }
 }

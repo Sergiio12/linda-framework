@@ -25,6 +25,8 @@ pub enum RepositoryOperation {
     SaveAll,
     /// `delete_by_id` calls.
     DeleteById,
+    /// `delete_all` calls.
+    DeleteAll,
     /// `delete_all_by_id` calls.
     DeleteAllById,
 }
@@ -191,6 +193,18 @@ where
         let mut state = self.state.write();
         state.begin_call(RepositoryOperation::DeleteById)?;
         Ok(state.entities.remove(id).is_some())
+    }
+
+    async fn delete_all(&self) -> Result<usize, RepositoryError>
+    where
+        T: Entity<Id> + 'async_trait,
+        Id: 'async_trait,
+    {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::DeleteAll)?;
+        let deleted = state.entities.len();
+        state.entities.clear();
+        Ok(deleted)
     }
 
     async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
@@ -411,6 +425,30 @@ mod tests {
         );
         assert_eq!(repository.call_count(RepositoryOperation::DeleteAllById), 3);
         assert_eq!(repository.call_count(RepositoryOperation::DeleteById), 0);
+        assert_eq!(repository.count().await.expect("count after deletes"), 0);
+    }
+
+    #[tokio::test]
+    async fn delete_all_tracks_one_atomic_operation_and_failure() {
+        let repository = MockRepository::<Record, u64>::new();
+        repository.seed(Record {
+            id: 7,
+            value: "first",
+        });
+        repository.seed(Record {
+            id: 8,
+            value: "second",
+        });
+        let failure = RepositoryError::Storage("planned delete-all failure".to_owned());
+        repository.expect_failure(RepositoryOperation::DeleteAll, failure.clone());
+
+        assert_eq!(repository.delete_all().await, Err(failure));
+        assert_eq!(repository.count().await.expect("count after failure"), 2);
+        assert_eq!(repository.delete_all().await.expect("delete all"), 2);
+        assert_eq!(repository.delete_all().await.expect("delete empty"), 0);
+        assert_eq!(repository.call_count(RepositoryOperation::DeleteAll), 3);
+        assert_eq!(repository.call_count(RepositoryOperation::DeleteById), 0);
+        assert_eq!(repository.call_count(RepositoryOperation::DeleteAllById), 0);
         assert_eq!(repository.count().await.expect("count after deletes"), 0);
     }
 

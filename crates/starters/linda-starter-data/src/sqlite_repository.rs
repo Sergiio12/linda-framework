@@ -280,6 +280,19 @@ where
         Ok(deleted)
     }
 
+    /// Deletes all entities using the supplied transaction.
+    pub async fn delete_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+    ) -> Result<usize, RepositoryError> {
+        let statement = format!(r#"DELETE FROM "{}""#, self.table_name);
+        let result = sqlx::query(&statement)
+            .execute(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        sqlite_rows_affected_to_usize(result.rows_affected())
+    }
+
     /// Deletes an entity inside the supplied transaction.
     pub async fn delete_by_id_in_transaction(
         &self,
@@ -490,6 +503,17 @@ where
         Ok(result.rows_affected() > 0)
     }
 
+    async fn delete_all(&self) -> Result<usize, RepositoryError>
+    where
+        T: Entity<Id> + 'async_trait,
+        Id: 'async_trait,
+    {
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let deleted = self.delete_all_in_transaction(&mut transaction).await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(deleted)
+    }
+
     async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
         if ids.is_empty() {
             return Ok(0);
@@ -542,6 +566,14 @@ pub(crate) fn sqlite_page_bindings(request: PageRequest) -> Result<(i64, i64), R
 pub(crate) fn sqlite_count_to_usize(count: i64) -> Result<usize, RepositoryError> {
     usize::try_from(count).map_err(|_| {
         RepositoryError::Storage("SQLite row count is outside the supported range".to_owned())
+    })
+}
+
+pub(crate) fn sqlite_rows_affected_to_usize(rows_affected: u64) -> Result<usize, RepositoryError> {
+    usize::try_from(rows_affected).map_err(|_| {
+        RepositoryError::Storage(
+            "SQLite changed-row count is outside the supported range".to_owned(),
+        )
     })
 }
 
@@ -657,6 +689,9 @@ mod tests {
                 .len(),
             1
         );
+        assert_eq!(repository.delete_all().await.expect("delete all"), 1);
+        assert_eq!(repository.count().await.expect("count after delete-all"), 0);
+        assert_eq!(repository.delete_all().await.expect("delete empty"), 0);
     }
 
     #[tokio::test]
@@ -1067,6 +1102,20 @@ mod tests {
                 .await
                 .expect("count after transaction batch delete"),
             1
+        );
+        assert_eq!(
+            repository
+                .delete_all_in_transaction(&mut rolled_back)
+                .await
+                .expect("delete all inside transaction"),
+            1
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut rolled_back)
+                .await
+                .expect("count after transaction delete-all"),
+            0
         );
         rolled_back.rollback().await.expect("rollback transaction");
         assert_eq!(repository.count().await.expect("count after rollback"), 0);
