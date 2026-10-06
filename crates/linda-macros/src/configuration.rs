@@ -259,7 +259,7 @@ fn parse_bean_options(attribute: &Attribute, default_name: &str) -> syn::Result<
                         "duplicate bean `depends_on` option",
                     ));
                 }
-                options.dependencies = parse_dependencies(&value)?;
+                options.dependencies = parse_dependencies(value)?;
                 has_dependencies = true;
             }
             _ => {
