@@ -1,6 +1,6 @@
 use super::sqlite_repository::{
-    map_sqlx_error, sqlite_count_to_usize, sqlite_id_batch_values_placeholder, sqlite_page_bindings,
-    SQLITE_ID_BATCH_SIZE,
+    map_sqlx_error, sqlite_count_to_usize, sqlite_id_batch_values_placeholder,
+    sqlite_page_bindings, SQLITE_ID_BATCH_SIZE,
 };
 use crate::{
     Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError,
@@ -695,7 +695,9 @@ fn quote_identifier(identifier: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{SqliteRecord, SqliteRepository, SqliteRepositoryError, SqliteValue};
+    use super::{
+        SqliteRecord, SqliteRepository, SqliteRepositoryError, SqliteValue, SQLITE_ID_BATCH_SIZE,
+    };
     use crate::SqliteRowExt as _;
     use crate::{
         Entity, PageRequest, Repository, RepositoryError, SqliteDatabase, SqliteRow, SqlxError,

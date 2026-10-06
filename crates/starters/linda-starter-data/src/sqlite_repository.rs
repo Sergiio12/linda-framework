@@ -528,7 +528,7 @@ pub enum SqliteRepositoryError {
 
 #[cfg(test)]
 mod tests {
-    use super::{SqliteJsonRepository, SqliteRepositoryError};
+    use super::{SqliteJsonRepository, SqliteRepositoryError, SQLITE_ID_BATCH_SIZE};
     use crate::{Entity, PageRequest, Repository, RepositoryError, SqliteDatabase};
     use serde::{Deserialize, Serialize};
 

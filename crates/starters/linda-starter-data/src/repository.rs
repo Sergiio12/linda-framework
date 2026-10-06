@@ -483,10 +483,7 @@ mod tests {
                 label: "third".to_owned(),
             },
         ] {
-            failing_repository
-                .save(record)
-                .await
-                .expect("seed record");
+            failing_repository.save(record).await.expect("seed record");
         }
         assert_eq!(
             failing_repository.find_all_by_id(vec![7, 8, 9]).await,
