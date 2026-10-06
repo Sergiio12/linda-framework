@@ -277,6 +277,30 @@ where
         Ok(entities)
     }
 
+    /// Deletes several entities using the supplied SQLite transaction.
+    ///
+    /// Missing or repeated IDs do not increase the returned count. If a delete
+    /// fails, the caller owns the transaction and must roll it back.
+    pub async fn delete_all_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        ids: Vec<Id>,
+    ) -> Result<usize, RepositoryError> {
+        let statement = delete_statement::<T, Id>();
+        let mut deleted = 0;
+        for id in ids {
+            let result = sqlx::query(&statement)
+                .bind(id.to_string())
+                .execute(&mut **transaction)
+                .await
+                .map_err(map_sqlx_error)?;
+            if result.rows_affected() > 0 {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
+    }
+
     /// Deletes an entity inside the supplied transaction.
     pub async fn delete_by_id_in_transaction(
         &self,
@@ -375,6 +399,18 @@ where
             .await
             .map_err(map_sqlx_error)?;
         Ok(result.rows_affected() > 0)
+    }
+
+    async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let deleted = self
+            .delete_all_by_id_in_transaction(&mut transaction, ids)
+            .await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(deleted)
     }
 }
 
@@ -780,6 +816,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn relational_repository_deletes_batches_and_counts_removed_ids() {
+        let (_, repository) = setup().await;
+        let people = vec![
+            Person {
+                id: 7,
+                name: "Ada".to_owned(),
+                active: true,
+            },
+            Person {
+                id: 9,
+                name: "Grace".to_owned(),
+                active: false,
+            },
+        ];
+        repository.save_all(people).await.expect("seed people");
+
+        assert_eq!(
+            repository
+                .delete_all_by_id(vec![7, 99, 9, 7])
+                .await
+                .expect("delete batch"),
+            2
+        );
+        assert_eq!(repository.count().await.expect("count after deletes"), 0);
+        assert_eq!(
+            repository
+                .delete_all_by_id(Vec::new())
+                .await
+                .expect("delete empty batch"),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn relational_repository_delete_all_by_id_rolls_back_when_a_delete_fails() {
+        let (database, repository) = setup().await;
+        let people = vec![
+            Person {
+                id: 7,
+                name: "Ada".to_owned(),
+                active: true,
+            },
+            Person {
+                id: 9,
+                name: "Grace".to_owned(),
+                active: false,
+            },
+        ];
+        repository.save_all(people).await.expect("seed people");
+        database
+            .execute(
+                "CREATE TRIGGER reject_delete BEFORE DELETE ON people \
+                 WHEN OLD.id = 9 BEGIN \
+                 SELECT RAISE(ABORT, 'planned batch delete failure'); END",
+            )
+            .await
+            .expect("create rejecting trigger");
+
+        assert!(matches!(
+            repository.delete_all_by_id(vec![7, 9]).await,
+            Err(RepositoryError::Storage(_))
+        ));
+        assert_eq!(repository.count().await.expect("count after rollback"), 2);
+    }
+
+    #[tokio::test]
     async fn relational_repository_save_all_rolls_back_when_a_write_fails() {
         let (database, repository) = setup().await;
         database
@@ -838,6 +940,20 @@ mod tests {
                 .await
                 .expect("count batch in transaction"),
             2
+        );
+        assert_eq!(
+            repository
+                .delete_all_by_id_in_transaction(&mut transaction, vec![7, 9])
+                .await
+                .expect("delete batch in transaction"),
+            2
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut transaction)
+                .await
+                .expect("count after transaction batch delete"),
+            0
         );
         transaction
             .rollback()

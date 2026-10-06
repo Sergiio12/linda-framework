@@ -142,6 +142,24 @@ where
 
     /// Removes an entity, returning whether a row existed.
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError>;
+
+    /// Removes entities by primary key and returns the number of IDs deleted.
+    ///
+    /// Missing and repeated IDs do not increase the returned count. The default
+    /// implementation calls [`Repository::delete_by_id`] in input order, so
+    /// earlier deletions may remain if a later call fails.
+    async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError>
+    where
+        Id: 'async_trait,
+    {
+        let mut deleted = 0;
+        for id in ids {
+            if self.delete_by_id(&id).await? {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
+    }
 }
 
 /// A cloneable, type-erased repository for dependency injection.
@@ -233,6 +251,10 @@ where
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         self.repository.delete_by_id(id).await
     }
+
+    async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
+        self.repository.delete_all_by_id(ids).await
+    }
 }
 
 /// Thread-safe in-memory repository useful for tests and small applications.
@@ -306,6 +328,17 @@ where
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         Ok(self.entries.write().remove(id).is_some())
     }
+
+    async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
+        let mut entries = self.entries.write();
+        let mut deleted = 0;
+        for id in ids {
+            if entries.remove(&id).is_some() {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
+    }
 }
 
 /// Errors returned by repository adapters.
@@ -337,7 +370,9 @@ mod tests {
     struct SequentialSaveRepository {
         entries: RwLock<HashMap<u64, Record>>,
         save_calls: RwLock<Vec<u64>>,
+        delete_calls: RwLock<Vec<u64>>,
         fail_on: Option<u64>,
+        fail_delete_on: Option<u64>,
     }
 
     #[async_trait]
@@ -360,8 +395,82 @@ mod tests {
         }
 
         async fn delete_by_id(&self, id: &u64) -> Result<bool, RepositoryError> {
+            self.delete_calls.write().push(*id);
+            if self.fail_delete_on == Some(*id) {
+                return Err(RepositoryError::Storage(
+                    "planned delete failure".to_owned(),
+                ));
+            }
             Ok(self.entries.write().remove(id).is_some())
         }
+    }
+
+    #[tokio::test]
+    async fn default_delete_all_by_id_fallback_preserves_order_and_partial_failures() {
+        let repository = SequentialSaveRepository::default();
+        for record in [
+            Record {
+                id: 7,
+                label: "first".to_owned(),
+            },
+            Record {
+                id: 8,
+                label: "second".to_owned(),
+            },
+        ] {
+            repository.save(record).await.expect("seed record");
+        }
+
+        assert_eq!(
+            repository
+                .delete_all_by_id(vec![7, 8, 8, 99])
+                .await
+                .expect("delete batch"),
+            2
+        );
+        assert_eq!(repository.delete_calls.read().as_slice(), &[7, 8, 8, 99]);
+        assert_eq!(repository.entries.read().len(), 0);
+        assert_eq!(
+            repository
+                .delete_all_by_id(Vec::new())
+                .await
+                .expect("delete empty batch"),
+            0
+        );
+        assert_eq!(repository.delete_calls.read().as_slice(), &[7, 8, 8, 99]);
+
+        let failing_repository = SequentialSaveRepository {
+            fail_delete_on: Some(8),
+            ..SequentialSaveRepository::default()
+        };
+        for record in [
+            Record {
+                id: 7,
+                label: "first".to_owned(),
+            },
+            Record {
+                id: 8,
+                label: "second".to_owned(),
+            },
+            Record {
+                id: 9,
+                label: "third".to_owned(),
+            },
+        ] {
+            failing_repository
+                .save(record)
+                .await
+                .expect("seed record");
+        }
+        assert_eq!(
+            failing_repository.delete_all_by_id(vec![7, 8, 9]).await,
+            Err(RepositoryError::Storage("planned delete failure".to_owned()))
+        );
+        assert_eq!(failing_repository.delete_calls.read().as_slice(), &[7, 8]);
+        assert_eq!(failing_repository.entries.read().len(), 2);
+        assert!(!failing_repository.entries.read().contains_key(&7));
+        assert!(failing_repository.entries.read().contains_key(&8));
+        assert!(failing_repository.entries.read().contains_key(&9));
     }
 
     #[tokio::test]
@@ -489,6 +598,41 @@ mod tests {
             .is_empty());
     }
 
+    #[tokio::test]
+    async fn memory_repository_deletes_batches_and_counts_unique_existing_ids() {
+        let repository = InMemoryRepository::<Record, u64>::new();
+        let records = vec![
+            Record {
+                id: 7,
+                label: "first".to_owned(),
+            },
+            Record {
+                id: 8,
+                label: "second".to_owned(),
+            },
+        ];
+        repository
+            .save_all(records)
+            .await
+            .expect("seed records");
+
+        assert_eq!(
+            repository
+                .delete_all_by_id(vec![7, 8, 7, 99])
+                .await
+                .expect("delete batch"),
+            2
+        );
+        assert_eq!(repository.count().await.expect("count after deletes"), 0);
+        assert_eq!(
+            repository
+                .delete_all_by_id(Vec::new())
+                .await
+                .expect("delete empty batch"),
+            0
+        );
+    }
+
     #[test]
     fn page_requests_reject_zero_limits() {
         assert_eq!(PageRequest::new(0, 0), Err(PageRequestError::ZeroLimit));
@@ -576,6 +720,24 @@ mod tests {
             .expect("list through repository handle");
         assert_eq!(page.items, vec![record.clone()]);
         assert_eq!(page.total, 1);
+        let transient = Record {
+            id: 12,
+            label: "batch-delete".to_owned(),
+        };
+        assert_eq!(
+            cloned
+                .save_all(vec![transient.clone()])
+                .await
+                .expect("save transient record"),
+            vec![transient]
+        );
+        assert_eq!(
+            cloned
+                .delete_all_by_id(vec![12, 12])
+                .await
+                .expect("delete batch through handle"),
+            1
+        );
         assert!(cloned.delete_by_id(&11).await.expect("delete"));
         assert_eq!(repository.find_by_id(&11).await.expect("deleted"), None);
     }

@@ -188,6 +188,30 @@ where
         Ok(entities)
     }
 
+    /// Deletes several entities using the supplied SQLite transaction.
+    ///
+    /// Missing or repeated IDs do not increase the returned count. If a delete
+    /// fails, the caller owns the transaction and must roll it back.
+    pub async fn delete_all_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        ids: Vec<Id>,
+    ) -> Result<usize, RepositoryError> {
+        let statement = self.delete_statement();
+        let mut deleted = 0;
+        for id in ids {
+            let result = sqlx::query(&statement)
+                .bind(id.to_string())
+                .execute(&mut **transaction)
+                .await
+                .map_err(map_sqlx_error)?;
+            if result.rows_affected() > 0 {
+                deleted += 1;
+            }
+        }
+        Ok(deleted)
+    }
+
     /// Deletes an entity inside the supplied transaction.
     pub async fn delete_by_id_in_transaction(
         &self,
@@ -372,6 +396,18 @@ where
             .await
             .map_err(map_sqlx_error)?;
         Ok(result.rows_affected() > 0)
+    }
+
+    async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let deleted = self
+            .delete_all_by_id_in_transaction(&mut transaction, ids)
+            .await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(deleted)
     }
 }
 
@@ -600,6 +636,81 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sqlite_json_repository_deletes_batches_and_counts_removed_ids() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
+            .await
+            .expect("create SQLite repository");
+        let records = vec![
+            Record {
+                id: "alpha".to_owned(),
+                label: "first".to_owned(),
+            },
+            Record {
+                id: "beta".to_owned(),
+                label: "second".to_owned(),
+            },
+        ];
+        repository.save_all(records).await.expect("seed records");
+
+        assert_eq!(
+            repository
+                .delete_all_by_id(vec![
+                    "alpha".to_owned(),
+                    "missing".to_owned(),
+                    "beta".to_owned(),
+                    "alpha".to_owned(),
+                ])
+                .await
+                .expect("delete batch"),
+            2
+        );
+        assert_eq!(repository.count().await.expect("count after deletes"), 0);
+        assert_eq!(
+            repository
+                .delete_all_by_id(Vec::new())
+                .await
+                .expect("delete empty batch"),
+            0
+        );
+    }
+
+    #[tokio::test]
+    async fn sqlite_json_delete_all_by_id_rolls_back_when_a_delete_fails() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database.clone(), "records")
+            .await
+            .expect("create SQLite repository");
+        let records = vec![
+            Record {
+                id: "accepted".to_owned(),
+                label: "first".to_owned(),
+            },
+            Record {
+                id: "rejected".to_owned(),
+                label: "second".to_owned(),
+            },
+        ];
+        repository.save_all(records).await.expect("seed records");
+        database
+            .execute(
+                "CREATE TRIGGER reject_delete BEFORE DELETE ON records \
+                 WHEN OLD.id = 'rejected' BEGIN \
+                 SELECT RAISE(ABORT, 'planned batch delete failure'); END",
+            )
+            .await
+            .expect("create rejecting trigger");
+
+        assert!(matches!(
+            repository
+                .delete_all_by_id(vec!["accepted".to_owned(), "rejected".to_owned()])
+                .await,
+            Err(RepositoryError::Storage(_))
+        ));
+        assert_eq!(repository.count().await.expect("count after rollback"), 2);
+    }
+
+    #[tokio::test]
     async fn sqlite_json_repository_pages_by_binary_identifier_order() {
         let database = database().await;
         let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
@@ -744,7 +855,7 @@ mod tests {
                 .save_all_in_transaction(&mut rolled_back, vec![second_record.clone()])
                 .await
                 .expect("save batch in transaction"),
-            vec![second_record]
+            vec![second_record.clone()]
         );
         assert_eq!(
             repository
@@ -752,6 +863,23 @@ mod tests {
                 .await
                 .expect("count batch in transaction"),
             2
+        );
+        assert_eq!(
+            repository
+                .delete_all_by_id_in_transaction(
+                    &mut rolled_back,
+                    vec![second_record.id.clone()],
+                )
+                .await
+                .expect("delete batch in transaction"),
+            1
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut rolled_back)
+                .await
+                .expect("count after transaction batch delete"),
+            1
         );
         rolled_back.rollback().await.expect("rollback transaction");
         assert_eq!(repository.count().await.expect("count after rollback"), 0);
