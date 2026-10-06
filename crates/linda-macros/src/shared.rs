@@ -91,22 +91,43 @@ fn parse_inject_attribute(attribute: &Attribute) -> syn::Result<InjectOptions> {
     Ok(options)
 }
 
-pub(super) fn inject_value(inner: &Type, options: &InjectOptions) -> TokenStream2 {
-    match &options.name {
-        Some(name) => quote!(context.get_named::<#inner>(#name)?),
-        None => quote!(context.get::<#inner>()?),
+pub(super) fn inject_value(
+    inner: &Type,
+    options: &InjectOptions,
+    optional: bool,
+) -> TokenStream2 {
+    match (&options.name, optional) {
+        (Some(name), true) => quote!(context.get_optional_named::<#inner>(#name)),
+        (Some(name), false) => quote!(context.get_named::<#inner>(#name)?),
+        (None, true) => quote!(context.get_optional::<#inner>()),
+        (None, false) => quote!(context.get::<#inner>()?),
     }
 }
 
-pub(super) fn arc_inner_type(ty: &Type) -> Option<&Type> {
+pub(super) fn injected_arc_type(ty: &Type) -> Option<(&Type, bool)> {
     let Type::Path(type_path) = ty else {
         return None;
     };
     let segment = type_path.path.segments.last()?;
-    if segment.ident != "Arc" {
+    if segment.ident == "Arc" {
+        return generic_type_argument(&segment.arguments).map(|inner| (inner, false));
+    }
+    if segment.ident != "Option" {
         return None;
     }
-    let PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+    let optional_inner = generic_type_argument(&segment.arguments)?;
+    let Type::Path(optional_inner_path) = optional_inner else {
+        return None;
+    };
+    let arc_segment = optional_inner_path.path.segments.last()?;
+    if arc_segment.ident != "Arc" {
+        return None;
+    }
+    generic_type_argument(&arc_segment.arguments).map(|inner| (inner, true))
+}
+
+fn generic_type_argument(arguments: &PathArguments) -> Option<&Type> {
+    let PathArguments::AngleBracketed(arguments) = arguments else {
         return None;
     };
     arguments.args.iter().find_map(|argument| match argument {

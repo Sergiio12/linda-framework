@@ -251,6 +251,14 @@ impl ApplicationContext {
         self.resolve_by_type().ok()
     }
 
+    /// Resolves a named singleton, returning `None` if it is missing or has a different type.
+    pub fn get_optional_named<T>(&self, name: &str) -> Option<Arc<T>>
+    where
+        T: Any + Send + Sync,
+    {
+        self.get_named(name).ok()
+    }
+
     /// Resolves a singleton by its explicit registration name and concrete type.
     pub fn get_named<T>(&self, name: &str) -> Result<Arc<T>, ContextError>
     where
@@ -472,6 +480,28 @@ mod tests {
             context.get_named::<u16>("missing"),
             Err(ContextError::NamedBeanNotFound { name }) if name == "missing"
         ));
+    }
+
+    #[test]
+    fn optional_named_lookup_resolves_matches_and_returns_none_for_missing_or_wrong_types() {
+        let context = ApplicationContext::default();
+        context
+            .register_named("named-label", String::from("Linda"))
+            .expect("register named bean");
+
+        assert_eq!(
+            context
+                .get_optional_named::<String>("named-label")
+                .expect("named bean")
+                .as_str(),
+            "Linda"
+        );
+        assert!(context
+            .get_optional_named::<String>("missing")
+            .is_none());
+        assert!(context
+            .get_optional_named::<u32>("named-label")
+            .is_none());
     }
 
     #[test]

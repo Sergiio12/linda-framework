@@ -16,12 +16,22 @@ struct NamedComponent {
     dependency: Arc<String>,
 }
 
+#[component]
+struct OptionalComponent {
+    #[inject]
+    missing: Option<Arc<u64>>,
+    #[inject(name = "named_dependency")]
+    named: Option<Arc<String>>,
+}
+
 #[rest_controller("api/v1/named/")]
 struct NamedController {
     #[inject]
     dependency: Arc<String>,
     #[inject(name = "named_dependency")]
     named_dependency: Arc<String>,
+    #[inject]
+    optional_missing: Option<Arc<u64>>,
     label: String,
 }
 
@@ -52,10 +62,18 @@ fn component_and_controller_macros_support_named_tuple_and_unit_structs() {
     let named_component = NamedComponent::from_context(&context).expect("named component");
     assert_eq!(named_component.dependency.as_str(), "named value");
 
+    let optional = OptionalComponent::from_context(&context).expect("optional component");
+    assert!(optional.missing.is_none());
+    assert_eq!(
+        optional.named.expect("optional named dependency").as_str(),
+        "named value"
+    );
+
     let named =
         NamedController::from_context(&context, "clinic".to_owned()).expect("named controller");
     assert_eq!(named.dependency.as_str(), "injected value");
     assert_eq!(named.named_dependency.as_str(), "named value");
+    assert!(named.optional_missing.is_none());
     assert_eq!(named.label, "clinic");
     assert_eq!(NamedController::LINDA_BASE_PATH, "api/v1/named/");
 

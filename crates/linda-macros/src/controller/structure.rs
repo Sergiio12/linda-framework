@@ -1,4 +1,4 @@
-use crate::shared::{arc_inner_type, combine_errors, inject_value, take_inject_attribute};
+use crate::shared::{combine_errors, inject_value, injected_arc_type, take_inject_attribute};
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{Fields, ItemStruct, LitStr};
@@ -15,14 +15,14 @@ pub(super) fn expand(path: LitStr, mut item: ItemStruct) -> TokenStream {
             for field in &mut fields.named {
                 let field_name = field.ident.clone().expect("named field has an identifier");
                 match take_inject_attribute(&mut field.attrs) {
-                    Ok(Some(options)) => match arc_inner_type(&field.ty) {
-                        Some(inner) => {
-                            let value = inject_value(inner, &options);
+                    Ok(Some(options)) => match injected_arc_type(&field.ty) {
+                        Some((inner, optional)) => {
+                            let value = inject_value(inner, &options, optional);
                             values.push(quote!(#field_name: #value));
                         }
                         None => errors.push(syn::Error::new_spanned(
                             &field.ty,
-                            "injected controller fields must have type Arc<T>",
+                            "injected controller fields must have type Arc<T> or Option<Arc<T>>",
                         )),
                     },
                     Ok(None) => {
@@ -58,11 +58,13 @@ pub(super) fn expand(path: LitStr, mut item: ItemStruct) -> TokenStream {
             for (index, field) in fields.unnamed.iter_mut().enumerate() {
                 let argument_name = format_ident!("field_{index}");
                 match take_inject_attribute(&mut field.attrs) {
-                    Ok(Some(options)) => match arc_inner_type(&field.ty) {
-                        Some(inner) => values.push(inject_value(inner, &options)),
+                    Ok(Some(options)) => match injected_arc_type(&field.ty) {
+                        Some((inner, optional)) => {
+                            values.push(inject_value(inner, &options, optional))
+                        }
                         None => errors.push(syn::Error::new_spanned(
                             &field.ty,
-                            "injected controller fields must have type Arc<T>",
+                            "injected controller fields must have type Arc<T> or Option<Arc<T>>",
                         )),
                     },
                     Ok(None) => {
