@@ -34,7 +34,8 @@ pub fn repository_derive(input: TokenStream) -> TokenStream {
 /// Marks a component and generates `from_context` for its injected fields.
 ///
 /// Named, tuple, and unit structs are supported. `#[inject]` fields must have
-/// type `std::sync::Arc<T>` (or `Arc<T>`); other fields become `from_context`
+/// type `std::sync::Arc<T>` (or `Arc<T>`); `#[inject(name = "bean")]` resolves
+/// an explicitly named registration. Other fields become `from_context`
 /// arguments.
 #[proc_macro_attribute]
 pub fn component(_attributes: TokenStream, item: TokenStream) -> TokenStream {
@@ -44,7 +45,8 @@ pub fn component(_attributes: TokenStream, item: TokenStream) -> TokenStream {
 /// Adds controller metadata and routes to a struct or inherent `impl` block.
 ///
 /// Applied to a struct, it consumes `#[inject]` fields and generates
-/// `from_context`. Applied to an inherent impl, it consumes `#[get]`, `#[post]`,
+/// `from_context` (including name-selected injections). Applied to an inherent impl,
+/// it consumes `#[get]`, `#[post]`,
 /// `#[put]`, `#[patch]`, and `#[delete]` method attributes and generates
 /// `linda_register_routes` for those routes. Methods may use
 /// `#[pre_authorize("role1,role2")]` when the facade's

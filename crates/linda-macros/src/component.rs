@@ -1,4 +1,4 @@
-use crate::shared::{arc_inner_type, combine_errors, take_inject_attribute};
+use crate::shared::{arc_inner_type, combine_errors, inject_value, take_inject_attribute};
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{parse_macro_input, Fields, ItemStruct};
@@ -16,20 +16,23 @@ pub(super) fn expand(item: TokenStream) -> TokenStream {
         Fields::Named(fields) => {
             for field in &mut fields.named {
                 let field_name = field.ident.clone().expect("named field has an identifier");
-                if take_inject_attribute(&mut field.attrs) {
-                    match arc_inner_type(&field.ty) {
-                        Some(inner) => values.push(quote! {
-                            #field_name: context.get::<#inner>()?
-                        }),
+                match take_inject_attribute(&mut field.attrs) {
+                    Ok(Some(options)) => match arc_inner_type(&field.ty) {
+                        Some(inner) => {
+                            let value = inject_value(inner, &options);
+                            values.push(quote!(#field_name: #value));
+                        }
                         None => errors.push(syn::Error::new_spanned(
                             &field.ty,
                             "injected component fields must have type Arc<T>",
                         )),
+                    },
+                    Ok(None) => {
+                        let field_type = field.ty.clone();
+                        arguments.push(quote!(#field_name: #field_type));
+                        values.push(quote!(#field_name));
                     }
-                } else {
-                    let field_type = field.ty.clone();
-                    arguments.push(quote!(#field_name: #field_type));
-                    values.push(quote!(#field_name));
+                    Err(error) => errors.push(error),
                 }
             }
             if !errors.is_empty() {
@@ -53,18 +56,20 @@ pub(super) fn expand(item: TokenStream) -> TokenStream {
         Fields::Unnamed(fields) => {
             for (index, field) in fields.unnamed.iter_mut().enumerate() {
                 let argument_name = format_ident!("field_{index}");
-                if take_inject_attribute(&mut field.attrs) {
-                    match arc_inner_type(&field.ty) {
-                        Some(inner) => values.push(quote!(context.get::<#inner>()?)),
+                match take_inject_attribute(&mut field.attrs) {
+                    Ok(Some(options)) => match arc_inner_type(&field.ty) {
+                        Some(inner) => values.push(inject_value(inner, &options)),
                         None => errors.push(syn::Error::new_spanned(
                             &field.ty,
                             "injected component fields must have type Arc<T>",
                         )),
+                    },
+                    Ok(None) => {
+                        let field_type = field.ty.clone();
+                        arguments.push(quote!(#argument_name: #field_type));
+                        values.push(quote!(#argument_name));
                     }
-                } else {
-                    let field_type = field.ty.clone();
-                    arguments.push(quote!(#argument_name: #field_type));
-                    values.push(quote!(#argument_name));
+                    Err(error) => errors.push(error),
                 }
             }
             if !errors.is_empty() {

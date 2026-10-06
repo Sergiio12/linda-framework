@@ -10,10 +10,18 @@ struct TupleComponent(#[inject] Arc<String>, usize);
 #[component]
 struct UnitComponent;
 
+#[component]
+struct NamedComponent {
+    #[inject(name = "named_dependency")]
+    dependency: Arc<String>,
+}
+
 #[rest_controller("api/v1/named/")]
 struct NamedController {
     #[inject]
     dependency: Arc<String>,
+    #[inject(name = "named_dependency")]
+    named_dependency: Arc<String>,
     label: String,
 }
 
@@ -32,15 +40,22 @@ fn component_and_controller_macros_support_named_tuple_and_unit_structs() {
     context
         .register_arc(Arc::new("injected value".to_owned()))
         .expect("register injected dependency");
+    context
+        .register_named("named_dependency", "named value".to_owned())
+        .expect("register named dependency");
 
     let component = TupleComponent::from_context(&context, 7).expect("tuple component");
     assert_eq!(component.0.as_str(), "injected value");
     assert_eq!(component.1, 7);
     UnitComponent::from_context(&context).expect("unit component");
 
+    let named_component = NamedComponent::from_context(&context).expect("named component");
+    assert_eq!(named_component.dependency.as_str(), "named value");
+
     let named =
         NamedController::from_context(&context, "clinic".to_owned()).expect("named controller");
     assert_eq!(named.dependency.as_str(), "injected value");
+    assert_eq!(named.named_dependency.as_str(), "named value");
     assert_eq!(named.label, "clinic");
     assert_eq!(NamedController::LINDA_BASE_PATH, "api/v1/named/");
 

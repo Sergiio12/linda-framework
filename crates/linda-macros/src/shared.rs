@@ -1,18 +1,98 @@
 use proc_macro::TokenStream;
+use proc_macro2::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{Attribute, GenericArgument, PathArguments, Type};
+use syn::parse::Parser;
+use syn::punctuated::Punctuated;
+use syn::{
+    Attribute, Expr, ExprLit, GenericArgument, Lit, LitStr, Meta, PathArguments, Token, Type,
+};
 
-pub(super) fn take_inject_attribute(attributes: &mut Vec<Attribute>) -> bool {
-    let mut found = false;
+pub(super) struct InjectOptions {
+    pub(super) name: Option<LitStr>,
+}
+
+pub(super) fn take_inject_attribute(
+    attributes: &mut Vec<Attribute>,
+) -> syn::Result<Option<InjectOptions>> {
+    let mut inject_attributes = Vec::new();
     attributes.retain(|attribute| {
         if attribute.path().is_ident("inject") {
-            found = true;
+            inject_attributes.push(attribute.clone());
             false
         } else {
             true
         }
     });
-    found
+
+    match inject_attributes.as_slice() {
+        [] => Ok(None),
+        [attribute] => parse_inject_attribute(attribute).map(Some),
+        [_, duplicate, ..] => Err(syn::Error::new_spanned(
+            duplicate,
+            "a field may only have one #[inject] attribute",
+        )),
+    }
+}
+
+fn parse_inject_attribute(attribute: &Attribute) -> syn::Result<InjectOptions> {
+    let mut options = InjectOptions { name: None };
+    let Meta::List(list) = &attribute.meta else {
+        return match &attribute.meta {
+            Meta::Path(_) => Ok(options),
+            _ => Err(syn::Error::new_spanned(
+                attribute,
+                "inject options use the form #[inject(name = \"bean_name\")]",
+            )),
+        };
+    };
+    if list.tokens.is_empty() {
+        return Ok(options);
+    }
+
+    let parser = Punctuated::<Meta, Token![,]>::parse_terminated;
+    for entry in parser.parse2(list.tokens.clone())? {
+        let Meta::NameValue(name_value) = &entry else {
+            return Err(syn::Error::new_spanned(
+                entry,
+                "inject options must be string-valued name-value pairs",
+            ));
+        };
+        if !name_value.path.is_ident("name") {
+            return Err(syn::Error::new_spanned(
+                &entry,
+                "unknown inject option; the supported option is `name`",
+            ));
+        }
+        if options.name.is_some() {
+            return Err(syn::Error::new_spanned(
+                &entry,
+                "duplicate inject `name` option",
+            ));
+        }
+        let Expr::Lit(ExprLit {
+            lit: Lit::Str(name),
+            ..
+        }) = &name_value.value
+        else {
+            return Err(syn::Error::new_spanned(
+                &name_value.value,
+                "the injected bean name must be a string literal",
+            ));
+        };
+        if name.value().trim().is_empty() {
+            return Err(syn::Error::new_spanned(name, "bean names must not be empty"));
+        }
+        options.name = Some(name.clone());
+    }
+
+    Ok(options)
+}
+
+pub(super) fn inject_value(inner: &Type, options: &InjectOptions) -> TokenStream2 {
+    match &options.name {
+        Some(name) => quote!(context.get_named::<#inner>(#name)?),
+        None => quote!(context.get::<#inner>()?),
+    }
 }
 
 pub(super) fn arc_inner_type(ty: &Type) -> Option<&Type> {
