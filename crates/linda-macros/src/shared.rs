@@ -80,7 +80,10 @@ fn parse_inject_attribute(attribute: &Attribute) -> syn::Result<InjectOptions> {
             ));
         };
         if name.value().trim().is_empty() {
-            return Err(syn::Error::new_spanned(name, "bean names must not be empty"));
+            return Err(syn::Error::new_spanned(
+                name,
+                "bean names must not be empty",
+            ));
         }
         options.name = Some(name.clone());
     }
