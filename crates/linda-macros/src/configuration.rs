@@ -22,9 +22,12 @@ struct FactoryCall {
 
 pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream {
     if !attributes.is_empty() {
-        return syn::Error::new(Span::call_site(), "#[configuration] does not accept arguments")
-            .to_compile_error()
-            .into();
+        return syn::Error::new(
+            Span::call_site(),
+            "#[configuration] does not accept arguments",
+        )
+        .to_compile_error()
+        .into();
     }
 
     let mut implementation = parse_macro_input!(item as ItemImpl);
@@ -119,9 +122,10 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
                 context.register_named(#bean_name, #call #await_call #try_call)?;
             }
         } else {
-            let dependencies = options.dependencies.iter().map(|dependency| {
-                syn::LitStr::new(dependency, method.sig.ident.span())
-            });
+            let dependencies = options
+                .dependencies
+                .iter()
+                .map(|dependency| syn::LitStr::new(dependency, method.sig.ident.span()));
             quote! {
                 context.register_with_dependencies(
                     #bean_name,

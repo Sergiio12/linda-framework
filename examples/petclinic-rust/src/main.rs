@@ -388,12 +388,7 @@ mod tests {
             "configured-derived"
         );
         assert_eq!(*context.get::<u32>().expect("async bean"), 42);
-        assert_eq!(
-            *context
-                .get::<usize>()
-                .expect("mutable factory bean"),
-            1
-        );
+        assert_eq!(*context.get::<usize>().expect("mutable factory bean"), 1);
 
         let start_order = context.start().expect("start application context");
         let base_position = start_order
