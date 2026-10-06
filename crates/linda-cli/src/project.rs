@@ -217,7 +217,31 @@ Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
         readme.push_str("The generated Actuator health check probes this configured database.\n");
     }
     fs::write(destination.join("README.md"), readme)?;
+    if starters.iter().any(|starter| starter == "test") {
+        let tests_directory = destination.join("tests");
+        fs::create_dir(&tests_directory)?;
+        fs::write(
+            tests_directory.join("generated_app.rs"),
+            test_starter_source(),
+        )?;
+    }
     Ok(())
+}
+
+fn test_starter_source() -> &'static str {
+    r#"use linda::test::{assert_status, response_text, TestClient};
+use linda::web::{StatusCode, WebApplication};
+
+#[linda::linda_web_test]
+async fn generated_route_is_accessible_in_process() -> Result<(), Box<dyn std::error::Error>> {
+    let application = WebApplication::new().get("/example", || async { "test starter ready" });
+    let client = TestClient::new(application.router());
+    let response = client.get("/example").await?;
+    assert_status(&response, StatusCode::OK);
+    assert_eq!(response_text(response).await?, "test starter ready");
+    Ok(())
+}
+"#
 }
 
 fn project_main(starters: &[String]) -> String {
@@ -231,7 +255,10 @@ fn project_main(starters: &[String]) -> String {
         || starters
             .iter()
             .any(|starter| starter.as_str() == "actuator");
-    let has_web = has_actuator || starters.iter().any(|starter| starter.as_str() == "web");
+    let has_web = has_actuator
+        || starters
+            .iter()
+            .any(|starter| matches!(starter.as_str(), "web" | "test"));
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
     if has_sqlx_data {
         source.push_str(

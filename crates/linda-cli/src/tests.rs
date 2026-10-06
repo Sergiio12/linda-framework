@@ -225,6 +225,25 @@ fn scaffolds_non_web_application_with_file_environment() {
 }
 
 #[test]
+fn test_starter_generates_an_in_process_http_integration_test() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("test-app");
+    scaffold_project("test-app", &project_path, &["test".to_owned()]).expect("scaffold");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let integration_test =
+        fs::read_to_string(project_path.join("tests/generated_app.rs")).expect("integration test");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+
+    assert!(manifest.contains("features = [\"test\"]"));
+    assert!(main.contains("WebApplication::from_router"));
+    assert!(integration_test.contains("#[linda::linda_web_test]"));
+    assert!(integration_test.contains("TestClient::new(application.router())"));
+    assert!(integration_test.contains("assert_status(&response, StatusCode::OK)"));
+    assert!(integration_test.contains("response_text(response).await?"));
+}
+
+#[test]
 fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let project_path = directory.path().join("sqlite-app");
