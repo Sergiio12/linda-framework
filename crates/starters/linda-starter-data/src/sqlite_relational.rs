@@ -273,7 +273,7 @@ where
         let page = self
             .find_page_in_transaction(&mut transaction, request)
             .await?;
-        transaction.commit().await.map_err(RepositoryError::from)?;
+        transaction.commit().await.map_err(SqlxError::from)?;
         Ok(page)
     }
 
@@ -360,10 +360,7 @@ where
     T: SqliteRecord<Id>,
     Id: ToString + Send + Sync + 'static,
 {
-    format!(
-        "SELECT COUNT(*) FROM {}",
-        quote_identifier(T::TABLE_NAME)
-    )
+    format!("SELECT COUNT(*) FROM {}", quote_identifier(T::TABLE_NAME))
 }
 
 fn select_page_statement<T, Id>() -> String

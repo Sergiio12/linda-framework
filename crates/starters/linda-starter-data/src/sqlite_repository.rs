@@ -262,7 +262,7 @@ where
         let page = self
             .find_page_in_transaction(&mut transaction, request)
             .await?;
-        transaction.commit().await.map_err(RepositoryError::from)?;
+        transaction.commit().await.map_err(SqlxError::from)?;
         Ok(page)
     }
 
@@ -305,9 +305,7 @@ pub(crate) fn map_sqlx_error(error: sqlx::Error) -> RepositoryError {
     storage_error("SQLite repository query failed", error)
 }
 
-pub(crate) fn sqlite_page_bindings(
-    request: PageRequest,
-) -> Result<(i64, i64), RepositoryError> {
+pub(crate) fn sqlite_page_bindings(request: PageRequest) -> Result<(i64, i64), RepositoryError> {
     let limit = i64::try_from(request.limit()).map_err(|_| {
         RepositoryError::Storage("SQLite page limit is outside the supported range".to_owned())
     })?;
