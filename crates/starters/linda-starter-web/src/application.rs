@@ -221,6 +221,15 @@ impl WebApplication {
         self
     }
 
+    /// Transforms the Axum router while retaining route and OpenAPI metadata.
+    ///
+    /// Use this to install middleware or layers, such as an explicit CORS
+    /// policy, after registering routes.
+    pub fn map_router(mut self, transform: impl FnOnce(Router) -> Router) -> Self {
+        self.router = transform(self.router);
+        self
+    }
+
     /// Installs `/openapi.json` with an OpenAPI 3.0 document for registered routes.
     ///
     /// Call this after adding route descriptions and operation metadata so the
@@ -441,9 +450,11 @@ fn openapi_path(path: &str) -> (String, Vec<String>) {
 mod tests {
     use super::*;
     use axum::body::Body;
-    use http::{Method, Request, StatusCode};
+    use http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
+    use http::{HeaderValue, Method, Request, StatusCode};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+    use tower_http::cors::{AllowOrigin, CorsLayer};
 
     #[tokio::test]
     async fn serves_typed_get_handler_and_tracks_route() {
@@ -460,6 +471,40 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn map_router_applies_cors_layer_without_losing_openapi_metadata() {
+        let allowed_origin = HeaderValue::from_static("https://angular.example.test");
+        let cors = CorsLayer::new().allow_origin(AllowOrigin::list(vec![allowed_origin.clone()]));
+        let application = WebApplication::new()
+            .get("/api/v1/health", || async { "up" })
+            .with_openapi()
+            .map_router(|router| router.layer(cors));
+
+        assert_eq!(application.routes()[0].path, "/api/v1/health");
+        assert!(application
+            .openapi_document()["paths"]
+            .get("/api/v1/health")
+            .is_some());
+
+        let response = application
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .header(ORIGIN, allowed_origin.clone())
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN),
+            Some(&allowed_origin)
+        );
     }
 
     #[tokio::test]
