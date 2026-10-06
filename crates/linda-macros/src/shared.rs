@@ -91,11 +91,7 @@ fn parse_inject_attribute(attribute: &Attribute) -> syn::Result<InjectOptions> {
     Ok(options)
 }
 
-pub(super) fn inject_value(
-    inner: &Type,
-    options: &InjectOptions,
-    optional: bool,
-) -> TokenStream2 {
+pub(super) fn inject_value(inner: &Type, options: &InjectOptions, optional: bool) -> TokenStream2 {
     match (&options.name, optional) {
         (Some(name), true) => quote!(context.get_optional_named::<#inner>(#name)),
         (Some(name), false) => quote!(context.get_named::<#inner>(#name)?),

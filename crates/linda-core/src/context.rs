@@ -496,12 +496,8 @@ mod tests {
                 .as_str(),
             "Linda"
         );
-        assert!(context
-            .get_optional_named::<String>("missing")
-            .is_none());
-        assert!(context
-            .get_optional_named::<u32>("named-label")
-            .is_none());
+        assert!(context.get_optional_named::<String>("missing").is_none());
+        assert!(context.get_optional_named::<u32>("named-label").is_none());
     }
 
     #[test]
