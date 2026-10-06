@@ -84,6 +84,40 @@ where
             .transpose()
     }
 
+    /// Finds matching entities in request order using an existing transaction.
+    ///
+    /// Missing IDs are omitted and repeated IDs produce repeated entities.
+    pub async fn find_all_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        ids: Vec<Id>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        let mut entities = Vec::with_capacity(ids.len());
+        for requested_ids in ids.chunks(SQLITE_ID_BATCH_SIZE) {
+            let placeholders = sqlite_id_batch_values_placeholder(requested_ids.len());
+            let statement = format!(
+                "WITH requested(id, position) AS (VALUES {placeholders}) \
+                 SELECT target.\"id\", target.\"payload\" \
+                 FROM requested \
+                 INNER JOIN \"{}\" AS target ON target.\"id\" = requested.id \
+                 ORDER BY requested.position",
+                self.table_name
+            );
+            let mut query = sqlx::query_as::<_, (String, String)>(&statement);
+            for id in requested_ids {
+                query = query.bind(id.to_string());
+            }
+            let rows = query
+                .fetch_all(&mut **transaction)
+                .await
+                .map_err(map_sqlx_error)?;
+            for (stored_id, payload) in rows {
+                entities.push(self.decode_record(&stored_id, &payload)?);
+            }
+        }
+        Ok(entities)
+    }
+
     /// Checks for an entity using an existing SQLite transaction.
     pub async fn exists_by_id_in_transaction(
         &self,
@@ -326,6 +360,18 @@ where
             .transpose()
     }
 
+    async fn find_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<T>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let entities = self
+            .find_all_by_id_in_transaction(&mut transaction, ids)
+            .await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(entities)
+    }
+
     async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         let statement = self.exists_by_id_statement();
         let found = sqlx::query_scalar::<_, i64>(&statement)
@@ -425,6 +471,16 @@ pub(crate) fn is_valid_table_name(name: &str) -> bool {
 
 pub(crate) fn map_sqlx_error(error: sqlx::Error) -> RepositoryError {
     storage_error("SQLite repository query failed", error)
+}
+
+/// Conservative SQLite batch size below the default host-parameter limit.
+pub(crate) const SQLITE_ID_BATCH_SIZE: usize = 400;
+
+pub(crate) fn sqlite_id_batch_values_placeholder(count: usize) -> String {
+    (0..count)
+        .map(|position| format!("(?, {position})"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub(crate) fn sqlite_page_bindings(request: PageRequest) -> Result<(i64, i64), RepositoryError> {
@@ -581,7 +637,7 @@ mod tests {
                 .save_all(vec![first.clone(), second.clone()])
                 .await
                 .expect("save first batch"),
-            vec![first, second]
+            vec![first.clone(), second.clone()]
         );
         assert_eq!(
             repository
@@ -590,6 +646,33 @@ mod tests {
                 .expect("upsert in second batch"),
             vec![updated_first.clone()]
         );
+        assert_eq!(
+            repository
+                .find_all_by_id(vec![
+                    second.id.clone(),
+                    "missing".to_owned(),
+                    first.id.clone(),
+                    second.id.clone(),
+                ])
+                .await
+                .expect("find requested IDs"),
+            vec![second.clone(), updated_first.clone(), second.clone()]
+        );
+        let mut boundary_ids = vec!["missing".to_owned(); SQLITE_ID_BATCH_SIZE + 1];
+        boundary_ids[SQLITE_ID_BATCH_SIZE - 1] = second.id.clone();
+        boundary_ids[SQLITE_ID_BATCH_SIZE] = first.id.clone();
+        assert_eq!(
+            repository
+                .find_all_by_id(boundary_ids)
+                .await
+                .expect("find IDs across SQLite chunks"),
+            vec![second.clone(), updated_first.clone()]
+        );
+        assert!(repository
+            .find_all_by_id(Vec::new())
+            .await
+            .expect("find empty batch")
+            .is_empty());
         assert!(repository
             .save_all(Vec::new())
             .await
@@ -836,6 +919,16 @@ mod tests {
                 .await
                 .expect("read inside transaction"),
             Some(record.clone())
+        );
+        assert_eq!(
+            repository
+                .find_all_by_id_in_transaction(
+                    &mut rolled_back,
+                    vec![record.id.clone(), "missing".to_owned(), record.id.clone()],
+                )
+                .await
+                .expect("find IDs inside transaction"),
+            vec![record.clone(), record.clone()]
         );
         let transaction_page = repository
             .find_page_in_transaction(

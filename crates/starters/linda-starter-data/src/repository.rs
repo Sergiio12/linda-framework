@@ -93,6 +93,24 @@ where
     /// Returns all entities in this repository.
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError>;
 
+    /// Finds existing entities in the order of the requested IDs.
+    ///
+    /// Missing IDs are omitted, and repeated IDs produce repeated entities.
+    /// The default implementation calls [`Repository::find_by_id`] for each ID.
+    async fn find_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<T>, RepositoryError>
+    where
+        T: 'async_trait,
+        Id: 'async_trait,
+    {
+        let mut entities = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(entity) = self.find_by_id(&id).await? {
+                entities.push(entity);
+            }
+        }
+        Ok(entities)
+    }
+
     /// Returns the number of entities in this repository.
     ///
     /// The default implementation loads all entities. Storage-backed adapters
@@ -224,6 +242,10 @@ where
         self.repository.find_by_id(id).await
     }
 
+    async fn find_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<T>, RepositoryError> {
+        self.repository.find_all_by_id(ids).await
+    }
+
     async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         self.repository.exists_by_id(id).await
     }
@@ -308,6 +330,14 @@ where
         Ok(self.entries.read().values().cloned().collect())
     }
 
+    async fn find_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<T>, RepositoryError> {
+        let entries = self.entries.read();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| entries.get(&id).cloned())
+            .collect())
+    }
+
     async fn count(&self) -> Result<usize, RepositoryError> {
         Ok(self.entries.read().len())
     }
@@ -367,17 +397,23 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct SequentialSaveRepository {
+    struct RecordingRepository {
         entries: RwLock<HashMap<u64, Record>>,
+        find_calls: RwLock<Vec<u64>>,
         save_calls: RwLock<Vec<u64>>,
         delete_calls: RwLock<Vec<u64>>,
+        fail_find_on: Option<u64>,
         fail_on: Option<u64>,
         fail_delete_on: Option<u64>,
     }
 
     #[async_trait]
-    impl Repository<Record, u64> for SequentialSaveRepository {
+    impl Repository<Record, u64> for RecordingRepository {
         async fn find_by_id(&self, id: &u64) -> Result<Option<Record>, RepositoryError> {
+            self.find_calls.write().push(*id);
+            if self.fail_find_on == Some(*id) {
+                return Err(RepositoryError::Storage("planned find failure".to_owned()));
+            }
             Ok(self.entries.read().get(id).cloned())
         }
 
@@ -406,8 +442,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn default_find_all_by_id_fallback_preserves_order_and_stops_on_failure() {
+        let repository = RecordingRepository::default();
+        let first = Record {
+            id: 7,
+            label: "first".to_owned(),
+        };
+        let second = Record {
+            id: 8,
+            label: "second".to_owned(),
+        };
+        for record in [first.clone(), second.clone()] {
+            repository.save(record).await.expect("seed record");
+        }
+
+        assert_eq!(
+            repository
+                .find_all_by_id(vec![8, 99, 7, 8])
+                .await
+                .expect("find batch"),
+            vec![second.clone(), first.clone(), second.clone()]
+        );
+        assert_eq!(repository.find_calls.read().as_slice(), &[8, 99, 7, 8]);
+        assert!(repository
+            .find_all_by_id(Vec::new())
+            .await
+            .expect("find empty batch")
+            .is_empty());
+        assert_eq!(repository.find_calls.read().as_slice(), &[8, 99, 7, 8]);
+
+        let failing_repository = RecordingRepository {
+            fail_find_on: Some(8),
+            ..RecordingRepository::default()
+        };
+        for record in [
+            first,
+            second,
+            Record {
+                id: 9,
+                label: "third".to_owned(),
+            },
+        ] {
+            failing_repository
+                .save(record)
+                .await
+                .expect("seed record");
+        }
+        assert_eq!(
+            failing_repository.find_all_by_id(vec![7, 8, 9]).await,
+            Err(RepositoryError::Storage("planned find failure".to_owned()))
+        );
+        assert_eq!(failing_repository.find_calls.read().as_slice(), &[7, 8]);
+    }
+
+    #[tokio::test]
     async fn default_delete_all_by_id_fallback_preserves_order_and_partial_failures() {
-        let repository = SequentialSaveRepository::default();
+        let repository = RecordingRepository::default();
         for record in [
             Record {
                 id: 7,
@@ -439,9 +529,9 @@ mod tests {
         );
         assert_eq!(repository.delete_calls.read().as_slice(), &[7, 8, 8, 99]);
 
-        let failing_repository = SequentialSaveRepository {
+        let failing_repository = RecordingRepository {
             fail_delete_on: Some(8),
-            ..SequentialSaveRepository::default()
+            ..RecordingRepository::default()
         };
         for record in [
             Record {
@@ -474,7 +564,7 @@ mod tests {
 
     #[tokio::test]
     async fn default_save_all_fallback_saves_sequentially_and_stops_on_failure() {
-        let repository = SequentialSaveRepository::default();
+        let repository = RecordingRepository::default();
         let first = Record {
             id: 7,
             label: "first".to_owned(),
@@ -510,9 +600,9 @@ mod tests {
             Some(updated_first)
         );
 
-        let failing_repository = SequentialSaveRepository {
+        let failing_repository = RecordingRepository {
             fail_on: Some(8),
-            ..SequentialSaveRepository::default()
+            ..RecordingRepository::default()
         };
         assert_eq!(
             failing_repository
@@ -629,6 +719,36 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn memory_repository_finds_batches_in_input_order_and_repeats() {
+        let repository = InMemoryRepository::<Record, u64>::new();
+        let first = Record {
+            id: 7,
+            label: "first".to_owned(),
+        };
+        let second = Record {
+            id: 8,
+            label: "second".to_owned(),
+        };
+        repository
+            .save_all(vec![first.clone(), second.clone()])
+            .await
+            .expect("seed records");
+
+        assert_eq!(
+            repository
+                .find_all_by_id(vec![8, 99, 7, 8])
+                .await
+                .expect("find batch"),
+            vec![second.clone(), first.clone(), second]
+        );
+        assert!(repository
+            .find_all_by_id(Vec::new())
+            .await
+            .expect("find empty batch")
+            .is_empty());
+    }
+
     #[test]
     fn page_requests_reject_zero_limits() {
         assert_eq!(PageRequest::new(0, 0), Err(PageRequestError::ZeroLimit));
@@ -708,6 +828,13 @@ mod tests {
             .exists_by_id(&11)
             .await
             .expect("check through handle"));
+        assert_eq!(
+            cloned
+                .find_all_by_id(vec![11, 99, 11])
+                .await
+                .expect("find batch through handle"),
+            vec![record.clone(), record.clone()]
+        );
         assert_eq!(cloned.count().await.expect("count through handle"), 1);
         assert_eq!(cloned.find_all().await.expect("list"), vec![record.clone()]);
         let page = cloned

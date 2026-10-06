@@ -9,6 +9,8 @@ use std::hash::Hash;
 pub enum RepositoryOperation {
     /// `find_by_id` calls.
     FindById,
+    /// `find_all_by_id` calls.
+    FindAllById,
     /// `exists_by_id` calls.
     ExistsById,
     /// `find_all` calls.
@@ -131,6 +133,15 @@ where
         Ok(state.entities.get(id).cloned())
     }
 
+    async fn find_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<T>, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::FindAllById)?;
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| state.entities.get(&id).cloned())
+            .collect())
+    }
+
     async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         let mut state = self.state.write();
         state.begin_call(RepositoryOperation::ExistsById)?;
@@ -224,6 +235,40 @@ mod tests {
         assert_eq!(repository.find_all().await.expect("retry"), vec![record]);
         assert_eq!(repository.call_count(RepositoryOperation::FindById), 1);
         assert_eq!(repository.call_count(RepositoryOperation::FindAll), 2);
+    }
+
+    #[tokio::test]
+    async fn find_all_by_id_tracks_one_ordered_operation_and_failure() {
+        let repository = MockRepository::<Record, u64>::new();
+        let first = Record {
+            id: 7,
+            value: "first",
+        };
+        let second = Record {
+            id: 8,
+            value: "second",
+        };
+        repository.seed(first.clone());
+        repository.seed(second.clone());
+        let failure = RepositoryError::Storage("planned batch find failure".to_owned());
+        repository.expect_failure(RepositoryOperation::FindAllById, failure.clone());
+
+        assert_eq!(repository.find_all_by_id(vec![8, 7]).await, Err(failure));
+        assert_eq!(repository.count().await.expect("count after failure"), 2);
+        assert_eq!(
+            repository
+                .find_all_by_id(vec![8, 99, 7, 8])
+                .await
+                .expect("find batch"),
+            vec![second.clone(), first.clone(), second]
+        );
+        assert!(repository
+            .find_all_by_id(Vec::new())
+            .await
+            .expect("find empty batch")
+            .is_empty());
+        assert_eq!(repository.call_count(RepositoryOperation::FindAllById), 3);
+        assert_eq!(repository.call_count(RepositoryOperation::FindById), 0);
     }
 
     #[tokio::test]
