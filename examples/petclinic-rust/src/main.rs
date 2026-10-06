@@ -288,7 +288,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use linda::linda_data_test;
+    use linda::{bean, configuration, linda_data_test};
+
+    struct SyncTestConfiguration;
+
+    #[configuration]
+    impl SyncTestConfiguration {
+        #[bean]
+        fn ready() -> bool {
+            true
+        }
+    }
+
+    #[derive(Default)]
+    struct TestConfiguration {
+        registration_count: usize,
+    }
+
+    #[configuration]
+    impl TestConfiguration {
+        #[bean]
+        fn base_value(&self) -> String {
+            String::from("configured")
+        }
+
+        #[bean(name = "derived-value", depends_on = "base_value")]
+        fn derived_value(
+            context: &linda::core::ApplicationContext,
+        ) -> Result<String, linda::core::ContextError> {
+            let base = context.get_named::<String>("base_value")?;
+            Ok(format!("{}-derived", base.as_str()))
+        }
+
+        #[bean]
+        async fn answer(&self) -> u32 {
+            42
+        }
+
+        #[bean]
+        fn registration_count(&mut self) -> usize {
+            self.registration_count += 1;
+            self.registration_count
+        }
+    }
 
     fn sqlite_file_url(path: &FilePath) -> String {
         let file_url = url::Url::from_file_path(path).expect("format SQLite file URL");
@@ -313,6 +355,56 @@ mod tests {
         let sqlite_repository =
             SqliteRepository::<Pet, i64>::new(database).expect("create SQLite pet repository");
         Arc::new(PetRepository::new(sqlite_repository))
+    }
+
+    #[linda_data_test]
+    async fn configuration_macro_registers_sync_async_named_and_dependent_beans() {
+        let sync_context = linda::core::ApplicationContext::default();
+        SyncTestConfiguration
+            .register_beans(&sync_context)
+            .expect("register synchronous bean");
+        assert!(*sync_context.get::<bool>().expect("synchronous bean"));
+
+        let mut configuration = TestConfiguration::default();
+        let context = linda::core::ApplicationContext::default();
+
+        configuration
+            .register_beans(&context)
+            .await
+            .expect("register configured beans");
+
+        assert_eq!(
+            context
+                .get_named::<String>("base_value")
+                .expect("base bean")
+                .as_str(),
+            "configured"
+        );
+        assert_eq!(
+            context
+                .get_named::<String>("derived-value")
+                .expect("derived bean")
+                .as_str(),
+            "configured-derived"
+        );
+        assert_eq!(*context.get::<u32>().expect("async bean"), 42);
+        assert_eq!(
+            *context
+                .get::<usize>()
+                .expect("mutable factory bean"),
+            1
+        );
+
+        let start_order = context.start().expect("start application context");
+        let base_position = start_order
+            .iter()
+            .position(|bean| bean == "base_value")
+            .expect("base bean in startup order");
+        let derived_position = start_order
+            .iter()
+            .position(|bean| bean == "derived-value")
+            .expect("derived bean in startup order");
+        assert!(base_position < derived_position);
     }
 
     #[linda_data_test]

@@ -9,7 +9,7 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 | Crate | Purpose |
 | --- | --- |
 | `linda-core` | `ApplicationContext`, singleton beans, dependency graph, profiles and TOML environment |
-| `linda-macros` | Application, component, controller, route, test and marker attributes |
+| `linda-macros` | Application, component, configuration, controller, route and test attributes |
 | `linda-autoconfigure` | Runtime property / missing-bean conditions |
 | `linda-autoconfigure-macros` | Compile-time property / component-presence gates |
 | `linda-starter-web` | Axum app builder, typed handlers, route metadata and OpenAPI document endpoint |
@@ -107,7 +107,41 @@ let router = PetController::linda_register_routes(Router::new(), Arc::new(contro
 
 Controller base paths and endpoints may include or omit leading and trailing slashes. Generated routes and their metadata are normalized to absolute paths; for example, `api/v1/` plus `pets/` becomes `/api/v1/pets`.
 
-The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_authorize("admin,editor")]` on a generated route enforces any listed role against JWT claims; enable the facade's `security` feature and install `jwt_auth` so verified claims reach the handler. `#[configuration]`, `#[bean]`, and `#[transactional]` remain syntax markers; use the explicit configuration and data APIs for those behaviors.
+The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_authorize("admin,editor")]` on a generated route enforces any listed role against JWT claims; enable the facade's `security` feature and install `jwt_auth` so verified claims reach the handler.
+
+### Configuration and beans
+
+Linda deliberately has no runtime classpath scanning. Apply `#[configuration]` to an inherent `impl` and mark its factory methods with `#[bean]`; the macro generates an explicit `register_beans` method:
+
+```rust
+use linda::{bean, configuration};
+use linda::core::{ApplicationContext, ContextError};
+
+struct PetConfiguration;
+
+#[configuration]
+impl PetConfiguration {
+    // The default bean name is the method name: `pet_label`.
+    #[bean]
+    fn pet_label(&self) -> String {
+        "Milo".to_owned()
+    }
+
+    // Factories can resolve earlier registrations and declare graph dependencies.
+    #[bean(name = "pet_summary", depends_on = "pet_label")]
+    fn pet_summary(context: &ApplicationContext) -> Result<String, ContextError> {
+        let label = context.get_named::<String>("pet_label")?;
+        Ok(format!("Pet: {}", label.as_str()))
+    }
+}
+
+let context = ApplicationContext::default();
+PetConfiguration
+    .register_beans(&context)?;
+context.start()?; // validates the declared dependencies and freezes registration
+```
+
+Factory methods may be associated functions or take `&self` / `&mut self`; in addition to the receiver, they may accept at most one `&ApplicationContext`. They return either a value or `Result<T, E>` (`E: Error + Send + Sync + 'static`), and may be `async`; if any factory is async, call `register_beans(&context).await`. Factories run in source order, so register dependencies before factories that resolve them. `depends_on` is a comma-separated list of registered bean names used by `ApplicationContext::start` to detect missing dependencies and cycles. The `#[transactional]` attribute is still only a syntax marker; data transactions remain explicit through the data adapter's transaction APIs.
 
 ### Data and web
 

@@ -1,10 +1,11 @@
 //! Linda's ergonomic attribute macros.
 //!
-//! Marker attributes preserve Rust's ordinary type system. `#[component]` is
-//! the exception: it also generates a constructor which resolves marked
-//! `Arc<T>` fields from an `ApplicationContext`.
+//! The attributes preserve Rust's ordinary type system while generating only
+//! explicit helpers: `#[component]` builds a context-backed constructor and
+//! `#[configuration]` generates registration for declared `#[bean]` factories.
 
 mod component;
+mod configuration;
 mod controller;
 mod repository;
 mod shared;
@@ -82,16 +83,32 @@ pub fn delete(attributes: TokenStream, item: TokenStream) -> TokenStream {
     controller::validate_optional_path(attributes, item)
 }
 
-/// Marker for configuration structs; configuration registration is explicit.
+/// Generates explicit bean registration for an inherent configuration `impl`.
+///
+/// Each method marked `#[bean]` is registered when the generated
+/// `register_beans` method is called. Factory methods may be synchronous or
+/// asynchronous, may accept `&ApplicationContext`, and may return either a
+/// value or `Result<T, E>` where `E` implements `Error + Send + Sync + 'static`.
+///
+/// The generated method is asynchronous when any factory is asynchronous.
 #[proc_macro_attribute]
-pub fn configuration(_attributes: TokenStream, item: TokenStream) -> TokenStream {
-    item
+pub fn configuration(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    configuration::expand(attributes, item)
 }
 
-/// Marker for factory methods in a configuration implementation.
+/// Marks a factory method inside an inherent `#[configuration]` implementation.
+///
+/// By default, the bean name is the factory method name. Optional arguments are
+/// `name = "..."` and `depends_on = "bean-a,bean-b"`. Dependencies are checked
+/// by `ApplicationContext::start`.
 #[proc_macro_attribute]
-pub fn bean(_attributes: TokenStream, item: TokenStream) -> TokenStream {
-    item
+pub fn bean(_attributes: TokenStream, _item: TokenStream) -> TokenStream {
+    syn::Error::new(
+        proc_macro2::Span::call_site(),
+        "#[bean] must be used on a method inside a #[configuration] impl",
+    )
+    .to_compile_error()
+    .into()
 }
 
 /// Marker for transaction-aware functions; data adapters provide the transaction boundaries.
