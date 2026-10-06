@@ -84,6 +84,21 @@ where
             .transpose()
     }
 
+    /// Checks for an entity using an existing SQLite transaction.
+    pub async fn exists_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        id: &Id,
+    ) -> Result<bool, RepositoryError> {
+        let statement = self.exists_by_id_statement();
+        let found = sqlx::query_scalar::<_, i64>(&statement)
+            .bind(id.to_string())
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(found.is_some())
+    }
+
     /// Returns all entities using an existing SQLite transaction.
     pub async fn find_all_in_transaction(
         &self,
@@ -197,6 +212,10 @@ where
         )
     }
 
+    fn exists_by_id_statement(&self) -> String {
+        format!("SELECT 1 FROM \"{}\" WHERE \"id\" = ?", self.table_name)
+    }
+
     fn select_all_statement(&self) -> String {
         format!(
             "SELECT \"id\", \"payload\" FROM \"{}\" ORDER BY \"id\" COLLATE BINARY",
@@ -244,6 +263,16 @@ where
             .map_err(map_sqlx_error)?;
         row.map(|(stored_id, payload)| self.decode_record(&stored_id, &payload))
             .transpose()
+    }
+
+    async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let statement = self.exists_by_id_statement();
+        let found = sqlx::query_scalar::<_, i64>(&statement)
+            .bind(id.to_string())
+            .fetch_optional(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(found.is_some())
     }
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
@@ -491,6 +520,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sqlite_json_repository_checks_existence_without_decoding_payloads() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database.clone(), "records")
+            .await
+            .expect("create SQLite repository");
+        let record = Record {
+            id: "present".to_owned(),
+            label: "stored".to_owned(),
+        };
+        repository.save(record.clone()).await.expect("insert record");
+        database
+            .execute("UPDATE records SET payload = 'not-json' WHERE id = 'present'")
+            .await
+            .expect("corrupt payload");
+
+        assert!(repository
+            .exists_by_id(&record.id)
+            .await
+            .expect("key exists despite corrupted payload"));
+        assert!(!repository
+            .exists_by_id(&"missing".to_owned())
+            .await
+            .expect("missing key does not exist"));
+        assert!(matches!(
+            repository.find_by_id(&record.id).await,
+            Err(RepositoryError::Storage(_))
+        ));
+    }
+
+    #[tokio::test]
     async fn repository_operations_participate_in_sqlite_transactions() {
         let database = database().await;
         let repository = SqliteJsonRepository::<Record, String>::new(database.clone(), "records")
@@ -506,6 +565,14 @@ mod tests {
             .save_in_transaction(&mut rolled_back, record.clone())
             .await
             .expect("insert inside transaction");
+        assert!(repository
+            .exists_by_id_in_transaction(&mut rolled_back, &record.id)
+            .await
+            .expect("check key inside transaction"));
+        assert!(!repository
+            .exists_by_id_in_transaction(&mut rolled_back, &"missing".to_owned())
+            .await
+            .expect("check missing key inside transaction"));
         assert_eq!(
             repository
                 .find_by_id_in_transaction(&mut rolled_back, &record.id)

@@ -179,6 +179,21 @@ where
         row.map(decode_sqlite_row::<T, Id>).transpose()
     }
 
+    /// Checks for an entity using an existing SQLite transaction.
+    pub async fn exists_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        id: &Id,
+    ) -> Result<bool, RepositoryError> {
+        let statement = exists_by_id_statement::<T, Id>();
+        let found = sqlx::query_scalar::<_, i64>(&statement)
+            .bind(id.to_string())
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(found.is_some())
+    }
+
     /// Returns all entities using an existing SQLite transaction.
     pub async fn find_all_in_transaction(
         &self,
@@ -259,6 +274,16 @@ where
         row.map(decode_sqlite_row::<T, Id>).transpose()
     }
 
+    async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let statement = exists_by_id_statement::<T, Id>();
+        let found = sqlx::query_scalar::<_, i64>(&statement)
+            .bind(id.to_string())
+            .fetch_optional(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        Ok(found.is_some())
+    }
+
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         let statement = select_all_statement::<T, Id>();
         let rows = sqlx::query(&statement)
@@ -337,6 +362,18 @@ where
     format!(
         "SELECT {} FROM {} WHERE {} = ?",
         select_columns::<T, Id>(),
+        quote_identifier(T::TABLE_NAME),
+        quote_identifier(T::ID_COLUMN)
+    )
+}
+
+fn exists_by_id_statement<T, Id>() -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    format!(
+        "SELECT 1 FROM {} WHERE {} = ?",
         quote_identifier(T::TABLE_NAME),
         quote_identifier(T::ID_COLUMN)
     )
@@ -611,6 +648,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn relational_repository_checks_primary_key_existence() {
+        let (_, repository) = setup().await;
+        let person = Person {
+            id: 42,
+            name: "Ada".to_owned(),
+            active: true,
+        };
+
+        assert!(!repository
+            .exists_by_id(&person.id)
+            .await
+            .expect("missing person does not exist"));
+        repository.save(person.clone()).await.expect("insert person");
+        assert!(repository
+            .exists_by_id(&person.id)
+            .await
+            .expect("person exists"));
+        assert!(!repository
+            .exists_by_id(&99)
+            .await
+            .expect("different key does not exist"));
+    }
+
+    #[tokio::test]
     async fn relational_repository_pages_by_primary_key_without_loading_all_rows() {
         let (_, repository) = setup().await;
         for id in [11, 7, 9] {
@@ -677,6 +738,14 @@ mod tests {
             .save_in_transaction(&mut transaction, person.clone())
             .await
             .expect("insert in transaction");
+        assert!(repository
+            .exists_by_id_in_transaction(&mut transaction, &person.id)
+            .await
+            .expect("check key in transaction"));
+        assert!(!repository
+            .exists_by_id_in_transaction(&mut transaction, &99)
+            .await
+            .expect("check missing key in transaction"));
         assert_eq!(
             repository
                 .find_by_id_in_transaction(&mut transaction, &person.id)

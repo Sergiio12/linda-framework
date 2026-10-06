@@ -82,6 +82,14 @@ where
     /// Finds an entity by primary key.
     async fn find_by_id(&self, id: &Id) -> Result<Option<T>, RepositoryError>;
 
+    /// Returns whether an entity with the given primary key exists.
+    ///
+    /// The default implementation loads the entity through `find_by_id`.
+    /// Storage-backed adapters should override it with a key-only query.
+    async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        Ok(self.find_by_id(id).await?.is_some())
+    }
+
     /// Returns all entities in this repository.
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError>;
 
@@ -174,6 +182,10 @@ where
         self.repository.find_by_id(id).await
     }
 
+    async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        self.repository.exists_by_id(id).await
+    }
+
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         self.repository.find_all().await
     }
@@ -234,6 +246,10 @@ where
         Ok(self.entries.read().get(id).cloned())
     }
 
+    async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        Ok(self.entries.read().contains_key(id))
+    }
+
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         Ok(self.entries.read().values().cloned().collect())
     }
@@ -281,12 +297,14 @@ mod tests {
             label: "Linda".to_owned(),
         };
         assert_eq!(repository.save(record.clone()).await.expect("save"), record);
+        assert!(repository.exists_by_id(&7).await.expect("record exists"));
         assert_eq!(
             repository.find_by_id(&7).await.expect("find"),
             Some(record.clone())
         );
         assert_eq!(repository.find_all().await.expect("list"), vec![record]);
         assert!(repository.delete_by_id(&7).await.expect("delete"));
+        assert!(!repository.exists_by_id(&7).await.expect("record is absent"));
         assert!(!repository.delete_by_id(&7).await.expect("delete absent"));
         assert!(repository.is_empty());
     }
@@ -359,6 +377,7 @@ mod tests {
             cloned.find_by_id(&11).await.expect("find"),
             Some(record.clone())
         );
+        assert!(cloned.exists_by_id(&11).await.expect("check through handle"));
         assert_eq!(cloned.find_all().await.expect("list"), vec![record.clone()]);
         let page = cloned
             .find_page(PageRequest::new(0, 1).expect("one-record page"))

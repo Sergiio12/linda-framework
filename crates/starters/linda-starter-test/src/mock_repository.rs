@@ -9,6 +9,8 @@ use std::hash::Hash;
 pub enum RepositoryOperation {
     /// `find_by_id` calls.
     FindById,
+    /// `exists_by_id` calls.
+    ExistsById,
     /// `find_all` calls.
     FindAll,
     /// `save` calls.
@@ -123,6 +125,12 @@ where
         Ok(state.entities.get(id).cloned())
     }
 
+    async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::ExistsById)?;
+        Ok(state.entities.contains_key(id))
+    }
+
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         let mut state = self.state.write();
         state.begin_call(RepositoryOperation::FindAll)?;
@@ -183,6 +191,23 @@ mod tests {
         assert_eq!(repository.find_all().await.expect("retry"), vec![record]);
         assert_eq!(repository.call_count(RepositoryOperation::FindById), 1);
         assert_eq!(repository.call_count(RepositoryOperation::FindAll), 2);
+    }
+
+    #[tokio::test]
+    async fn exists_by_id_tracks_calls_and_consumes_scripted_failures() {
+        let repository = MockRepository::<Record, u64>::new();
+        repository.seed(Record {
+            id: 7,
+            value: "seeded",
+        });
+        let failure = RepositoryError::Storage("planned existence failure".to_owned());
+        repository.expect_failure(RepositoryOperation::ExistsById, failure.clone());
+
+        assert_eq!(repository.exists_by_id(&7).await, Err(failure));
+        assert!(repository.exists_by_id(&7).await.expect("existing record"));
+        assert!(!repository.exists_by_id(&8).await.expect("missing record"));
+        assert_eq!(repository.call_count(RepositoryOperation::ExistsById), 3);
+        assert_eq!(repository.call_count(RepositoryOperation::FindById), 0);
     }
 
     #[tokio::test]
