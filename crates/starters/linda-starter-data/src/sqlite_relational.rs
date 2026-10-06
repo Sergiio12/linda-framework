@@ -268,6 +268,40 @@ where
         Ok(existing)
     }
 
+    /// Returns whether any requested ID exists inside the supplied transaction.
+    ///
+    /// IDs are checked in bounded chunks and the search stops at the first match.
+    pub async fn exists_any_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        ids: Vec<Id>,
+    ) -> Result<bool, RepositoryError> {
+        for requested_ids in ids.chunks(SQLITE_ID_BATCH_SIZE) {
+            let placeholders = sqlite_id_batch_values_placeholder(requested_ids.len());
+            let statement = format!(
+                r#"WITH requested(id, position) AS (VALUES {placeholders})
+                   SELECT EXISTS (
+                       SELECT 1 FROM requested
+                       INNER JOIN {} AS target ON target.{} = requested.id
+                   )"#,
+                quote_identifier(T::TABLE_NAME),
+                quote_identifier(T::ID_COLUMN)
+            );
+            let mut query = sqlx::query_scalar::<_, i64>(&statement);
+            for id in requested_ids {
+                query = query.bind(id.to_string());
+            }
+            let found = query
+                .fetch_one(&mut **transaction)
+                .await
+                .map_err(map_sqlx_error)?;
+            if found != 0 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Returns all entities using an existing SQLite transaction.
     pub async fn find_all_in_transaction(
         &self,
@@ -452,6 +486,18 @@ where
             .await?;
         transaction.commit().await.map_err(SqlxError::from)?;
         Ok(existing)
+    }
+
+    async fn exists_any_by_id(&self, ids: Vec<Id>) -> Result<bool, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let exists = self
+            .exists_any_by_id_in_transaction(&mut transaction, ids)
+            .await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(exists)
     }
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
@@ -956,6 +1002,18 @@ mod tests {
                 .expect("check requested IDs"),
             vec![true, false, true, true]
         );
+        assert!(repository
+            .exists_any_by_id(vec![99, 9, 7])
+            .await
+            .expect("check whether any requested ID exists"));
+        assert!(!repository
+            .exists_any_by_id(vec![99])
+            .await
+            .expect("check only missing IDs"));
+        assert!(!repository
+            .exists_any_by_id(Vec::new())
+            .await
+            .expect("check empty ID list"));
         let mut boundary_ids = vec![99; SQLITE_ID_BATCH_SIZE + 1];
         boundary_ids[SQLITE_ID_BATCH_SIZE - 1] = 9;
         boundary_ids[SQLITE_ID_BATCH_SIZE] = 7;
@@ -989,6 +1047,12 @@ mod tests {
             .await
             .expect("check empty batch")
             .is_empty());
+        let mut any_boundary_ids = vec![99; SQLITE_ID_BATCH_SIZE + 1];
+        any_boundary_ids[SQLITE_ID_BATCH_SIZE] = 7;
+        assert!(repository
+            .exists_any_by_id(any_boundary_ids)
+            .await
+            .expect("find an existing ID in a later SQLite chunk"));
         assert_eq!(repository.count().await.expect("count people"), 2);
         assert_eq!(
             repository
@@ -1144,6 +1208,18 @@ mod tests {
                 .expect("check IDs inside transaction"),
             vec![true, false, true, true]
         );
+        assert!(repository
+            .exists_any_by_id_in_transaction(&mut transaction, vec![99, 9, 7])
+            .await
+            .expect("check whether any ID exists in transaction"));
+        assert!(!repository
+            .exists_any_by_id_in_transaction(&mut transaction, vec![99])
+            .await
+            .expect("check only missing IDs in transaction"));
+        assert!(!repository
+            .exists_any_by_id_in_transaction(&mut transaction, Vec::new())
+            .await
+            .expect("check empty IDs in transaction"));
         assert_eq!(
             repository
                 .delete_all_by_id_in_transaction(&mut transaction, vec![7, 9])

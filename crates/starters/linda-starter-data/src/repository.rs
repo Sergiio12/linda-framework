@@ -105,6 +105,22 @@ where
         Ok(existing)
     }
 
+    /// Returns whether at least one requested primary key exists.
+    ///
+    /// An empty ID list returns `false`. The default implementation checks IDs
+    /// in input order and stops at the first match.
+    async fn exists_any_by_id(&self, ids: Vec<Id>) -> Result<bool, RepositoryError>
+    where
+        Id: 'async_trait,
+    {
+        for id in ids {
+            if self.exists_by_id(&id).await? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Returns all entities in this repository.
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError>;
 
@@ -290,6 +306,10 @@ where
         self.repository.exists_all_by_id(ids).await
     }
 
+    async fn exists_any_by_id(&self, ids: Vec<Id>) -> Result<bool, RepositoryError> {
+        self.repository.exists_any_by_id(ids).await
+    }
+
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         self.repository.find_all().await
     }
@@ -380,6 +400,11 @@ where
             .into_iter()
             .map(|id| entries.contains_key(&id))
             .collect())
+    }
+
+    async fn exists_any_by_id(&self, ids: Vec<Id>) -> Result<bool, RepositoryError> {
+        let entries = self.entries.read();
+        Ok(ids.into_iter().any(|id| entries.contains_key(&id)))
     }
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
@@ -545,6 +570,22 @@ mod tests {
             &[8, 99, 7, 8, 8, 99, 7, 8]
         );
         assert!(repository
+            .exists_any_by_id(vec![99, 8, 7])
+            .await
+            .expect("check whether any ID exists"));
+        assert!(!repository
+            .exists_any_by_id(vec![99])
+            .await
+            .expect("check missing IDs"));
+        assert!(!repository
+            .exists_any_by_id(Vec::new())
+            .await
+            .expect("check empty ID list"));
+        assert_eq!(
+            repository.find_calls.read().as_slice(),
+            &[8, 99, 7, 8, 8, 99, 7, 8, 99, 8, 99]
+        );
+        assert!(repository
             .find_all_by_id(Vec::new())
             .await
             .expect("find empty batch")
@@ -556,7 +597,7 @@ mod tests {
             .is_empty());
         assert_eq!(
             repository.find_calls.read().as_slice(),
-            &[8, 99, 7, 8, 8, 99, 7, 8]
+            &[8, 99, 7, 8, 8, 99, 7, 8, 99, 8, 99]
         );
 
         let failing_repository = RecordingRepository {
@@ -581,6 +622,12 @@ mod tests {
         failing_repository.find_calls.write().clear();
         assert_eq!(
             failing_repository.exists_all_by_id(vec![7, 8, 9]).await,
+            Err(RepositoryError::Storage("planned find failure".to_owned()))
+        );
+        assert_eq!(failing_repository.find_calls.read().as_slice(), &[7, 8]);
+        failing_repository.find_calls.write().clear();
+        assert_eq!(
+            failing_repository.exists_any_by_id(vec![7, 8, 9]).await,
             Err(RepositoryError::Storage("planned find failure".to_owned()))
         );
         assert_eq!(failing_repository.find_calls.read().as_slice(), &[7, 8]);
@@ -914,6 +961,18 @@ mod tests {
             .await
             .expect("check empty batch")
             .is_empty());
+        assert!(repository
+            .exists_any_by_id(vec![99, 8, 7])
+            .await
+            .expect("check whether any ID exists"));
+        assert!(!repository
+            .exists_any_by_id(vec![99])
+            .await
+            .expect("check missing IDs"));
+        assert!(!repository
+            .exists_any_by_id(Vec::new())
+            .await
+            .expect("check empty ID list"));
     }
 
     #[test]
@@ -1002,6 +1061,14 @@ mod tests {
                 .expect("check batch through handle"),
             vec![true, false, true]
         );
+        assert!(cloned
+            .exists_any_by_id(vec![99, 11])
+            .await
+            .expect("check any ID through handle"));
+        assert!(!cloned
+            .exists_any_by_id(Vec::new())
+            .await
+            .expect("check empty ID list through handle"));
         assert_eq!(
             cloned
                 .find_all_by_id(vec![11, 99, 11])
