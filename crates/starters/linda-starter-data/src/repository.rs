@@ -457,14 +457,13 @@ mod tests {
                 label: "third".to_owned(),
             },
         ] {
-            failing_repository
-                .save(record)
-                .await
-                .expect("seed record");
+            failing_repository.save(record).await.expect("seed record");
         }
         assert_eq!(
             failing_repository.delete_all_by_id(vec![7, 8, 9]).await,
-            Err(RepositoryError::Storage("planned delete failure".to_owned()))
+            Err(RepositoryError::Storage(
+                "planned delete failure".to_owned()
+            ))
         );
         assert_eq!(failing_repository.delete_calls.read().as_slice(), &[7, 8]);
         assert_eq!(failing_repository.entries.read().len(), 2);
@@ -611,10 +610,7 @@ mod tests {
                 label: "second".to_owned(),
             },
         ];
-        repository
-            .save_all(records)
-            .await
-            .expect("seed records");
+        repository.save_all(records).await.expect("seed records");
 
         assert_eq!(
             repository

@@ -866,10 +866,7 @@ mod tests {
         );
         assert_eq!(
             repository
-                .delete_all_by_id_in_transaction(
-                    &mut rolled_back,
-                    vec![second_record.id.clone()],
-                )
+                .delete_all_by_id_in_transaction(&mut rolled_back, vec![second_record.id.clone()],)
                 .await
                 .expect("delete batch in transaction"),
             1

@@ -322,10 +322,7 @@ mod tests {
                 .expect("delete empty batch"),
             0
         );
-        assert_eq!(
-            repository.call_count(RepositoryOperation::DeleteAllById),
-            3
-        );
+        assert_eq!(repository.call_count(RepositoryOperation::DeleteAllById), 3);
         assert_eq!(repository.call_count(RepositoryOperation::DeleteById), 0);
         assert_eq!(repository.count().await.expect("count after deletes"), 0);
     }
