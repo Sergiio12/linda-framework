@@ -954,7 +954,11 @@ mod tests {
             .expect("missing key does not exist"));
         assert_eq!(
             repository
-                .exists_all_by_id(vec![record.id.clone(), "missing".to_owned(), record.id.clone()])
+                .exists_all_by_id(vec![
+                    record.id.clone(),
+                    "missing".to_owned(),
+                    record.id.clone()
+                ])
                 .await
                 .expect("batch keys exist despite corrupted payload"),
             vec![true, false, true]
