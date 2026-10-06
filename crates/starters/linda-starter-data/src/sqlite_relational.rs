@@ -766,7 +766,10 @@ mod tests {
         );
         assert_eq!(repository.count().await.expect("count people"), 2);
         assert_eq!(
-            repository.find_by_id(&7).await.expect("find updated person"),
+            repository
+                .find_by_id(&7)
+                .await
+                .expect("find updated person"),
             Some(updated_first)
         );
         assert!(repository
@@ -836,7 +839,10 @@ mod tests {
                 .expect("count batch in transaction"),
             2
         );
-        transaction.rollback().await.expect("rollback batch transaction");
+        transaction
+            .rollback()
+            .await
+            .expect("rollback batch transaction");
         assert_eq!(repository.count().await.expect("count after rollback"), 0);
     }
 

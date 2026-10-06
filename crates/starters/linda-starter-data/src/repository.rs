@@ -129,7 +129,10 @@ where
     /// The default implementation calls [`Repository::save`] in input order, so
     /// earlier entities may remain saved if a later call fails. Storage adapters
     /// may override it to provide atomic batch semantics.
-    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError>
+    where
+        T: 'static,
+    {
         let mut stored = Vec::with_capacity(entities.len());
         for entity in entities {
             stored.push(self.save(entity).await?);
@@ -378,7 +381,13 @@ mod tests {
         };
         let batch = vec![first.clone(), second.clone(), updated_first.clone()];
 
-        assert_eq!(repository.save_all(batch.clone()).await.expect("save batch"), batch);
+        assert_eq!(
+            repository
+                .save_all(batch.clone())
+                .await
+                .expect("save batch"),
+            batch
+        );
         assert!(repository
             .save_all(Vec::new())
             .await
@@ -386,7 +395,10 @@ mod tests {
             .is_empty());
         assert_eq!(repository.save_calls.read().as_slice(), &[7, 8, 7]);
         assert_eq!(
-            repository.find_by_id(&7).await.expect("find updated record"),
+            repository
+                .find_by_id(&7)
+                .await
+                .expect("find updated record"),
             Some(updated_first)
         );
 
@@ -464,7 +476,10 @@ mod tests {
         );
         assert_eq!(repository.count().await.expect("count batch"), 2);
         assert_eq!(
-            repository.find_by_id(&7).await.expect("find updated record"),
+            repository
+                .find_by_id(&7)
+                .await
+                .expect("find updated record"),
             Some(updated_first)
         );
         assert!(repository

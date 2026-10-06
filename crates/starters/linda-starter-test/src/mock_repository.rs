@@ -268,7 +268,10 @@ mod tests {
         assert_eq!(repository.save_all(records.clone()).await, Err(failure));
         assert_eq!(repository.count().await.expect("count after failure"), 0);
         assert_eq!(
-            repository.save_all(records.clone()).await.expect("retry batch"),
+            repository
+                .save_all(records.clone())
+                .await
+                .expect("retry batch"),
             records
         );
         assert_eq!(repository.call_count(RepositoryOperation::SaveAll), 2);
