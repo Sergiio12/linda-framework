@@ -254,6 +254,29 @@ where
         Ok(entity)
     }
 
+    /// Saves a batch using the supplied SQLite transaction.
+    ///
+    /// All row mappings are validated before the first write. The caller owns
+    /// the transaction and must roll it back if a later SQL statement fails.
+    pub async fn save_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        entities: Vec<T>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        let queries = entities
+            .iter()
+            .map(build_upsert_query::<T, Id>)
+            .collect::<Result<Vec<_>, _>>()?;
+        for mut query in queries {
+            query
+                .build()
+                .execute(&mut **transaction)
+                .await
+                .map_err(map_sqlx_error)?;
+        }
+        Ok(entities)
+    }
+
     /// Deletes an entity inside the supplied transaction.
     pub async fn delete_by_id_in_transaction(
         &self,
@@ -330,6 +353,18 @@ where
             .await
             .map_err(map_sqlx_error)?;
         Ok(entity)
+    }
+
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+        if entities.is_empty() {
+            return Ok(entities);
+        }
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let saved = self
+            .save_all_in_transaction(&mut transaction, entities)
+            .await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(saved)
     }
 
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
@@ -694,6 +729,115 @@ mod tests {
             .exists_by_id(&99)
             .await
             .expect("different key does not exist"));
+    }
+
+    #[tokio::test]
+    async fn relational_repository_saves_batches_and_upserts_existing_ids() {
+        let (_, repository) = setup().await;
+        let first = Person {
+            id: 7,
+            name: "Ada".to_owned(),
+            active: true,
+        };
+        let second = Person {
+            id: 9,
+            name: "Grace".to_owned(),
+            active: true,
+        };
+        let updated_first = Person {
+            id: 7,
+            name: "Ada Lovelace".to_owned(),
+            active: false,
+        };
+
+        assert_eq!(
+            repository
+                .save_all(vec![first.clone(), second.clone()])
+                .await
+                .expect("save first batch"),
+            vec![first, second]
+        );
+        assert_eq!(
+            repository
+                .save_all(vec![updated_first.clone()])
+                .await
+                .expect("upsert in second batch"),
+            vec![updated_first.clone()]
+        );
+        assert_eq!(repository.count().await.expect("count people"), 2);
+        assert_eq!(
+            repository.find_by_id(&7).await.expect("find updated person"),
+            Some(updated_first)
+        );
+        assert!(repository
+            .save_all(Vec::new())
+            .await
+            .expect("save empty batch")
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn relational_repository_save_all_rolls_back_when_a_write_fails() {
+        let (database, repository) = setup().await;
+        database
+            .execute(
+                "CREATE TRIGGER reject_person BEFORE INSERT ON people \
+                 WHEN NEW.id = 9 BEGIN \
+                 SELECT RAISE(ABORT, 'planned batch failure'); END",
+            )
+            .await
+            .expect("create rejecting trigger");
+
+        let accepted = Person {
+            id: 7,
+            name: "Ada".to_owned(),
+            active: true,
+        };
+        let rejected = Person {
+            id: 9,
+            name: "Grace".to_owned(),
+            active: false,
+        };
+        assert!(matches!(
+            repository.save_all(vec![accepted, rejected]).await,
+            Err(RepositoryError::Storage(_))
+        ));
+        assert_eq!(repository.count().await.expect("count after rollback"), 0);
+    }
+
+    #[tokio::test]
+    async fn relational_repository_saves_batches_in_the_callers_transaction() {
+        let (database, repository) = setup().await;
+        let people = vec![
+            Person {
+                id: 7,
+                name: "Ada".to_owned(),
+                active: true,
+            },
+            Person {
+                id: 9,
+                name: "Grace".to_owned(),
+                active: false,
+            },
+        ];
+        let mut transaction = database.begin().await.expect("begin batch transaction");
+
+        assert_eq!(
+            repository
+                .save_all_in_transaction(&mut transaction, people.clone())
+                .await
+                .expect("save batch in transaction"),
+            people
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut transaction)
+                .await
+                .expect("count batch in transaction"),
+            2
+        );
+        transaction.rollback().await.expect("rollback batch transaction");
+        assert_eq!(repository.count().await.expect("count after rollback"), 0);
     }
 
     #[tokio::test]

@@ -17,6 +17,8 @@ pub enum RepositoryOperation {
     Count,
     /// `save` calls.
     Save,
+    /// `save_all` calls.
+    SaveAll,
     /// `delete_by_id` calls.
     DeleteById,
 }
@@ -152,6 +154,15 @@ where
         Ok(entity)
     }
 
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::SaveAll)?;
+        for entity in &entities {
+            let _ = state.entities.insert(entity.id(), entity.clone());
+        }
+        Ok(entities)
+    }
+
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         let mut state = self.state.write();
         state.begin_call(RepositoryOperation::DeleteById)?;
@@ -236,6 +247,32 @@ mod tests {
         assert_eq!(repository.count().await.expect("count records"), 2);
         assert_eq!(repository.call_count(RepositoryOperation::Count), 2);
         assert_eq!(repository.call_count(RepositoryOperation::FindAll), 0);
+    }
+
+    #[tokio::test]
+    async fn save_all_tracks_one_atomic_operation_and_failure() {
+        let repository = MockRepository::<Record, u64>::new();
+        let records = vec![
+            Record {
+                id: 7,
+                value: "first",
+            },
+            Record {
+                id: 8,
+                value: "second",
+            },
+        ];
+        let failure = RepositoryError::Storage("planned batch failure".to_owned());
+        repository.expect_failure(RepositoryOperation::SaveAll, failure.clone());
+
+        assert_eq!(repository.save_all(records.clone()).await, Err(failure));
+        assert_eq!(repository.count().await.expect("count after failure"), 0);
+        assert_eq!(
+            repository.save_all(records.clone()).await.expect("retry batch"),
+            records
+        );
+        assert_eq!(repository.call_count(RepositoryOperation::SaveAll), 2);
+        assert_eq!(repository.call_count(RepositoryOperation::Save), 0);
     }
 
     #[tokio::test]

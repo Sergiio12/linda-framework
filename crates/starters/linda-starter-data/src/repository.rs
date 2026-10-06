@@ -124,6 +124,19 @@ where
     /// Inserts or replaces an entity and returns the stored value.
     async fn save(&self, entity: T) -> Result<T, RepositoryError>;
 
+    /// Inserts or replaces several entities and returns their stored values.
+    ///
+    /// The default implementation calls [`Repository::save`] in input order, so
+    /// earlier entities may remain saved if a later call fails. Storage adapters
+    /// may override it to provide atomic batch semantics.
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+        let mut stored = Vec::with_capacity(entities.len());
+        for entity in entities {
+            stored.push(self.save(entity).await?);
+        }
+        Ok(stored)
+    }
+
     /// Removes an entity, returning whether a row existed.
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError>;
 }
@@ -210,6 +223,10 @@ where
         self.repository.save(entity).await
     }
 
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+        self.repository.save_all(entities).await
+    }
+
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         self.repository.delete_by_id(id).await
     }
@@ -275,6 +292,14 @@ where
         Ok(entity)
     }
 
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+        let mut entries = self.entries.write();
+        for entity in &entities {
+            entries.insert(entity.id(), entity.clone());
+        }
+        Ok(entities)
+    }
+
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         Ok(self.entries.write().remove(id).is_some())
     }
@@ -305,6 +330,93 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct SequentialSaveRepository {
+        entries: RwLock<HashMap<u64, Record>>,
+        save_calls: RwLock<Vec<u64>>,
+        fail_on: Option<u64>,
+    }
+
+    #[async_trait]
+    impl Repository<Record, u64> for SequentialSaveRepository {
+        async fn find_by_id(&self, id: &u64) -> Result<Option<Record>, RepositoryError> {
+            Ok(self.entries.read().get(id).cloned())
+        }
+
+        async fn find_all(&self) -> Result<Vec<Record>, RepositoryError> {
+            Ok(self.entries.read().values().cloned().collect())
+        }
+
+        async fn save(&self, entity: Record) -> Result<Record, RepositoryError> {
+            self.save_calls.write().push(entity.id);
+            if self.fail_on == Some(entity.id) {
+                return Err(RepositoryError::Storage("planned save failure".to_owned()));
+            }
+            let _ = self.entries.write().insert(entity.id, entity.clone());
+            Ok(entity)
+        }
+
+        async fn delete_by_id(&self, id: &u64) -> Result<bool, RepositoryError> {
+            Ok(self.entries.write().remove(id).is_some())
+        }
+    }
+
+    #[tokio::test]
+    async fn default_save_all_fallback_saves_sequentially_and_stops_on_failure() {
+        let repository = SequentialSaveRepository::default();
+        let first = Record {
+            id: 7,
+            label: "first".to_owned(),
+        };
+        let second = Record {
+            id: 8,
+            label: "second".to_owned(),
+        };
+        let updated_first = Record {
+            id: 7,
+            label: "updated".to_owned(),
+        };
+        let batch = vec![first.clone(), second.clone(), updated_first.clone()];
+
+        assert_eq!(repository.save_all(batch.clone()).await.expect("save batch"), batch);
+        assert!(repository
+            .save_all(Vec::new())
+            .await
+            .expect("save empty batch")
+            .is_empty());
+        assert_eq!(repository.save_calls.read().as_slice(), &[7, 8, 7]);
+        assert_eq!(
+            repository.find_by_id(&7).await.expect("find updated record"),
+            Some(updated_first)
+        );
+
+        let failing_repository = SequentialSaveRepository {
+            fail_on: Some(8),
+            ..SequentialSaveRepository::default()
+        };
+        assert_eq!(
+            failing_repository
+                .save_all(vec![first.clone(), second])
+                .await,
+            Err(RepositoryError::Storage("planned save failure".to_owned()))
+        );
+        assert_eq!(failing_repository.save_calls.read().as_slice(), &[7, 8]);
+        assert_eq!(
+            failing_repository
+                .find_by_id(&7)
+                .await
+                .expect("first save remains"),
+            Some(first)
+        );
+        assert_eq!(
+            failing_repository
+                .find_by_id(&8)
+                .await
+                .expect("failed save is absent"),
+            None
+        );
+    }
+
     #[tokio::test]
     async fn memory_repository_performs_crud_operations() {
         let repository = InMemoryRepository::<Record, u64>::new();
@@ -325,6 +437,41 @@ mod tests {
         assert!(!repository.exists_by_id(&7).await.expect("record is absent"));
         assert!(!repository.delete_by_id(&7).await.expect("delete absent"));
         assert!(repository.is_empty());
+    }
+
+    #[tokio::test]
+    async fn memory_repository_saves_batches_and_replaces_duplicate_keys() {
+        let repository = InMemoryRepository::<Record, u64>::new();
+        let first = Record {
+            id: 7,
+            label: "first".to_owned(),
+        };
+        let second = Record {
+            id: 8,
+            label: "second".to_owned(),
+        };
+        let updated_first = Record {
+            id: 7,
+            label: "updated".to_owned(),
+        };
+
+        assert_eq!(
+            repository
+                .save_all(vec![first.clone(), second.clone(), updated_first.clone()])
+                .await
+                .expect("save batch"),
+            vec![first, second, updated_first.clone()]
+        );
+        assert_eq!(repository.count().await.expect("count batch"), 2);
+        assert_eq!(
+            repository.find_by_id(&7).await.expect("find updated record"),
+            Some(updated_first)
+        );
+        assert!(repository
+            .save_all(Vec::new())
+            .await
+            .expect("save empty batch")
+            .is_empty());
     }
 
     #[test]
@@ -391,6 +538,13 @@ mod tests {
         };
 
         assert_eq!(repository.save(record.clone()).await.expect("save"), record);
+        assert_eq!(
+            cloned
+                .save_all(vec![record.clone()])
+                .await
+                .expect("save batch through handle"),
+            vec![record.clone()]
+        );
         assert_eq!(
             cloned.find_by_id(&11).await.expect("find"),
             Some(record.clone())

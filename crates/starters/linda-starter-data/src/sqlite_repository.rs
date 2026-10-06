@@ -163,6 +163,31 @@ where
         Ok(entity)
     }
 
+    /// Saves a batch using the supplied SQLite transaction.
+    ///
+    /// All JSON payloads are serialized before the first write. The caller owns
+    /// the transaction and must roll it back if a later SQL statement fails.
+    pub async fn save_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+        entities: Vec<T>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        let encoded = entities
+            .iter()
+            .map(|entity| self.encode_record(entity))
+            .collect::<Result<Vec<_>, _>>()?;
+        let statement = self.upsert_statement();
+        for (id, payload) in encoded {
+            sqlx::query(&statement)
+                .bind(id)
+                .bind(payload)
+                .execute(&mut **transaction)
+                .await
+                .map_err(map_sqlx_error)?;
+        }
+        Ok(entities)
+    }
+
     /// Deletes an entity inside the supplied transaction.
     pub async fn delete_by_id_in_transaction(
         &self,
@@ -327,6 +352,18 @@ where
         Ok(entity)
     }
 
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+        if entities.is_empty() {
+            return Ok(entities);
+        }
+        let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
+        let saved = self
+            .save_all_in_transaction(&mut transaction, entities)
+            .await?;
+        transaction.commit().await.map_err(SqlxError::from)?;
+        Ok(saved)
+    }
+
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
         let statement = self.delete_statement();
         let result = sqlx::query(&statement)
@@ -485,6 +522,84 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sqlite_json_repository_saves_batches_and_upserts_existing_ids() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
+            .await
+            .expect("create SQLite repository");
+        let first = Record {
+            id: "alpha".to_owned(),
+            label: "first".to_owned(),
+        };
+        let second = Record {
+            id: "beta".to_owned(),
+            label: "second".to_owned(),
+        };
+        let updated_first = Record {
+            id: "alpha".to_owned(),
+            label: "updated".to_owned(),
+        };
+
+        assert_eq!(
+            repository
+                .save_all(vec![first.clone(), second.clone()])
+                .await
+                .expect("save first batch"),
+            vec![first, second]
+        );
+        assert_eq!(
+            repository
+                .save_all(vec![updated_first.clone()])
+                .await
+                .expect("upsert in second batch"),
+            vec![updated_first.clone()]
+        );
+        assert!(repository
+            .save_all(Vec::new())
+            .await
+            .expect("save empty batch")
+            .is_empty());
+        assert_eq!(repository.count().await.expect("count records"), 2);
+        assert_eq!(
+            repository
+                .find_by_id(&updated_first.id)
+                .await
+                .expect("find updated record"),
+            Some(updated_first)
+        );
+    }
+
+    #[tokio::test]
+    async fn sqlite_json_save_all_rolls_back_when_a_write_fails() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database.clone(), "records")
+            .await
+            .expect("create SQLite repository");
+        database
+            .execute(
+                "CREATE TRIGGER reject_record BEFORE INSERT ON records \
+                 WHEN NEW.id = 'rejected' BEGIN \
+                 SELECT RAISE(ABORT, 'planned batch failure'); END",
+            )
+            .await
+            .expect("create rejecting trigger");
+
+        let accepted = Record {
+            id: "accepted".to_owned(),
+            label: "first write".to_owned(),
+        };
+        let rejected = Record {
+            id: "rejected".to_owned(),
+            label: "failing write".to_owned(),
+        };
+        assert!(matches!(
+            repository.save_all(vec![accepted, rejected]).await,
+            Err(RepositoryError::Storage(_))
+        ));
+        assert_eq!(repository.count().await.expect("count after rollback"), 0);
+    }
+
+    #[tokio::test]
     async fn sqlite_json_repository_pages_by_binary_identifier_order() {
         let database = database().await;
         let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
@@ -620,6 +735,24 @@ mod tests {
             .expect("read page inside transaction");
         assert_eq!(transaction_page.items, vec![record.clone()]);
         assert_eq!(transaction_page.total, 1);
+        let second_record = Record {
+            id: "transactional-second".to_owned(),
+            label: "second".to_owned(),
+        };
+        assert_eq!(
+            repository
+                .save_all_in_transaction(&mut rolled_back, vec![second_record.clone()])
+                .await
+                .expect("save batch in transaction"),
+            vec![second_record]
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut rolled_back)
+                .await
+                .expect("count batch in transaction"),
+            2
+        );
         rolled_back.rollback().await.expect("rollback transaction");
         assert_eq!(repository.count().await.expect("count after rollback"), 0);
         assert_eq!(
