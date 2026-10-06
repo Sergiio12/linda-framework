@@ -114,7 +114,7 @@ The macro also exposes `linda_route_descriptions()` for OpenAPI output. `#[pre_a
 Linda deliberately has no runtime classpath scanning. Apply `#[configuration]` to an inherent `impl` and mark its factory methods with `#[bean]`; the macro generates an explicit `register_beans` method:
 
 ```rust
-use linda::{bean, configuration};
+use linda::configuration;
 use linda::core::{ApplicationContext, ContextError};
 
 struct PetConfiguration;

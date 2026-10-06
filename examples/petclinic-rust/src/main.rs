@@ -288,7 +288,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use linda::{bean, configuration, linda_data_test};
+    use linda::{configuration, linda_data_test};
 
     struct SyncTestConfiguration;
 
