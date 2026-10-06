@@ -2,7 +2,7 @@
 
 mod application;
 
-pub use application::{RouteDescription, WebApplication};
+pub use application::{OpenApiOperation, RouteDescription, WebApplication};
 pub use axum::routing::{delete, get, patch, post, put};
 pub use axum::serve;
 pub use axum::{body, extract, http, response, Json, Router};

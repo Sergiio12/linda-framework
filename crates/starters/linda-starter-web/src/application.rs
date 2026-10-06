@@ -1,4 +1,5 @@
 use axum::handler::Handler;
+use axum::http::StatusCode;
 use axum::routing::{delete, get, patch, post, put, MethodRouter};
 use axum::{Json, Router};
 use serde::Serialize;
@@ -16,11 +17,102 @@ pub struct RouteDescription {
     pub method: String,
 }
 
+/// Optional OpenAPI details for one route operation.
+#[derive(Debug, Clone)]
+pub struct OpenApiOperation {
+    path: String,
+    method: String,
+    summary: Option<String>,
+    description: Option<String>,
+    tags: Vec<String>,
+    request_body: Option<Value>,
+    responses: BTreeMap<String, Value>,
+}
+
+impl OpenApiOperation {
+    /// Creates metadata for a route path and HTTP method.
+    ///
+    /// The path accepts Axum (`:id`, `*tail`) and OpenAPI (`{id}`) parameter
+    /// syntax. The method is normalized to lowercase.
+    pub fn new(path: impl Into<String>, method: impl AsRef<str>) -> Self {
+        Self {
+            path: path.into(),
+            method: method.as_ref().to_ascii_lowercase(),
+            summary: None,
+            description: None,
+            tags: Vec::new(),
+            request_body: None,
+            responses: BTreeMap::new(),
+        }
+    }
+
+    /// Sets the short operation summary shown by OpenAPI clients.
+    pub fn summary(mut self, summary: impl Into<String>) -> Self {
+        self.summary = Some(summary.into());
+        self
+    }
+
+    /// Sets the longer operation description.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Adds an OpenAPI tag to the operation.
+    pub fn tag(mut self, tag: impl Into<String>) -> Self {
+        let tag = tag.into();
+        if !self.tags.contains(&tag) {
+            self.tags.push(tag);
+        }
+        self
+    }
+
+    /// Describes a JSON request body using an explicit OpenAPI schema.
+    pub fn request_body_schema(mut self, schema: Value, required: bool) -> Self {
+        self.request_body = Some(json!({
+            "required": required,
+            "content": {
+                "application/json": { "schema": schema }
+            }
+        }));
+        self
+    }
+
+    /// Adds a response with no content schema, such as a `204 No Content`.
+    pub fn response(mut self, status: StatusCode, description: impl Into<String>) -> Self {
+        self.responses.insert(
+            status.as_u16().to_string(),
+            json!({ "description": description.into() }),
+        );
+        self
+    }
+
+    /// Adds a JSON response and its explicit OpenAPI schema.
+    pub fn response_with_schema(
+        mut self,
+        status: StatusCode,
+        description: impl Into<String>,
+        schema: Value,
+    ) -> Self {
+        self.responses.insert(
+            status.as_u16().to_string(),
+            json!({
+                "description": description.into(),
+                "content": {
+                    "application/json": { "schema": schema }
+                }
+            }),
+        );
+        self
+    }
+}
+
 /// Axum application builder used by the web starter.
 #[derive(Clone)]
 pub struct WebApplication {
     router: Router,
     routes: Vec<RouteDescription>,
+    openapi_operations: Vec<OpenApiOperation>,
 }
 
 impl Default for WebApplication {
@@ -35,6 +127,7 @@ impl WebApplication {
         Self {
             router: Router::new(),
             routes: Vec::new(),
+            openapi_operations: Vec::new(),
         }
     }
 
@@ -43,6 +136,7 @@ impl WebApplication {
         Self {
             router,
             routes: Vec::new(),
+            openapi_operations: Vec::new(),
         }
     }
 
@@ -127,7 +221,10 @@ impl WebApplication {
         self
     }
 
-    /// Installs `/openapi.json` with an OpenAPI 3.0 document for builder routes.
+    /// Installs `/openapi.json` with an OpenAPI 3.0 document for registered routes.
+    ///
+    /// Call this after adding route descriptions and operation metadata so the
+    /// endpoint captures the complete document.
     pub fn with_openapi(mut self) -> Self {
         let document = self.openapi_document();
         self.router = self.router.route(
@@ -149,6 +246,15 @@ impl WebApplication {
         self
     }
 
+    /// Adds optional OpenAPI documentation for a route operation.
+    ///
+    /// Operations may also describe external Axum routes and are included even
+    /// when no `RouteDescription` was registered for them.
+    pub fn with_openapi_operation(mut self, operation: OpenApiOperation) -> Self {
+        self.openapi_operations.push(operation);
+        self
+    }
+
     /// Returns a clone of the underlying Axum router.
     pub fn router(&self) -> Router {
         self.router.clone()
@@ -161,22 +267,62 @@ impl WebApplication {
 
     /// Produces the OpenAPI document represented as JSON.
     pub fn openapi_document(&self) -> Value {
-        let mut paths: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
+        let mut route_parameters: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
         for route in &self.routes {
             let (path, parameters) = openapi_path(&route.path);
+            route_parameters
+                .entry((path, route.method.to_ascii_lowercase()))
+                .or_insert(parameters);
+        }
+
+        let metadata_by_route = self
+            .openapi_operations
+            .iter()
+            .map(|operation| {
+                let (path, _) = openapi_path(&operation.path);
+                ((path, operation.method.clone()), operation)
+            })
+            .collect::<BTreeMap<_, _>>();
+        for ((path, method), metadata) in &metadata_by_route {
+            let (_, parameters) = openapi_path(&metadata.path);
+            route_parameters
+                .entry((path.clone(), method.clone()))
+                .or_insert(parameters);
+        }
+
+        let mut paths: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
+        for ((path, method), parameters) in route_parameters {
+            let metadata = metadata_by_route.get(&(path.clone(), method.clone())).copied();
             let mut operation = Map::new();
             operation.insert(
                 "operationId".to_owned(),
                 json!(format!(
                     "{}_{}",
-                    route.method,
+                    method,
                     path.trim_matches('/').replace('/', "_")
                 )),
             );
-            operation.insert(
-                "responses".to_owned(),
-                json!({ "200": { "description": "Successful response" } }),
-            );
+            let responses = match metadata {
+                Some(metadata) if !metadata.responses.is_empty() => {
+                    json!(&metadata.responses)
+                }
+                _ => json!({ "200": { "description": "Successful response" } }),
+            };
+            operation.insert("responses".to_owned(), responses);
+            if let Some(metadata) = metadata {
+                if let Some(summary) = &metadata.summary {
+                    operation.insert("summary".to_owned(), json!(summary));
+                }
+                if let Some(description) = &metadata.description {
+                    operation.insert("description".to_owned(), json!(description));
+                }
+                if !metadata.tags.is_empty() {
+                    operation.insert("tags".to_owned(), json!(&metadata.tags));
+                }
+                if let Some(request_body) = &metadata.request_body {
+                    operation.insert("requestBody".to_owned(), request_body.clone());
+                }
+            }
             if !parameters.is_empty() {
                 operation.insert(
                     "parameters".to_owned(),
@@ -194,7 +340,7 @@ impl WebApplication {
             paths
                 .entry(path)
                 .or_default()
-                .insert(route.method.clone(), Value::Object(operation));
+                .insert(method, Value::Object(operation));
         }
         json!({
             "openapi": "3.0.3",
@@ -430,6 +576,7 @@ mod tests {
     async fn publishes_openapi_route_metadata() {
         let application = WebApplication::new()
             .get("/pets/:id", || async { "pet" })
+            .with_openapi_operation(OpenApiOperation::new("/pets/:id", "get").summary("Get a pet"))
             .with_openapi();
         let response = application
             .router()
@@ -450,6 +597,7 @@ mod tests {
             .to_bytes();
         let document: Value = serde_json::from_slice(&body).expect("OpenAPI JSON");
         assert!(document["paths"].get("/pets/{id}").is_some());
+        assert_eq!(document["paths"]["/pets/{id}"]["get"]["summary"], "Get a pet");
     }
 
     #[test]
@@ -463,6 +611,70 @@ mod tests {
         assert_eq!(parameter["in"], "path");
         assert_eq!(parameter["required"], Value::Bool(true));
         assert_eq!(parameter["schema"]["type"], "string");
+    }
+
+    #[test]
+    fn documents_explicit_openapi_request_and_response_metadata() {
+        let operation = OpenApiOperation::new("/pets", "POST")
+            .summary("Create a pet")
+            .description("Stores a pet and returns its assigned identifier.")
+            .tag("pets")
+            .request_body_schema(
+                serde_json::json!({
+                    "type": "object",
+                    "required": ["name"],
+                    "properties": { "name": { "type": "string" } }
+                }),
+                true,
+            )
+            .response(StatusCode::CREATED, "Pet created")
+            .response_with_schema(
+                StatusCode::BAD_REQUEST,
+                "The request is invalid",
+                serde_json::json!({ "type": "object" }),
+            );
+        let application = WebApplication::new()
+            .post("/pets", || async { "created" })
+            .with_openapi_operation(operation);
+
+        let document = application.openapi_document();
+        let create_pet = &document["paths"]["/pets"]["post"];
+
+        assert_eq!(create_pet["summary"], "Create a pet");
+        assert_eq!(
+            create_pet["description"],
+            "Stores a pet and returns its assigned identifier."
+        );
+        assert_eq!(create_pet["tags"][0], "pets");
+        assert_eq!(create_pet["requestBody"]["required"], Value::Bool(true));
+        assert_eq!(
+            create_pet["requestBody"]["content"]["application/json"]["schema"]["required"][0],
+            "name"
+        );
+        assert_eq!(create_pet["responses"]["201"]["description"], "Pet created");
+        assert_eq!(
+            create_pet["responses"]["400"]["content"]["application/json"]["schema"]["type"],
+            "object"
+        );
+        assert!(create_pet["responses"].get("200").is_none());
+    }
+
+    #[test]
+    fn explicit_openapi_metadata_documents_external_router_operations() {
+        let application = WebApplication::from_router(Router::new()).with_openapi_operation(
+            OpenApiOperation::new("/api/v1/pets/:id", "get")
+                .summary("Get a pet")
+                .response(StatusCode::OK, "Pet found")
+                .response(StatusCode::NOT_FOUND, "Pet not found"),
+        );
+
+        let document = application.openapi_document();
+        let get_pet = &document["paths"]["/api/v1/pets/{id}"]["get"];
+
+        assert_eq!(get_pet["summary"], "Get a pet");
+        assert_eq!(get_pet["parameters"][0]["name"], "id");
+        assert_eq!(get_pet["responses"]["404"]["description"], "Pet not found");
+        assert!(get_pet["responses"].get("200").is_none());
     }
 
     #[tokio::test]
