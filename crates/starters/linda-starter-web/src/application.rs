@@ -292,7 +292,9 @@ impl WebApplication {
 
         let mut paths: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
         for ((path, method), parameters) in route_parameters {
-            let metadata = metadata_by_route.get(&(path.clone(), method.clone())).copied();
+            let metadata = metadata_by_route
+                .get(&(path.clone(), method.clone()))
+                .copied();
             let mut operation = Map::new();
             operation.insert(
                 "operationId".to_owned(),
@@ -597,7 +599,10 @@ mod tests {
             .to_bytes();
         let document: Value = serde_json::from_slice(&body).expect("OpenAPI JSON");
         assert!(document["paths"].get("/pets/{id}").is_some());
-        assert_eq!(document["paths"]["/pets/{id}"]["get"]["summary"], "Get a pet");
+        assert_eq!(
+            document["paths"]["/pets/{id}"]["get"]["summary"],
+            "Get a pet"
+        );
     }
 
     #[test]
@@ -673,8 +678,8 @@ mod tests {
 
         assert_eq!(get_pet["summary"], "Get a pet");
         assert_eq!(get_pet["parameters"][0]["name"], "id");
+        assert_eq!(get_pet["responses"]["200"]["description"], "Pet found");
         assert_eq!(get_pet["responses"]["404"]["description"], "Pet not found");
-        assert!(get_pet["responses"].get("200").is_none());
     }
 
     #[tokio::test]
