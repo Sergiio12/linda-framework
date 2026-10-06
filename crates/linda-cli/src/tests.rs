@@ -277,6 +277,25 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
 }
 
 #[test]
+fn scaffolds_data_starter_with_an_in_memory_repository_sample() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("memory-data-app");
+    scaffold_project("memory-data-app", &project_path, &["data".to_owned()]).expect("scaffold");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"data\"]"));
+    assert!(main.contains("InMemoryRepository::<GeneratedRecord, i64>::new()"));
+    assert!(main.contains(".save(GeneratedRecord"));
+    assert!(main.contains("repository.find_all().await"));
+    assert!(!main.contains("SqliteDatabase"));
+    assert!(readme.contains("in-memory repository"));
+    assert!(!project_path.join("migrations").exists());
+}
+
+#[test]
 fn scaffolds_data_sqlx_repository_without_actuator() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let project_path = directory.path().join("data-app");

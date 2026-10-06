@@ -202,6 +202,11 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
         "# {name}\n\nGenerated with `cargo-linda`.\n\n\
 Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
     );
+    if starters.iter().any(|starter| starter == "data") && !has_sqlx_data {
+        readme.push_str(
+            "\nThe generated app saves and reads a sample record with an in-memory repository; data is not persisted between runs.\n",
+        );
+    }
     if has_sqlx_data {
         readme.push_str(concat!(
             "\nSQLx uses `database.url` from `application.toml` ",
@@ -259,7 +264,21 @@ fn project_main(starters: &[String]) -> String {
         || starters
             .iter()
             .any(|starter| matches!(starter.as_str(), "web" | "test"));
+    let has_in_memory_data = starters.iter().any(|starter| starter == "data") && !has_sqlx_data;
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
+    if has_in_memory_data {
+        source.push_str(
+            r#"use linda::data::{InMemoryRepository, Repository};
+
+#[derive(Clone, linda::Repository)]
+struct GeneratedRecord {
+    id: i64,
+    value: String,
+}
+
+"#,
+        );
+    }
     if has_sqlx_data {
         source.push_str(
             r#"use linda::data::{
@@ -307,6 +326,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let environment = Environment::from_directory(".", profiles)?;
 "#,
     );
+    if has_in_memory_data {
+        source.push_str(
+            r#"    let repository = linda::data::InMemoryRepository::<GeneratedRecord, i64>::new();
+    repository
+        .save(GeneratedRecord {
+            id: 1,
+            value: "generated starter record".to_owned(),
+        })
+        .await?;
+    let _records = repository.find_all().await?;
+"#,
+        );
+    }
     if has_sqlx_data {
         source.push_str(
             r#"    let database_url = environment.get_or("database.url", "sqlite::memory:");

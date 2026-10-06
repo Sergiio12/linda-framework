@@ -93,7 +93,7 @@ jobs:
           run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
           run_logged actuator-sqlx-check cargo check -p linda-starter-actuator --features sqlx
 
-      - name: Generate, compile, and test a starter project
+      - name: Generate, compile, and test starter projects
         shell: bash
         run: |
           set -euo pipefail
@@ -102,6 +102,12 @@ jobs:
             --starters web,data-sqlx,security,actuator-sqlx,test --path "$project_dir"
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
             cargo test --manifest-path "$project_dir/Cargo.toml"
+
+          data_project_dir="$RUNNER_TEMP/linda-data-generated"
+          cargo run --quiet -p cargo-linda -- new linda-data-generated \
+            --starters data --path "$data_project_dir"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo check --manifest-path "$data_project_dir/Cargo.toml"
 
       - name: Run workspace and SQLx tests
         shell: bash
