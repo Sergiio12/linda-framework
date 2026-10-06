@@ -13,6 +13,8 @@ pub enum RepositoryOperation {
     ExistsById,
     /// `find_all` calls.
     FindAll,
+    /// `count` calls.
+    Count,
     /// `save` calls.
     Save,
     /// `delete_by_id` calls.
@@ -137,6 +139,12 @@ where
         Ok(state.entities.values().cloned().collect())
     }
 
+    async fn count(&self) -> Result<usize, RepositoryError> {
+        let mut state = self.state.write();
+        state.begin_call(RepositoryOperation::Count)?;
+        Ok(state.entities.len())
+    }
+
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
         let mut state = self.state.write();
         state.begin_call(RepositoryOperation::Save)?;
@@ -208,6 +216,26 @@ mod tests {
         assert!(!repository.exists_by_id(&8).await.expect("missing record"));
         assert_eq!(repository.call_count(RepositoryOperation::ExistsById), 3);
         assert_eq!(repository.call_count(RepositoryOperation::FindById), 0);
+    }
+
+    #[tokio::test]
+    async fn count_tracks_calls_and_consumes_scripted_failures() {
+        let repository = MockRepository::<Record, u64>::new();
+        repository.seed(Record {
+            id: 7,
+            value: "first",
+        });
+        repository.seed(Record {
+            id: 8,
+            value: "second",
+        });
+        let failure = RepositoryError::Storage("planned count failure".to_owned());
+        repository.expect_failure(RepositoryOperation::Count, failure.clone());
+
+        assert_eq!(repository.count().await, Err(failure));
+        assert_eq!(repository.count().await.expect("count records"), 2);
+        assert_eq!(repository.call_count(RepositoryOperation::Count), 2);
+        assert_eq!(repository.call_count(RepositoryOperation::FindAll), 0);
     }
 
     #[tokio::test]

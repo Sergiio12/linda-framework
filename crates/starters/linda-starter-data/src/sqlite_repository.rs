@@ -114,6 +114,18 @@ where
             .collect()
     }
 
+    /// Returns the number of entities using an existing SQLite transaction.
+    pub async fn count_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+    ) -> Result<usize, RepositoryError> {
+        let count = sqlx::query_scalar::<_, i64>(&self.select_count_statement())
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        sqlite_count_to_usize(count)
+    }
+
     /// Returns a page using an existing SQLite transaction.
     pub async fn find_page_in_transaction(
         &self,
@@ -192,7 +204,7 @@ where
         total: i64,
         request: PageRequest,
     ) -> Result<Page<T>, RepositoryError> {
-        let total = sqlite_page_total(total)?;
+        let total = sqlite_count_to_usize(total)?;
         let items = rows
             .into_iter()
             .map(|(stored_id, payload)| self.decode_record(&stored_id, &payload))
@@ -286,6 +298,14 @@ where
             .collect()
     }
 
+    async fn count(&self) -> Result<usize, RepositoryError> {
+        let count = sqlx::query_scalar::<_, i64>(&self.select_count_statement())
+            .fetch_one(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        sqlite_count_to_usize(count)
+    }
+
     async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
         let mut transaction = self.database.begin().await.map_err(RepositoryError::from)?;
         let page = self
@@ -344,9 +364,9 @@ pub(crate) fn sqlite_page_bindings(request: PageRequest) -> Result<(i64, i64), R
     Ok((limit, offset))
 }
 
-pub(crate) fn sqlite_page_total(total: i64) -> Result<usize, RepositoryError> {
-    usize::try_from(total).map_err(|_| {
-        RepositoryError::Storage("SQLite page total is outside the supported range".to_owned())
+pub(crate) fn sqlite_count_to_usize(count: i64) -> Result<usize, RepositoryError> {
+    usize::try_from(count).map_err(|_| {
+        RepositoryError::Storage("SQLite row count is outside the supported range".to_owned())
     })
 }
 
@@ -538,6 +558,7 @@ mod tests {
             .await
             .expect("corrupt payload");
 
+        assert_eq!(repository.count().await.expect("count stored key"), 1);
         assert!(repository
             .exists_by_id(&record.id)
             .await
@@ -568,6 +589,13 @@ mod tests {
             .save_in_transaction(&mut rolled_back, record.clone())
             .await
             .expect("insert inside transaction");
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut rolled_back)
+                .await
+                .expect("count inside transaction"),
+            1
+        );
         assert!(repository
             .exists_by_id_in_transaction(&mut rolled_back, &record.id)
             .await
@@ -593,6 +621,7 @@ mod tests {
         assert_eq!(transaction_page.items, vec![record.clone()]);
         assert_eq!(transaction_page.total, 1);
         rolled_back.rollback().await.expect("rollback transaction");
+        assert_eq!(repository.count().await.expect("count after rollback"), 0);
         assert_eq!(
             repository
                 .find_by_id(&record.id)

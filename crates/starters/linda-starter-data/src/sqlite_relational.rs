@@ -1,4 +1,4 @@
-use super::sqlite_repository::{map_sqlx_error, sqlite_page_bindings, sqlite_page_total};
+use super::sqlite_repository::{map_sqlx_error, sqlite_count_to_usize, sqlite_page_bindings};
 use crate::{
     Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError,
     SqlxError,
@@ -207,6 +207,18 @@ where
         rows.into_iter().map(decode_sqlite_row::<T, Id>).collect()
     }
 
+    /// Returns the number of entities using an existing SQLite transaction.
+    pub async fn count_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, Sqlite>,
+    ) -> Result<usize, RepositoryError> {
+        let count = sqlx::query_scalar::<_, i64>(&select_count_statement::<T, Id>())
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(map_sqlx_error)?;
+        sqlite_count_to_usize(count)
+    }
+
     /// Returns a page using an existing SQLite transaction.
     pub async fn find_page_in_transaction(
         &self,
@@ -291,6 +303,14 @@ where
             .await
             .map_err(map_sqlx_error)?;
         rows.into_iter().map(decode_sqlite_row::<T, Id>).collect()
+    }
+
+    async fn count(&self) -> Result<usize, RepositoryError> {
+        let count = sqlx::query_scalar::<_, i64>(&select_count_statement::<T, Id>())
+            .fetch_one(self.database.pool())
+            .await
+            .map_err(map_sqlx_error)?;
+        sqlite_count_to_usize(count)
     }
 
     async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
@@ -428,7 +448,7 @@ where
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Page {
         items,
-        total: sqlite_page_total(total)?,
+        total: sqlite_count_to_usize(total)?,
         offset: request.offset(),
         limit: request.limit(),
     })
@@ -656,6 +676,7 @@ mod tests {
             active: true,
         };
 
+        assert_eq!(repository.count().await.expect("empty table count"), 0);
         assert!(!repository
             .exists_by_id(&person.id)
             .await
@@ -664,6 +685,7 @@ mod tests {
             .save(person.clone())
             .await
             .expect("insert person");
+        assert_eq!(repository.count().await.expect("count person"), 1);
         assert!(repository
             .exists_by_id(&person.id)
             .await
@@ -741,6 +763,13 @@ mod tests {
             .save_in_transaction(&mut transaction, person.clone())
             .await
             .expect("insert in transaction");
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut transaction)
+                .await
+                .expect("count in transaction"),
+            1
+        );
         assert!(repository
             .exists_by_id_in_transaction(&mut transaction, &person.id)
             .await
@@ -774,6 +803,13 @@ mod tests {
             .await
             .expect("list in transaction")
             .is_empty());
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut transaction)
+                .await
+                .expect("count after transactional delete"),
+            0
+        );
         transaction.rollback().await.expect("rollback transaction");
         assert_eq!(
             repository

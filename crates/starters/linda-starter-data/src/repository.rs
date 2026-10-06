@@ -93,6 +93,14 @@ where
     /// Returns all entities in this repository.
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError>;
 
+    /// Returns the number of entities in this repository.
+    ///
+    /// The default implementation loads all entities. Storage-backed adapters
+    /// should override it with a count query.
+    async fn count(&self) -> Result<usize, RepositoryError> {
+        Ok(self.find_all().await?.len())
+    }
+
     /// Returns a page of entities without changing the `find_all` ordering.
     ///
     /// This default implementation loads the full collection. Storage-backed
@@ -190,6 +198,10 @@ where
         self.repository.find_all().await
     }
 
+    async fn count(&self) -> Result<usize, RepositoryError> {
+        self.repository.count().await
+    }
+
     async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
         self.repository.find_page(request).await
     }
@@ -254,6 +266,10 @@ where
         Ok(self.entries.read().values().cloned().collect())
     }
 
+    async fn count(&self) -> Result<usize, RepositoryError> {
+        Ok(self.entries.read().len())
+    }
+
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
         self.entries.write().insert(entity.id(), entity.clone());
         Ok(entity)
@@ -297,6 +313,7 @@ mod tests {
             label: "Linda".to_owned(),
         };
         assert_eq!(repository.save(record.clone()).await.expect("save"), record);
+        assert_eq!(repository.count().await.expect("count record"), 1);
         assert!(repository.exists_by_id(&7).await.expect("record exists"));
         assert_eq!(
             repository.find_by_id(&7).await.expect("find"),
@@ -304,6 +321,7 @@ mod tests {
         );
         assert_eq!(repository.find_all().await.expect("list"), vec![record]);
         assert!(repository.delete_by_id(&7).await.expect("delete"));
+        assert_eq!(repository.count().await.expect("count after delete"), 0);
         assert!(!repository.exists_by_id(&7).await.expect("record is absent"));
         assert!(!repository.delete_by_id(&7).await.expect("delete absent"));
         assert!(repository.is_empty());
@@ -381,6 +399,7 @@ mod tests {
             .exists_by_id(&11)
             .await
             .expect("check through handle"));
+        assert_eq!(cloned.count().await.expect("count through handle"), 1);
         assert_eq!(cloned.find_all().await.expect("list"), vec![record.clone()]);
         let page = cloned
             .find_page(PageRequest::new(0, 1).expect("one-record page"))
