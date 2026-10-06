@@ -131,7 +131,7 @@ where
     /// may override it to provide atomic batch semantics.
     async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError>
     where
-        T: 'static,
+        T: 'async_trait,
     {
         let mut stored = Vec::with_capacity(entities.len());
         for entity in entities {
