@@ -5,7 +5,8 @@ use super::error::input_error;
 use super::migration::{create_migration_file, sqlx_cli_spawn_error};
 use super::project::{
     local_linda_package_path, parse_starters, scaffold_project, scaffold_project_with_metadata,
-    toml_string, validate_project_metadata, validate_project_name,
+    scaffold_project_with_options, toml_string, validate_project_metadata, validate_project_name,
+    validate_server_port,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -260,16 +261,48 @@ fn project_metadata_validation_rejects_invalid_versions_and_multiline_descriptio
 }
 
 #[test]
+fn validates_the_generated_http_server_port() {
+    assert!(validate_server_port(0).is_err());
+    assert!(validate_server_port(1).is_ok());
+    assert!(validate_server_port(u16::MAX).is_ok());
+}
+
+#[test]
+fn custom_server_port_is_written_to_configuration_and_generated_fallback() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("custom-port-app");
+    scaffold_project_with_options(
+        "custom-port-app",
+        &project_path,
+        &["web".to_owned()],
+        "0.1.0",
+        "",
+        9091,
+    )
+    .expect("scaffold app with custom port");
+
+    let application_config =
+        fs::read_to_string(project_path.join("application.toml")).expect("application config");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(application_config.contains("address = \"0.0.0.0:9091\""));
+    assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:9091\")"));
+    assert!(readme.contains("0.0.0.0:9091"));
+}
+
+#[test]
 fn scaffolds_non_web_application_with_file_environment() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let project_path = directory.path().join("worker-app");
     scaffold_project("worker-app", &project_path, &["security".to_owned()]).expect("scaffold");
 
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
 
     assert!(main.contains("Environment::from_directory"));
     assert!(main.contains("ApplicationContext::new(environment)"));
     assert!(!main.contains("linda::web::Router"));
+    assert!(!readme.contains("El servidor HTTP usa"));
 }
 
 #[test]

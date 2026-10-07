@@ -260,7 +260,7 @@
 
       .metadata-grid {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 12px;
         margin-top: 20px;
       }
@@ -620,6 +620,10 @@
       }
 
       @media (max-width: 900px) {
+        .metadata-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
         .hero {
           grid-template-columns: minmax(0, 1fr) 250px;
         }
@@ -791,6 +795,24 @@
               </div>
               <p class="hint">Compatible con Rust estable 1.88 o posterior.</p>
             </div>
+            <div>
+              <label class="field-label" for="server-port">Puerto HTTP</label>
+              <div class="input-shell">
+                <input
+                  id="server-port"
+                  name="server_port"
+                  type="number"
+                  value="8080"
+                  min="1"
+                  max="65535"
+                  step="1"
+                  required
+                  inputmode="numeric"
+                  aria-describedby="server-port-hint"
+                />
+              </div>
+              <p class="hint" id="server-port-hint">Puerto por defecto para starters que activan HTTP.</p>
+            </div>
           </div>
 
           <div class="description-field">
@@ -849,6 +871,13 @@ edition = "2021"
 [dependencies]
 linda = { version = "0.1.0", default-features = false, features = ["web"] }</pre>
 
+            <p class="summary-label">application.toml</p>
+            <pre class="manifest" id="application-preview">[application]
+name = "hello-linda"
+
+[server]
+address = "0.0.0.0:8080"</pre>
+
             <div class="next-steps">
               <p class="steps-title">Después de descargar</p>
               <pre class="command" id="command-preview">unzip hello-linda.zip
@@ -875,9 +904,11 @@ cargo run</pre>
       const nameField = document.getElementById('project-name');
       const versionField = document.getElementById('project-version');
       const descriptionField = document.getElementById('project-description');
+      const serverPortField = document.getElementById('server-port');
       const starterList = document.getElementById('starter-list');
       const selectedList = document.getElementById('selected-list');
       const manifestPreview = document.getElementById('manifest-preview');
+      const applicationPreview = document.getElementById('application-preview');
       const commandPreview = document.getElementById('command-preview');
       const generateButton = document.getElementById('generate-button');
       const buttonLabel = document.getElementById('button-label');
@@ -898,7 +929,9 @@ cargo run</pre>
         const name = nameField.value.trim() || 'mi-proyecto';
         const version = versionField.value.trim() || '0.1.0';
         const description = descriptionField.value.trim();
+        const serverPort = serverPortField.value.trim() || '8080';
         const chosen = chosenStarters();
+        const hasSqlx = chosen.some((id) => id === 'data-sqlx' || id === 'actuator-sqlx');
         selectedList.replaceChildren();
 
         if (chosen.length === 0) {
@@ -926,6 +959,14 @@ cargo run</pre>
           '[dependencies]',
           `linda = { ${lindaSource}, default-features = false, features = [${features}] }`,
         ].join('\n');
+        applicationPreview.textContent = [
+          '[application]',
+          `name = ${tomlQuote(name)}`,
+          '',
+          '[server]',
+          `address = ${tomlQuote('0.0.0.0:' + serverPort)}`,
+          ...(hasSqlx ? ['', '[database]', 'url = "sqlite::memory:"'] : []),
+        ].join('\n');
         commandPreview.textContent = `unzip ${name}.zip\ncd ${name}\ncargo run`;
       }
 
@@ -946,10 +987,16 @@ cargo run</pre>
           optionsResponse.json(),
           defaultsResponse.json(),
         ]);
-        if (typeof defaults.linda_source !== 'string') {
-          throw new Error('No se pudo cargar la fuente de la dependencia Linda.');
+        if (
+          typeof defaults.linda_source !== 'string' ||
+          !Number.isInteger(defaults.server_port) ||
+          defaults.server_port < 1 ||
+          defaults.server_port > 65535
+        ) {
+          throw new Error('No se pudieron cargar los valores predeterminados del proyecto.');
         }
         lindaSource = defaults.linda_source;
+        serverPortField.value = String(defaults.server_port);
         starterList.replaceChildren();
 
         for (const option of options) {
@@ -992,6 +1039,7 @@ cargo run</pre>
       nameField.addEventListener('input', updatePreview);
       versionField.addEventListener('input', updatePreview);
       descriptionField.addEventListener('input', updatePreview);
+      serverPortField.addEventListener('input', updatePreview);
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -1008,6 +1056,7 @@ cargo run</pre>
               name: nameField.value.trim(),
               version: versionField.value.trim(),
               description: descriptionField.value.trim(),
+              server_port: Number(serverPortField.value),
               starters: chosenStarters(),
             }),
           });

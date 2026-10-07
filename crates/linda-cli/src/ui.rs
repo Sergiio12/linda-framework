@@ -82,11 +82,13 @@ async fn index_page() -> Html<&'static str> {
 #[derive(Serialize)]
 struct ProjectDefaults {
     linda_source: String,
+    server_port: u16,
 }
 
 async fn project_defaults() -> Json<ProjectDefaults> {
     Json(ProjectDefaults {
         linda_source: super::project::linda_dependency_source(),
+        server_port: super::project::DEFAULT_SERVER_PORT,
     })
 }
 
@@ -158,11 +160,17 @@ struct CreateProjectRequest {
     version: String,
     #[serde(default)]
     description: String,
+    #[serde(default = "default_server_port")]
+    server_port: u16,
     starters: Vec<String>,
 }
 
 fn default_project_version() -> String {
     "0.1.0".to_owned()
+}
+
+fn default_server_port() -> u16 {
+    super::project::DEFAULT_SERVER_PORT
 }
 
 #[derive(Serialize)]
@@ -204,16 +212,19 @@ async fn generate_project(
     let name = request.name.trim().to_owned();
     let version = request.version.trim().to_owned();
     let description = request.description.trim().to_owned();
+    let server_port = request.server_port;
     super::project::validate_project_name(&name)
         .map_err(|error| UiError::bad_request(error.to_string()))?;
     super::project::validate_project_metadata(&version, &description)
+        .map_err(|error| UiError::bad_request(error.to_string()))?;
+    super::project::validate_server_port(server_port)
         .map_err(|error| UiError::bad_request(error.to_string()))?;
 
     let starters = super::project::parse_starters(&request.starters.join(","))
         .map_err(|error| UiError::bad_request(error.to_string()))?;
 
-    let archive =
-        create_project_archive(&name, &version, &description, &starters).map_err(|error| {
+    let archive = create_project_archive(&name, &version, &description, server_port, &starters)
+        .map_err(|error| {
             eprintln!("cargo-linda: failed to create Initializr archive: {error}");
             UiError::internal()
         })?;
@@ -234,18 +245,21 @@ fn create_project_archive(
     name: &str,
     version: &str,
     description: &str,
+    server_port: u16,
     starters: &[String],
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     super::project::validate_project_name(name)?;
     super::project::validate_project_metadata(version, description)?;
+    super::project::validate_server_port(server_port)?;
     let staging = tempfile::tempdir()?;
     let project_root = staging.path().join(name);
-    super::project::scaffold_project_with_metadata(
+    super::project::scaffold_project_with_options(
         name,
         &project_root,
         starters,
         version,
         description,
+        server_port,
     )?;
 
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
@@ -294,6 +308,7 @@ mod tests {
             "hello-linda",
             "1.2.3",
             "A generated web application",
+            9091,
             &["web".to_owned()],
         )
         .expect("create project archive");
@@ -317,10 +332,21 @@ mod tests {
             .read_to_string(&mut main)
             .expect("read generated entry point");
         assert!(main.contains("Linda is ready"));
+        assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:9091\")"));
+
+        let mut application_config = String::new();
+        archive
+            .by_name("hello-linda/application.toml")
+            .expect("generated application configuration")
+            .read_to_string(&mut application_config)
+            .expect("read generated application configuration");
+        assert!(application_config.contains("address = \"0.0.0.0:9091\""));
     }
 
     #[test]
     fn archive_generation_rejects_path_traversal_names() {
-        assert!(create_project_archive("../outside", "0.1.0", "", &["web".to_owned()]).is_err());
+        assert!(
+            create_project_archive("../outside", "0.1.0", "", 8080, &["web".to_owned()]).is_err()
+        );
     }
 }

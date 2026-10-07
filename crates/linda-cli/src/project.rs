@@ -4,6 +4,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub(super) const DEFAULT_SERVER_PORT: u16 = 8080;
+
 const VALID_STARTERS: &[&str] = &[
     "web",
     "data",
@@ -124,6 +126,13 @@ pub(super) fn validate_project_metadata(
     Ok(())
 }
 
+pub(super) fn validate_server_port(port: u16) -> Result<(), Box<dyn Error>> {
+    if port == 0 {
+        return Err(input_error("server port must be between 1 and 65535"));
+    }
+    Ok(())
+}
+
 pub(super) fn local_linda_package_path() -> Option<PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
@@ -174,7 +183,14 @@ pub(super) fn scaffold_project(
     destination: &Path,
     starters: &[String],
 ) -> io::Result<()> {
-    scaffold_project_with_metadata(name, destination, starters, "0.1.0", "")
+    scaffold_project_with_options(
+        name,
+        destination,
+        starters,
+        "0.1.0",
+        "",
+        DEFAULT_SERVER_PORT,
+    )
 }
 
 pub(super) fn scaffold_project_with_metadata(
@@ -184,7 +200,28 @@ pub(super) fn scaffold_project_with_metadata(
     version: &str,
     description: &str,
 ) -> io::Result<()> {
+    scaffold_project_with_options(
+        name,
+        destination,
+        starters,
+        version,
+        description,
+        DEFAULT_SERVER_PORT,
+    )
+}
+
+pub(super) fn scaffold_project_with_options(
+    name: &str,
+    destination: &Path,
+    starters: &[String],
+    version: &str,
+    description: &str,
+    server_port: u16,
+) -> io::Result<()> {
     validate_project_metadata(version, description).map_err(|error| {
+        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
+    })?;
+    validate_server_port(server_port).map_err(|error| {
         io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
     })?;
     if destination.as_os_str().is_empty() {
@@ -235,7 +272,7 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
 "#
     );
     fs::write(destination.join("Cargo.toml"), cargo_toml)?;
-    fs::write(destination.join("src/main.rs"), project_main(starters))?;
+    fs::write(destination.join("src/main.rs"), project_main(starters, server_port))?;
     if has_sqlx_data {
         let migrations = destination.join("migrations");
         fs::create_dir(&migrations)?;
@@ -244,8 +281,9 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
             "CREATE TABLE generated_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL);\n",
         )?;
     }
-    let mut application_config =
-        format!("[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n");
+    let mut application_config = format!(
+        "[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:{server_port}\"\n"
+    );
     if has_sqlx_data {
         application_config.push_str("\n[database]\nurl = \"sqlite::memory:\"\n");
     }
@@ -261,6 +299,17 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
     );
     if !description.is_empty() {
         readme.push_str(&format!("\n{description}\n"));
+    }
+    if starters.iter().any(|starter| {
+        matches!(
+            starter.as_str(),
+            "web" | "validation" | "test" | "actuator" | "actuator-sqlx"
+        )
+    }) {
+        readme.push_str(&format!(
+            "\nEl servidor HTTP usa `0.0.0.0:{server_port}` por defecto; \
+             cambia `server.address` en `application.toml` para ajustarlo.\n"
+        ));
     }
     if local_linda_path.is_some() {
         readme.push_str(
@@ -319,7 +368,7 @@ async fn generated_route_is_accessible_in_process() -> Result<(), Box<dyn std::e
 "#
 }
 
-fn project_main(starters: &[String]) -> String {
+fn project_main(starters: &[String], server_port: u16) -> String {
     let has_sqlx_actuator = starters
         .iter()
         .any(|starter| starter.as_str() == "actuator-sqlx");
@@ -443,15 +492,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else if has_actuator {
             source.push_str("    let router = router.merge(linda::Actuator::new().router());\n");
         }
-        source.push_str(
+        source.push_str(&format!(
             r#"    let address: std::net::SocketAddr = environment
-        .get_or("server.address", "0.0.0.0:8080")
+        .get_or("server.address", "0.0.0.0:{server_port}")
         .parse()?;
     linda::WebApplication::from_router(router).serve(address).await?;
     Ok(())
-}
-"#,
-        );
+}}
+"#
+        ));
     } else {
         source.push_str(
             r#"    let context = linda::core::ApplicationContext::new(environment);
