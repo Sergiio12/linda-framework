@@ -90,10 +90,38 @@ export interface ConditionCounts {
 
 /** `/actuator/env`: where the effective configuration comes from. */
 interface EnvironmentReport {
+  activeProfiles?: string[];
   propertySources?: {
     name?: string;
     properties?: Record<string, { value?: string; origin?: string }>;
   }[];
+}
+
+/** `/actuator/configprops`: one bound configuration struct. */
+interface ConfigPropsReport {
+  prefixes?: {
+    prefix?: string;
+    type?: string;
+    properties?: Record<string, string>;
+  }[];
+}
+
+/** One configuration struct bound with `#[configuration_properties]`. */
+export interface BoundPrefix {
+  /** Key prefix the struct owns, e.g. `cors`. */
+  prefix: string;
+  /** Rust type the prefix is bound to. */
+  type: string;
+  /** Values the prefix provides, already masked by the backend. */
+  properties: { key: string; value: string }[];
+}
+
+/** One layer of the effective configuration, highest precedence first. */
+export interface PropertySource {
+  /** `application.toml`, `linda.environment`, … */
+  name: string;
+  /** Values the layer provides, already masked by the backend. */
+  properties: { key: string; value: string; origin: string }[];
 }
 
 /** Sources a configuration key was read from, and how many values they hold. */
@@ -169,6 +197,12 @@ export class ApiHealthService {
   readonly conditions = signal<ConditionCounts | null>(null);
   /** Configuration sources and the values they provide; `null` when unknown. */
   readonly propertySources = signal<PropertySourceCounts | null>(null);
+  /** Every source with its values, for the configuration panel; `[]` until read. */
+  readonly sources = signal<PropertySource[]>([]);
+  /** Prefixes bound with `#[configuration_properties]`; `[]` until read. */
+  readonly boundPrefixes = signal<BoundPrefix[]>([]);
+  /** Active backend profiles from `/actuator/env`, for the panel header. */
+  readonly environmentProfiles = signal<string[]>([]);
   /** Whether a manual `/actuator/refresh` call is in flight. */
   readonly refreshing = signal(false);
   /** Summary of the last successful reload; `null` before the first one. */
@@ -285,6 +319,32 @@ export class ApiHealthService {
   }
 
   /**
+   * Reads the whole effective configuration for the panel.
+   *
+   * `/actuator/env` names every source and the values it provides — masked by the
+   * backend — while `/actuator/configprops` lists the structs the application
+   * actually bound, which is the part a key/value table cannot show. Both are
+   * best-effort: a backend without one of them still fills the other.
+   */
+  loadConfiguration(): Observable<boolean> {
+    return forkJoin({
+      environment: this.http
+        .get<EnvironmentReport>(`${this.actuatorBaseUrl}/actuator/env`)
+        .pipe(catchError(() => of(null))),
+      configprops: this.http
+        .get<ConfigPropsReport>(`${this.actuatorBaseUrl}/actuator/configprops`)
+        .pipe(catchError(() => of(null))),
+    }).pipe(
+      map(({ environment, configprops }) => {
+        this.sources.set(propertySourcesOf(environment));
+        this.environmentProfiles.set(environment?.activeProfiles ?? []);
+        this.boundPrefixes.set(boundPrefixesOf(configprops));
+        return environment !== null || configprops !== null;
+      }),
+    );
+  }
+
+  /**
    * Asks the backend for the symbol of `GET /actuator/qr`.
    *
    * The JSON variant carries both the address and the SVG document, so the panel
@@ -368,6 +428,46 @@ function refreshErrorMessage(error: unknown): string {
     return `error ${error.status}`;
   }
   return 'error inesperado';
+}
+
+/** Reads the sources of `/actuator/env`, dropping the ones without values. */
+function propertySourcesOf(report: EnvironmentReport | null): PropertySource[] {
+  const sources = report?.propertySources;
+  if (!Array.isArray(sources)) {
+    return [];
+  }
+  const parsed: PropertySource[] = [];
+  for (const source of sources) {
+    const name = typeof source?.name === 'string' ? source.name : '';
+    const properties = Object.entries(source?.properties ?? {})
+      .map(([key, entry]) => ({
+        key,
+        value: entry?.value ?? '',
+        origin: entry?.origin ?? name,
+      }))
+      .sort((left, right) => left.key.localeCompare(right.key));
+    if (name && properties.length > 0) {
+      parsed.push({ name, properties });
+    }
+  }
+  return parsed;
+}
+
+/** Reads the bound structs of `/actuator/configprops`, in backend order. */
+function boundPrefixesOf(report: ConfigPropsReport | null): BoundPrefix[] {
+  const prefixes = report?.prefixes;
+  if (!Array.isArray(prefixes)) {
+    return [];
+  }
+  return prefixes
+    .filter((entry) => typeof entry?.prefix === 'string' && entry.prefix.length > 0)
+    .map((entry) => ({
+      prefix: entry.prefix as string,
+      type: entry.type ?? '',
+      properties: Object.entries(entry.properties ?? {})
+        .map(([key, value]) => ({ key, value: String(value) }))
+        .sort((left, right) => left.key.localeCompare(right.key)),
+    }));
 }
 
 function propertySourceCounts(report: EnvironmentReport): PropertySourceCounts | null {

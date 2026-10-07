@@ -33,6 +33,13 @@ const lastRefresh = signal<{
 const refreshError = signal<string | null>(null);
 const qrTarget = signal<string | null>(null);
 const qrAvailable = signal<boolean | null>(null);
+const sources = signal<
+  { name: string; properties: { key: string; value: string; origin: string }[] }[]
+>([]);
+const boundPrefixes = signal<
+  { prefix: string; type: string; properties: { key: string; value: string }[] }[]
+>([]);
+const environmentProfiles = signal<string[]>([]);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -53,8 +60,12 @@ const healthStub = {
   refreshError,
   qrTarget,
   qrAvailable,
+  sources,
+  boundPrefixes,
+  environmentProfiles,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
+  loadConfiguration: vi.fn(() => of(true)),
   refreshConfiguration: vi.fn(() => of(null)),
   applicationLabel: computed(() => {
     const name = applicationName();
@@ -91,6 +102,9 @@ describe('App', () => {
     refreshError.set(null);
     qrTarget.set(null);
     qrAvailable.set(null);
+    sources.set([]);
+    boundPrefixes.set([]);
+    environmentProfiles.set([]);
     vi.clearAllMocks();
   });
 
@@ -158,6 +172,65 @@ describe('App', () => {
     (html.querySelector('.qr-close') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(html.querySelector('.qr-panel')).toBeNull();
+  });
+
+  it('opens the configuration panel and reads both actuator endpoints', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.config-toggle') as HTMLButtonElement;
+    expect(html.querySelector('.config-panel')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(healthStub.loadConfiguration).toHaveBeenCalled();
+    expect(html.querySelector('.config-panel')).not.toBeNull();
+    expect((html.querySelector('.config-summary') as HTMLElement).textContent).toContain(
+      'no expone configuración',
+    );
+  });
+
+  it('lists every source with its values and the bound prefixes', () => {
+    sources.set([
+      {
+        name: 'application-dev.toml',
+        properties: [{ key: 'server.port', value: '8080', origin: 'application-dev.toml' }],
+      },
+      {
+        name: 'application.toml',
+        properties: [{ key: 'database.password', value: '****', origin: 'application.toml' }],
+      },
+    ]);
+    boundPrefixes.set([
+      {
+        prefix: 'cors',
+        type: 'petclinic_rust::CorsProperties',
+        properties: [{ key: 'cors.origins', value: '' }],
+      },
+    ]);
+    environmentProfiles.set(['dev']);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+
+    (html.querySelector('.config-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const summary = (html.querySelector('.config-summary') as HTMLElement).textContent;
+    expect(summary).toContain('2 valores en 2 fuentes');
+    expect(summary).toContain('1 prefijo enlazados');
+    expect(summary).toContain('perfiles [dev]');
+
+    const cards = html.querySelectorAll('.config-card');
+    expect(cards.length).toBe(3);
+    expect(cards[0].textContent).toContain('application-dev.toml');
+    expect(cards[0].textContent).toContain('server.port');
+    expect(html.textContent).toContain('database.password');
+    // Credentials arrive masked from the backend and stay masked on screen.
+    expect(html.textContent).not.toContain('s3cret');
+    expect(html.textContent).toContain('cors.origins');
+    expect(html.textContent).toContain('petclinic_rust::CorsProperties');
   });
 
   it('renders the clinic shell and API status', () => {

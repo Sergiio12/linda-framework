@@ -60,9 +60,73 @@
     >
       {{ qrOpen() ? 'Ocultar QR' : 'Código QR' }}
     </button>
+    <button
+      type="button"
+      class="button button--light refresh-button config-toggle"
+      [attr.aria-expanded]="configOpen()"
+      aria-controls="backend-config"
+      (click)="toggleConfig()"
+    >
+      {{ configOpen() ? 'Ocultar configuración' : 'Configuración' }}
+    </button>
   </span>
   <span class="footer-brand">PETCLINIC <i>×</i> LINDA</span>
 </footer>
+
+@if (configOpen()) {
+  <section
+    id="backend-config"
+    class="config-panel"
+    aria-label="Configuración efectiva del backend"
+    (keydown.escape)="closeConfig()"
+  >
+    <header class="config-header">
+      <h2>Configuración efectiva</h2>
+      <p class="config-summary" role="status">{{ configSummary() }}</p>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeConfig()">
+        ×
+      </button>
+    </header>
+
+    @if (apiHealth.sources().length > 0) {
+      <div class="config-grid">
+        @for (source of apiHealth.sources(); track source.name) {
+          <article class="config-card">
+            <h3>{{ source.name }}</h3>
+            <dl>
+              @for (property of source.properties; track property.key) {
+                <dt>{{ property.key }}</dt>
+                <dd>{{ property.value }}</dd>
+              }
+            </dl>
+          </article>
+        }
+      </div>
+    }
+
+    @if (apiHealth.boundPrefixes().length > 0) {
+      <h3 class="config-section">Prefijos con `#[configuration_properties]`</h3>
+      <div class="config-grid">
+        @for (prefix of apiHealth.boundPrefixes(); track prefix.prefix) {
+          <article class="config-card config-card--bound">
+            <h3>
+              <code>{{ prefix.prefix }}</code>
+              @if (prefix.type) {
+                <span class="config-type">{{ prefix.type }}</span>
+              }
+            </h3>
+            <dl>
+              @for (property of prefix.properties; track property.key) {
+                <dt>{{ property.key }}</dt>
+                <dd>{{ property.value }}</dd>
+              }
+            </dl>
+          </article>
+        }
+      </div>
+    }
+  </section>
+}
 
 @if (qrOpen()) {
   <section

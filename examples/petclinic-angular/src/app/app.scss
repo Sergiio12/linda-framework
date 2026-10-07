@@ -235,6 +235,87 @@
   text-align: center;
 }
 
+.config-panel {
+  position: relative;
+  width: min(1220px, calc(100% - 3rem));
+  margin: 0 auto 1.5rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 12px 30px rgb(35 53 45 / 8%);
+}
+
+.config-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.config-summary {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.config-section {
+  margin: 1.2rem 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.config-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+  background: #fff;
+}
+
+.config-card h3 {
+  margin: 0 0 0.5rem;
+  color: var(--green);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.config-type {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 500;
+}
+
+.config-card dl {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 0.2rem 0.75rem;
+  margin: 0;
+  font-size: 0.74rem;
+}
+
+.config-card dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.config-card dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .qr-panel {
   position: relative;
   display: flex;
@@ -365,6 +446,11 @@
     justify-content: center;
     gap: 0.3rem;
     padding: 0.8rem 0;
+  }
+
+  .config-panel {
+    width: min(100% - 2rem, 650px);
+    padding: 1rem;
   }
 
   .qr-panel {

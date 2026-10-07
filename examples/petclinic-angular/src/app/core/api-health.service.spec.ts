@@ -357,6 +357,68 @@ describe('ApiHealthService', () => {
     expect(service.qrAvailable()).toBe(false);
   });
 
+  it('reads every source and bound prefix for the configuration panel', () => {
+    let loaded: boolean | null = null;
+    service.loadConfiguration().subscribe((value) => (loaded = value));
+
+    http.expectOne('/actuator/env').flush({
+      activeProfiles: ['dev', 'local'],
+      propertySources: [
+        {
+          name: 'linda.environment',
+          properties: {
+            'server.address': { value: '127.0.0.1:9090', origin: 'linda.environment' },
+          },
+        },
+        {
+          name: 'application.toml',
+          properties: {
+            'database.password': { value: '****', origin: 'application.toml' },
+            'application.name': { value: 'petclinic-rust', origin: 'application.toml' },
+          },
+        },
+      ],
+    });
+    http.expectOne('/actuator/configprops').flush({
+      prefixes: [{ prefix: 'cors', type: 'CorsProperties', properties: { 'cors.origins': '' } }],
+    });
+
+    expect(loaded).toBe(true);
+    expect(service.environmentProfiles()).toEqual(['dev', 'local']);
+    // Values inside a source are ordered by key, whatever order arrives.
+    expect(service.sources().map((source) => source.name)).toEqual([
+      'linda.environment',
+      'application.toml',
+    ]);
+    expect(service.sources()[1].properties.map((property) => property.key)).toEqual([
+      'application.name',
+      'database.password',
+    ]);
+    expect(service.boundPrefixes()).toEqual([
+      { prefix: 'cors', type: 'CorsProperties', properties: [{ key: 'cors.origins', value: '' }] },
+    ]);
+  });
+
+  it('keeps the environment when the backend has no configprops endpoint', () => {
+    let loaded: boolean | null = null;
+    service.loadConfiguration().subscribe((value) => (loaded = value));
+
+    http.expectOne('/actuator/env').flush({
+      activeProfiles: ['dev'],
+      propertySources: [
+        { name: 'application.toml', properties: { 'server.port': { value: '8080' } } },
+      ],
+    });
+    http
+      .expectOne('/actuator/configprops')
+      .flush({ message: 'not mapped' }, { status: 404, statusText: 'Not Found' });
+
+    // A backend without the Linda extension still fills what it can.
+    expect(loaded).toBe(true);
+    expect(service.sources().length).toBe(1);
+    expect(service.boundPrefixes()).toEqual([]);
+  });
+
   it('posts a refresh and re-polls so the footer sees the reloaded values', async () => {
     vi.useFakeTimers();
     service.startPolling(TestBed.inject(DestroyRef));

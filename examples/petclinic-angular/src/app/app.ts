@@ -90,6 +90,10 @@ export class App {
   });
   /** Whether the QR panel is on screen; it starts closed. */
   readonly qrOpen = signal(false);
+  /** Whether the configuration panel is on screen; it starts closed. */
+  readonly configOpen = signal(false);
+  /** Whether the configuration panel finished its first read. */
+  readonly configLoaded = signal(false);
   /** Bumped whenever the backend may draw a different address. */
   private readonly qrReload = signal(0);
   /**
@@ -121,6 +125,55 @@ export class App {
   closeQr(): void {
     this.qrOpen.set(false);
   }
+
+  /**
+   * Shows or hides the configuration panel, reading it when it opens.
+   *
+   * The panel shows what `/actuator/env` and `/actuator/configprops` report when
+   * it appears, and a reload can change both, so every open reads again.
+   */
+  toggleConfig(): void {
+    const open = !this.configOpen();
+    this.configOpen.set(open);
+    if (open) {
+      this.apiHealth
+        .loadConfiguration()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: () => this.configLoaded.set(true),
+          // A backend without either endpoint still gets the panel; it explains
+          // what it could not read instead of staying silent.
+          error: () => this.configLoaded.set(true),
+        });
+    }
+  }
+
+  /** Closes the configuration panel. */
+  closeConfig(): void {
+    this.configOpen.set(false);
+  }
+
+  /** Header of the configuration panel: where the values come from. */
+  readonly configSummary = computed(() => {
+    const sources = this.apiHealth.sources();
+    const prefixes = this.apiHealth.boundPrefixes();
+    if (!this.configLoaded()) {
+      return 'Leyendo /actuator/env y /actuator/configprops…';
+    }
+    const values = sources.reduce((total, source) => total + source.properties.length, 0);
+    if (values === 0 && prefixes.length === 0) {
+      return 'El backend no expone configuración en el actuator';
+    }
+    const parts = [`${values} ${values === 1 ? 'valor' : 'valores'} en ${sources.length} fuentes`];
+    if (prefixes.length > 0) {
+      parts.push(`${prefixes.length} ${prefixes.length === 1 ? 'prefijo' : 'prefijos'} enlazados`);
+    }
+    const profiles = this.apiHealth.environmentProfiles();
+    if (profiles.length > 0) {
+      parts.push(`perfiles [${profiles.join(', ')}]`);
+    }
+    return parts.join(' · ');
+  });
 
   /** What the panel says about the symbol: the address, or why there is none. */
   readonly qrStatus = computed(() => {
