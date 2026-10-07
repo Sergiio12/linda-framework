@@ -7,6 +7,7 @@ use crate::{Entity, MySqlDatabase, Page, PageRequest, Repository, RepositoryErro
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use sqlx::{MySql, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 
@@ -216,6 +217,351 @@ where
             )
         })
     }
+
+    async fn fetch_payloads_by_ids_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        ids: &[String],
+    ) -> Result<HashMap<String, String>, RepositoryError> {
+        let mut payloads = HashMap::with_capacity(ids.len());
+        for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let statement = self.select_by_ids_statement(batch.len());
+            let mut query = sqlx::query_as::<_, (Vec<u8>, String)>(&statement);
+            for id in batch {
+                query = query.bind(id.as_bytes().to_vec());
+            }
+            let rows = query
+                .fetch_all(&mut **transaction)
+                .await
+                .map_err(|error| map_sqlx_error("MySQL", "batch query", error))?;
+            for (id, payload) in rows {
+                let id = String::from_utf8(id)
+                    .map_err(|error| map_repository_error("MySQL", "batch query", error))?;
+                payloads.insert(id, payload);
+            }
+        }
+        Ok(payloads)
+    }
+
+    async fn fetch_existing_ids_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        ids: &[String],
+    ) -> Result<HashSet<String>, RepositoryError> {
+        let mut existing = HashSet::with_capacity(ids.len());
+        for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let statement = self.select_ids_by_ids_statement(batch.len());
+            let mut query = sqlx::query_scalar::<_, Vec<u8>>(&statement);
+            for id in batch {
+                query = query.bind(id.as_bytes().to_vec());
+            }
+            let found = query
+                .fetch_all(&mut **transaction)
+                .await
+                .map_err(|error| map_sqlx_error("MySQL", "batch existence query", error))?;
+            for id in found {
+                let id = String::from_utf8(id).map_err(|error| {
+                    map_repository_error("MySQL", "batch existence query", error)
+                })?;
+                existing.insert(id);
+            }
+        }
+        Ok(existing)
+    }
+
+    /// Finds an entity using the supplied MySQL transaction.
+    pub async fn find_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        id: &Id,
+    ) -> Result<Option<T>, RepositoryError> {
+        let id = canonical_id(id, "MySQL")?.into_bytes();
+        let payload = sqlx::query_scalar::<_, String>(&self.select_by_id_statement())
+            .bind(id)
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "query", error))?;
+        payload
+            .map(|payload| deserialize_json(&payload, "MySQL"))
+            .transpose()
+    }
+
+    /// Finds matching entities in request order using the supplied transaction.
+    ///
+    /// Missing IDs are omitted and repeated IDs produce repeated entities.
+    pub async fn find_all_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        ids: Vec<Id>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let keys = ids
+            .iter()
+            .map(|id| canonical_id(id, "MySQL"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let payloads = self
+            .fetch_payloads_by_ids_in_transaction(transaction, &keys)
+            .await?;
+        let mut entities = Vec::with_capacity(keys.len());
+        for id in keys {
+            if let Some(payload) = payloads.get(&id) {
+                entities.push(deserialize_json(payload, "MySQL")?);
+            }
+        }
+        Ok(entities)
+    }
+
+    /// Lists all entities using the supplied MySQL transaction.
+    pub async fn find_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        let payloads = sqlx::query_scalar::<_, String>(&self.select_all_statement())
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "query", error))?;
+        payloads
+            .iter()
+            .map(|payload| deserialize_json(payload, "MySQL"))
+            .collect()
+    }
+
+    /// Checks for an entity using the supplied MySQL transaction.
+    pub async fn exists_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        id: &Id,
+    ) -> Result<bool, RepositoryError> {
+        let id = canonical_id(id, "MySQL")?.into_bytes();
+        let found = sqlx::query_scalar::<_, Vec<u8>>(&self.exists_by_id_statement())
+            .bind(id)
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "existence query", error))?;
+        Ok(found.is_some())
+    }
+
+    /// Checks each requested ID inside the supplied transaction, preserving input order.
+    ///
+    /// Missing IDs yield `false`, and repeated IDs produce repeated results.
+    pub async fn exists_all_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        ids: Vec<Id>,
+    ) -> Result<Vec<bool>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let keys = ids
+            .iter()
+            .map(|id| canonical_id(id, "MySQL"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let existing = self
+            .fetch_existing_ids_in_transaction(transaction, &keys)
+            .await?;
+        Ok(keys.iter().map(|id| existing.contains(id)).collect())
+    }
+
+    /// Returns whether any requested ID exists inside the supplied transaction.
+    ///
+    /// IDs are checked in bounded chunks and the search stops at the first match.
+    pub async fn exists_any_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        ids: Vec<Id>,
+    ) -> Result<bool, RepositoryError> {
+        for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let mut keys = Vec::with_capacity(batch.len());
+            for id in batch {
+                match canonical_id(id, "MySQL") {
+                    Ok(key) => keys.push(key),
+                    Err(error) => {
+                        if !keys.is_empty()
+                            && !self
+                                .fetch_existing_ids_in_transaction(transaction, &keys)
+                                .await?
+                                .is_empty()
+                        {
+                            return Ok(true);
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            if !self
+                .fetch_existing_ids_in_transaction(transaction, &keys)
+                .await?
+                .is_empty()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Counts entities using the supplied MySQL transaction.
+    pub async fn count_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+    ) -> Result<usize, RepositoryError> {
+        let count = sqlx::query_scalar::<_, u64>(&self.select_count_statement())
+            .fetch_one(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "count", error))?;
+        Self::count_to_usize(count)
+    }
+
+    /// Returns a page using the supplied MySQL transaction.
+    pub async fn find_page_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        request: PageRequest,
+    ) -> Result<Page<T>, RepositoryError> {
+        let limit = u64::try_from(request.limit()).map_err(|_| {
+            map_repository_error(
+                "MySQL",
+                "pagination",
+                "page limit is outside the supported range",
+            )
+        })?;
+        let offset = u64::try_from(request.offset()).map_err(|_| {
+            map_repository_error(
+                "MySQL",
+                "pagination",
+                "page offset is outside the supported range",
+            )
+        })?;
+        let total = self.count_in_transaction(transaction).await?;
+        let payloads = sqlx::query_scalar::<_, String>(&self.select_page_statement())
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "pagination", error))?;
+        let items = payloads
+            .iter()
+            .map(|payload| deserialize_json(payload, "MySQL"))
+            .collect::<Result<Vec<T>, _>>()?;
+        Ok(Page {
+            items,
+            total,
+            offset: request.offset(),
+            limit: request.limit(),
+        })
+    }
+
+    /// Inserts or replaces an entity inside the supplied transaction.
+    pub async fn save_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        entity: T,
+    ) -> Result<T, RepositoryError> {
+        let id = entity_id(&entity, "MySQL")?.into_bytes();
+        let payload = serialize_json(&entity, "MySQL")?;
+        sqlx::query(&self.upsert_statement())
+            .bind(id)
+            .bind(payload)
+            .execute(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "upsert", error))?;
+        Ok(entity)
+    }
+
+    /// Saves a batch using the supplied MySQL transaction.
+    ///
+    /// All payloads are serialized before the first write, and the upserts are
+    /// grouped into bounded multi-row statements that collapse repeated IDs.
+    /// The caller owns the transaction and must roll it back if a later SQL
+    /// statement fails.
+    pub async fn save_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        entities: Vec<T>,
+    ) -> Result<Vec<T>, RepositoryError> {
+        for batch in entities.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let rows = collapse_batch_rows(batch, |entity| {
+                let id = entity_id(entity, "MySQL")?.into_bytes();
+                let payload = serialize_json(entity, "MySQL")?;
+                Ok((id, payload))
+            })?;
+            let statement = self.upsert_batch_statement(rows.len());
+            let mut query = sqlx::query(&statement);
+            for (id, payload) in rows {
+                query = query.bind(id).bind(payload);
+            }
+            query
+                .execute(&mut **transaction)
+                .await
+                .map_err(|error| map_sqlx_error("MySQL", "batch upsert", error))?;
+        }
+        Ok(entities)
+    }
+
+    /// Deletes an entity inside the supplied transaction.
+    pub async fn delete_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        id: &Id,
+    ) -> Result<bool, RepositoryError> {
+        let id = canonical_id(id, "MySQL")?.into_bytes();
+        let result = sqlx::query(&self.delete_by_id_statement())
+            .bind(id)
+            .execute(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "delete", error))?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Deletes all entities using the supplied MySQL transaction.
+    pub async fn delete_all_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+    ) -> Result<usize, RepositoryError> {
+        let result = sqlx::query(&self.delete_all_statement())
+            .execute(&mut **transaction)
+            .await
+            .map_err(|error| map_sqlx_error("MySQL", "delete all", error))?;
+        Self::rows_affected_to_usize(result.rows_affected())
+    }
+
+    /// Deletes several entities using the supplied MySQL transaction.
+    ///
+    /// Missing or repeated IDs do not increase the returned count. All IDs are
+    /// validated before the first write, and each chunk is deleted with one
+    /// bounded `IN` statement. If a delete fails, the caller owns the
+    /// transaction and must roll it back.
+    pub async fn delete_all_by_id_in_transaction(
+        &self,
+        transaction: &mut Transaction<'_, MySql>,
+        ids: Vec<Id>,
+    ) -> Result<usize, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let keys = ids
+            .iter()
+            .map(|id| canonical_id(id, "MySQL"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut deleted = 0_usize;
+        for batch in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let statement = self.delete_by_ids_statement(batch.len());
+            let mut query = sqlx::query(&statement);
+            for id in batch {
+                query = query.bind(id.as_bytes().to_vec());
+            }
+            let result = query
+                .execute(&mut **transaction)
+                .await
+                .map_err(|error| map_sqlx_error("MySQL", "batch delete", error))?;
+            let affected = Self::rows_affected_to_usize(result.rows_affected())?;
+            deleted = deleted.checked_add(affected).ok_or_else(|| {
+                map_repository_error("MySQL", "batch delete", "affected-row count overflow")
+            })?;
+        }
+        Ok(deleted)
+    }
 }
 
 #[async_trait]
@@ -371,27 +717,14 @@ where
             .begin()
             .await
             .map_err(|error| map_repository_error("MySQL", "begin transaction", error))?;
-        for batch in entities.chunks(SQLX_JSON_ID_BATCH_SIZE) {
-            let rows = collapse_batch_rows(batch, |entity| {
-                let id = entity_id(entity, "MySQL")?.into_bytes();
-                let payload = serialize_json(entity, "MySQL")?;
-                Ok((id, payload))
-            })?;
-            let statement = self.upsert_batch_statement(rows.len());
-            let mut query = sqlx::query(&statement);
-            for (id, payload) in rows {
-                query = query.bind(id).bind(payload);
-            }
-            query
-                .execute(&mut *transaction)
-                .await
-                .map_err(|error| map_sqlx_error("MySQL", "batch upsert", error))?;
-        }
+        let saved = self
+            .save_all_in_transaction(&mut transaction, entities)
+            .await?;
         transaction
             .commit()
             .await
             .map_err(|error| map_sqlx_error("MySQL", "commit transaction", error))?;
-        Ok(entities)
+        Ok(saved)
     }
 
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
@@ -420,31 +753,14 @@ where
         if ids.is_empty() {
             return Ok(0);
         }
-        let keys = ids
-            .iter()
-            .map(|id| canonical_id(id, "MySQL"))
-            .collect::<Result<Vec<_>, _>>()?;
         let mut transaction = self
             .database
             .begin()
             .await
             .map_err(|error| map_repository_error("MySQL", "begin transaction", error))?;
-        let mut deleted = 0_usize;
-        for batch in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
-            let statement = self.delete_by_ids_statement(batch.len());
-            let mut query = sqlx::query(&statement);
-            for id in batch {
-                query = query.bind(id.as_bytes().to_vec());
-            }
-            let result = query
-                .execute(&mut *transaction)
-                .await
-                .map_err(|error| map_sqlx_error("MySQL", "batch delete", error))?;
-            let affected = Self::rows_affected_to_usize(result.rows_affected())?;
-            deleted = deleted.checked_add(affected).ok_or_else(|| {
-                map_repository_error("MySQL", "batch delete", "affected-row count overflow")
-            })?;
-        }
+        let deleted = self
+            .delete_all_by_id_in_transaction(&mut transaction, ids)
+            .await?;
         transaction
             .commit()
             .await
@@ -713,6 +1029,156 @@ mod tests {
             SQLX_JSON_ID_BATCH_SIZE
         );
         assert_eq!(repository.count().await.expect("count removed records"), 0);
+
+        drop(repository);
+        database
+            .execute(&format!("DROP TABLE IF EXISTS `{table_name}`"))
+            .await
+            .expect("drop MySQL test table");
+    }
+
+    #[tokio::test]
+    async fn mysql_json_repository_uses_caller_owned_transactions() {
+        let Ok(database_url) = std::env::var("LINDA_TEST_MYSQL_URL") else {
+            return;
+        };
+        let database = MySqlDatabase::connect(&database_url, 3)
+            .await
+            .expect("connect to MySQL test service");
+        let table_name = unique_table_name();
+        let repository =
+            MySqlJsonRepository::<Record, String>::new(database.clone(), table_name.clone())
+                .await
+                .expect("create MySQL JSON repository");
+        let alpha = Record {
+            id: "alpha".to_owned(),
+            label: "first".to_owned(),
+        };
+        let beta = Record {
+            id: "beta".to_owned(),
+            label: "second".to_owned(),
+        };
+
+        let mut transaction = database.begin().await.expect("begin unit of work");
+        repository
+            .save_all_in_transaction(&mut transaction, vec![alpha.clone(), beta.clone()])
+            .await
+            .expect("save batch inside the transaction");
+        assert_eq!(
+            repository
+                .find_by_id_in_transaction(&mut transaction, &alpha.id)
+                .await
+                .expect("find entity inside the transaction"),
+            Some(alpha.clone())
+        );
+        assert!(repository
+            .exists_by_id_in_transaction(&mut transaction, &beta.id)
+            .await
+            .expect("check entity inside the transaction"));
+        assert_eq!(
+            repository
+                .exists_all_by_id_in_transaction(
+                    &mut transaction,
+                    vec![beta.id.clone(), "missing".to_owned(), alpha.id.clone()],
+                )
+                .await
+                .expect("check identifiers inside the transaction"),
+            vec![true, false, true]
+        );
+        assert!(repository
+            .exists_any_by_id_in_transaction(
+                &mut transaction,
+                vec!["missing".to_owned(), beta.id.clone()],
+            )
+            .await
+            .expect("check any identifier inside the transaction"));
+        assert_eq!(
+            repository
+                .find_all_by_id_in_transaction(
+                    &mut transaction,
+                    vec![
+                        beta.id.clone(),
+                        "missing".to_owned(),
+                        alpha.id.clone(),
+                        beta.id.clone(),
+                    ],
+                )
+                .await
+                .expect("find identifiers inside the transaction"),
+            vec![beta.clone(), alpha.clone(), beta.clone()]
+        );
+        assert_eq!(
+            repository
+                .find_all_in_transaction(&mut transaction)
+                .await
+                .expect("list entities inside the transaction"),
+            vec![alpha.clone(), beta.clone()]
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut transaction)
+                .await
+                .expect("count inside the transaction"),
+            2
+        );
+        let page = repository
+            .find_page_in_transaction(
+                &mut transaction,
+                PageRequest::new(1, 1).expect("valid page request"),
+            )
+            .await
+            .expect("page inside the transaction");
+        assert_eq!(page.total, 2);
+        assert_eq!(
+            page.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            vec!["beta"]
+        );
+        assert!(repository
+            .delete_by_id_in_transaction(&mut transaction, &beta.id)
+            .await
+            .expect("delete entity inside the transaction"));
+        assert_eq!(
+            repository
+                .delete_all_by_id_in_transaction(&mut transaction, vec![alpha.id.clone()])
+                .await
+                .expect("delete identifiers inside the transaction"),
+            1
+        );
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut transaction)
+                .await
+                .expect("count after transactional deletes"),
+            0
+        );
+        transaction.commit().await.expect("commit unit of work");
+        assert_eq!(repository.count().await.expect("count after commit"), 0);
+
+        let mut rolled_back = database.begin().await.expect("begin second unit of work");
+        repository
+            .save_in_transaction(&mut rolled_back, alpha.clone())
+            .await
+            .expect("save entity inside the rolled-back transaction");
+        assert_eq!(
+            repository
+                .count_in_transaction(&mut rolled_back)
+                .await
+                .expect("count inside the rolled-back transaction"),
+            1
+        );
+        repository
+            .delete_all_in_transaction(&mut rolled_back)
+            .await
+            .expect("delete all inside the rolled-back transaction");
+        rolled_back
+            .rollback()
+            .await
+            .expect("roll back the unit of work");
+        assert_eq!(
+            repository.count().await.expect("count after rollback"),
+            0,
+            "rolled-back writes must not persist"
+        );
 
         drop(repository);
         database

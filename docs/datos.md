@@ -158,7 +158,7 @@ Las consultas masivas de lectura/existencia y los borrados por ID se dividen en 
 
 ## Atomicidad y transacciones
 
-Los adapters SQLite hacen atómicos `save_all`, `delete_all`, `delete_all_by_id` y otras operaciones que necesitan más de una sentencia. Los adapters JSON PostgreSQL/MySQL también hacen atómicos `save_all` y `delete_all_by_id`; todavía no exponen métodos `*_in_transaction` de caller para las operaciones individuales. Para combinar operaciones SQLite, acepta una transacción del llamador y usa sus variantes `*_in_transaction`; el llamador es responsable de commit/rollback.
+Los adapters SQLite hacen atómicos `save_all`, `delete_all`, `delete_all_by_id` y otras operaciones que necesitan más de una sentencia. Los adapters JSON PostgreSQL/MySQL también hacen atómicos `save_all` y `delete_all_by_id`. Los cuatro adapters SQLx exponen la misma superficie `*_in_transaction` (`find_by_id`, `find_all`, `find_all_by_id`, `exists_by_id`, `exists_all_by_id`, `exists_any_by_id`, `count`, `find_page`, `save`, `save_all`, `delete_by_id`, `delete_all`, `delete_all_by_id`) para combinar lecturas y escrituras en una transacción del llamador; el llamador es responsable de commit/rollback. El macro `#[transactional]` sigue siendo exclusivo de `SqliteDatabase`, así que en PostgreSQL/MySQL la transacción se abre con `database.begin()`.
 
 `#[transactional]` es un macro SQLite específico para un método async de un `impl`:
 
