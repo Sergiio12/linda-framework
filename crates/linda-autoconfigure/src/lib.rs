@@ -1,12 +1,78 @@
 //! Runtime conditional configuration helpers.
+//!
+//! Every [`configure_if`] evaluation is recorded on the context, so
+//! `ApplicationContext::conditions()` and `/actuator/conditions` can explain why a
+//! piece of configuration was applied or skipped.
+//!
+//! ```
+//! use linda_autoconfigure::{configure_if_named, PropertyCondition};
+//! # use linda_core::{ApplicationContext, ContextError, EnvironmentBuilder};
+//! # fn configure(context: &ApplicationContext) -> Result<(), ContextError> {
+//! configure_if_named(
+//!     "cache",
+//!     &PropertyCondition::equals("cache.enabled", "true"),
+//!     context,
+//!     |context| {
+//!         context.register(String::from("cache"))?;
+//!         Ok(())
+//!     },
+//! )?;
+//!
+//! let report = context.conditions();
+//! assert_eq!(report.entries()[0].name, "cache");
+//! # Ok(())
+//! # }
+//! # let context = ApplicationContext::new(EnvironmentBuilder::new().build());
+//! # configure(&context).expect("configuration");
+//! ```
 
-use linda_core::{ApplicationContext, Environment};
+use linda_core::{ApplicationContext, ConditionEntry, Environment};
+use std::any::type_name;
 use std::marker::PhantomData;
 
 /// A condition evaluated against the active application context.
 pub trait Condition {
     /// Returns whether the associated configuration should be applied.
     fn matches(&self, context: &ApplicationContext) -> bool;
+
+    /// Human-readable requirement, e.g. ``property `x` equals `true` ``.
+    ///
+    /// `/actuator/conditions` reports it next to the outcome; the default names
+    /// the condition type, so custom conditions stay usable without overriding it.
+    fn description(&self) -> String
+    where
+        Self: Sized,
+    {
+        condition_type_name::<Self>()
+    }
+
+    /// Observed state that decided [`Condition::matches`], when the condition can
+    /// explain itself.
+    fn observation(&self, context: &ApplicationContext) -> Option<String>
+    where
+        Self: Sized,
+    {
+        let _ = context;
+        None
+    }
+}
+
+/// Short, stable label for a condition type, used when it does not describe itself.
+fn condition_type_name<C>() -> String {
+    let full = type_name::<C>();
+    let short = full.rsplit("::").next().unwrap_or(full);
+    // Generic conditions read better without their bracketed parameters.
+    short.split('<').next().unwrap_or(short).to_owned()
+}
+
+/// Renders the active profiles for diagnostics, e.g. `[dev, local]`.
+fn active_profiles(context: &ApplicationContext) -> String {
+    let profiles = context.environment().active_profiles();
+    if profiles.is_empty() {
+        "no active profile".to_owned()
+    } else {
+        format!("[{}]", profiles.join(", "))
+    }
 }
 
 /// Matches a property against an exact value.
@@ -57,6 +123,24 @@ impl PropertyCondition {
 impl Condition for PropertyCondition {
     fn matches(&self, context: &ApplicationContext) -> bool {
         self.matches_environment(context.environment())
+    }
+
+    fn description(&self) -> String {
+        match self.expected.as_ref() {
+            Some(expected) => format!("property `{}` equals `{expected}`", self.name),
+            None => format!("property `{}` is set", self.name),
+        }
+    }
+
+    fn observation(&self, context: &ApplicationContext) -> Option<String> {
+        let observed = match context.environment().get(&self.name) {
+            Some(value) => format!("property `{}` is `{value}`", self.name),
+            None if self.match_if_missing => {
+                format!("property `{}` is not set, which matches", self.name)
+            }
+            None => format!("property `{}` is not set", self.name),
+        };
+        Some(observed)
     }
 }
 
@@ -122,6 +206,21 @@ impl Condition for ProfileCondition {
     fn matches(&self, context: &ApplicationContext) -> bool {
         self.matches_environment(context.environment())
     }
+
+    fn description(&self) -> String {
+        let kind = if self.match_all { "all" } else { "any" };
+        let expressions = self
+            .profiles
+            .iter()
+            .map(|profile| format!("\"{profile}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("profile {kind}([{expressions}])")
+    }
+
+    fn observation(&self, context: &ApplicationContext) -> Option<String> {
+        Some(format!("active profiles are {}", active_profiles(context)))
+    }
 }
 
 /// Matches when a component of type `T` is not yet registered.
@@ -142,18 +241,140 @@ where
     fn matches(&self, context: &ApplicationContext) -> bool {
         !context.contains::<T>()
     }
+
+    fn description(&self) -> String {
+        format!("missing component `{}`", type_name::<T>())
+    }
+
+    fn observation(&self, context: &ApplicationContext) -> Option<String> {
+        Some(if context.contains::<T>() {
+            format!("component `{}` is already registered", type_name::<T>())
+        } else {
+            format!("component `{}` is not registered", type_name::<T>())
+        })
+    }
+}
+
+/// Object-safe view of a condition, used to report heterogeneous condition lists.
+///
+/// Every [`Condition`] implements it through a blanket implementation, so an
+/// auto-configuration can return its requirements as `Box<dyn DescribedCondition>`
+/// and the framework can still describe and explain them.
+pub trait DescribedCondition: Send + Sync {
+    /// Returns whether the requirement holds.
+    fn matches(&self, context: &ApplicationContext) -> bool;
+
+    /// Human-readable requirement.
+    fn description(&self) -> String;
+
+    /// Observed state that decided `matches`, when the condition explains itself.
+    fn observation(&self, context: &ApplicationContext) -> Option<String>;
+}
+
+impl<C> DescribedCondition for C
+where
+    C: Condition + Send + Sync,
+{
+    fn matches(&self, context: &ApplicationContext) -> bool {
+        Condition::matches(self, context)
+    }
+
+    fn description(&self) -> String {
+        Condition::description(self)
+    }
+
+    fn observation(&self, context: &ApplicationContext) -> Option<String> {
+        Condition::observation(self, context)
+    }
 }
 
 /// A named auto-configuration that can register defaults into a context.
+///
+/// Conditions are declared separately from `configure`, so the framework can
+/// evaluate them, explain them, and only then run the configuration:
+///
+/// ```
+/// use linda_autoconfigure::{apply, AutoConfiguration, ProfileCondition};
+/// use linda_core::{ApplicationContext, ContextError, EnvironmentBuilder};
+///
+/// struct AuditTrail;
+///
+/// impl AutoConfiguration for AuditTrail {
+///     fn name(&self) -> &'static str {
+///         "petclinic.audit-trail"
+///     }
+///
+///     fn conditions(&self) -> Vec<Box<dyn linda_autoconfigure::DescribedCondition>> {
+///         vec![Box::new(ProfileCondition::any(["dev"]))]
+///     }
+///
+///     fn configure(&self, context: &ApplicationContext) -> Result<(), ContextError> {
+///         context.register(String::from("audit trail"))?;
+///         Ok(())
+///     }
+/// }
+///
+/// let context = ApplicationContext::new(EnvironmentBuilder::new().profile("dev").build());
+/// assert!(apply(&AuditTrail, &context)?);
+/// assert!(context.contains::<String>());
+/// # Ok::<(), ContextError>(())
+/// ```
 pub trait AutoConfiguration: Send + Sync {
-    /// Stable name used in diagnostics.
+    /// Stable name used in diagnostics and in `/actuator/conditions`.
     fn name(&self) -> &'static str;
 
+    /// Requirements that must all hold for this configuration to apply.
+    ///
+    /// Returning an empty list makes the configuration unconditional.
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        Vec::new()
+    }
+
     /// Applies configuration when its conditions are satisfied.
+    ///
+    /// Called by [`apply`] after the conditions matched, so implementations
+    /// usually register beans and nothing else.
     fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError>;
 }
 
+/// Evaluates an auto-configuration and runs it when every condition holds.
+///
+/// Each condition is recorded on the context under the configuration's name, so
+/// `/actuator/conditions` shows exactly which requirement skipped it. Returns
+/// whether the configuration ran; a configuration with no conditions always runs
+/// and is recorded as a positive match. The record is written before `configure`
+/// runs, so a failing configuration still leaves a trace.
+pub fn apply(
+    configuration: &dyn AutoConfiguration,
+    context: &ApplicationContext,
+) -> Result<bool, linda_core::ContextError> {
+    let name = configuration.name();
+    let conditions = configuration.conditions();
+    let mut matched = true;
+    for condition in &conditions {
+        let holds = condition.matches(context);
+        let message = condition
+            .observation(context)
+            .unwrap_or_else(|| condition.description());
+        context
+            .conditions()
+            .record(name, condition.description(), holds, message);
+        matched &= holds;
+    }
+    if conditions.is_empty() {
+        record_unconditional(name, context);
+    }
+    if matched {
+        configuration.configure(context)?;
+    }
+    Ok(matched)
+}
+
 /// Evaluates a condition and invokes a registration closure only when matched.
+///
+/// The outcome is recorded on the context as a [`ConditionEntry`] named after the
+/// condition type, so `/actuator/conditions` lists it without extra wiring. Use
+/// [`configure_if_named`] when the entry should carry the configuration's name.
 pub fn configure_if<C, F>(
     condition: &C,
     context: &ApplicationContext,
@@ -163,12 +384,69 @@ where
     C: Condition,
     F: FnOnce(&ApplicationContext) -> Result<(), linda_core::ContextError>,
 {
-    if condition.matches(context) {
+    configure_if_named(condition_type_name::<C>(), condition, context, configure)
+}
+
+/// [`configure_if`] with an explicit name for the report entry.
+///
+/// The name is what `/actuator/conditions` groups the evaluation under — an
+/// auto-configuration name, a bean name, or any stable label:
+///
+/// ```no_run
+/// # use linda_autoconfigure::{configure_if_named, ProfileCondition};
+/// # use linda_core::{ApplicationContext, ContextError};
+/// # fn configure(context: &ApplicationContext) -> Result<(), ContextError> {
+/// configure_if_named(
+///     "petclinic.audit-trail",
+///     &ProfileCondition::any(["dev"]),
+///     context,
+///     |context| context.register(String::from("audit trail")),
+/// )?;
+/// # Ok(())
+/// # }
+/// ```
+pub fn configure_if_named<C, F>(
+    name: impl Into<String>,
+    condition: &C,
+    context: &ApplicationContext,
+    configure: F,
+) -> Result<bool, linda_core::ContextError>
+where
+    C: Condition,
+    F: FnOnce(&ApplicationContext) -> Result<(), linda_core::ContextError>,
+{
+    let matched = condition.matches(context);
+    let message = condition
+        .observation(context)
+        .unwrap_or_else(|| condition.description());
+    context.conditions().record(
+        name.into(),
+        condition.description(),
+        matched,
+        message,
+    );
+    if matched {
         configure(context)?;
-        Ok(true)
-    } else {
-        Ok(false)
     }
+    Ok(matched)
+}
+
+/// Reports a configuration that has no condition, so it always applies.
+///
+/// `configure_if` covers conditional configuration; this is the escape hatch for
+/// parts of a configuration that are unconditional, and it keeps
+/// `/actuator/conditions` honest about what was applied. The entry has no
+/// requirement and always counts as a positive match.
+pub fn record_unconditional(
+    name: impl Into<String>,
+    context: &ApplicationContext,
+) -> ConditionEntry {
+    context.conditions().record_entry(ConditionEntry::new(
+        name,
+        "",
+        true,
+        "no condition; always applied",
+    ))
 }
 
 #[cfg(test)]
@@ -226,6 +504,243 @@ mod tests {
         .expect("production configuration");
         assert!(!skipped);
         assert!(!context.contains::<u8>());
+    }
+
+    #[test]
+    fn conditions_describe_themselves_and_their_observation() {
+        let environment = EnvironmentBuilder::new()
+            .property("cache.enabled", "false")
+            .build();
+        let context = ApplicationContext::new(environment);
+
+        let property = PropertyCondition::equals("cache.enabled", "true");
+        assert_eq!(property.description(), "property `cache.enabled` equals `true`");
+        assert_eq!(
+            property.observation(&context).as_deref(),
+            Some("property `cache.enabled` is `false`")
+        );
+
+        let present = PropertyCondition::present("cache.enabled");
+        assert_eq!(present.description(), "property `cache.enabled` is set");
+        let missing = PropertyCondition::present("cache.absent")
+            .match_if_missing(true);
+        assert_eq!(
+            missing.observation(&context).as_deref(),
+            Some("property `cache.absent` is not set, which matches")
+        );
+
+        let environment = EnvironmentBuilder::new().profile("dev").profile("local").build();
+        let context = ApplicationContext::new(environment);
+        let profile = ProfileCondition::all(["dev", "!prod"]);
+        assert_eq!(profile.description(), "profile all([\"dev\", \"!prod\"])");
+        assert_eq!(
+            profile.observation(&context).as_deref(),
+            Some("active profiles are [dev, local]")
+        );
+        assert_eq!(
+            ProfileCondition::any(["dev"]).observation(&ApplicationContext::default())
+                .as_deref(),
+            Some("active profiles are no active profile")
+        );
+
+        let context = ApplicationContext::default();
+        let missing_component = MissingComponentCondition::<u8>::new();
+        assert!(missing_component.description().starts_with("missing component `u8`"));
+        assert!(missing_component
+            .observation(&context)
+            .expect("observation")
+            .contains("is not registered"));
+        context.register(1_u8).expect("register bean");
+        assert!(missing_component
+            .observation(&context)
+            .expect("observation")
+            .contains("is already registered"));
+    }
+
+    #[test]
+    fn configure_if_records_every_evaluation_on_the_context() {
+        let context = ApplicationContext::new(EnvironmentBuilder::new().profile("dev").build());
+
+        let applied = configure_if(&ProfileCondition::any(["dev"]), &context, |context| {
+            context.register(String::from("dev bean"))?;
+            Ok(())
+        })
+        .expect("dev configuration");
+        assert!(applied);
+
+        let skipped = configure_if(&ProfileCondition::not("dev"), &context, |context| {
+            context.register(1_u8)?;
+            Ok(())
+        })
+        .expect("production configuration");
+        assert!(!skipped);
+
+        let report = context.conditions();
+        assert_eq!(report.len(), 2);
+        let positive = report.positive_matches();
+        let negative = report.negative_matches();
+        assert_eq!(positive.len(), 1);
+        assert_eq!(negative.len(), 1);
+        // Without a name the entry is labelled with the condition type.
+        assert_eq!(positive[0].name, "ProfileCondition");
+        assert_eq!(positive[0].condition, "profile any([\"dev\"])");
+        assert_eq!(positive[0].message, "active profiles are [dev]");
+        assert_eq!(negative[0].condition, "profile any([\"!dev\"])");
+    }
+
+    #[test]
+    fn configure_if_named_labels_entries_and_records_failures() {
+        let context = ApplicationContext::new(EnvironmentBuilder::new().build());
+
+        let applied = configure_if_named(
+            "petclinic.cache",
+            &PropertyCondition::equals("cache.enabled", "true"),
+            &context,
+            |context| {
+                context.register(String::from("cache"))?;
+                Ok(())
+            },
+        )
+        .expect("cache configuration");
+        assert!(!applied);
+        assert!(!context.contains::<String>());
+
+        let entry = context.conditions().entries()[0].clone();
+        assert_eq!(entry.name, "petclinic.cache");
+        assert!(!entry.matched);
+        assert_eq!(entry.condition, "property `cache.enabled` equals `true`");
+        assert_eq!(entry.message, "property `cache.enabled` is not set");
+        assert_eq!(entry.report(), entry.message);
+
+        // The evaluation is recorded even when the configuration itself fails.
+        let error = configure_if_named(
+            "petclinic.broken",
+            &PropertyCondition::equals("cache.enabled", "true")
+                .match_if_missing(true),
+            &context,
+            |_| Err(linda_core::ContextError::ContextFrozen),
+        )
+        .expect_err("the closure fails");
+        assert!(matches!(error, linda_core::ContextError::ContextFrozen));
+        assert_eq!(context.conditions().len(), 2);
+        assert!(context.conditions().entries()[1].matched);
+    }
+
+    #[test]
+    fn records_unconditional_configurations() {
+        let context = ApplicationContext::default();
+        let entry = record_unconditional("linda.web", &context);
+
+        assert!(entry.matched);
+        assert_eq!(entry.name, "linda.web");
+        assert_eq!(entry.condition, "");
+        assert_eq!(entry.report(), "no condition; always applied");
+        assert_eq!(context.conditions().positive_matches().len(), 1);
+    }
+
+    #[test]
+    fn apply_runs_configurations_whose_conditions_all_hold() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new().profile("dev").property("cache.enabled", "true").build(),
+        );
+
+        // Two conditions, one of which does not hold: nothing is configured.
+        struct Queue;
+        impl AutoConfiguration for Queue {
+            fn name(&self) -> &'static str {
+                "linda.queue"
+            }
+
+            fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+                vec![
+                    Box::new(ProfileCondition::any(["dev"])),
+                    Box::new(PropertyCondition::present("queue.url")),
+                ]
+            }
+
+            fn configure(
+                &self,
+                context: &ApplicationContext,
+            ) -> Result<(), linda_core::ContextError> {
+                context.register(1_u8)?;
+                Ok(())
+            }
+        }
+
+        assert!(!apply(&Queue, &context).expect("queue configuration"));
+        assert!(!context.contains::<u8>());
+        let entries = context.conditions().entries();
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0].matched);
+        assert!(!entries[1].matched);
+        assert_eq!(entries[0].name, "linda.queue");
+        assert_eq!(entries[0].message, "active profiles are [dev]");
+        assert_eq!(entries[1].message, "property `queue.url` is not set");
+
+        // Every condition holds: the configuration runs and both match.
+        struct Cache;
+        impl AutoConfiguration for Cache {
+            fn name(&self) -> &'static str {
+                "linda.cache"
+            }
+
+            fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+                vec![
+                    Box::new(PropertyCondition::equals("cache.enabled", "true")),
+                    Box::new(MissingComponentCondition::<String>::new()),
+                ]
+            }
+
+            fn configure(
+                &self,
+                context: &ApplicationContext,
+            ) -> Result<(), linda_core::ContextError> {
+                context.register(String::from("cache"))?;
+                Ok(())
+            }
+        }
+
+        assert!(apply(&Cache, &context).expect("cache configuration"));
+        assert!(context.contains::<String>());
+        let entries = context.conditions().entries();
+        assert_eq!(entries.len(), 4);
+        assert!(entries[2].matched && entries[3].matched);
+        assert_eq!(entries[2].condition, "property `cache.enabled` equals `true`");
+        assert!(entries[3].condition.starts_with("missing component `alloc::string::String`"));
+
+        // An unconditional configuration always applies and is recorded as such.
+        struct Web;
+        impl AutoConfiguration for Web {
+            fn name(&self) -> &'static str {
+                "linda.web"
+            }
+
+            fn configure(
+                &self,
+                context: &ApplicationContext,
+            ) -> Result<(), linda_core::ContextError> {
+                context.register(2_u8)?;
+                Ok(())
+            }
+        }
+
+        assert!(apply(&Web, &context).expect("web configuration"));
+        let entry = context.conditions().entries().last().cloned().expect("entry");
+        assert_eq!(entry.name, "linda.web");
+        assert_eq!(entry.report(), "no condition; always applied");
+    }
+
+    #[test]
+    fn described_conditions_expose_the_condition_trait() {
+        let context = ApplicationContext::new(EnvironmentBuilder::new().profile("prod").build());
+        let condition: Box<dyn DescribedCondition> = Box::new(ProfileCondition::any(["dev"]));
+
+        assert!(!condition.matches(&context));
+        assert_eq!(condition.description(), "profile any([\"dev\"])");
+        assert_eq!(
+            condition.observation(&context).as_deref(),
+            Some("active profiles are [prod]")
+        );
     }
 
     #[test]

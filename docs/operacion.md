@@ -11,6 +11,7 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | `/actuator/health/readiness` | Usa el mismo reporte que health agregado; devuelve 503 si una dependencia no está sana. |
 | `/actuator/info` | Árbol JSON con las entradas registradas; `{}` si no hay ninguna. |
 | `/actuator/beans` | `{"beans":[{"name","type","scope","dependencies"}]}` con los beans del contexto adjunto, ordenados por nombre. |
+| `/actuator/conditions` | `{"contexts":{"application":{"positiveMatches":{...},"negativeMatches":{...},"unconditionalClasses":[]}}}` con el informe de condiciones evaluadas; extensión de Linda basada en la forma de Spring Boot. |
 | `/actuator/configprops` | Prefijos de configuración enlazados con sus valores de entorno; los valores con aspecto de credencial se enmascaran. |
 | `/actuator/env` | `{"activeProfiles":[...],"propertySources":[...]}` con el entorno fusionado como única fuente `linda.environment`; los valores con aspecto de credencial se enmascaran. |
 | `/actuator/events` | `{"events":[{"type","listeners","publications"}]}` con los tipos vistos por el bus del contexto; extensión de Linda. |
@@ -95,6 +96,8 @@ Histogramas usan buckets acumulativos estándar `0.005`, `0.01`, `0.025`, `0.05`
 `/actuator/env` sirve el entorno del contexto como una sola fuente de propiedades. Linda mantiene un entorno fusionado en lugar de la pila de `PropertySource` de Spring, así que no hay atribución por origen: todas las claves llegan bajo `linda.environment`. Los valores se enmascaran con los mismos marcadores que `/actuator/configprops`, y `activeProfiles` refleja `Environment::active_profiles()`. Sin contexto adjunto responde `{"activeProfiles":[],"propertySources":[]}`.
 
 `/actuator/events` es una **extensión de Linda** (Spring Boot no tiene equivalente): lista cada tipo de evento del bus con listeners vivos y publicaciones acumuladas, en orden alfabético de tipo. Se alimenta de `ApplicationContext::event_bus()` y `EventBus::published_events()`. Ver [Eventos de aplicación](eventos.md).
+
+`/actuator/conditions` publica el `ConditionsReport` del contexto agrupado por nombre: cada evaluación aparece en `positiveMatches` o `negativeMatches` con su requisito (`condition`) y el estado observado (`message`). `unconditionalClasses` queda vacío porque en Linda toda evaluación pasó por una condición. Sin contexto adjunto responde vacío. Detalles en [Autoconfiguración y condiciones](autoconfiguracion.md).
 
 `/actuator/loggers` expone el `LogRegistry` que usan los macros `log_*!` (el global por defecto; `Actuator::with_log_registry` permite exponer otro). `GET /actuator/loggers` lista todos los niveles en orden de verbosidad (`TRACE` → `OFF`) y un mapa ordenado por nombre con `ROOT` más cada target configurado; `configuredLevel` es `null` cuando el nivel se hereda (salvo en `ROOT`, que siempre reporta el nivel por defecto) y `effectiveLevel` es el que filtra de verdad, resolviendo la jerarquía (`petclinic_rust` cubre `petclinic_rust::pets`). `GET /actuator/loggers/{name}` sirve un logger concreto, incluso sin configurar. `POST` con `{"configuredLevel":"TRACE"}` responde `204`; `null` borra el nivel explícito y `ROOT` cambia el nivel por defecto. Un nivel desconocido devuelve `400` con `{"error":"unknown log level","level":...,"levels":[...]}` sin tocar el registry. Detalles en [Logging](logging.md).
 

@@ -14,6 +14,10 @@ const jobCount = signal<number | null>(2);
 const jobExecutions = signal<number | null>(12);
 const beanCount = signal<number | null>(7);
 const rootLogLevel = signal<string | null>('INFO');
+const conditions = signal<{ positive: number; negative: number } | null>({
+  positive: 2,
+  negative: 1,
+});
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -27,6 +31,7 @@ const healthStub = {
   jobExecutions,
   beanCount,
   rootLogLevel,
+  conditions,
   applicationLabel: computed(() => {
     const name = applicationName();
     const version = applicationVersion();
@@ -55,6 +60,7 @@ describe('App', () => {
     jobExecutions.set(12);
     beanCount.set(7);
     rootLogLevel.set('INFO');
+    conditions.set({ positive: 2, negative: 1 });
   });
 
   it('renders the clinic shell and API status', () => {
@@ -78,6 +84,7 @@ describe('App', () => {
     expect(stats).toContain('12 ejecuciones');
     expect(stats).toContain('7 beans');
     expect(stats).toContain('log INFO');
+    expect(stats).toContain('2/3 reglas');
     expect(stats).toContain('2m 05s');
   });
 
@@ -92,6 +99,7 @@ describe('App', () => {
     jobExecutions.set(null);
     beanCount.set(null);
     rootLogLevel.set(null);
+    conditions.set(null);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;

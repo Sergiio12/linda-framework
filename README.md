@@ -305,13 +305,32 @@ Enable the facade's `test` feature (which includes `web` and `data`) for `TestCo
 
 ### Auto-configuration
 
-Runtime conditions are deterministic and work with `Environment` and `ApplicationContext`:
+Runtime conditions are deterministic and work with `Environment` and `ApplicationContext`: `PropertyCondition` (`equals`, `present`, `match_if_missing`), `ProfileCondition` (`any`, `all`, `not`), and `MissingComponentCondition<T>`. Each one reports its requirement (`description`) and the observed state (`observation`), which is what feeds the condition report.
 
 ```rust
-use linda::autoconfigure::{Condition, PropertyCondition};
-let condition = PropertyCondition::equals("feature.cache", "true");
-assert!(condition.matches(&context));
+use linda::autoconfigure::{apply, AutoConfiguration, DescribedCondition, PropertyCondition};
+
+struct Cache;
+
+impl AutoConfiguration for Cache {
+    fn name(&self) -> &'static str {
+        "linda.cache"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(PropertyCondition::equals("cache.enabled", "true"))]
+    }
+
+    fn configure(&self, context: &linda::core::ApplicationContext) -> Result<(), linda::core::ContextError> {
+        context.register(String::from("cache"))?;
+        Ok(())
+    }
+}
+
+let applied = apply(&Cache, &context)?; // every condition must hold
 ```
+
+`configure_if` / `configure_if_named` evaluate a single condition and record it, and `apply` runs an `AutoConfiguration` whose conditions all matched. Every evaluation lands on `ApplicationContext::conditions()` as a `ConditionEntry { name, condition, matched, message }`, and `/actuator/conditions` exposes them grouped as `positiveMatches` / `negativeMatches` in Spring Boot's shape. See [Auto-configuration](docs/autoconfiguracion.md).
 
 ### Typed configuration binding
 

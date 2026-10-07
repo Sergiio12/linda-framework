@@ -50,6 +50,75 @@ impl DemoDataset {
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
+/// Development-only audit trail registered through auto-configuration.
+///
+/// It exists to show the conditional path end to end: `AutoConfiguration` declares
+/// its conditions, `linda::autoconfigure::apply` evaluates and records them, and the
+/// bean only lands in the context when every one holds. `/actuator/conditions`
+/// explains the outcome (matched in `dev`, skipped in `prod`).
+struct AuditTrail {
+    saved: AtomicUsize,
+    deleted: AtomicUsize,
+    /// Dropping an `EventSubscription` unsubscribes, so the bean keeps its own.
+    _listeners: std::sync::Mutex<Vec<linda::core::EventSubscription>>,
+}
+
+impl AuditTrail {
+    fn new() -> Self {
+        Self {
+            saved: AtomicUsize::new(0),
+            deleted: AtomicUsize::new(0),
+            _listeners: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Human-readable counters, e.g. `2 saved, 1 deleted`.
+    fn summary(&self) -> String {
+        format!(
+            "{} saved, {} deleted",
+            self.saved.load(Ordering::Relaxed),
+            self.deleted.load(Ordering::Relaxed)
+        )
+    }
+}
+
+struct AuditTrailAutoConfiguration;
+
+impl linda::autoconfigure::AutoConfiguration for AuditTrailAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "petclinic.audit-trail"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn linda::autoconfigure::DescribedCondition>> {
+        vec![
+            Box::new(linda::autoconfigure::ProfileCondition::any(["dev"])),
+            Box::new(linda::autoconfigure::MissingComponentCondition::<AuditTrail>::new()),
+        ]
+    }
+
+    fn configure(
+        &self,
+        context: &linda::core::ApplicationContext,
+    ) -> Result<(), linda::core::ContextError> {
+        let audit_trail = Arc::new(AuditTrail::new());
+        let saved = Arc::clone(&audit_trail);
+        let saved_subscription = context.on_event::<PetSaved>(move |_| {
+            saved.saved.fetch_add(1, Ordering::Relaxed);
+        });
+        let deleted = Arc::clone(&audit_trail);
+        let deleted_subscription = context.on_event::<PetDeleted>(move |_| {
+            deleted.deleted.fetch_add(1, Ordering::Relaxed);
+        });
+        audit_trail
+            ._listeners
+            .lock()
+            .expect("audit trail listeners")
+            .extend([saved_subscription, deleted_subscription]);
+        context.register_named_arc("audit_trail", audit_trail)?;
+        Ok(())
+    }
+}
+
 /// Frontend origins accepted by CORS, bound from `cors.origins`.
 ///
 /// The environment flattens `cors.origins = ["https://app.example.com"]` into a
@@ -378,6 +447,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     context.register_named_arc("pet_repository", repository.clone(), Vec::new())?;
     // The bus is also a bean, so `#[inject]` fields can publish domain events.
     context.register(context.event_bus().clone())?;
+    // Auto-configuration: `apply` evaluates the declared conditions, records them
+    // for `/actuator/conditions`, and only registers the bean when all of them hold.
+    let audit_trail_configured =
+        linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)?;
+    if audit_trail_configured {
+        if let Some(audit_trail) = context.get_optional_named::<AuditTrail>("audit_trail") {
+            linda::log_debug!(
+                target: "petclinic_rust",
+                "audit trail active: {}",
+                audit_trail.summary()
+            );
+        }
+    }
     // Listeners registered before `start()` also observe `ApplicationStarted`.
     let _domain_listeners = [
         register_log_application_started(&context),
@@ -396,6 +478,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // repository, which is the escape hatch for jobs that need dependencies.
     register_heartbeat(context.scheduler())?;
     let inventory_repository = repository.clone();
+    // `None` in production, where the auto-configuration skipped the bean.
+    let audit_trail = context.get_optional_named::<AuditTrail>("audit_trail");
     context.scheduler().schedule_with_initial_delay(
         "pet_inventory",
         linda::core::JobTiming::FixedDelay(Duration::from_secs(30)),
@@ -408,7 +492,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .await
                     .map_err(|error| error.to_string())?
                     .len();
-                linda::log_info!(target: "petclinic_rust::jobs", "pet inventory: {count} pets");
+                let audit = audit_trail
+                    .as_ref()
+                    .map(|audit_trail| format!(", audit {}", audit_trail.summary()))
+                    .unwrap_or_default();
+                linda::log_info!(
+                    target: "petclinic_rust::jobs",
+                    "pet inventory: {count} pets{audit}"
+                );
                 Ok(())
             }
         },
@@ -594,6 +685,79 @@ mod tests {
             context.scheduler().descriptions()[0].state,
             linda::core::JobState::Stopped
         );
+    }
+
+    #[test]
+    fn audit_trail_auto_configuration_records_its_conditions_in_dev() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+        let context = linda::core::ApplicationContext::new(environment);
+
+        let applied = linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)
+            .expect("auto-configuration");
+
+        assert!(applied, "every condition holds in dev");
+        assert!(context.get_optional_named::<AuditTrail>("audit_trail").is_some());
+
+        let entries = context.conditions().entries();
+        assert_eq!(entries.len(), 2, "one entry per declared condition");
+        assert!(entries.iter().all(|entry| entry.matched));
+        assert!(entries.iter().all(|entry| entry.name == "petclinic.audit-trail"));
+        assert_eq!(entries[0].condition, "profile any([\"dev\"])");
+        assert_eq!(entries[0].message, "active profiles are [dev]");
+        assert!(entries[1].condition.starts_with("missing component"));
+        assert!(context.conditions().negative_matches().is_empty());
+    }
+
+    #[test]
+    fn audit_trail_counts_the_domain_events_it_subscribed_to() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+        let context = linda::core::ApplicationContext::new(environment);
+        assert!(linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)
+            .expect("auto-configuration"));
+        let audit_trail = context
+            .get_optional_named::<AuditTrail>("audit_trail")
+            .expect("the bean is registered");
+
+        context.start().expect("start");
+        context.publish_event(PetSaved {
+            pet: Pet {
+                id: 1,
+                name: "Milo".to_owned(),
+                species: "cat".to_owned(),
+            },
+        });
+        context.publish_event(PetDeleted { id: 1 });
+
+        assert_eq!(audit_trail.summary(), "1 saved, 1 deleted");
+        context.close();
+    }
+
+    #[test]
+    fn audit_trail_auto_configuration_skips_production_and_explains_why() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["prod"])
+                .expect("environment");
+        // `application-dev.toml` is not loaded under `prod`, so the profile gate
+        // is the only thing standing in the way.
+        let context = linda::core::ApplicationContext::new(environment);
+
+        let applied = linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)
+            .expect("auto-configuration");
+
+        assert!(!applied, "the dev profile is required");
+        assert!(context.get_optional_named::<AuditTrail>("audit_trail").is_none());
+
+        let negative = context.conditions().negative_matches();
+        assert_eq!(negative.len(), 1);
+        assert_eq!(negative[0].condition, "profile any([\"dev\"])");
+        assert_eq!(negative[0].message, "active profiles are [prod]");
+        // The second condition still matched: the report is per condition, not per
+        // configuration, so it shows exactly what blocked the registration.
+        assert_eq!(context.conditions().positive_matches().len(), 1);
     }
 
     #[test]

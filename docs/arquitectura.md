@@ -95,6 +95,10 @@ Cada trabajo acumula ejecuciones, fallos, duración y último error, que `/actua
 
 `ApplicationContext::start()` valida el grafo, lee `scheduling.*` (activación y plazo de drenaje), arranca los trabajos y publica `ApplicationStarted`. El cierre tiene dos vías: `close()` aborta el planificador y publica `ApplicationClosed` una sola vez, mientras que `shutdown()` (asíncrono) drena primero las ejecuciones en curso con el plazo configurado y después delega en `close()`, de modo que los suscriptores de `ApplicationClosed` ven el contexto ya en reposo. `WebApplication::serve` colabora drenando antes las peticiones HTTP al recibir Ctrl-C o SIGTERM.
 
+## Condiciones y autoconfiguración
+
+`configure_if` evalúa una condición contra el entorno y los beans registrados, y antes de ejecutar el closure anota el resultado en el `ConditionsReport` del contexto. `AutoConfiguration` + `apply` agrupan nombre, lista de condiciones (`Box<dyn DescribedCondition>`, la vista object-safe de `Condition`) y registro; basta con que falle una condición para omitir la configuración, y cada evaluación queda registrada por separado para que `/actuator/conditions` muestre el motivo exacto. El informe es un `RwLock<Vec<ConditionEntry>>` compartido por los clones del contexto, con entradas en el orden en que se aplicaron las configuraciones. Detalles en [Autoconfiguración y condiciones](autoconfiguracion.md).
+
 ## Logging
 
 `LogRegistry` guarda un nivel por defecto y niveles por target, resueltos por el ancestro más específico (`a.b` cubre `a.b.c`, no `a.bc`). Los macros `log_*!` de `linda-core` comprueban `is_enabled` **antes** de `format!`, así que un registro descartado no asigna memoria, y emiten al `LogSink` configurado (stdout por defecto). El registry global es el que comparten los macros y `/actuator/loggers`, que puede cambiarlo en caliente; `apply_environment` traduce `logging.level.*` a niveles. Detalles en [Logging](logging.md).

@@ -28,6 +28,28 @@ const configuredLogLevels = {
   'petclinic_rust::pets': null,
 };
 
+// Stand-in for the condition evaluation report of the Rust example.
+const conditionEvaluations = [
+  {
+    name: 'petclinic.audit-trail',
+    condition: 'profile any(["dev"])',
+    message: 'active profiles are [dev]',
+    matched: true,
+  },
+  {
+    name: 'petclinic.audit-trail',
+    condition: 'missing component `petclinic_rust::AuditTrail`',
+    message: 'component `petclinic_rust::AuditTrail` is not registered',
+    matched: true,
+  },
+  {
+    name: 'linda.cache',
+    condition: 'property `cache.enabled` equals `true`',
+    message: 'property `cache.enabled` is not set',
+    matched: false,
+  },
+];
+
 function loggerConfiguration() {
   return configuredLogLevels;
 }
@@ -246,6 +268,33 @@ const server = createServer(async (request, response) => {
   }
   // Loggers mirror the Rust registry: `ROOT` is the default level, the dotted
   // target inherits from the module prefix, and POST changes either in place.
+  if (path === '/actuator/conditions') {
+    // The audit trail is gated on `dev` plus a missing component, and the web
+    // defaults are unconditional, mirroring what the Rust example reports.
+    return send(response, 200, {
+      contexts: {
+        application: {
+          positiveMatches: Object.fromEntries(
+            conditionEvaluations
+              .filter((evaluation) => evaluation.matched)
+              .map((evaluation) => [
+                evaluation.name,
+                [{ condition: evaluation.condition, message: evaluation.message }],
+              ]),
+          ),
+          negativeMatches: Object.fromEntries(
+            conditionEvaluations
+              .filter((evaluation) => !evaluation.matched)
+              .map((evaluation) => [
+                evaluation.name,
+                [{ condition: evaluation.condition, message: evaluation.message }],
+              ]),
+          ),
+          unconditionalClasses: [],
+        },
+      },
+    });
+  }
   if (path === '/actuator/loggers' && method === 'GET') {
     return send(response, 200, {
       levels: LOG_LEVELS,

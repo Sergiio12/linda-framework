@@ -166,6 +166,7 @@ impl Actuator {
             .route("/actuator/health/readiness", get(health_endpoint))
             .route("/actuator/info", get(info_endpoint))
             .route("/actuator/beans", get(beans_endpoint))
+            .route("/actuator/conditions", get(conditions_endpoint))
             .route("/actuator/configprops", get(configprops_endpoint))
             .route("/actuator/env", get(env_endpoint))
             .route("/actuator/events", get(events_endpoint))
@@ -347,6 +348,32 @@ struct JobsResponse {
     jobs: Vec<JobDescription>,
 }
 
+/// One condition evaluation inside `/actuator/conditions`.
+#[derive(Debug, Serialize)]
+struct ConditionMatch {
+    /// Requirement that was checked; empty for unconditional configuration.
+    condition: String,
+    /// Observed state that decided the outcome.
+    message: String,
+}
+
+/// One application context inside `/actuator/conditions`.
+#[derive(Debug, Serialize)]
+struct ConditionsContext {
+    #[serde(rename = "positiveMatches")]
+    positive_matches: BTreeMap<String, Vec<ConditionMatch>>,
+    #[serde(rename = "negativeMatches")]
+    negative_matches: BTreeMap<String, Vec<ConditionMatch>>,
+    #[serde(rename = "unconditionalClasses")]
+    unconditional_classes: Vec<String>,
+}
+
+/// Response of `/actuator/conditions`, mirroring Spring Boot's shape.
+#[derive(Debug, Serialize)]
+struct ConditionsResponse {
+    contexts: BTreeMap<String, ConditionsContext>,
+}
+
 /// One logger in `/actuator/loggers`.
 ///
 /// `configuredLevel` is `null` when the level is inherited, matching Spring
@@ -464,6 +491,53 @@ async fn events_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse 
         })
         .unwrap_or_default();
     (StatusCode::OK, Json(EventsResponse { events }))
+}
+
+/// Reports the conditions evaluated while configuring the application.
+///
+/// `condition` is the requirement, `message` the observed state, and entries are
+/// grouped by the name they were recorded under (an auto-configuration, a bean, or
+/// the condition type). Without an attached context the report is empty.
+///
+/// Spring Boot's payload also carries `unconditionalClasses`; Linda always leaves it
+/// empty because every reported evaluation went through a condition — an
+/// unconditional configuration shows up as a positive match with no requirement.
+async fn conditions_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let mut positive_matches = BTreeMap::new();
+    let mut negative_matches = BTreeMap::new();
+    if let Some(context) = actuator.application_context() {
+        let report = context.conditions();
+        for entry in report.positive_matches() {
+            positive_matches
+                .entry(entry.name)
+                .or_insert_with(Vec::new)
+                .push(condition_match(&entry));
+        }
+        for entry in report.negative_matches() {
+            negative_matches
+                .entry(entry.name)
+                .or_insert_with(Vec::new)
+                .push(condition_match(&entry));
+        }
+    }
+    let context = ConditionsContext {
+        positive_matches,
+        negative_matches,
+        unconditional_classes: Vec::new(),
+    };
+    (
+        StatusCode::OK,
+        Json(ConditionsResponse {
+            contexts: BTreeMap::from([("application".to_owned(), context)]),
+        }),
+    )
+}
+
+fn condition_match(entry: &linda_core::ConditionEntry) -> ConditionMatch {
+    ConditionMatch {
+        condition: entry.condition.clone(),
+        message: entry.message.clone(),
+    }
 }
 
 /// Lists every level and the configured loggers, plus `ROOT`.
@@ -1248,6 +1322,65 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "{\"jobs\":[]}");
+    }
+
+    #[tokio::test]
+    async fn conditions_endpoint_groups_evaluations_by_name() {
+        use linda_autoconfigure::{configure_if_named, record_unconditional, PropertyCondition};
+        use linda_core::EnvironmentBuilder;
+
+        let environment = EnvironmentBuilder::new()
+            .property("cache.enabled", "true")
+            .build();
+        let context = ApplicationContext::new(environment);
+        configure_if_named(
+            "linda.cache",
+            &PropertyCondition::equals("cache.enabled", "true"),
+            &context,
+            |context| {
+                context.register(String::from("cache"))?;
+                Ok(())
+            },
+        )
+        .expect("cache configuration");
+        configure_if_named(
+            "linda.queue",
+            &PropertyCondition::present("queue.url"),
+            &context,
+            |context| context.register(1_u8),
+        )
+        .expect("queue configuration");
+        record_unconditional("linda.web", &context);
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/conditions").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"contexts\":{\"application\":{\"positiveMatches\":{\
+             \"linda.cache\":[{\"condition\":\"property `cache.enabled` equals `true`\",\
+             \"message\":\"property `cache.enabled` is `true`\"}],\
+             \"linda.web\":[{\"condition\":\"\",\
+             \"message\":\"no condition; always applied\"}]},\
+             \"negativeMatches\":{\"linda.queue\":[{\"condition\":\"property `queue.url` is set\",\
+             \"message\":\"property `queue.url` is not set\"}]},\
+             \"unconditionalClasses\":[]}}}"
+        );
+    }
+
+    #[tokio::test]
+    async fn conditions_endpoint_is_empty_without_a_context() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/conditions").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"contexts\":{\"application\":{\"positiveMatches\":{},\"negativeMatches\":{},\
+             \"unconditionalClasses\":[]}}}"
+        );
     }
 
     #[tokio::test]

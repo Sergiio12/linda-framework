@@ -59,6 +59,23 @@ interface BeansReport {
   beans?: unknown[];
 }
 
+/** `/actuator/conditions`: how many conditional configurations applied. */
+interface ConditionsReport {
+  contexts?: Record<
+    string,
+    {
+      positiveMatches?: Record<string, unknown[]>;
+      negativeMatches?: Record<string, unknown[]>;
+    }
+  >;
+}
+
+/** Positive and negative condition evaluations of one context. */
+export interface ConditionCounts {
+  positive: number;
+  negative: number;
+}
+
 /** `/actuator/loggers`: the root logger drives the level chip in the footer. */
 interface LoggersReport {
   loggers?: Record<string, { configuredLevel?: string | null; effectiveLevel?: string }>;
@@ -96,6 +113,8 @@ export class ApiHealthService {
   readonly beanCount = signal<number | null>(null);
   /** Effective level of the `ROOT` logger, e.g. `INFO`; `null` when unknown. */
   readonly rootLogLevel = signal<string | null>(null);
+  /** Condition evaluations of the application context; `null` when unknown. */
+  readonly conditions = signal<ConditionCounts | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -143,11 +162,17 @@ export class ApiHealthService {
               map((report) => rootLevelOf(report)),
               catchError(() => of(null)),
             ),
+            conditions: this.http
+              .get<ConditionsReport>(`${this.actuatorBaseUrl}/actuator/conditions`)
+              .pipe(
+                map((report) => conditionCounts(report)),
+                catchError(() => of(null)),
+              ),
           }),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe(({ health, info, requestCount, events, jobs, beans, loggers }) => {
+      .subscribe(({ health, info, requestCount, events, jobs, beans, loggers, conditions }) => {
         this.state.set(health);
         if (info) {
           this.applicationName.set(info.app?.name ?? null);
@@ -174,6 +199,9 @@ export class ApiHealthService {
         if (loggers !== null) {
           this.rootLogLevel.set(loggers);
         }
+        if (conditions !== null) {
+          this.conditions.set(conditions);
+        }
       });
   }
 
@@ -187,6 +215,25 @@ export class ApiHealthService {
       ),
     );
   }
+}
+
+function conditionCounts(report: ConditionsReport): ConditionCounts | null {
+  const context = report.contexts?.['application'];
+  if (!context) {
+    return null;
+  }
+  return {
+    positive: matchedNames(context.positiveMatches),
+    negative: matchedNames(context.negativeMatches),
+  };
+}
+
+/** Each condition is recorded per evaluation, so entries count, not keys. */
+function matchedNames(matches: Record<string, unknown[]> | undefined): number {
+  return Object.values(matches ?? {}).reduce(
+    (total, evaluations) => total + (evaluations?.length ?? 0),
+    0,
+  );
 }
 
 function rootLevelOf(report: LoggersReport): string | null {

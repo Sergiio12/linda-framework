@@ -44,6 +44,10 @@ export class App {
     if (beans !== null) parts.push(`${beans} beans`);
     const logLevel = this.apiHealth.rootLogLevel();
     if (logLevel !== null) parts.push(`log ${logLevel}`);
+    const conditions = this.apiHealth.conditions();
+    if (conditions !== null && conditions.positive + conditions.negative > 0) {
+      parts.push(`${conditions.positive}/${conditions.positive + conditions.negative} reglas`);
+    }
     if (uptime !== null) parts.push(formatUptime(uptime));
     return parts.join(' · ');
   });

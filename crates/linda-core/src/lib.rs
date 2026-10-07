@@ -7,6 +7,7 @@ mod dependency;
 mod environment;
 mod event;
 mod logging;
+mod conditions;
 mod schedule;
 
 pub use configuration::{ConfigurationProperties, ConfigurationPropertiesError};
@@ -21,6 +22,7 @@ pub use event::{
     EventSubscription,
 };
 pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
+pub use conditions::{ConditionEntry, ConditionsReport};
 pub use schedule::{
     format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
     ScheduleError, SchedulingProperties, ShutdownReport,

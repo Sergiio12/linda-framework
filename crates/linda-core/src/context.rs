@@ -76,6 +76,7 @@ struct ContextInner {
     registry: RwLock<Registry>,
     events: EventBus,
     scheduler: JobScheduler,
+    conditions: crate::ConditionsReport,
 }
 
 /// A cloneable application context containing type-resolved and named singletons.
@@ -110,6 +111,7 @@ impl ApplicationContext {
                 registry: RwLock::new(registry),
                 events: EventBus::new(),
                 scheduler: JobScheduler::new(),
+                conditions: crate::ConditionsReport::new(),
             }),
         }
     }
@@ -122,6 +124,15 @@ impl ApplicationContext {
     /// `/actuator/jobs` introspects.
     pub fn scheduler(&self) -> &JobScheduler {
         &self.inner.scheduler
+    }
+
+    /// Returns the record of conditions evaluated while configuring this context.
+    ///
+    /// `configure_if`, the profile-gated registration helpers, and any code that
+    /// fills the report directly append to it; `/actuator/conditions` reads it.
+    /// Clones of the context share the same report.
+    pub fn conditions(&self) -> &crate::ConditionsReport {
+        &self.inner.conditions
     }
 
     /// Returns the event bus shared by every clone of this context.

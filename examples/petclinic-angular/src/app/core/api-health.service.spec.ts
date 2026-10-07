@@ -58,6 +58,20 @@ describe('ApiHealthService', () => {
         petclinic_rust: { configuredLevel: null, effectiveLevel: 'DEBUG' },
       },
     },
+    conditions: object = {
+      contexts: {
+        application: {
+          positiveMatches: {
+            'petclinic.audit-trail': [{ condition: 'profile any(["dev"])', message: 'ok' }],
+            'linda.web': [{ condition: '', message: 'no condition; always applied' }],
+          },
+          negativeMatches: {
+            'linda.queue': [{ condition: 'property `queue.url` is set', message: 'unset' }],
+          },
+          unconditionalClasses: [],
+        },
+      },
+    },
   ): void {
     http.expectOne('/actuator/info').flush(info);
     http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
@@ -65,6 +79,7 @@ describe('ApiHealthService', () => {
     http.expectOne('/actuator/jobs').flush(jobs);
     http.expectOne('/actuator/beans').flush(beans);
     http.expectOne('/actuator/loggers').flush(loggers);
+    http.expectOne('/actuator/conditions').flush(conditions);
   }
 
   it('polls the same-origin health endpoint and reports an online API', async () => {
@@ -99,6 +114,19 @@ describe('ApiHealthService', () => {
     expect(service.jobExecutions()).toBe(6);
     expect(service.beanCount()).toBe(3);
     expect(service.rootLogLevel()).toBe('DEBUG');
+    // One evaluation per condition: two positive and one negative in the stub.
+    expect(service.conditions()).toEqual({ positive: 2, negative: 1 });
+  });
+
+  it('counts condition evaluations per entry and ignores empty reports', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails({}, {}, { events: [] }, { jobs: [] }, { beans: [] }, {}, {});
+
+    expect(service.conditions()).toBeNull();
   });
 
   it('reads the root log level and ignores unusable loggers payloads', async () => {
@@ -174,8 +202,12 @@ describe('ApiHealthService', () => {
     http.expectOne('/actuator/jobs').flush({ jobs: [] });
     http.expectOne('/actuator/beans').flush({ beans: [] });
     http.expectOne('/actuator/loggers').flush({ loggers: { ROOT: { effectiveLevel: 'INFO' } } });
+    http
+      .expectOne('/actuator/conditions')
+      .flush({ contexts: { application: { positiveMatches: {}, negativeMatches: {} } } });
 
     expect(service.eventCount()).toBe(7);
+    expect(service.conditions()).toEqual({ positive: 0, negative: 0 });
     expect(service.rootLogLevel()).toBe('INFO');
     expect(service.beanCount()).toBe(0);
     expect(service.jobCount()).toBe(0);
@@ -242,6 +274,9 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/loggers')
       .flush({ error: 'no registry' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/conditions')
+      .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
 
     expect(service.state()).toBe('online');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
@@ -250,6 +285,7 @@ describe('ApiHealthService', () => {
     expect(service.jobExecutions()).toBe(6);
     expect(service.beanCount()).toBe(3);
     expect(service.rootLogLevel()).toBe('DEBUG');
+    expect(service.conditions()).toEqual({ positive: 2, negative: 1 });
   });
 
   it('marks a degraded response and treats network errors as offline', async () => {

@@ -189,4 +189,6 @@ Combina esto con `#[profile]` sobre un struct que además lleva `#[component]`: 
 - Runtime: `PropertyCondition::equals`, `PropertyCondition::present`, `MissingComponentCondition<T>`, `ProfileCondition` (`any`, `all`, `not`) y `configure_if` operan sobre `ApplicationContext::environment()` y los beans registrados.
 - Compile time: `#[conditional_on_property(...)]` y `#[conditional_on_missing_component(...)]` consultan el entorno del proceso de compilación. No leen `application.toml` en runtime.
 
+Cada evaluación de `configure_if` (y de `configure_if_named` / `apply`) queda registrada en el contexto, así que `/actuator/conditions` explica qué se aplicó y qué se omitió. Ver [Autoconfiguración y condiciones](autoconfiguracion.md).
+
 Para un nombre punteado, la macro también busca la forma normalizada `LINDA_` + mayúsculas y separadores por `_`. `having_value` por defecto es `"true"`; `match_if_missing` por defecto es `false`. `LINDA_COMPONENT_<NOMBRE>` con `1`, `true`, `yes` u `on` indica que el componente está presente; alternativamente, `LINDA_COMPONENTS` admite una lista separada por comas. El código debe elegir runtime o compile-time según cuándo tenga que variar la condición.
