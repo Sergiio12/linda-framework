@@ -21,5 +21,6 @@ thiserror.workspace = true
 sqlx = { workspace = true, optional = true }
 
 [dev-dependencies]
+linda-macros = { path = "../../linda-macros" }
 tempfile = "3"
 tokio.workspace = true

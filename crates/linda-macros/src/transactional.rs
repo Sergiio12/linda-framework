@@ -11,6 +11,15 @@ struct TransactionalOptions {
     transaction: syn::Ident,
 }
 
+/// Database parameters accepted by `#[transactional]`.
+///
+/// Every supported database exposes the same `begin()` contract, so the
+/// generated wrapper is engine-independent.
+const DATABASE_TYPES: [&str; 3] = ["SqliteDatabase", "PostgresDatabase", "MySqlDatabase"];
+
+const DATABASE_PARAMETER_HELP: &str =
+    "`&SqliteDatabase`, `&PostgresDatabase`, or `&MySqlDatabase`";
+
 pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream {
     let options = match parse_options(attributes) {
         Ok(options) => options,
@@ -37,13 +46,13 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         let FnArg::Typed(argument) = argument else {
             continue;
         };
-        if !is_sqlite_database_type(&argument.ty) {
+        let Some(database_type) = database_type_name(&argument.ty) else {
             continue;
-        }
+        };
         let Type::Reference(reference) = argument.ty.as_ref() else {
             errors.push(syn::Error::new_spanned(
                 &argument.ty,
-                "transactional database parameters must be `&SqliteDatabase`",
+                format!("transactional database parameters must be `&{database_type}`"),
             ));
             continue;
         };
@@ -57,14 +66,14 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         let Pat::Ident(pattern) = argument.pat.as_ref() else {
             errors.push(syn::Error::new_spanned(
                 &argument.pat,
-                "the `&SqliteDatabase` parameter must use a simple identifier",
+                "the transactional database parameter must use a simple identifier",
             ));
             continue;
         };
         if pattern.by_ref.is_some() || pattern.subpat.is_some() {
             errors.push(syn::Error::new_spanned(
                 &argument.pat,
-                "the `&SqliteDatabase` parameter must use a simple identifier",
+                "the transactional database parameter must use a simple identifier",
             ));
             continue;
         }
@@ -76,14 +85,14 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         [] => {
             errors.push(syn::Error::new_spanned(
                 &method.sig,
-                "#[transactional] requires exactly one `&SqliteDatabase` parameter",
+                format!("#[transactional] requires exactly one {DATABASE_PARAMETER_HELP} parameter"),
             ));
             None
         }
         _ => {
             errors.push(syn::Error::new_spanned(
                 &method.sig,
-                "#[transactional] accepts exactly one `&SqliteDatabase` parameter",
+                format!("#[transactional] accepts exactly one {DATABASE_PARAMETER_HELP} parameter"),
             ));
             None
         }
@@ -95,7 +104,7 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
     let Some(database) = database else {
         return syn::Error::new_spanned(
             &method.sig,
-            "#[transactional] requires exactly one `&SqliteDatabase` parameter",
+            format!("#[transactional] requires exactly one {DATABASE_PARAMETER_HELP} parameter"),
         )
         .to_compile_error()
         .into();
@@ -104,21 +113,15 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
     let result = format_ident!("__linda_transaction_result", span = Span::mixed_site());
     let body = &method.block;
     let wrapped_body = quote!({
-        let mut #transaction = #database.begin().await?;
+        let mut #transaction = #database.begin().await.map_err(|error| error.into_inner())?;
         let #result = async #body.await;
         match #result {
             Ok(value) => {
-                #transaction
-                    .commit()
-                    .await
-                    .map_err(::linda::data::SqlxError::from)?;
+                #transaction.commit().await?;
                 Ok(value)
             }
             Err(error) => {
-                #transaction
-                    .rollback()
-                    .await
-                    .map_err(::linda::data::SqlxError::from)?;
+                #transaction.rollback().await?;
                 Err(error)
             }
         }
@@ -181,19 +184,22 @@ fn parse_options(attributes: TokenStream) -> syn::Result<TransactionalOptions> {
     Ok(TransactionalOptions { transaction })
 }
 
-fn is_sqlite_database_type(ty: &Type) -> bool {
+/// Returns the supported database type name carried by `ty`, if any.
+///
+/// Both bare (`PostgresDatabase`) and qualified (`linda::data::PostgresDatabase`)
+/// paths are accepted; only the final path segment is inspected.
+fn database_type_name(ty: &Type) -> Option<&'static str> {
     let ty = match ty {
         Type::Reference(reference) => reference.elem.as_ref(),
         ty => ty,
     };
     let Type::Path(type_path) = ty else {
-        return false;
+        return None;
     };
-    type_path
-        .path
-        .segments
-        .last()
-        .is_some_and(|segment| segment.ident == "SqliteDatabase")
+    let ident = &type_path.path.segments.last()?.ident;
+    DATABASE_TYPES
+        .into_iter()
+        .find(|database| ident == *database)
 }
 
 fn returns_result(output: &ReturnType) -> bool {

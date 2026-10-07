@@ -653,12 +653,6 @@ pub(crate) fn sqlite_rows_affected_to_usize(rows_affected: u64) -> Result<usize,
     })
 }
 
-impl From<SqlxError> for RepositoryError {
-    fn from(error: SqlxError) -> Self {
-        storage_error("SQLite transaction failed", error)
-    }
-}
-
 fn storage_error(context: &str, error: impl std::fmt::Display) -> RepositoryError {
     RepositoryError::Storage(format!("{context}: {error}"))
 }

@@ -127,15 +127,22 @@ pub fn bean(_attributes: TokenStream, _item: TokenStream) -> TokenStream {
     .into()
 }
 
-/// Wraps an async method in an explicit SQLite transaction.
+/// Wraps an async method in an explicit database transaction.
 ///
-/// The method must accept exactly one `&SqliteDatabase` and return `Result<T, E>`.
-/// Its body can use the generated `transaction` binding with repository
-/// `*_in_transaction` methods. The transaction commits on success and rolls
-/// back on error; `E` must implement `From<linda::data::SqlxError>`.
+/// The method must accept exactly one `&SqliteDatabase`, `&PostgresDatabase`, or
+/// `&MySqlDatabase` and return `Result<T, E>`, where `E: From<sqlx::Error>`.
+/// Linda's `RepositoryError` converts raw `sqlx::Error` values as well as the
+/// adapters' `SqlxError` wrapper, so it can be used directly.
+///
+/// The body can use the generated `transaction` binding with repository
+/// `*_in_transaction` methods; the transaction commits on success and rolls
+/// back on error. The expansion only calls `begin`, `commit`, and `rollback` on
+/// the annotated parameter, so the same macro serves all three engines and
+/// works in any crate that exposes the adapter types.
 ///
 /// Use `#[transactional(transaction = "tx")]` to choose a different binding.
-/// The facade's `data-sqlx` feature must be enabled.
+/// The matching `data-sqlx`, `data-postgres`, or `data-mysql` feature must be
+/// enabled.
 #[proc_macro_attribute]
 pub fn transactional(attributes: TokenStream, item: TokenStream) -> TokenStream {
     transactional::expand(attributes, item)

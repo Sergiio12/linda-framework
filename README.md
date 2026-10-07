@@ -212,7 +212,7 @@ Factory methods may be associated functions or take `&self` / `&mut self`; in ad
 
 ### SQLx transaction boundaries
 
-With the facade's `data-sqlx` feature, `#[transactional]` wraps an async inherent method in a SQLite transaction. The method must accept exactly one `&SqliteDatabase` and return `Result<T, E>`, where `E: From<SqlxError>`. The generated local is named `transaction` by default; use `#[transactional(transaction = "tx")]` to choose another name. Use transaction-scoped adapter methods in the body—ordinary repository methods still use the pool directly:
+With any of the facade's `data-sqlx`, `data-postgres`, or `data-mysql` features, `#[transactional]` wraps an async inherent method in a database transaction. The method must accept exactly one `&SqliteDatabase`, `&PostgresDatabase`, or `&MySqlDatabase` and return `Result<T, E>`, where `E: From<sqlx::Error>`; `RepositoryError` converts both raw `sqlx::Error` values and the adapters' `SqlxError` wrapper, so it works out of the box. The generated local is named `transaction` by default; use `#[transactional(transaction = "tx")]` to choose another name. Use transaction-scoped adapter methods in the body—ordinary repository methods still use the pool directly:
 
 ```rust
 use linda::data::{RepositoryError, SqliteDatabase, SqliteRepository};
@@ -232,7 +232,7 @@ impl PetService {
 }
 ```
 
-`Ok` commits and `Err` rolls back; begin, commit, and rollback failures are converted through `SqlxError` into the method's error type. The SQLite `RepositoryError` implements that conversion when SQLx support is enabled. For other databases or transaction models, use their explicit APIs rather than this SQLite-specific macro.
+`Ok` commits and `Err` rolls back; begin, commit, and rollback failures are converted into the method's error type, and the generated code only touches `begin`, `commit`, and `rollback` on the annotated parameter, so the same macro covers SQLite, PostgreSQL, and MySQL. Nested transactions and propagation across calls are not supported: open one unit of work per method and use the transaction-scoped adapter methods inside it.
 
 ### Data and web
 

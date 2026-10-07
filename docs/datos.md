@@ -158,28 +158,30 @@ Las consultas masivas de lectura/existencia y los borrados por ID se dividen en 
 
 ## Atomicidad y transacciones
 
-Los adapters SQLite hacen atómicos `save_all`, `delete_all`, `delete_all_by_id` y otras operaciones que necesitan más de una sentencia. Los adapters JSON PostgreSQL/MySQL también hacen atómicos `save_all` y `delete_all_by_id`. Los cuatro adapters SQLx exponen la misma superficie `*_in_transaction` (`find_by_id`, `find_all`, `find_all_by_id`, `exists_by_id`, `exists_all_by_id`, `exists_any_by_id`, `count`, `find_page`, `save`, `save_all`, `delete_by_id`, `delete_all`, `delete_all_by_id`) para combinar lecturas y escrituras en una transacción del llamador; el llamador es responsable de commit/rollback. El macro `#[transactional]` sigue siendo exclusivo de `SqliteDatabase`, así que en PostgreSQL/MySQL la transacción se abre con `database.begin()`.
+Los adapters SQLite hacen atómicos `save_all`, `delete_all`, `delete_all_by_id` y otras operaciones que necesitan más de una sentencia. Los adapters JSON PostgreSQL/MySQL también hacen atómicos `save_all` y `delete_all_by_id`. Los cuatro adapters SQLx exponen la misma superficie `*_in_transaction` (`find_by_id`, `find_all`, `find_all_by_id`, `exists_by_id`, `exists_all_by_id`, `exists_any_by_id`, `count`, `find_page`, `save`, `save_all`, `delete_by_id`, `delete_all`, `delete_all_by_id`) para combinar lecturas y escrituras en una transacción del llamador; el llamador es responsable de commit/rollback.
 
-`#[transactional]` es un macro SQLite específico para un método async de un `impl`:
+`#[transactional]` envuelve un método async de un `impl` con una transacción del motor elegido. El parámetro puede ser `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`; en los tres casos el cuerpo usa las operaciones `*_in_transaction` sobre el binding `transaction`:
 
 ```rust
 impl PetService {
     #[transactional]
     async fn crear(
         &self,
-        database: &SqliteDatabase,
+        database: &PostgresDatabase,
         pet: Pet,
     ) -> Result<Pet, RepositoryError> {
-        self.repository.save_in_transaction(&mut transaction, pet).await
+        self.repository
+            .save_in_transaction(&mut transaction, pet)
+            .await
     }
 }
 ```
 
-El método debe tener exactamente un parámetro `&SqliteDatabase`, retornar `Result<T, E>` y `E: From<SqlxError>`. La macro abre la transacción con el binding local `transaction`, commitea ante `Ok`, hace rollback ante `Err`; `#[transactional(transaction = "tx")]` renombra el binding. Dentro del método se deben usar las operaciones `*_in_transaction`, no los métodos ordinarios que vuelven a usar el pool.
+El método debe retornar `Result<T, E>` con `E: From<linda::data::sqlx::Error>`; `RepositoryError` cumple esa conversión y además convierte el envoltorio `SqlxError` que devuelven los adapters, así que sirve como tipo de error sin código extra. La macro abre la transacción con el binding local `transaction`, commitea ante `Ok`, hace rollback ante `Err`; `#[transactional(transaction = "tx")]` renombra el binding. Dentro del método se deben usar las operaciones `*_in_transaction`, no los métodos ordinarios que vuelven a usar el pool. Los proyectos generados con `data-postgres`/`data-mysql` usan esta macro en su servicio de ejemplo.
 
 ## Errores y límites
 
-- Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción.
+- Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción. `RepositoryError` implementa `From<SqlxError>` (envoltorio de los adapters) y `From<sqlx::Error>` (error crudo de SQLx), de modo que sirve tanto para `?` sobre operaciones de repositorio como sobre `begin`/`commit`/`rollback`; `SqlxError::into_inner()` devuelve el error SQLx envuelto.
 - Los límites de filas, conteos y offsets se comprueban al convertir entre `i64`, `u64` y `usize`.
 - SQLite incluye adapters JSON y relacional `Repository`; PostgreSQL/MySQL incluyen pools, migraciones y adapters JSON `Repository`, pero aún no un adapter relacional column-mapped ni una capa ORM.
 - Las transacciones de los adapters no reemplazan un diseño de aislamiento/concurrencia adecuado al dominio.

@@ -68,7 +68,7 @@ Las macros son proc-macros de compilación y preservan el modelo de tipos de Rus
 - `#[rest_controller]` aplicado a un `impl` genera los handlers Axum y el método que registra rutas.
 - `#[derive(linda::Repository)]` genera `Entity<Id>` a partir del campo identificador.
 - `#[derive(linda::Validate)]` implementa reglas de campo; `ValidatedJson` ejecuta la validación en el límite HTTP.
-- `#[transactional]` envuelve el cuerpo de un método en una transacción SQLite explícita.
+- `#[transactional]` envuelve el cuerpo de un método en una transacción SQLite, PostgreSQL o MySQL explícita.
 - `#[linda_application]` añade Tokio a una función `async fn main` cuando corresponde.
 - `#[linda_web_test]` / `#[linda_data_test]` convierten funciones async en tests Tokio.
 
@@ -91,7 +91,7 @@ Angular y otros clientes son aplicaciones separadas de los crates Rust del works
 
 El contrato `Repository` contiene operaciones genéricas. Los métodos por defecto priorizan compatibilidad y pueden cargar colecciones completas o iterar una entidad a la vez. Los adaptadores SQLite y los repositories JSON PostgreSQL/MySQL sobrescriben los métodos calientes con SQL key-only, `COUNT`, paginación, lotes acotados de lectura, existencia y borrado `IN`, y upserts multi-fila por lotes (PostgreSQL/MySQL colapsan además IDs repetidos dentro de cada lote). `RepositoryHandle` reenvía métodos optimizados al adaptador envuelto.
 
-Las operaciones que necesitan atomicidad crean una transacción interna; las variantes `*_in_transaction` de los cuatro adapters SQLx usan una transacción proporcionada por el llamador, que también controla el commit o el rollback. El macro `#[transactional]` solo conoce `SqliteDatabase`; no es un gestor de transacciones agnóstico a base de datos.
+Las operaciones que necesitan atomicidad crean una transacción interna; las variantes `*_in_transaction` de los cuatro adapters SQLx usan una transacción proporcionada por el llamador, que también controla el commit o el rollback. El macro `#[transactional]` reconoce `&SqliteDatabase`, `&PostgresDatabase` y `&MySqlDatabase` y genera el mismo envoltorio begin/commit/rollback para los tres; no propaga transacciones entre llamadas ni admite anidamiento.
 
 ## Configuración y condiciones
 

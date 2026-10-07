@@ -486,14 +486,16 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
             DatabaseBackend::Postgres => concat!(
                 "\nSQLx se conecta a PostgreSQL usando `database.url` de ",
                 "`application.toml`; `LINDA_DATABASE_URL` permite apuntar a una ",
-                "instancia externa. La aplicación ejecuta las migraciones y guarda/lee ",
-                "el ejemplo con `PostgresJsonRepository`.\n",
+                "instancia externa. La aplicación ejecuta las migraciones y ",
+                "guarda/lee el ejemplo con `PostgresJsonRepository` dentro de un ",
+                "método `#[transactional]`.\n",
             ),
             DatabaseBackend::MySql => concat!(
                 "\nSQLx se conecta a MySQL usando `database.url` de ",
                 "`application.toml`; `LINDA_DATABASE_URL` permite apuntar a una ",
-                "instancia externa. La aplicación ejecuta las migraciones y guarda/lee ",
-                "el ejemplo con `MySqlJsonRepository`.\n",
+                "instancia externa. La aplicación ejecuta las migraciones y ",
+                "guarda/lee el ejemplo con `MySqlJsonRepository` dentro de un ",
+                "método `#[transactional]`.\n",
             ),
         };
         readme.push_str(database_readme);
@@ -582,17 +584,43 @@ struct GeneratedRecord {
         );
     }
     if has_json_database {
-        source.push_str(
-            r#"use linda::data::Repository;
-
-#[derive(Clone, linda::Repository, serde::Serialize, serde::Deserialize)]
-struct GeneratedRecord {
+        let (database_type, repository_type) = match database_backend {
+            Some(DatabaseBackend::Postgres) => ("PostgresDatabase", "PostgresJsonRepository"),
+            Some(DatabaseBackend::MySql) => ("MySqlDatabase", "MySqlJsonRepository"),
+            _ => unreachable!("a JSON database requires the PostgreSQL or MySQL starter"),
+        };
+        source.push_str(&format!(
+            r#"#[derive(Clone, linda::Repository, serde::Serialize, serde::Deserialize)]
+struct GeneratedRecord {{
     id: i64,
     value: String,
-}
+}}
+
+struct GeneratedStore {{
+    repository: linda::data::{repository_type}<GeneratedRecord, i64>,
+}}
+
+impl GeneratedStore {{
+    /// Replaces every stored record inside one caller-owned transaction.
+    #[linda::transactional]
+    async fn replace_all(
+        &self,
+        database: &linda::data::{database_type},
+        records: Vec<GeneratedRecord>,
+    ) -> Result<Vec<GeneratedRecord>, linda::data::RepositoryError> {{
+        let ids = records.iter().map(|record| record.id).collect::<Vec<_>>();
+        self.repository
+            .delete_all_by_id_in_transaction(&mut transaction, ids)
+            .await?;
+        self.repository
+            .save_all_in_transaction(&mut transaction, records)
+            .await?;
+        self.repository.find_all_in_transaction(&mut transaction).await
+    }}
+}}
 
 "#,
-        );
+        ));
     }
     if has_sqlite_data {
         source.push_str(
@@ -684,13 +712,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "generated_records",
     )
     .await?;
-    repository
-        .save(GeneratedRecord {
-            id: 1,
-            value: "generated starter record".to_owned(),
-        })
+    let store = GeneratedStore { repository };
+    let _records = store
+        .replace_all(
+            &database,
+            vec![GeneratedRecord {
+                id: 1,
+                value: "generated starter record".to_owned(),
+            }],
+        )
         .await?;
-    let _records = repository.find_all().await?;
 "#,
         ),
         Some(DatabaseBackend::MySql) => source.push_str(
@@ -706,13 +737,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "generated_records",
     )
     .await?;
-    repository
-        .save(GeneratedRecord {
-            id: 1,
-            value: "generated starter record".to_owned(),
-        })
+    let store = GeneratedStore { repository };
+    let _records = store
+        .replace_all(
+            &database,
+            vec![GeneratedRecord {
+                id: 1,
+                value: "generated starter record".to_owned(),
+            }],
+        )
         .await?;
-    let _records = repository.find_all().await?;
 "#,
         ),
         None => {}

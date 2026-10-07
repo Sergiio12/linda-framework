@@ -79,8 +79,8 @@ En runtime, `SqliteDatabase::run_migrations`, `PostgresDatabase::run_migrations`
 | `web` | Router Axum mínimo y escucha en `0.0.0.0:8080`. |
 | `data` | Registro/consulta de un ejemplo mediante `InMemoryRepository`; datos efímeros. |
 | `data-sqlx` | Dependencia SQLx SQLite, migración `generated_records`, conexión y `SqliteRepository`. URL `sqlite::memory:`; `LINDA_DATABASE_URL` la sobrescribe. |
-| `data-postgres` | Pool PostgreSQL, migración y ejemplo de escritura/lectura con `PostgresJsonRepository`; añade Serde al manifest y genera `compose.yaml`. `LINDA_DATABASE_URL` permite usar una instancia externa. |
-| `data-mysql` | Pool MySQL, migración y ejemplo de escritura/lectura con `MySqlJsonRepository`; añade Serde al manifest y genera `compose.yaml`. `LINDA_DATABASE_URL` permite usar una instancia externa. |
+| `data-postgres` | Pool PostgreSQL, migración y ejemplo de escritura/lectura con `PostgresJsonRepository` dentro de un método `#[transactional]`; añade Serde al manifest y genera `compose.yaml`. `LINDA_DATABASE_URL` permite usar una instancia externa. |
+| `data-mysql` | Pool MySQL, migración y ejemplo de escritura/lectura con `MySqlJsonRepository` dentro de un método `#[transactional]`; añade Serde al manifest y genera `compose.yaml`. `LINDA_DATABASE_URL` permite usar una instancia externa. |
 | `security` | Habilita las APIs del starter de seguridad; no instala auth por sí sola. |
 | `actuator` | Fusiona rutas health y Prometheus. |
 | `actuator-sqlx` | Implica SQLite/SQLx y genera `SqliteHealthCheck`. |
@@ -89,4 +89,4 @@ En runtime, `SqliteDatabase::run_migrations`, `PostgresDatabase::run_migrations`
 | `validation` | Habilita la feature `validation` (que implica `web`) y documenta las APIs `Validate`/`ValidatedJson`; no genera un modelo de negocio de ejemplo. |
 | `test` | Añade la feature de test y un test HTTP en proceso para `/example`. |
 
-Cada `actuator-*` implica la funcionalidad `actuator` y el driver de su motor. `data-postgres`/`actuator-postgres` y `data-mysql`/`actuator-mysql` generan pools SQLx externos y una aplicación de ejemplo que persiste un registro mediante el repository JSON de ese motor; con PostgreSQL/MySQL, ejecuta `docker compose up -d db` para el contenedor de desarrollo o configura `LINDA_DATABASE_URL` con la URL de un servidor administrado. SQLite sigue disponible embebido, en memoria o en archivo.
+Cada `actuator-*` implica la funcionalidad `actuator` y el driver de su motor. `data-postgres`/`actuator-postgres` y `data-mysql`/`actuator-mysql` generan pools SQLx externos y una aplicación de ejemplo que persiste y relee un registro dentro de una transacción `#[transactional]` con el repository JSON de ese motor; con PostgreSQL/MySQL, ejecuta `docker compose up -d db` para el contenedor de desarrollo o configura `LINDA_DATABASE_URL` con la URL de un servidor administrado. SQLite sigue disponible embebido, en memoria o en archivo.

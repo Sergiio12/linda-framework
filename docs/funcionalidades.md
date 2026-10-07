@@ -26,8 +26,8 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 | `web` | Axum, builder `WebApplication`, controllers/macros, metadata OpenAPI. | No infiere todos los schemas, no genera cliente TypeScript y no registra controllers sin código de arranque. |
 | `data` | `Entity`, `Repository`, `InMemoryRepository`, `RepositoryHandle`. | El almacenamiento en memoria no persiste entre ejecuciones y el orden de `HashMap` no es un contrato estable. |
 | `data-sqlx` | Pool SQLx SQLite y repositorios JSON/relacional, con migraciones. | No crea automáticamente esquemas relacionales ni persiste si se usa `sqlite::memory:`. |
-| `data-postgres` | Pool SQLx PostgreSQL, ping, transacciones propias y del llamador, migraciones y `PostgresJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias ni participa en `#[transactional]`. |
-| `data-mysql` | Pool SQLx MySQL, ping, transacciones propias y del llamador, migraciones y `MySqlJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias ni participa en `#[transactional]`. |
+| `data-postgres` | Pool SQLx PostgreSQL, ping, transacciones propias y del llamador, `#[transactional]`, migraciones y `PostgresJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias. |
+| `data-mysql` | Pool SQLx MySQL, ping, transacciones propias y del llamador, `#[transactional]`, migraciones y `MySqlJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias. |
 | `security` | Middleware JWT, RBAC, Argon2, OAuth2 Authorization Code + PKCE y CORS allow-list. | No crea endpoints de registro/login, usuarios, sesiones servidoras ni política completa de refresh tokens. |
 | `actuator` | Health, liveness/readiness y endpoint Prometheus. | No protege endpoints ni instala automáticamente métricas HTTP en un router. |
 | `actuator-sqlx` | Actuator más SQLite y health check `SELECT 1`. | No incluye PostgreSQL/MySQL. |
@@ -42,7 +42,7 @@ La opción `all` de la fachada incluye `web`, `data`, `security`, `actuator`, `v
 
 Una app generada carga propiedades de `application.toml` y perfiles, construye un contexto, crea sus adapters/servicios/controllers, registra beans y llama `ApplicationContext::start()`. Después combina el router de API con los endpoints operativos y sirve el router. El arranque es código Rust visible, no escaneo automático.
 
-La CLI crea una app de ejemplo para cada combinación de starters: `data` guarda/lee un registro en memoria; `data-sqlx` crea una migración y un `SqliteRepository`; `data-postgres`/`data-mysql` conectan, migran, guardan y leen un registro con el repository JSON del motor; `actuator-*` añade el health check correspondiente. PostgreSQL/MySQL generan también `compose.yaml` para desarrollo local y aceptan servidores externos mediante `LINDA_DATABASE_URL`. `validation` habilita el extractor sin generar un modelo de negocio; `test` genera un test de ruta. Seleccionar `security` activa la feature pero no instala auth middleware ni crea login en `main.rs`.
+La CLI crea una app de ejemplo para cada combinación de starters: `data` guarda/lee un registro en memoria; `data-sqlx` crea una migración y un `SqliteRepository`; `data-postgres`/`data-mysql` conectan, migran, guardan y leen un registro con el repository JSON del motor dentro de un método `#[transactional]`; `actuator-*` añade el health check correspondiente. PostgreSQL/MySQL generan también `compose.yaml` para desarrollo local y aceptan servidores externos mediante `LINDA_DATABASE_URL`. `validation` habilita el extractor sin generar un modelo de negocio; `test` genera un test de ruta. Seleccionar `security` activa la feature pero no instala auth middleware ni crea login en `main.rs`.
 
 ## Escenarios adecuados hoy
 

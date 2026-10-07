@@ -446,7 +446,9 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
     assert!(main.contains("PostgresDatabase::connect"));
     assert!(main.contains("PostgresJsonRepository::<GeneratedRecord, i64>"));
-    assert!(main.contains("repository.find_all().await"));
+    assert!(main.contains("#[linda::transactional]"));
+    assert!(main.contains("delete_all_by_id_in_transaction(&mut transaction"));
+    assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
     assert!(main.contains("run_migrations(\"migrations\")"));
     assert!(main.contains("PostgresHealthCheck::new(database.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
@@ -485,7 +487,9 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
     assert!(main.contains("MySqlDatabase::connect"));
     assert!(main.contains("MySqlJsonRepository::<GeneratedRecord, i64>"));
-    assert!(main.contains("repository.find_all().await"));
+    assert!(main.contains("#[linda::transactional]"));
+    assert!(main.contains("delete_all_by_id_in_transaction(&mut transaction"));
+    assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
     assert!(main.contains("MySqlHealthCheck::new(database.clone())"));
     assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
     assert!(migration.contains("id VARBINARY(512) NOT NULL PRIMARY KEY"));
