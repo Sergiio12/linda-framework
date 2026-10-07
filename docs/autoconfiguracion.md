@@ -100,11 +100,17 @@ todos los clones del contexto:
 
 Cada `ConditionEntry` tiene `name` (qué se evaluó), `condition` (el requisito),
 `matched` y `message` (lo observado); `report()` prefiere el mensaje y cae en el
-requisito cuando no hay ninguno. Las condiciones de perfil también se registran
-desde `register_*_if_profile`? No: esas rutas **no** escriben en el informe, solo
-`configure_if`, `configure_if_named` y `apply`. Para dejar constancia de un bean
-condicional por perfil, regístralo con `configure_if_named` y
-`ProfileCondition`.
+requisito cuando no hay ninguno. `describe_profiles` y `describe_active_profiles`
+producen esos textos y son públicas, para que el código de aplicación los reutilice.
+
+Las dos vías de registro condicional alimentan el mismo informe: además de
+`configure_if`, `configure_if_named` y `apply`, los helpers
+`register_if_profile`, `register_named_if_profile` y
+`register_named_arc_if_profile` anotan cada intento (nombre del bean o tipo,
+requisito `profile any([...])` y perfiles activos), también cuando el bean se
+omite. Registres como registres, `/actuator/conditions` cuenta la misma historia,
+y las descripciones coinciden literalmente porque ambos caminos usan
+`linda_core::describe_profiles`.
 
 ## Reportar sin condición
 
@@ -131,6 +137,10 @@ informe completo.
         "linda.cache": [
           { "condition": "property `cache.enabled` equals `true`",
             "message": "property `cache.enabled` is not set" }
+        ],
+        "demo_dataset": [
+          { "condition": "profile any([\"dev\", \"!prod\"])",
+            "message": "active profiles are [prod]" }
         ]
       },
       "unconditionalClasses": []

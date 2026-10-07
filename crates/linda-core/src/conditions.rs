@@ -136,6 +136,30 @@ impl ConditionsReport {
     }
 }
 
+/// Renders profile requirements the way `/actuator/conditions` reports them.
+///
+/// Both the registration helpers in [`crate::ApplicationContext`] and
+/// `linda_autoconfigure::ProfileCondition` use it, so an entry looks the same
+/// whichever path gated the bean.
+pub fn describe_profiles(profiles: &[&str]) -> String {
+    let expressions = profiles
+        .iter()
+        .map(|profile| format!("\"{profile}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("profile any([{expressions}])")
+}
+
+/// Renders the active profiles for diagnostics, e.g. `[dev, local]`.
+pub fn describe_active_profiles(environment: &crate::Environment) -> String {
+    let profiles = environment.active_profiles();
+    if profiles.is_empty() {
+        "no active profile".to_owned()
+    } else {
+        format!("[{}]", profiles.join(", "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +203,20 @@ mod tests {
         assert_eq!(observer.len(), 1);
         observer.clear();
         assert!(report.is_empty());
+    }
+
+    #[test]
+    fn renders_profile_requirements_and_observations() {
+        assert_eq!(describe_profiles(&["dev"]), "profile any([\"dev\"])");
+        assert_eq!(
+            describe_profiles(&["dev", "!prod"]),
+            "profile any([\"dev\", \"!prod\"])"
+        );
+
+        let none = crate::Environment::default();
+        assert_eq!(describe_active_profiles(&none), "no active profile");
+        let dev = crate::EnvironmentBuilder::new().profile("dev").profile("local").build();
+        assert_eq!(describe_active_profiles(&dev), "[dev, local]");
     }
 
     #[test]

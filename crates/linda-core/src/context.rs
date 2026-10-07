@@ -210,7 +210,9 @@ impl ApplicationContext {
     where
         T: Any + Send + Sync,
     {
-        if !self.matches_profiles(profiles) {
+        let matched = self.matches_profiles(profiles);
+        self.record_profile_gate(std::any::type_name::<T>(), profiles, matched);
+        if !matched {
             return Ok(None);
         }
         self.register(value).map(Some)
@@ -230,10 +232,13 @@ impl ApplicationContext {
     where
         T: Any + Send + Sync,
     {
-        if !self.matches_profiles(profiles) {
+        let name = name.into();
+        let matched = self.matches_profiles(profiles);
+        self.record_profile_gate(name.clone(), profiles, matched);
+        if !matched {
             return Ok(None);
         }
-        self.register_named_arc(name.into(), Arc::new(value), dependencies)
+        self.register_named_arc(name, Arc::new(value), dependencies)
             .map(Some)
     }
 
@@ -251,16 +256,31 @@ impl ApplicationContext {
     where
         T: Any + Send + Sync,
     {
-        if !self.matches_profiles(profiles) {
+        let name = name.into();
+        let matched = self.matches_profiles(profiles);
+        self.record_profile_gate(name.clone(), profiles, matched);
+        if !matched {
             return Ok(None);
         }
-        self.register_named_arc(name.into(), value, dependencies)
-            .map(Some)
+        self.register_named_arc(name, value, dependencies).map(Some)
     }
 
     /// Reports whether the context environment satisfies any profile expression.
     pub fn matches_profiles(&self, profiles: &[&str]) -> bool {
         self.inner.environment.matches_any_profile(profiles)
+    }
+
+    /// Records a profile-gated registration on the conditions report.
+    ///
+    /// The `register_*_if_profile` helpers call it, so `/actuator/conditions`
+    /// explains profile-gated beans the same way it explains `configure_if`.
+    fn record_profile_gate(&self, name: impl Into<String>, profiles: &[&str], matched: bool) {
+        self.inner.conditions.record(
+            name,
+            crate::describe_profiles(profiles),
+            matched,
+            crate::describe_active_profiles(&self.inner.environment),
+        );
     }
 
     /// Registers a singleton with an explicit dependency list.
@@ -1051,6 +1071,32 @@ mod tests {
         ));
         assert_eq!(context.phase(), ContextPhase::Configuring);
         assert!(!context.scheduler().is_running());
+    }
+
+    #[test]
+    fn profile_gated_registrations_are_recorded_on_the_report() {
+        let environment = EnvironmentBuilder::new().profile("dev").build();
+        let context = ApplicationContext::new(environment);
+
+        // A match and a skip, one named and one by type.
+        let registered = context
+            .register_named_if_profile("demo_dataset", &["dev", "!prod"], 1_u8, Vec::new())
+            .expect("named profile gate");
+        assert!(registered.is_some());
+        let skipped = context
+            .register_if_profile(&["prod"], String::from("production only"))
+            .expect("type profile gate");
+        assert!(skipped.is_none());
+
+        let entries = context.conditions().entries();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].name, "demo_dataset");
+        assert!(entries[0].matched);
+        assert_eq!(entries[0].condition, "profile any([\"dev\", \"!prod\"])");
+        assert_eq!(entries[0].message, "active profiles are [dev]");
+        assert_eq!(entries[1].name, "alloc::string::String");
+        assert!(!entries[1].matched);
+        assert_eq!(entries[1].condition, "profile any([\"prod\"])");
     }
 
     #[tokio::test]

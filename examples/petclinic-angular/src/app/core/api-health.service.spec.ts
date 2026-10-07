@@ -62,8 +62,16 @@ describe('ApiHealthService', () => {
       contexts: {
         application: {
           positiveMatches: {
-            'petclinic.audit-trail': [{ condition: 'profile any(["dev"])', message: 'ok' }],
-            'linda.web': [{ condition: '', message: 'no condition; always applied' }],
+            'petclinic.audit-trail': [
+              { condition: 'profile any(["dev"])', message: 'active profiles are [dev]' },
+              {
+                condition: 'missing component `petclinic_rust::AuditTrail`',
+                message: 'component `petclinic_rust::AuditTrail` is not registered',
+              },
+            ],
+            demo_dataset: [
+              { condition: 'profile any(["dev", "!prod"])', message: 'active profiles are [dev]' },
+            ],
           },
           negativeMatches: {
             'linda.queue': [{ condition: 'property `queue.url` is set', message: 'unset' }],
@@ -114,8 +122,8 @@ describe('ApiHealthService', () => {
     expect(service.jobExecutions()).toBe(6);
     expect(service.beanCount()).toBe(3);
     expect(service.rootLogLevel()).toBe('DEBUG');
-    // One evaluation per condition: two positive and one negative in the stub.
-    expect(service.conditions()).toEqual({ positive: 2, negative: 1 });
+    // One evaluation per condition: three positive and one negative in the stub.
+    expect(service.conditions()).toEqual({ positive: 3, negative: 1 });
   });
 
   it('counts condition evaluations per entry and ignores empty reports', async () => {
@@ -285,7 +293,7 @@ describe('ApiHealthService', () => {
     expect(service.jobExecutions()).toBe(6);
     expect(service.beanCount()).toBe(3);
     expect(service.rootLogLevel()).toBe('DEBUG');
-    expect(service.conditions()).toEqual({ positive: 2, negative: 1 });
+    expect(service.conditions()).toEqual({ positive: 3, negative: 1 });
   });
 
   it('marks a degraded response and treats network errors as offline', async () => {

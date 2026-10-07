@@ -65,14 +65,16 @@ fn condition_type_name<C>() -> String {
     short.split('<').next().unwrap_or(short).to_owned()
 }
 
+/// Renders profile requirements and observations exactly like the context does,
+/// so a `ProfileCondition` entry reads like a profile-gated bean entry.
+fn profile_requirement(profiles: &[String]) -> String {
+    let expressions = profiles.iter().map(String::as_str).collect::<Vec<_>>();
+    linda_core::describe_profiles(&expressions)
+}
+
 /// Renders the active profiles for diagnostics, e.g. `[dev, local]`.
 fn active_profiles(context: &ApplicationContext) -> String {
-    let profiles = context.environment().active_profiles();
-    if profiles.is_empty() {
-        "no active profile".to_owned()
-    } else {
-        format!("[{}]", profiles.join(", "))
-    }
+    linda_core::describe_active_profiles(context.environment())
 }
 
 /// Matches a property against an exact value.
@@ -208,14 +210,14 @@ impl Condition for ProfileCondition {
     }
 
     fn description(&self) -> String {
-        let kind = if self.match_all { "all" } else { "any" };
-        let expressions = self
-            .profiles
-            .iter()
-            .map(|profile| format!("\"{profile}\""))
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!("profile {kind}([{expressions}])")
+        // `all` spells out the conjunction; `any` is the shape the context uses
+        // for profile-gated registrations, so both agree by default.
+        let requirement = profile_requirement(&self.profiles);
+        if self.match_all {
+            requirement.replace("profile any(", "profile all(")
+        } else {
+            requirement
+        }
     }
 
     fn observation(&self, context: &ApplicationContext) -> Option<String> {
@@ -533,6 +535,11 @@ mod tests {
         let context = ApplicationContext::new(environment);
         let profile = ProfileCondition::all(["dev", "!prod"]);
         assert_eq!(profile.description(), "profile all([\"dev\", \"!prod\"])");
+        // The `any` form is byte-for-byte the one profile-gated beans report.
+        assert_eq!(
+            ProfileCondition::any(["dev", "!prod"]).description(),
+            linda_core::describe_profiles(&["dev", "!prod"])
+        );
         assert_eq!(
             profile.observation(&context).as_deref(),
             Some("active profiles are [dev, local]")

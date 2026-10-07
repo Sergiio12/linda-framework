@@ -22,7 +22,9 @@ pub use event::{
     EventSubscription,
 };
 pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
-pub use conditions::{ConditionEntry, ConditionsReport};
+pub use conditions::{
+    describe_active_profiles, describe_profiles, ConditionEntry, ConditionsReport,
+};
 pub use schedule::{
     format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
     ScheduleError, SchedulingProperties, ShutdownReport,

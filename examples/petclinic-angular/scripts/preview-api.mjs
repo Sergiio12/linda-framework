@@ -43,6 +43,12 @@ const conditionEvaluations = [
     matched: true,
   },
   {
+    name: 'demo_dataset',
+    condition: 'profile any(["dev", "!prod"])',
+    message: 'active profiles are [dev]',
+    matched: true,
+  },
+  {
     name: 'linda.cache',
     condition: 'property `cache.enabled` equals `true`',
     message: 'property `cache.enabled` is not set',

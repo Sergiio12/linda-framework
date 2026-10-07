@@ -330,7 +330,7 @@ impl AutoConfiguration for Cache {
 let applied = apply(&Cache, &context)?; // every condition must hold
 ```
 
-`configure_if` / `configure_if_named` evaluate a single condition and record it, and `apply` runs an `AutoConfiguration` whose conditions all matched. Every evaluation lands on `ApplicationContext::conditions()` as a `ConditionEntry { name, condition, matched, message }`, and `/actuator/conditions` exposes them grouped as `positiveMatches` / `negativeMatches` in Spring Boot's shape. See [Auto-configuration](docs/autoconfiguracion.md).
+`configure_if` / `configure_if_named` evaluate a single condition and record it, and `apply` runs an `AutoConfiguration` whose conditions all matched. Profile-gated beans report the same way: `register_if_profile`, `register_named_if_profile`, and `register_named_arc_if_profile` record each attempt — including the skipped ones. Every evaluation lands on `ApplicationContext::conditions()` as a `ConditionEntry { name, condition, matched, message }`, and `/actuator/conditions` exposes them grouped as `positiveMatches` / `negativeMatches` in Spring Boot's shape. See [Auto-configuration](docs/autoconfiguracion.md).
 
 ### Typed configuration binding
 

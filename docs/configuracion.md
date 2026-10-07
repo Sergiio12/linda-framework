@@ -180,7 +180,7 @@ context.register_named_if_profile(
 )?;
 ```
 
-`ApplicationContext` expone `register_if_profile` (bean por tipo), `register_named_if_profile` y `register_named_arc_if_profile` (nombrados, con dependencias y con `Arc` ya construido). Los tres devuelven `Result<Option<Arc<T>>, ContextError>`: `None` significa «no registrado por perfil». La comprobación de perfiles se hace **antes** de la de fase, así que un bean omitido no es un error aunque el contexto ya esté arrancado. `context.matches_profiles(&[..])` permite consultar la misma decisión desde el código.
+`ApplicationContext` expone `register_if_profile` (bean por tipo), `register_named_if_profile` y `register_named_arc_if_profile` (nombrados, con dependencias y con `Arc` ya construido). Los tres devuelven `Result<Option<Arc<T>>, ContextError>`: `None` significa «no registrado por perfil». La comprobación de perfiles se hace **antes** de la de fase, así que un bean omitido no es un error aunque el contexto ya esté arrancado. `context.matches_profiles(&[..])` permite consultar la misma decisión desde el código. Cada intento queda anotado en el informe de condiciones, así que `/actuator/conditions` explica también los beans condicionales por perfil ([Autoconfiguración y condiciones](autoconfiguracion.md)).
 
 Combina esto con `#[profile]` sobre un struct que además lleva `#[component]`: el macro conserva el ítem tal cual y añade el bloque inherente, así que `from_context` sigue disponible.
 

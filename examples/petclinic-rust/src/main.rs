@@ -711,6 +711,48 @@ mod tests {
     }
 
     #[test]
+    fn the_profile_gated_demo_dataset_appears_in_the_condition_report() {
+        let development =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+        let context = linda::core::ApplicationContext::new(development);
+        let registered = context
+            .register_named_if_profile(
+                DemoDataset::BEAN_NAME,
+                DemoDataset::PROFILES,
+                DemoDataset::new(),
+                Vec::new(),
+            )
+            .expect("registration");
+        assert!(registered.is_some());
+
+        let entry = context.conditions().entries()[0].clone();
+        assert_eq!(entry.name, "demo_dataset");
+        assert!(entry.matched);
+        assert_eq!(entry.condition, "profile any([\"dev\", \"!prod\"])");
+        assert_eq!(entry.message, "active profiles are [dev]");
+
+        // Under `prod` the same registration is skipped and explained.
+        let production = linda::core::ApplicationContext::new(
+            linda::core::EnvironmentBuilder::new().profile("prod").build(),
+        );
+        assert!(production
+            .register_named_if_profile(
+                DemoDataset::BEAN_NAME,
+                DemoDataset::PROFILES,
+                DemoDataset::new(),
+                Vec::new(),
+            )
+            .expect("registration")
+            .is_none());
+
+        let negative = production.conditions().negative_matches();
+        assert_eq!(negative.len(), 1);
+        assert_eq!(negative[0].name, "demo_dataset");
+        assert_eq!(negative[0].message, "active profiles are [prod]");
+    }
+
+    #[test]
     fn audit_trail_counts_the_domain_events_it_subscribed_to() {
         let environment =
             linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
