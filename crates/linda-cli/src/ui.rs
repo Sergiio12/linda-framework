@@ -321,8 +321,6 @@ mod tests {
 
     #[test]
     fn archive_generation_rejects_path_traversal_names() {
-        assert!(
-            create_project_archive("../outside", "0.1.0", "", &["web".to_owned()]).is_err()
-        );
+        assert!(create_project_archive("../outside", "0.1.0", "", &["web".to_owned()]).is_err());
     }
 }
