@@ -80,6 +80,30 @@ describe('ApiHealthService', () => {
         },
       },
     },
+    environment: object = {
+      activeProfiles: ['dev', 'local'],
+      propertySources: [
+        {
+          name: 'linda.environment',
+          properties: {
+            'server.address': { value: '127.0.0.1:9090', origin: 'linda.environment' },
+          },
+        },
+        {
+          name: 'application-dev.toml',
+          properties: {
+            'logging.level': { value: 'debug', origin: 'application-dev.toml' },
+          },
+        },
+        {
+          name: 'application.toml',
+          properties: {
+            'application.name': { value: 'petclinic-rust', origin: 'application.toml' },
+            'database.url': { value: 'file.db', origin: 'application.toml' },
+          },
+        },
+      ],
+    },
   ): void {
     http.expectOne('/actuator/info').flush(info);
     http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
@@ -88,6 +112,7 @@ describe('ApiHealthService', () => {
     http.expectOne('/actuator/beans').flush(beans);
     http.expectOne('/actuator/loggers').flush(loggers);
     http.expectOne('/actuator/conditions').flush(conditions);
+    http.expectOne('/actuator/env').flush(environment);
   }
 
   it('polls the same-origin health endpoint and reports an online API', async () => {
@@ -124,6 +149,8 @@ describe('ApiHealthService', () => {
     expect(service.rootLogLevel()).toBe('DEBUG');
     // One evaluation per condition: three positive and one negative in the stub.
     expect(service.conditions()).toEqual({ positive: 3, negative: 1 });
+    // Four values spread over three sources, which is what the footer reports.
+    expect(service.propertySources()).toEqual({ sources: 3, properties: 4 });
   });
 
   it('counts condition evaluations per entry and ignores empty reports', async () => {
@@ -213,9 +240,12 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/conditions')
       .flush({ contexts: { application: { positiveMatches: {}, negativeMatches: {} } } });
+    http.expectOne('/actuator/env').flush({ activeProfiles: [], propertySources: [] });
 
     expect(service.eventCount()).toBe(7);
     expect(service.conditions()).toEqual({ positive: 0, negative: 0 });
+    // An environment without sources leaves the footer without the property chip.
+    expect(service.propertySources()).toBeNull();
     expect(service.rootLogLevel()).toBe('INFO');
     expect(service.beanCount()).toBe(0);
     expect(service.jobCount()).toBe(0);
@@ -285,6 +315,9 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/conditions')
       .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/env')
+      .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
 
     expect(service.state()).toBe('online');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
@@ -294,6 +327,8 @@ describe('ApiHealthService', () => {
     expect(service.beanCount()).toBe(3);
     expect(service.rootLogLevel()).toBe('DEBUG');
     expect(service.conditions()).toEqual({ positive: 3, negative: 1 });
+    // A failed request keeps the last known source counts.
+    expect(service.propertySources()).toEqual({ sources: 3, properties: 4 });
   });
 
   it('marks a degraded response and treats network errors as offline', async () => {

@@ -48,6 +48,10 @@ export class App {
     if (conditions !== null && conditions.positive + conditions.negative > 0) {
       parts.push(`${conditions.positive}/${conditions.positive + conditions.negative} reglas`);
     }
+    const sources = this.apiHealth.propertySources();
+    if (sources !== null) {
+      parts.push(`${sources.properties} propiedades en ${sources.sources} fuentes`);
+    }
     if (uptime !== null) parts.push(formatUptime(uptime));
     return parts.join(' · ');
   });

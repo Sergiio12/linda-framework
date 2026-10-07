@@ -76,6 +76,20 @@ export interface ConditionCounts {
   negative: number;
 }
 
+/** `/actuator/env`: where the effective configuration comes from. */
+interface EnvironmentReport {
+  propertySources?: {
+    name?: string;
+    properties?: Record<string, { value?: string; origin?: string }>;
+  }[];
+}
+
+/** Sources a configuration key was read from, and how many values they hold. */
+export interface PropertySourceCounts {
+  sources: number;
+  properties: number;
+}
+
 /** `/actuator/loggers`: the root logger drives the level chip in the footer. */
 interface LoggersReport {
   loggers?: Record<string, { configuredLevel?: string | null; effectiveLevel?: string }>;
@@ -115,6 +129,8 @@ export class ApiHealthService {
   readonly rootLogLevel = signal<string | null>(null);
   /** Condition evaluations of the application context; `null` when unknown. */
   readonly conditions = signal<ConditionCounts | null>(null);
+  /** Configuration sources and the values they provide; `null` when unknown. */
+  readonly propertySources = signal<PropertySourceCounts | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -168,41 +184,53 @@ export class ApiHealthService {
                 map((report) => conditionCounts(report)),
                 catchError(() => of(null)),
               ),
+            environment: this.http
+              .get<EnvironmentReport>(`${this.actuatorBaseUrl}/actuator/env`)
+              .pipe(
+                map((report) => propertySourceCounts(report)),
+                catchError(() => of(null)),
+              ),
           }),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe(({ health, info, requestCount, events, jobs, beans, loggers, conditions }) => {
-        this.state.set(health);
-        if (info) {
-          this.applicationName.set(info.app?.name ?? null);
-          this.applicationVersion.set(info.app?.version ?? null);
-          const profiles = info.spring?.profiles?.trim();
-          this.activeProfiles.set(profiles ? profiles : null);
-          const uptime = Number.parseInt(info.spring?.uptime ?? '', 10);
-          this.uptimeSeconds.set(Number.isFinite(uptime) && uptime >= 0 ? uptime : null);
-        }
-        if (requestCount !== null) {
-          this.requestCount.set(requestCount);
-        }
-        // A backend without the Linda extension keeps the last known total.
-        if (events !== null) {
-          this.eventCount.set(events);
-        }
-        if (jobs !== null) {
-          this.jobCount.set(jobs.count);
-          this.jobExecutions.set(jobs.executions);
-        }
-        if (beans !== null) {
-          this.beanCount.set(beans);
-        }
-        if (loggers !== null) {
-          this.rootLogLevel.set(loggers);
-        }
-        if (conditions !== null) {
-          this.conditions.set(conditions);
-        }
-      });
+      .subscribe(
+        ({ health, info, requestCount, events, jobs, beans, loggers, conditions, environment }) => {
+          this.state.set(health);
+          if (info) {
+            this.applicationName.set(info.app?.name ?? null);
+            this.applicationVersion.set(info.app?.version ?? null);
+            const profiles = info.spring?.profiles?.trim();
+            this.activeProfiles.set(profiles ? profiles : null);
+            const uptime = Number.parseInt(info.spring?.uptime ?? '', 10);
+            this.uptimeSeconds.set(Number.isFinite(uptime) && uptime >= 0 ? uptime : null);
+          }
+          if (requestCount !== null) {
+            this.requestCount.set(requestCount);
+          }
+          // A backend without the Linda extension keeps the last known total.
+          if (events !== null) {
+            this.eventCount.set(events);
+          }
+          if (jobs !== null) {
+            this.jobCount.set(jobs.count);
+            this.jobExecutions.set(jobs.executions);
+          }
+          if (beans !== null) {
+            this.beanCount.set(beans);
+          }
+          if (loggers !== null) {
+            this.rootLogLevel.set(loggers);
+          }
+          if (conditions !== null) {
+            this.conditions.set(conditions);
+          }
+          // Sources without values are not worth reporting in the footer.
+          if (environment !== null && environment.sources > 0) {
+            this.propertySources.set(environment);
+          }
+        },
+      );
   }
 
   private healthState(): Observable<ApiHealthState> {
@@ -215,6 +243,18 @@ export class ApiHealthService {
       ),
     );
   }
+}
+
+function propertySourceCounts(report: EnvironmentReport): PropertySourceCounts | null {
+  const sources = report.propertySources;
+  if (!Array.isArray(sources)) {
+    return null;
+  }
+  const properties = sources.reduce(
+    (total, source) => total + Object.keys(source?.properties ?? {}).length,
+    0,
+  );
+  return { sources: sources.length, properties };
 }
 
 function conditionCounts(report: ConditionsReport): ConditionCounts | null {

@@ -18,6 +18,10 @@ const conditions = signal<{ positive: number; negative: number } | null>({
   positive: 3,
   negative: 1,
 });
+const propertySources = signal<{ sources: number; properties: number } | null>({
+  sources: 3,
+  properties: 8,
+});
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -32,6 +36,7 @@ const healthStub = {
   beanCount,
   rootLogLevel,
   conditions,
+  propertySources,
   applicationLabel: computed(() => {
     const name = applicationName();
     const version = applicationVersion();
@@ -61,6 +66,7 @@ describe('App', () => {
     beanCount.set(7);
     rootLogLevel.set('INFO');
     conditions.set({ positive: 3, negative: 1 });
+    propertySources.set({ sources: 3, properties: 8 });
   });
 
   it('renders the clinic shell and API status', () => {
@@ -85,6 +91,7 @@ describe('App', () => {
     expect(stats).toContain('7 beans');
     expect(stats).toContain('log INFO');
     expect(stats).toContain('3/4 reglas');
+    expect(stats).toContain('8 propiedades en 3 fuentes');
     expect(stats).toContain('2m 05s');
   });
 
@@ -100,6 +107,7 @@ describe('App', () => {
     beanCount.set(null);
     rootLogLevel.set(null);
     conditions.set(null);
+    propertySources.set(null);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
