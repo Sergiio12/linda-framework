@@ -1,11 +1,12 @@
 # CLI, generador y starters
 
-`cargo-linda` se instala como subcomando de Cargo y se invoca como `cargo linda`. También acepta la forma binaria `cargo-linda`.
+`cargo-linda` se instala como subcomando de Cargo y se invoca como `cargo linda`. También acepta la forma binaria `cargo-linda`. Incluye `cargo linda ui`, una interfaz gráfica web local al estilo Initializr para configurar y descargar proyectos ZIP.
 
 ## Comandos
 
 ```text
 cargo linda new <nombre> [--starters lista] [--path directorio]
+cargo linda ui [--host 127.0.0.1] [--port 8787]
 cargo linda run [--no-watch] [-- argumentos-de-cargo-run]
 cargo linda migrate add <nombre>
 cargo linda migrate run
@@ -39,6 +40,14 @@ SQLx añade un directorio `migrations/`; `test` crea `tests/generated_app.rs`. E
 Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`, el manifest generado apunta a `crates/linda` local. De lo contrario, usa la versión del paquete con la que se compiló la CLI. En la primera situación el checkout debe seguir presente al compilar el proyecto.
 
 **Importante:** `security` activa dependencias/características; no crea endpoints de login ni agrega automáticamente JWT middleware a `main.rs`. `data` y `data-sqlx` por sí solos tampoco levantan HTTP; `web`, `test`, `validation`, `actuator` y `actuator-sqlx` sí producen un router/servidor. Cada starter genera un punto de partida, no una aplicación de negocio completa.
+
+### `ui`
+
+```sh
+cargo linda ui
+```
+
+Inicia Linda Initializr en `http://127.0.0.1:8787`. Elige el nombre del paquete y los starters disponibles, revisa la feature list y descarga un ZIP con `Cargo.toml`, `src/main.rs`, configuración y README. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
 
 ### `run`
 

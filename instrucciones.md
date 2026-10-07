@@ -55,6 +55,14 @@ El generador crea `Cargo.toml`, `src/main.rs`, `application.toml`, `application-
 
 Cuando `cargo-linda` se compila desde este checkout, el `Cargo.toml` generado apunta al crate local `crates/linda`; mantén disponible el checkout hasta compilar el proyecto. Si no encuentra el paquete local, utiliza la versión del paquete que se compiló.
 
+### Crear proyectos con interfaz gráfica
+
+```sh
+cargo linda ui
+```
+
+Abre <http://127.0.0.1:8787>, elige el nombre y los starters, y descarga el proyecto ZIP. La interfaz escucha solo en loopback de forma predeterminada y termina con Ctrl-C. No la expongas a redes no confiables. Si la CLI viene del checkout actual, el proyecto descargado necesita que mantengas ese checkout disponible.
+
 ## 3. Ejecutar y recargar
 
 Ejecución normal:

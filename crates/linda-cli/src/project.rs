@@ -159,7 +159,8 @@ pub(super) fn scaffold_project(
     let has_sqlx_data = starters
         .iter()
         .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
-    let linda_source = match local_linda_package_path() {
+    let local_linda_path = local_linda_package_path();
+    let linda_source = match &local_linda_path {
         Some(path) => {
             let normalized_path = path.to_string_lossy().replace('\\', "/");
             format!("path = \"{}\"", toml_string(&normalized_path))
@@ -203,6 +204,11 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
         "# {name}\n\nProyecto generado con `cargo-linda`.\n\n\
 Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el código.\n"
     );
+    if local_linda_path.is_some() {
+        readme.push_str(
+            "\nEste proyecto depende del crate Linda en el checkout local donde se ejecutó el generador. Conserva ese checkout y su ruta para compilarlo.\n",
+        );
+    }
     if starters.iter().any(|starter| starter == "data") && !has_sqlx_data {
         readme.push_str(
             "\nLa aplicación guarda y recupera un registro de ejemplo con un repositorio en memoria; los datos no persisten entre ejecuciones.\n",

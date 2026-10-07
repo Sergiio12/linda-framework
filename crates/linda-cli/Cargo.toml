@@ -10,11 +10,16 @@ name = "cargo-linda"
 path = "src/main.rs"
 
 [dependencies]
+axum.workspace = true
 ctrlc = "3"
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+tokio.workspace = true
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
-tempfile = "3"
 toml.workspace = true

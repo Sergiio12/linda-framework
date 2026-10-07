@@ -2,6 +2,7 @@ mod dev;
 mod error;
 mod migration;
 mod project;
+mod ui;
 
 #[cfg(test)]
 mod tests;
@@ -12,13 +13,15 @@ use std::process::ExitCode;
 const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
   cargo linda new <name> [--starters web,data,data-sqlx,security,actuator,actuator-sqlx,validation,test] [--path <dir>]\n\
+  cargo linda ui [--host 127.0.0.1] [--port 8787]\n\
   cargo linda run [--no-watch] [-- <cargo run arguments>]\n\
   cargo linda migrate add <name>\n\
   cargo linda migrate run\n\
   cargo linda --version\n";
 
-fn main() -> ExitCode {
-    match run_cli(std::env::args().skip(1).collect()) {
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run_cli(std::env::args().skip(1).collect()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("cargo-linda: {error}");
@@ -27,7 +30,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
+async fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
     // Cargo plugin invocation normally strips the subcommand, while direct
     // `cargo-linda linda ...` invocation may pass it through.
     if arguments
@@ -38,6 +41,7 @@ fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     match arguments.first().map(String::as_str) {
         Some("new") => project::create_project_command(&arguments[1..]),
+        Some("ui") => ui::run_command(&arguments[1..]).await,
         Some("run") => dev::run_command(&arguments[1..]),
         Some("migrate") => migration::migrate_command(&arguments[1..]),
         Some("--version") | Some("-V") | Some("version") => {
