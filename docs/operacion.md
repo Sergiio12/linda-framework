@@ -1,0 +1,58 @@
+# Operación: Actuator, health, métricas y tracing
+
+La feature `actuator` activa el starter de operaciones. `actuator-sqlx` añade SQLx/SQLite y `SqliteHealthCheck`. Los endpoints se exponen solo cuando la aplicación fusiona `Actuator::router()` con su router.
+
+## Endpoints
+
+| Ruta | Comportamiento |
+| --- | --- |
+| `/actuator/health` | Agrega todos los indicadores registrados; HTTP 200 si están `UP`, HTTP 503 si alguno falla. |
+| `/actuator/health/liveness` | Liveness independiente de dependencias; devuelve `UP` y 200. |
+| `/actuator/health/readiness` | Usa el mismo reporte que health agregado; devuelve 503 si una dependencia no está sana. |
+| `/actuator/prometheus` | Texto con formato de exposición Prometheus. |
+
+`HealthRegistry` mantiene indicadores con nombre único. `HealthCheck::check()` se ejecuta de forma concurrente; cada indicador tiene timeout de cinco segundos por defecto, configurable con `Actuator::with_health_timeout`. Timeout y panic/fallo de tarea se reportan como `DOWN`. El reporte interno conserva el detalle de error; la respuesta HTTP lo oculta por defecto. `expose_health_details(true)` lo hace visible: actívalo solo detrás de controles de acceso y evita introducir secretos en mensajes de diagnóstico.
+
+Ejemplo de health SQLx:
+
+```rust
+let actuator = Actuator::new()
+    .with_health_check(SqliteHealthCheck::new(database.clone()))?;
+let router = api_router.merge(actuator.router());
+```
+
+`SqliteHealthCheck` realiza un `SELECT 1` mediante `SqliteDatabase::ping()` y devuelve un detalle genérico si SQLite no responde. Se puede renombrar con `.with_name("catalog")`.
+
+## Métricas
+
+`MetricsRegistry` es compartido y thread-safe; permite `increment`/`add` para counters, `set_gauge` para gauges finitos, y `observe` para histogramas. Nombres validan caracteres Prometheus. Gauges/observaciones no finitas se rechazan; suma de histograma no puede desbordar a infinito. Los samples derivados de histogramas (`_bucket`, `_sum`, `_count`) se protegen de colisiones.
+
+Histogramas usan buckets acumulativos estándar `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10` si no se registra uno personalizado antes. `register_histogram` exige límites finitos estrictamente crecientes; una lista vacía solo emite `+Inf`.
+
+La ruta Prometheus expone lo registrado en el registry. Para añadir instrumentación básica a peticiones:
+
+```rust
+let actuator = Actuator::new();
+let router = api_router.merge(actuator.router());
+let router = actuator.instrument_router(router)?;
+WebApplication::from_router(router).serve(address).await?;
+```
+
+`instrument_router` debe aplicarse una vez al router final; cuenta todas las respuestas, incluidos 404, y mide duración total. Emite `linda_http_requests_total` y `linda_http_request_duration_seconds`, sin etiquetas de path/método/status. Los nombres están reservados por esa capa. El código generado que solo hace `merge(actuator.router())` no instala por sí mismo la instrumentación HTTP: hay que llamar a `instrument_router` si se desea.
+
+## Tracing
+
+`init_tracing()` instala un subscriber formateado; usa `RUST_LOG` si es válido y, en otro caso, filtro `info`. Devuelve error si otro subscriber ya se inicializó. No se llama automáticamente al arrancar.
+
+## Graceful shutdown
+
+`WebApplication::serve` instala cierre ordenado en Ctrl-C y, en Unix, SIGTERM. `serve_with_shutdown`/`serve_listener_with_shutdown` permiten conectar un futuro de shutdown propio. Las peticiones activas se dejan terminar antes de que finalice el servidor.
+
+## Despliegue y exposición
+
+- El generador usa `0.0.0.0:8080`; `server.address` se parsea como `SocketAddr`.
+- Normalmente TLS termina en un proxy/CDN; Axum no instala TLS en `WebApplication`.
+- No publiques `health`, `prometheus` ni OpenAPI sin decidir alcance/red/credenciales.
+- Protege `/actuator/prometheus` en el proxy o en capas de router si contiene información interna.
+- Configura almacenamiento persistente, copias de seguridad y política de migraciones para SQLite file-backed.
+- La memoria SQLite (`sqlite::memory:`) es efímera y para procesos/ejemplos.

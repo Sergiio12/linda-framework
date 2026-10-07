@@ -1,0 +1,53 @@
+# Petclinic Angular
+
+Frontend Angular standalone para el backend `examples/petclinic-rust`. Incluye listado/búsqueda por mascota, filtros por especie, ficha de paciente, alta, edición, borrado con confirmación, conexión al health check, estados de carga y errores RFC 9457 de Linda.
+
+## Requisitos
+
+- Node.js 22.22.3 o una versión que cumpla el requisito de Angular 22 (`.nvmrc`).
+- npm 10 o posterior.
+- Rust estable 1.88+, Cargo, SQLite build prerequisites y un compilador C para el backend.
+
+## Ejecutar la app fullstack
+
+Abre dos terminales desde la raíz del repositorio.
+
+**Terminal 1 — API Linda**
+
+```sh
+cargo run --manifest-path examples/petclinic-rust/Cargo.toml
+```
+
+La API escucha en `http://localhost:8080`, aplica las migraciones SQLite y carga la configuración `dev`. El proxy de Angular conserva el mismo origen en el navegador, así que el flujo normal de desarrollo no necesita CORS.
+
+**Terminal 2 — Angular**
+
+```sh
+cd examples/petclinic-angular
+npm ci
+npm start
+```
+
+Abre <http://localhost:4200>. Angular usa peticiones relativas (`/api/v1`, `/actuator`, `/openapi.json`); `proxy.conf.json` reenvía esas rutas a Linda. El browser nunca conecta directamente a `localhost:8080`.
+
+```sh
+npm test -- --watch=false
+npm run build
+```
+
+## Contrato con el backend
+
+| Acción de UI | API Linda |
+| --- | --- |
+| Listar mascotas | `GET /api/v1/pets` |
+| Abrir ficha | `GET /api/v1/pets/{id}` |
+| Registrar | `POST /api/v1/pets` |
+| Editar | `PUT /api/v1/pets/{id}` |
+| Eliminar | `DELETE /api/v1/pets/{id}` |
+| Indicador de conexión | `GET /actuator/health` |
+
+El cliente muestra los errores `application/problem+json` y aplica los errores de campo de status 422 al formulario. Los controles del navegador mejoran la experiencia; Linda conserva la validación autoritativa.
+
+## Producción
+
+`npm run build` genera archivos estáticos en `dist/petclinic-angular/browser`. Sirve esa carpeta desde un CDN o servidor web y configura el reverse proxy para reenviar `/api/*`, `/actuator/*` y `/openapi.json` a Petclinic. El frontend queda en mismo origen y no requiere CORS. Para un dominio independiente, establece `apiBaseUrl` y `actuatorBaseUrl` en `src/environments/environment.production.ts` para la URL HTTPS de la API y configura `LINDA_CORS__ORIGINS=https://<origen-angular>` en el backend. No añadas comodines ni credenciales si usas bearer tokens.

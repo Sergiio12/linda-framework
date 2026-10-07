@@ -1,0 +1,40 @@
+<a class="skip-link" href="#main-content">Saltar al contenido</a>
+
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" routerLink="/pets" aria-label="Petclinic, ir al inicio">
+      <span class="brand-mark" aria-hidden="true">✳</span>
+      <span class="brand-copy">
+        <strong>petclinic</strong>
+        <span>cuidado con cariño</span>
+      </span>
+    </a>
+
+    <nav class="main-nav" aria-label="Navegación principal">
+      <a routerLink="/pets" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+        Mascotas
+      </a>
+      <a href="/openapi.json" target="_blank" rel="noreferrer">API</a>
+    </nav>
+
+    <div class="header-actions">
+      <span class="api-indicator" [class]="'api-indicator ' + apiHealth.state()" role="status">
+        <span class="api-dot" aria-hidden="true"></span>
+        <span>{{ healthLabel }}</span>
+      </span>
+      <a class="button button--dark header-add" routerLink="/pets/new">
+        <span aria-hidden="true">+</span>
+        <span>Añadir mascota</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main-content" class="main-content">
+  <router-outlet />
+</main>
+
+<footer class="site-footer">
+  <span>Hecho para quienes siempre mueven la cola.</span>
+  <span class="footer-brand">PETCLINIC <i>×</i> LINDA</span>
+</footer>

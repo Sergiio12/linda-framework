@@ -1,0 +1,105 @@
+# Arquitectura interna
+
+## Resumen
+
+Linda organiza el backend en crates pequeños y opcionales. `linda-core` contiene primitives de configuración, registro y ciclo de vida; `linda-macros` reduce código repetitivo sin introducir escaneo de clases; `linda` reúne los módulos mediante características Cargo; los `linda-starter-*` aportan HTTP, datos, seguridad, validación, operación y testing.
+
+```mermaid
+flowchart TD
+    App[Aplicación Rust] --> Facade[linda: fachada por features]
+    Facade --> Core[linda-core]
+    Facade --> Macros[linda-macros]
+    Facade --> Auto[linda-autoconfigure]
+    Facade --> Web[linda-starter-web / Axum]
+    Facade --> Data[linda-starter-data]
+    Facade --> Sec[linda-starter-security]
+    Facade --> Act[linda-starter-actuator]
+    Facade --> Test[linda-starter-test]
+    Facade --> Validation[linda-starter-validation]
+    Data --> Sqlx[SQLx + SQLite opcional]
+    Act --> Data
+    Angular[Petclinic Angular SPA] --> Web
+    CLI[cargo-linda] --> App
+```
+
+Las dependencias opcionales del starter Actuator sobre datos existen solo con su feature `sqlx`. La fachada no convierte las capacidades opcionales en dependencias obligatorias: por ejemplo, `web` se habilita por defecto; `validation` añade el extractor HTTP; SQLx/SQLite requiere `data-sqlx` o `actuator-sqlx`.
+
+## Workspace y responsabilidades
+
+| Crate | Responsabilidad interna |
+| --- | --- |
+| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias y entorno inmutable. |
+| `linda-macros` | Macros de atributos y derive; cada macro produce llamadas Rust explícitas. |
+| `linda-autoconfigure` | `Condition`, condiciones de propiedad/componente y `configure_if` evaluados en runtime. |
+| `linda-autoconfigure-macros` | Gates que conservan o eliminan ítems durante la compilación según variables del proceso de build. |
+| `linda-starter-web` | Builder Axum, metadatos de rutas, OpenAPI y serving con graceful shutdown. |
+| `linda-starter-data` | Trait `Repository`, implementación en memoria y adaptadores SQLx/SQLite tras activar `sqlx`. |
+| `linda-starter-security` | Middleware y primitives de identidad, autorización, hashing y CORS. |
+| `linda-starter-actuator` | Registro de health checks, métricas y middleware HTTP de métricas. |
+| `linda-starter-test` | Cliente HTTP en proceso, `TestContext`, assertions y `MockRepository`. |
+| `linda-starter-validation` | Reglas de dominio estructural, extractor JSON validado y errores Problem Details. |
+| `linda` | Fachada pública con `pub use` controlado por características. |
+| `cargo-linda` | Generador y utilidades de desarrollo; es un binario separado de la fachada. |
+
+## Modelo de IoC y arranque
+
+`ApplicationContext` posee un `Environment` inmutable y un registro protegido por `parking_lot::RwLock`, compartido mediante `Arc`. Solo hay ámbito **singleton**. El registro admite un bean por nombre y varios beans nombrados del mismo tipo; el registro por tipo y nombre se conserva para resolver de forma determinista.
+
+Resolución por tipo:
+
+1. Si hay registro por tipo, `get::<T>()` devuelve ese bean.
+2. Si no hay registro por tipo y existe exactamente un bean nombrado del tipo, lo devuelve.
+3. Si no existe ninguno, devuelve `BeanNotFound`; si hay varios, devuelve `AmbiguousBean`.
+
+`get_named` resuelve por nombre y comprueba el tipo al hacer downcast. `get_optional` devuelve `None` tanto si falta el bean como si la resolución por tipo es ambigua; úsalo solo cuando ese comportamiento sea aceptable. `get_all`/`get_all_named` devuelven todos los registros en orden estable por nombre.
+
+El ciclo de vida es `Configuring → Running → Stopped`. En `Configuring` se registran beans y dependencias. `start()` verifica que cada dependencia nombrada exista y calcula un orden topológico con dependencias antes que consumidores; detecta ciclos. Al iniciar, congela registros. Repetir `start()` mientras está en `Running` devuelve el orden otra vez; `close()` detiene el contexto y no se puede volver a iniciar.
+
+El contexto **no instancia factories ni descubre componentes automáticamente**. El código de arranque llama a los métodos `register_beans` generados por `#[configuration]`, construye los componentes/controladores y registra explícitamente las dependencias. `start()` valida el grafo, no ejecuta un contenedor de plugins.
+
+## Macros como generación explícita
+
+Las macros son proc-macros de compilación y preservan el modelo de tipos de Rust; sus reglas y ejemplos se detallan en la [referencia de macros](macros.md):
+
+- `#[component]` y `#[rest_controller]` generan `from_context` para campos `#[inject]`.
+- `#[configuration]` genera `register_beans` para los métodos `#[bean]` declarados.
+- `#[rest_controller]` aplicado a un `impl` genera los handlers Axum y el método que registra rutas.
+- `#[derive(linda::Repository)]` genera `Entity<Id>` a partir del campo identificador.
+- `#[derive(linda::Validate)]` implementa reglas de campo; `ValidatedJson` ejecuta la validación en el límite HTTP.
+- `#[transactional]` envuelve el cuerpo de un método en una transacción SQLite explícita.
+- `#[linda_application]` añade Tokio a una función `async fn main` cuando corresponde.
+- `#[linda_web_test]` / `#[linda_data_test]` convierten funciones async en tests Tokio.
+
+No hay reflexión general, escaneo del classpath ni inyección de campos en runtime. Los constructores y registros generados se pueden inspeccionar con `cargo expand`.
+
+## Ciclo de una petición
+
+El flujo típico es:
+
+1. La aplicación carga un `Environment`, construye y registra dependencias en `ApplicationContext`.
+2. Un controller generado registra handlers sobre un `Router` de Axum; los extractores Axum analizan path, query, headers o JSON.
+3. El controller llama a un servicio/componente construido por `from_context`.
+4. El servicio depende de un trait `Repository<T, Id>` o de `RepositoryHandle<T, Id>` para ocultar el adaptador.
+5. El adaptador en memoria o SQLite devuelve entidades; el handler transforma el resultado en respuesta HTTP.
+6. Capas Axum opcionales aplican CORS, JWT, RBAC y/o métricas antes/después del handler.
+
+Angular y otros clientes son aplicaciones separadas de los crates Rust del workspace Cargo: consumen HTTP/JSON; Linda no renderiza componentes Angular. El repo contiene la demo Angular en `examples/petclinic-angular`.
+
+## Flujo de datos y transacciones
+
+El contrato `Repository` contiene operaciones genéricas. Los métodos por defecto priorizan compatibilidad y pueden cargar colecciones completas o iterar una entidad a la vez. Los adaptadores SQLite sobrescriben los métodos calientes con SQL key-only, `COUNT`, paginación o lotes acotados. `RepositoryHandle` reenvía métodos optimizados al adaptador envuelto.
+
+Las operaciones que necesitan atomicidad crean una transacción interna; las variantes `*_in_transaction` usan una transacción proporcionada por el llamador. El macro `#[transactional]` solo conoce `SqliteDatabase`; no es un gestor de transacciones agnóstico a base de datos.
+
+## Configuración y condiciones
+
+`Environment::from_directory` superpone archivos TOML y variables del proceso. Las condiciones de `linda-autoconfigure` evalúan el entorno activo en runtime. Las macros `conditional_on_*` consultan variables durante la compilación del crate consumidor: no leen TOML de la aplicación ni cambian según una petición.
+
+## Decisiones y límites de diseño
+
+- Registro explícito para que wiring, dependencias y errores sean visibles.
+- Características Cargo para no forzar los módulos de datos, seguridad o Actuator.
+- `Arc` para compartir beans/adapters thread-safe, `async_trait` para contratos asíncronos.
+- SQLite es el único driver de base de datos incluido hoy; no hay ORM ni generación de esquema relacional.
+- No hay contenedor de DI con scopes transitorios/request, hooks de destrucción ni autoescaneo.
+- El proyecto es `0.1.0`; no debe suponerse compatibilidad binaria/API estable.

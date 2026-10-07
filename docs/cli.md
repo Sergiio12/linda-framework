@@ -1,0 +1,77 @@
+# CLI, generador y starters
+
+`cargo-linda` se instala como subcomando de Cargo y se invoca como `cargo linda`. También acepta la forma binaria `cargo-linda`.
+
+## Comandos
+
+```text
+cargo linda new <nombre> [--starters lista] [--path directorio]
+cargo linda run [--no-watch] [-- argumentos-de-cargo-run]
+cargo linda migrate add <nombre>
+cargo linda migrate run
+cargo linda --version
+cargo linda --help
+```
+
+### `new`
+
+`new` crea un proyecto Rust en el directorio indicado, que no debe existir todavía. Si se omite `--starters`, el starter predeterminado es `web`. Los valores admitidos son:
+
+```text
+web, data, data-sqlx, security, actuator, actuator-sqlx, validation, test
+```
+
+La lista se separa por comas; los nombres se validan exactamente y duplicados se deduplican. El nombre del paquete comienza por ASCII alfanumérico y después solo permite ASCII alfanumérico, `-` y `_`.
+
+Archivos comunes generados:
+
+```text
+Cargo.toml
+src/main.rs
+application.toml
+application-dev.toml
+.gitignore
+README.md
+```
+
+SQLx añade un directorio `migrations/`; `test` crea `tests/generated_app.rs`. El `README.md` generado está en español. El `Cargo.toml` generado define un workspace aislado para que Cargo no incorpore accidentalmente el proyecto a otro workspace.
+
+Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`, el manifest generado apunta a `crates/linda` local. De lo contrario, usa la versión del paquete con la que se compiló la CLI. En la primera situación el checkout debe seguir presente al compilar el proyecto.
+
+**Importante:** `security` activa dependencias/características; no crea endpoints de login ni agrega automáticamente JWT middleware a `main.rs`. `data` y `data-sqlx` por sí solos tampoco levantan HTTP; `web`, `test`, `validation`, `actuator` y `actuator-sqlx` sí producen un router/servidor. Cada starter genera un punto de partida, no una aplicación de negocio completa.
+
+### `run`
+
+Sin `--no-watch`, recorre el proyecto y calcula una firma de archivos `.rs`, `.toml`, `.sql`, `Cargo.toml` y `Cargo.lock`. Ignora directorios `target`, `.git`, `.idea` y `.vscode`. Al cambiar un archivo, termina Cargo y el proceso de la aplicación y vuelve a lanzar `cargo run`. El proceso de aplicación que termina con éxito finaliza el watcher; si termina con error, el watcher espera un cambio y reintenta. Ctrl-C detiene el conjunto de procesos.
+
+```sh
+cargo linda run
+cargo linda run --no-watch
+cargo linda run --bin servicio --features debug
+cargo linda run -- --argumento-de-la-aplicacion
+```
+
+La CLI no vigila ni reinicia `ng serve`; la recarga del frontend Angular se configura en el proyecto Angular.
+
+### `migrate`
+
+`cargo linda migrate add nombre` normaliza el nombre a minúsculas ASCII y guiones bajos y crea `migrations/<versión>_<nombre>.sql`. La versión usa el timestamp actual en nanosegundos y se ajusta para superar las versiones SQL existentes. El fichero contiene comentarios iniciales para completar el SQL.
+
+`cargo linda migrate run` ejecuta `sqlx migrate run` como proceso externo. Requiere SQLx CLI (`cargo install sqlx-cli --no-default-features --features sqlite`) y la configuración que reconozca SQLx CLI, normalmente `DATABASE_URL`. Este comando no consulta la configuración Linda `application.toml`.
+
+En runtime, la API diferente `SqliteDatabase::run_migrations(directorio)` usa el migrator de SQLx embebido y pool actual.
+
+## Efecto de los starters en el proyecto generado
+
+| Starter | Código/configuración generado |
+| --- | --- |
+| `web` | Router Axum mínimo y escucha en `0.0.0.0:8080`. |
+| `data` | Registro/consulta de un ejemplo mediante `InMemoryRepository`; datos efímeros. |
+| `data-sqlx` | Dependencia de SQLx SQLite, migración `generated_records`, conexión y `SqliteRepository`. URL inicial `sqlite::memory:`; `LINDA_DATABASE_URL` la sobrescribe. |
+| `security` | Habilita las APIs del starter de seguridad; no instala auth por sí sola. |
+| `actuator` | Fusiona rutas health y Prometheus. |
+| `actuator-sqlx` | Implica SQLx y genera `SqliteHealthCheck` para la URL configurada. |
+| `validation` | Habilita la feature `validation` (que implica `web`) y documenta las APIs `Validate`/`ValidatedJson`; no genera un modelo de negocio de ejemplo. |
+| `test` | Añade la feature de test y un test HTTP en proceso para `/example`. |
+
+`actuator-sqlx` implica la funcionalidad `actuator` y SQLx. Si están activos `data-sqlx` o `actuator-sqlx`, la CLI trata el proyecto como SQLx y no genera además el ejemplo de memoria.

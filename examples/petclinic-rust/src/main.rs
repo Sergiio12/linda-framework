@@ -2,6 +2,8 @@ use linda::data::{
     Repository, RepositoryError, RepositoryHandle, SqliteDatabase, SqliteRecord, SqliteRepository,
     SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
 };
+use linda::security::CorsPolicy;
+use linda::validation::ValidatedJson;
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
 use linda::{component, linda_application, rest_controller};
@@ -70,15 +72,19 @@ fn reserve_next_pet_id(sequence: &AtomicI64) -> Result<i64, RepositoryError> {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, linda::Validate)]
 struct NewPet {
+    #[validate(required, length(min = 1, max = 80))]
     name: String,
+    #[validate(required, length(min = 1, max = 40))]
     species: String,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, Serialize, linda::Validate)]
 struct PetPatch {
+    #[validate(length(min = 1, max = 80))]
     name: Option<String>,
+    #[validate(length(min = 1, max = 40))]
     species: Option<String>,
 }
 
@@ -179,7 +185,7 @@ impl PetController {
     #[post("")]
     async fn create_pet(
         &self,
-        Json(new_pet): Json<NewPet>,
+        ValidatedJson(new_pet): ValidatedJson<NewPet>,
     ) -> Result<(StatusCode, Json<Pet>), StatusCode> {
         self.service
             .create(new_pet)
@@ -192,7 +198,7 @@ impl PetController {
     async fn replace_pet(
         &self,
         Path(id): Path<i64>,
-        Json(replacement): Json<NewPet>,
+        ValidatedJson(replacement): ValidatedJson<NewPet>,
     ) -> Result<Json<Pet>, StatusCode> {
         match self
             .service
@@ -209,7 +215,7 @@ impl PetController {
     async fn patch_pet(
         &self,
         Path(id): Path<i64>,
-        Json(changes): Json<PetPatch>,
+        ValidatedJson(changes): ValidatedJson<PetPatch>,
     ) -> Result<Json<Pet>, StatusCode> {
         match self
             .service
@@ -277,11 +283,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .get_or("server.address", "0.0.0.0:8080")
         .parse()?;
     println!("Petclinic listening on http://{address}");
-    linda::WebApplication::from_router(router)
+    let cors_origins = context
+        .environment()
+        .get_or("cors.origins", "")
+        .split(',')
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let mut application = linda::WebApplication::from_router(router)
         .with_route_descriptions(PetController::linda_route_descriptions())
-        .with_openapi()
-        .serve(address)
-        .await?;
+        .with_openapi();
+    if !cors_origins.is_empty() {
+        let mut cors = CorsPolicy::new();
+        for origin in cors_origins {
+            cors = cors.allow_origin(&origin)?;
+        }
+        application = application.map_router(|router| router.layer(cors.layer()));
+    }
+    application.serve(address).await?;
     Ok(())
 }
 
@@ -683,6 +703,39 @@ mod tests {
             .await
             .expect("veterinarian role request");
         assert_eq!(allowed.status(), StatusCode::OK);
+
+        let invalid_response = client
+            .post_json(
+                "/api/v1/pets",
+                &NewPet {
+                    name: "  ".to_owned(),
+                    species: "cat".to_owned(),
+                },
+            )
+            .await
+            .expect("invalid create-pet request");
+        assert_eq!(invalid_response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            invalid_response
+                .headers()
+                .get(linda::web::http::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("application/problem+json")
+        );
+        let invalid_problem: serde_json::Value =
+            linda_starter_test::response_json(invalid_response)
+                .await
+                .expect("validation problem JSON");
+        assert_eq!(invalid_problem["status"], 422);
+        assert!(invalid_problem["errors"].as_array().is_some_and(|errors| {
+            errors
+                .iter()
+                .any(|error| error["field"] == "name" && error["code"] == "required")
+        }));
+        let repository = context
+            .get_named::<PetRepository>("pet_repository")
+            .expect("resolve test repository");
+        assert_eq!(repository.count().await.expect("count before valid insert"), 0);
 
         let created_response = client
             .post_json(

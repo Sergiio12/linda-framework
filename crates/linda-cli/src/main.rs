@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
-  cargo linda new <name> [--starters web,data,data-sqlx,security,actuator,actuator-sqlx,test] [--path <dir>]\n\
+  cargo linda new <name> [--starters web,data,data-sqlx,security,actuator,actuator-sqlx,validation,test] [--path <dir>]\n\
   cargo linda run [--no-watch] [-- <cargo run arguments>]\n\
   cargo linda migrate add <name>\n\
   cargo linda migrate run\n\

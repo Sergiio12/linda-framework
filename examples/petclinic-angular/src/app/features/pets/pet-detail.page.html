@@ -1,0 +1,100 @@
+<section class="detail-page">
+  <a class="back-link" routerLink="/pets"><span aria-hidden="true">←</span> Volver a mascotas</a>
+
+  @if (loading()) {
+    <div class="detail-skeleton" aria-busy="true" aria-label="Cargando ficha">
+      <div class="skeleton-portrait"></div>
+      <div class="skeleton-copy"></div>
+    </div>
+  } @else if (error() && !pet()) {
+    <section class="detail-message" role="alert">
+      <span class="message-symbol" aria-hidden="true">!</span>
+      <div>
+        <p class="eyebrow">FICHA NO DISPONIBLE</p>
+        <h1>No pudimos encontrarla</h1>
+        <p>{{ error() }}</p>
+      </div>
+      <a class="button button--dark" routerLink="/pets">Ir al listado</a>
+    </section>
+  } @else if (pet(); as currentPet) {
+    <div class="detail-heading">
+      <div>
+        <p class="eyebrow">
+          <span class="eyebrow-line"></span> FICHA DE PACIENTE · N.º
+          {{ currentPet.id.toString().padStart(3, '0') }}
+        </p>
+        <h1>{{ currentPet.name }}<span class="heading-period">.</span></h1>
+      </div>
+      <div class="detail-actions">
+        <a class="button button--light" [routerLink]="['/pets', currentPet.id, 'edit']">
+          <span aria-hidden="true">↗</span> Editar ficha
+        </a>
+        <button
+          class="button button--danger"
+          type="button"
+          [disabled]="deleting()"
+          (click)="deletePet()"
+        >
+          {{ deleting() ? 'Eliminando…' : 'Eliminar' }}
+        </button>
+      </div>
+    </div>
+
+    @if (error()) {
+      <p class="inline-error" role="alert">{{ error() }}</p>
+    }
+
+    <article class="pet-profile">
+      <div class="profile-art" [class]="'profile-art tone-' + tone(currentPet.species)">
+        <span class="profile-number"
+          >PACIENTE · {{ currentPet.id.toString().padStart(3, '0') }}</span
+        >
+        <span class="profile-emoji" aria-hidden="true">{{ emoji(currentPet.species) }}</span>
+        <span class="profile-sparkle profile-sparkle--one" aria-hidden="true">✦</span>
+        <span class="profile-sparkle profile-sparkle--two" aria-hidden="true">✧</span>
+      </div>
+
+      <div class="profile-copy">
+        <span class="species-pill" [class]="'species-pill tone-pill-' + tone(currentPet.species)">
+          {{ label(currentPet.species) }}
+        </span>
+        <h2>Hola, {{ currentPet.name }}</h2>
+        <p class="profile-intro">
+          Nos alegra tenerte en Petclinic. Aquí puedes mantener al día la información de tu
+          compañero.
+        </p>
+
+        <dl class="profile-facts">
+          <div>
+            <dt>Nombre</dt>
+            <dd>{{ currentPet.name }}</dd>
+          </div>
+          <div>
+            <dt>Especie</dt>
+            <dd>{{ label(currentPet.species) }}</dd>
+          </div>
+          <div>
+            <dt>Número de paciente</dt>
+            <dd>PC-{{ currentPet.id.toString().padStart(4, '0') }}</dd>
+          </div>
+        </dl>
+
+        <div class="profile-note">
+          <span aria-hidden="true">✳</span>
+          <p>Su próxima aventura merece una visita llena de mimos.</p>
+        </div>
+      </div>
+    </article>
+
+    <div class="care-note">
+      <span class="care-note-icon" aria-hidden="true">♥</span>
+      <p>
+        <strong>Un recordatorio:</strong> cada mascota es única. Si necesitas actualizar sus datos,
+        edita su ficha en cualquier momento.
+      </p>
+      <a [routerLink]="['/pets', currentPet.id, 'edit']"
+        >Actualizar datos <span aria-hidden="true">→</span></a
+      >
+    </div>
+  }
+</section>

@@ -1,0 +1,71 @@
+# Testing y desarrollo del workspace
+
+## Tests disponibles
+
+Los crates llevan pruebas unitarias y de integración junto a sus módulos. El workspace incluye pruebas de `ApplicationContext`, perfiles, grafo de dependencias, expansión de macros, rutas, validación, seguridad, SQLx/SQLite, Actuator, CLI y `cargo-linda` watcher. Petclinic Rust incorpora tests de controllers/macros, validación de solicitudes y transacciones; Petclinic Angular prueba el cliente HTTP REST, manejo RFC 9457, health check, filtrado del listado, validación/alta del formulario y shell.
+
+Con la feature `test` de la fachada:
+
+- `TestClient` ejecuta solicitudes contra un `Router` en proceso mediante Tower; no abre puerto TCP.
+- `request_json` acepta verbo HTTP, URI y payload; `post_json` es atajo para POST.
+- `response_text`, `response_json`, `assert_status` y `build_request` simplifican assertions.
+- `TestContext` envuelve un `ApplicationContext` independiente y permite usar un `Environment` por test.
+- `MockRepository<T, Id>` permite `seed`, fallos de un solo uso con `expect_failure` y conteo por `RepositoryOperation`.
+- `#[linda_web_test]` y `#[linda_data_test]` convierten una función async en test Tokio.
+
+El mock sirve para el contrato Repository; no genera mocks arbitrarios de traits.
+
+## Comandos recomendados
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace
+cargo check -p linda --all-features
+cargo check -p linda --no-default-features --features test
+cargo check -p linda-starter-data --features sqlx
+cargo check -p linda-starter-actuator --features sqlx
+cargo check -p linda-starter-validation
+cargo test --workspace
+cargo test -p linda-starter-data --features sqlx
+cargo test -p linda-starter-actuator --features sqlx
+cargo test -p linda-starter-validation
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+El frontend Angular se verifica independientemente desde su proyecto:
+
+```sh
+cd examples/petclinic-angular
+npm ci
+npm run format:check
+npm test -- --watch=false
+npm run build
+```
+
+La versión mínima declarada en el workspace es Rust 1.88 (`edition = 2021`). Para inspeccionar el código generado por los proc-macros:
+
+```sh
+cargo install cargo-expand
+cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust
+```
+
+## Integradores y CI
+
+- `tests/install-smoke.sh` y `tests/install-smoke.ps1` prueban el flujo de los instaladores con toolchains/Cargo simulados: versión mínima, compilador C, llamadas previstas y propagación de errores. No compilan código Rust.
+- El workflow `.github/workflows/ci.yml` instala Rust estable, comprueba formato, workspaces/features, proyectos generados, tests, Clippy y `cargo expand`, compila Petclinic y valida macOS/Windows y MSRV 1.88. Un job independiente de Node ejecuta format-check, tests y build de Petclinic Angular.
+- SQLx se verifica como feature separada, además de en la fachada.
+
+Si GitHub Actions marca jobs fallidos con `steps: []`, revisa si el job se inició realmente y el mensaje de anotación. Un límite de gasto/pago puede impedir que GitHub ejecute cualquier step; eso no demuestra ni el éxito ni el fallo de compilación del commit. Recupera primero CI o ejecuta localmente los comandos completos.
+
+## Guía de contribución
+
+1. Reproduce el comportamiento existente en una prueba antes de modificarlo (TDD).
+2. Mantén la funcionalidad por crates/starter y limita dependencias opcionales con features.
+3. No dejes `TODO`, `todo!()` ni `unimplemented!()` como sustitutos de implementación.
+4. Ejecuta rustfmt, check, tests y Clippy con `-D warnings`; para macros revisa `cargo expand`.
+5. Añade al menos tests unitarios y de integración adecuados; prueba los límites/errores además del camino feliz.
+6. Actualiza la documentación de usuario cuando cambien comportamiento, flags, precedencia o requisitos.
+
+## Instaladores
+
+`install.sh` y `install.ps1` validan Rust estable 1.88+, Cargo y un compilador C. Después ejecutan formato, check, pruebas y Clippy, instalan `cargo-linda` desde `crates/linda-cli` y compilan Petclinic release. `cargo-expand` solo se inspecciona si está instalado. Los tests smoke simulan Cargo: su éxito comprueba el flujo del script, no sustituye la puerta Rust.

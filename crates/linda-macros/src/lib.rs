@@ -11,6 +11,7 @@ mod repository;
 mod shared;
 mod testing;
 mod transactional;
+mod validation;
 
 use proc_macro::TokenStream;
 
@@ -30,6 +31,16 @@ pub fn linda_application(_attributes: TokenStream, item: TokenStream) -> TokenSt
 #[proc_macro_derive(Repository, attributes(id))]
 pub fn repository_derive(input: TokenStream) -> TokenStream {
     repository::expand(input)
+}
+
+/// Derives field-level validation from `#[validate(...)]` constraints.
+///
+/// Supported constraints are `required`, `email`, `length(min = N, max = N)`,
+/// and numeric `range(min = N, max = N)`. The facade's `validation` feature must
+/// be enabled when the generated implementation is used.
+#[proc_macro_derive(Validate, attributes(validate))]
+pub fn validation_derive(input: TokenStream) -> TokenStream {
+    validation::expand(input)
 }
 
 /// Marks a component and generates `from_context` for its injected fields.

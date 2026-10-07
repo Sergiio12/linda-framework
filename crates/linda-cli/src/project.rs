@@ -11,6 +11,7 @@ const VALID_STARTERS: &[&str] = &[
     "security",
     "actuator",
     "actuator-sqlx",
+    "validation",
     "test",
 ];
 
@@ -199,27 +200,32 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
     )?;
     fs::write(destination.join(".gitignore"), "/target\n.env\n")?;
     let mut readme = format!(
-        "# {name}\n\nGenerated with `cargo-linda`.\n\n\
-Run with `cargo run` or `cargo linda run` for restart-on-change development.\n"
+        "# {name}\n\nProyecto generado con `cargo-linda`.\n\n\
+Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el código.\n"
     );
     if starters.iter().any(|starter| starter == "data") && !has_sqlx_data {
         readme.push_str(
-            "\nThe generated app saves and reads a sample record with an in-memory repository; data is not persisted between runs.\n",
+            "\nLa aplicación guarda y recupera un registro de ejemplo con un repositorio en memoria; los datos no persisten entre ejecuciones.\n",
         );
     }
     if has_sqlx_data {
         readme.push_str(concat!(
-            "\nSQLx uses `database.url` from `application.toml` ",
-            "(default `sqlite::memory:`); `LINDA_DATABASE_URL` overrides it. ",
-            "The generated app applies the migration in `migrations/` at startup, ",
-            "then seeds and reads a record with `SqliteRepository`.\n",
+            "\nSQLx usa `database.url` de `application.toml` ",
+            "(por defecto `sqlite::memory:`); `LINDA_DATABASE_URL` lo sobrescribe. ",
+            "La aplicación ejecuta al arrancar las migraciones de `migrations/` ",
+            "y después guarda y lee un registro con `SqliteRepository`.\n",
         ));
     }
     if starters
         .iter()
         .any(|starter| starter.as_str() == "actuator-sqlx")
     {
-        readme.push_str("The generated Actuator health check probes this configured database.\n");
+        readme.push_str("El health check de Actuator comprueba la base de datos configurada.\n");
+    }
+    if starters.iter().any(|starter| starter == "validation") {
+        readme.push_str(
+            "El starter `validation` habilita `#[derive(linda::Validate)]`, `ValidatedJson` y errores HTTP RFC 9457.\n",
+        );
     }
     fs::write(destination.join("README.md"), readme)?;
     if starters.iter().any(|starter| starter == "test") {
@@ -263,7 +269,7 @@ fn project_main(starters: &[String]) -> String {
     let has_web = has_actuator
         || starters
             .iter()
-            .any(|starter| matches!(starter.as_str(), "web" | "test"));
+            .any(|starter| matches!(starter.as_str(), "web" | "validation" | "test"));
     let has_in_memory_data = starters.iter().any(|starter| starter == "data") && !has_sqlx_data;
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
     if has_in_memory_data {

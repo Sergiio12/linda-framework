@@ -6,10 +6,11 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-linda = { path = "../../crates/linda", default-features = false, features = ["web", "data-sqlx", "actuator-sqlx", "security"] }
+linda = { path = "../../crates/linda", default-features = false, features = ["web", "data-sqlx", "actuator-sqlx", "security", "validation"] }
 serde.workspace = true
 
 [dev-dependencies]
 linda-starter-test = { path = "../../crates/starters/linda-starter-test" }
+serde_json.workspace = true
 tempfile = "3"
 url.workspace = true

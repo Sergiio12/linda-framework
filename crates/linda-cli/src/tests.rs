@@ -54,6 +54,10 @@ fn parses_starters_and_deduplicates_them() {
         parse_starters("actuator-sqlx").expect("SQLx actuator starter"),
         vec![String::from("actuator-sqlx")]
     );
+    assert_eq!(
+        parse_starters("validation").expect("validation starter"),
+        vec![String::from("validation")]
+    );
     assert!(parse_starters("web,unknown").is_err());
 }
 
@@ -291,7 +295,7 @@ fn scaffolds_data_starter_with_an_in_memory_repository_sample() {
     assert!(main.contains(".save(GeneratedRecord"));
     assert!(main.contains("repository.find_all().await"));
     assert!(!main.contains("SqliteDatabase"));
-    assert!(readme.contains("in-memory repository"));
+    assert!(readme.contains("repositorio en memoria"));
     assert!(!project_path.join("migrations").exists());
 }
 
@@ -316,6 +320,27 @@ fn scaffolds_data_sqlx_repository_without_actuator() {
         fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
             .expect("generated relational schema migration");
     assert!(migration.contains("CREATE TABLE generated_records"));
+}
+
+#[test]
+fn validation_starter_enables_http_and_documents_validation_apis() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("validated-app");
+    scaffold_project(
+        "validated-app",
+        &project_path,
+        &["validation".to_owned()],
+    )
+    .expect("scaffold validation app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"validation\"]"));
+    assert!(main.contains("WebApplication::from_router"));
+    assert!(readme.contains("ValidatedJson"));
+    assert!(!project_path.join("migrations").exists());
 }
 
 #[test]

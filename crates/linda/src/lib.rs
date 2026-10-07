@@ -7,6 +7,7 @@ pub use linda_core::*;
 pub use linda_macros::{
     bean, component, configuration, delete, get, linda_application, linda_data_test,
     linda_web_test, patch, post, pre_authorize, put, rest_controller, transactional, Repository,
+    Validate,
 };
 pub use tokio;
 
@@ -35,3 +36,10 @@ pub use linda_starter_actuator::SqliteHealthCheck;
 
 #[cfg(feature = "test")]
 pub use linda_starter_test as test;
+
+#[cfg(feature = "validation")]
+pub use linda_starter_validation as validation;
+#[cfg(feature = "validation")]
+pub use linda_starter_validation::{
+    ProblemDetails, ValidatedJson, ValidationErrors, ValidationViolation,
+};

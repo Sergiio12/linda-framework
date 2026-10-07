@@ -14,7 +14,8 @@ security = ["dep:linda-starter-security"]
 actuator = ["dep:linda-starter-actuator", "web"]
 actuator-sqlx = ["actuator", "data-sqlx", "linda-starter-actuator/sqlx"]
 test = ["dep:linda-starter-test", "web", "data"]
-all = ["web", "data", "security", "actuator", "test"]
+validation = ["dep:linda-starter-validation", "web"]
+all = ["web", "data", "security", "actuator", "test", "validation"]
 
 [dependencies]
 linda-core = { path = "../linda-core" }
@@ -26,4 +27,5 @@ linda-starter-data = { path = "../starters/linda-starter-data", optional = true 
 linda-starter-security = { path = "../starters/linda-starter-security", optional = true }
 linda-starter-actuator = { path = "../starters/linda-starter-actuator", optional = true }
 linda-starter-test = { path = "../starters/linda-starter-test", optional = true }
+linda-starter-validation = { path = "../starters/linda-starter-validation", optional = true }
 tokio.workspace = true

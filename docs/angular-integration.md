@@ -1,67 +1,83 @@
-# Using Linda with Angular
+# Aplicación fullstack Angular + Linda
 
-Linda is an HTTP API backend, not an Angular renderer or Angular project generator. Angular and Linda run as separate applications and communicate through JSON over HTTP. Angular owns the browser UI; Linda owns API validation, authorization, business logic, persistence, and operational endpoints.
+El repositorio incluye una app real de ejemplo en `examples/petclinic-angular` conectada con `examples/petclinic-rust`. Angular es el frontend SPA, Linda/Axum es la API JSON y SQLx/SQLite guarda los pacientes. Se despliegan como procesos separados y se comunican por HTTP; el workspace Rust no compila ni sirve los assets Angular automáticamente.
 
-## Local development
+## Ejecutar localmente
 
-Create the Angular application with the Angular CLI and keep the Linda API running on port `8080`. Add a development proxy such as `proxy.conf.json` to the Angular project:
+Requisitos: Rust estable 1.88+, SQLite build prerequisites, Node.js 22.22.3+ y npm 10+. Para Angular se fijó CLI/framework 22.2.1; `.nvmrc` indica la versión de Node probada en el ejemplo.
 
-```json
-{
-  "/api": {
-    "target": "http://127.0.0.1:8080",
-    "secure": false
-  }
-}
-```
+Abre dos terminales desde la raíz del repositorio.
 
-Run Angular with the proxy enabled:
+**API Rust:**
 
 ```sh
-ng serve --proxy-config proxy.conf.json
+cargo run --manifest-path examples/petclinic-rust/Cargo.toml
 ```
 
-Angular code can use a relative API path, so the browser sends the request to the Angular development server and the proxy forwards it to Linda:
+Petclinic escucha en `0.0.0.0:8080`, ejecuta las migraciones y sirve `/api/v1/pets`, Actuator y OpenAPI. El proxy de desarrollo mantiene el mismo origen en el navegador y evita necesitar CORS.
 
-```ts
-this.http.get<Pet[]>('/api/v1/pets');
+**Frontend Angular:**
+
+```sh
+cd examples/petclinic-angular
+npm ci
+npm start
 ```
 
-This local proxy avoids cross-origin requests during development. Linda's `cargo linda run` watches and restarts the Rust backend; Angular's `ng serve` separately rebuilds the frontend.
+Abre <http://localhost:4200>. El script `start` enlaza `0.0.0.0:4200`, acepta el host del preview, activa `proxy.conf.json` y reenvía `/api/*`, `/actuator/*` y `/openapi.json` a Linda. En navegador las peticiones siempre usan rutas relativas; no hay `localhost` codificado en el servicio Angular. El proxy se ejecuta en el proceso servidor Angular, no en el browser.
 
-## CORS for direct cross-origin requests
+Comprobaciones del frontend:
 
-If the browser calls Linda directly from a different origin, enable Linda's `web` and `security` features and allow the exact Angular origin. `CorsPolicy` denies origins by default, rejects wildcard origins, and allows `Authorization` and `Content-Type` headers by default.
-
-```rust
-use linda::security::CorsPolicy;
-use linda::web::WebApplication;
-
-fn application() -> Result<WebApplication, linda::security::SecurityError> {
-    let cors = CorsPolicy::new()
-        .allow_origin("http://localhost:4200")?
-        .layer();
-
-    Ok(WebApplication::new()
-        .get("/api/v1/health", || async { "up" })
-        .with_openapi()
-        // Apply the layer after registering routes so it also covers OpenAPI.
-        .map_router(|router| router.layer(cors)))
-}
+```sh
+npm test -- --watch=false
+npm run build
 ```
 
-Use the deployed frontend's exact HTTPS origin in production, for example `https://app.example.com`. CORS is a browser policy, not authentication or authorization. For deployments where Angular and Linda share an origin through a reverse proxy, CORS is normally unnecessary.
+El detalle de componentes y ejecución está en [`examples/petclinic-angular/README.md`](../examples/petclinic-angular/README.md).
 
-## Authentication
+## Funcionalidad del ejemplo
 
-Protect API routes on the server with Linda's JWT middleware and, where appropriate, `jwt_rbac_auth`. An Angular route guard is useful for user experience but is not a security boundary: Linda must authorize every protected operation. Linda's JWT middleware expects a bearer token in the `Authorization` header; Angular can attach it with an HTTP interceptor. Avoid exposing long-lived credentials to browser JavaScript, and choose token storage and refresh/session design as part of the application's threat model. The current security starter provides JWT verification, role checks, password hashing, and an OAuth2 PKCE helper, but it does not supply a complete user-account, session, or refresh-token service.
+La SPA proporciona listado en orden alfabético, búsqueda por nombre/especie/id, filtro por especie, vista de ficha, alta, edición y borrado con confirmación. Incluye skeleton/loading, estado vacío, reintento de red, un indicador que consulta `/actuator/health` y navegación con deep links. La API de datos es real: no se usa un mock ni almacenamiento del navegador.
 
-## API contracts and deployment
+| Interacción | Request del frontend | Contrato de Petclinic |
+| --- | --- | --- |
+| Listar | `GET /api/v1/pets` | `Pet[]` |
+| Ver ficha | `GET /api/v1/pets/{id}` | `Pet` o 404 |
+| Alta | `POST /api/v1/pets` | JSON `{ name, species }` → 201 |
+| Editar | `PUT /api/v1/pets/{id}` | JSON `{ name, species }` → 200 |
+| Eliminar | `DELETE /api/v1/pets/{id}` | 204 |
+| Conexión | `GET /actuator/health` | `UP` / `DOWN` |
 
-`WebApplication::with_openapi()` serves `/openapi.json`. Route descriptions and `OpenApiOperation` can document request and response schemas explicitly. Mark protected operations with `.bearer_auth()` to emit an OpenAPI HTTP Bearer JWT scheme and an operation-level security requirement; this documents the contract but does not install middleware. Linda does not infer all handler schemas or generate an Angular client automatically; keep the OpenAPI document accurate before using an external TypeScript client generator, then configure the generated client or an Angular interceptor to supply the bearer token.
+El formulario verifica campos para orientar al usuario y el backend sigue siendo autoridad: `ValidatedJson` rechaza valores incorrectos con 422 RFC 9457 `application/problem+json`. Angular muestra el `detail`, marca los errores de `errors[]` en el campo y maneja 404, caída de red y fallos inesperados. El frontend nunca reemplaza seguridad/validación del servidor.
 
-For production, build Angular separately and serve its static output from a CDN or web server. A reverse proxy can serve the frontend and forward `/api/*` to Linda, keeping browser requests same-origin. Alternatively, deploy them on separate origins and configure Linda's exact CORS allow-list. The generated Linda project and its restart-on-change runner manage the Rust backend only.
+## Configuración y CORS
 
-## Current backend scope
+`src/environments/environment.ts` configura `apiBaseUrl: '/api/v1'`. Se deja relativo a propósito: el proxy de desarrollo y el reverse proxy de producción son los únicos que conocen el host interno de Linda.
 
-The existing SQLx repositories target SQLite. They are useful for prototypes and applications whose persistence needs fit SQLite, but this integration guide does not add PostgreSQL or MySQL support. Evaluate database concurrency, deployment, migrations, backups, authentication/session requirements, and API compatibility against the needs of the application before treating Linda `0.1.x` as a stable production platform.
+El proxy basta para el flujo normal `ng serve`: Angular recibe la llamada en su propio origen y el servidor de desarrollo reenvía el request a Rust. No hace falta habilitar CORS en el perfil de desarrollo. Para desplegar Angular y la API en orígenes diferentes, configura `apiBaseUrl` y `actuatorBaseUrl` en `src/environments/environment.production.ts` para el host HTTPS de la API y añade al backend una allow-list exacta, por ejemplo `LINDA_CORS__ORIGINS=https://app.example.com`.
+
+Petclinic aplica `CorsPolicy` solo cuando `cors.origins` contiene uno o más origins; la allow-list se ejecuta después de registrar también `/openapi.json`, health y métricas. También puedes declarar `origins = ["https://app.example.com"]` en la tabla `[cors]` de `application.toml`. No acepta `*` ni habilita credenciales por defecto. Mantener ambos en el mismo origen mediante proxy normalmente es más simple y seguro.
+
+## Contrato, errores y OpenAPI
+
+`src/app/core/pet-api.service.ts` centraliza los verbs HTTP y modelos TypeScript. El servicio usa `/api/v1/pets`, y el detalle se solicita por id en vez de asumir que el listado siempre tiene datos frescos. Los formularios envían los nombres JSON Rust `name` y `species`.
+
+El documento API está en <http://localhost:4200/openapi.json> durante desarrollo (reenviado por proxy) o en <http://localhost:8080/openapi.json>. `OpenApiOperation` en Linda documenta responses de forma manual; el derive de validación aún no infiere JSON Schema ni los contratos TS. No se regenera el frontend de forma automática al cambiar handlers: actualiza los modelos/servicios de Angular junto con la API.
+
+## Producción
+
+`npm run build` produce static assets en `examples/petclinic-angular/dist/petclinic-angular/browser`. Sirve esa carpeta en Nginx, CDN o un servidor estático y configura el mismo host para:
+
+- servir Angular y devolver `index.html` para las rutas SPA;
+- reenviar `/api/*` a la API Linda;
+- reenviar `/actuator/*` y `/openapi.json` solo cuando deban exponerse.
+
+Con mismo origen, conserva `apiBaseUrl: '/api/v1'` y no requiere CORS. Con orígenes distintos, usa una allow-list exacta y HTTPS; CORS no autentica clientes ni sustituye autorización. SQLite del ejemplo es apropiado para demo/desarrollo, pero revisa almacenamiento, backups, concurrencia, migraciones y disponibilidad antes de producción.
+
+## Seguridad y alcance de Petclinic
+
+El ejemplo conecta de extremo a extremo el CRUD de mascotas, persistencia SQLite, validación de request y UI. No incluye cuentas de usuario, login, sesiones ni refresh tokens. La ruta `/api/v1/pets/admin` es un ejemplo protegido y no aparece en la UI; los endpoints CRUD del demo son públicos. La app productiva debe decidir autenticación/autorización, secretos, rate limiting, auditoría y autorización por mascota/usuario antes de exponer datos reales.
+
+Para una aplicación derivada, protege cada operación en el backend con `jwt_auth` o `jwt_rbac_auth`; un guard de Angular solo mejora la experiencia y no constituye una frontera de seguridad. `#[pre_authorize]` comprueba roles de claims ya verificadas, pero no valida por sí mismo la firma del JWT. Mantén secretos y sesiones en el servidor según el modelo de amenazas y usa un interceptor Angular para adjuntar bearer tokens únicamente si corresponde.
+
+`WebApplication::with_openapi()` publica `/openapi.json`. Las operaciones protegidas pueden declararse con `.bearer_auth()` para documentar el esquema HTTP Bearer y el requisito en OpenAPI; eso documenta el contrato, pero no instala middleware ni protege la ruta. Linda no infiere automáticamente todos los esquemas ni genera el cliente Angular: mantén la especificación y los modelos del frontend sincronizados.

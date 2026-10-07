@@ -92,6 +92,7 @@ jobs:
           run_logged test-facade-check cargo check -p linda --no-default-features --features test
           run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
           run_logged actuator-sqlx-check cargo check -p linda-starter-actuator --features sqlx
+          run_logged validation-check cargo check -p linda-starter-validation
 
       - name: Generate, compile, and test starter projects
         shell: bash
@@ -99,7 +100,7 @@ jobs:
           set -euo pipefail
           project_dir="$RUNNER_TEMP/linda-generated"
           cargo run --quiet -p cargo-linda -- new linda-generated \
-            --starters web,data-sqlx,security,actuator-sqlx,test --path "$project_dir"
+            --starters web,data-sqlx,security,actuator-sqlx,validation,test --path "$project_dir"
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
             cargo test --manifest-path "$project_dir/Cargo.toml"
 
@@ -144,6 +145,7 @@ jobs:
           run_logged workspace-tests cargo test --workspace
           run_logged sqlx-tests cargo test -p linda-starter-data --features sqlx
           run_logged actuator-sqlx-tests cargo test -p linda-starter-actuator --features sqlx
+          run_logged validation-tests cargo test -p linda-starter-validation
 
       - name: Run Clippy with warnings denied
         shell: bash
@@ -188,6 +190,35 @@ jobs:
 
       - name: Build the Petclinic demo
         run: cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
+
+  angular-petclinic:
+    name: Angular Petclinic
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/petclinic-angular
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: examples/petclinic-angular/.nvmrc
+          cache: npm
+          cache-dependency-path: examples/petclinic-angular/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check frontend formatting
+        run: npm run format:check
+
+      - name: Test Angular API integration
+        run: npm test -- --watch=false
+
+      - name: Build Angular for production
+        run: npm run build
 
   cross-platform:
     name: Rust workspace on ${{ matrix.os }}
