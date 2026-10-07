@@ -1,7 +1,7 @@
 use crate::sqlx_json_repository::{
-    canonical_id, deserialize_json, entity_id, is_valid_table_name, map_repository_error,
-    map_sqlx_error, numbered_placeholders, serialize_json, SqlxJsonRepositoryError,
-    SQLX_JSON_ID_BATCH_SIZE,
+    canonical_id, collapse_batch_rows, deserialize_json, entity_id, is_valid_table_name,
+    map_repository_error, map_sqlx_error, numbered_placeholders, numbered_value_pairs,
+    serialize_json, SqlxJsonRepositoryError, SQLX_JSON_ID_BATCH_SIZE,
 };
 use crate::{Entity, Page, PageRequest, PostgresDatabase, Repository, RepositoryError};
 use async_trait::async_trait;
@@ -161,6 +161,15 @@ where
     fn upsert_statement(&self) -> String {
         format!(
             "INSERT INTO \"{}\" (\"id\", \"payload\") VALUES ($1, $2) \
+             ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = EXCLUDED.\"payload\"",
+            self.table_name
+        )
+    }
+
+    fn upsert_batch_statement(&self, count: usize) -> String {
+        let value_pairs = numbered_value_pairs(count);
+        format!(
+            "INSERT INTO \"{}\" (\"id\", \"payload\") VALUES {value_pairs} \\
              ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = EXCLUDED.\"payload\"",
             self.table_name
         )
@@ -351,13 +360,18 @@ where
             .begin()
             .await
             .map_err(|error| map_repository_error("PostgreSQL", "begin transaction", error))?;
-        let statement = self.upsert_statement();
-        for entity in &entities {
-            let id = entity_id(entity, "PostgreSQL")?;
-            let payload = serialize_json(entity, "PostgreSQL")?;
-            sqlx::query(&statement)
-                .bind(id)
-                .bind(payload)
+        for batch in entities.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let rows = collapse_batch_rows(batch, |entity| {
+                let id = entity_id(entity, "PostgreSQL")?;
+                let payload = serialize_json(entity, "PostgreSQL")?;
+                Ok((id, payload))
+            })?;
+            let statement = self.upsert_batch_statement(rows.len());
+            let mut query = sqlx::query(&statement);
+            for (id, payload) in rows {
+                query = query.bind(id).bind(payload);
+            }
+            query
                 .execute(&mut *transaction)
                 .await
                 .map_err(|error| map_sqlx_error("PostgreSQL", "batch upsert", error))?;
@@ -574,18 +588,17 @@ mod tests {
             .expect("find repeated IDs across query chunks");
         assert_eq!(repeated_records.len(), SQLX_JSON_ID_BATCH_SIZE + 1);
 
-        let failed_batch = repository
-            .save_all(vec![
-                Record {
-                    id: "must_rollback".to_owned(),
-                    label: "temporary".to_owned(),
-                },
-                Record {
-                    id: "x".repeat(513),
-                    label: "oversized key".to_owned(),
-                },
-            ])
-            .await;
+        let mut failed_entities = (0..SQLX_JSON_ID_BATCH_SIZE)
+            .map(|index| Record {
+                id: format!("rollback_{index}"),
+                label: "temporary".to_owned(),
+            })
+            .collect::<Vec<_>>();
+        failed_entities.push(Record {
+            id: "x".repeat(513),
+            label: "oversized key".to_owned(),
+        });
+        let failed_batch = repository.save_all(failed_entities).await;
         assert!(failed_batch.is_err());
         assert_eq!(repository.count().await.expect("count after rollback"), 3);
 
@@ -603,6 +616,25 @@ mod tests {
             .save_all(batch)
             .await
             .expect("atomically save a batch");
+        repository
+            .save_all(vec![
+                Record {
+                    id: "gamma".to_owned(),
+                    label: "stale".to_owned(),
+                },
+                Record {
+                    id: "gamma".to_owned(),
+                    label: "fresh".to_owned(),
+                },
+            ])
+            .await
+            .expect("collapse repeated identifiers in a batch");
+        let collapsed = repository
+            .find_by_id(&"gamma".to_owned())
+            .await
+            .expect("find collapsed identifier")
+            .expect("collapsed identifier exists");
+        assert_eq!(collapsed.label, "fresh");
         let page = repository
             .find_page(PageRequest::new(1, 2).expect("valid page request"))
             .await
@@ -630,6 +662,36 @@ mod tests {
             .find_by_id(&"x".repeat(513))
             .await
             .is_err());
+
+        let mut spanning = (0..SQLX_JSON_ID_BATCH_SIZE)
+            .map(|index| Record {
+                id: format!("spanning_{index}"),
+                label: "filler".to_owned(),
+            })
+            .collect::<Vec<_>>();
+        spanning[0] = Record {
+            id: "spanning".to_owned(),
+            label: "stale".to_owned(),
+        };
+        spanning.push(Record {
+            id: "spanning".to_owned(),
+            label: "fresh".to_owned(),
+        });
+        repository
+            .save_all(spanning)
+            .await
+            .expect("save repeated identifiers across query chunks");
+        let spanning_record = repository
+            .find_by_id(&"spanning".to_owned())
+            .await
+            .expect("find identifier saved across query chunks")
+            .expect("identifier saved across query chunks exists");
+        assert_eq!(spanning_record.label, "fresh");
+        assert_eq!(
+            repository.count().await.expect("count spanning records"),
+            SQLX_JSON_ID_BATCH_SIZE
+        );
+
         drop(repository);
         database
             .execute(&format!("DROP TABLE IF EXISTS \"{table_name}\""))

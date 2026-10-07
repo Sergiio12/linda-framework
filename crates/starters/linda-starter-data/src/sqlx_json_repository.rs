@@ -1,6 +1,8 @@
 use crate::{Entity, RepositoryError, SqlxError};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use std::collections::HashMap;
+use std::hash::Hash;
 use thiserror::Error;
 
 /// Maximum identifier length supported by the SQLx JSON repository adapters.
@@ -17,6 +19,44 @@ pub(crate) fn numbered_placeholders(count: usize) -> String {
 
 pub(crate) fn anonymous_placeholders(count: usize) -> String {
     vec!["?"; count].join(", ")
+}
+
+pub(crate) fn numbered_value_pairs(count: usize) -> String {
+    (0..count)
+        .map(|index| {
+            let id_parameter = index * 2 + 1;
+            format!("(${id_parameter}, ${})", id_parameter + 1)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(crate) fn anonymous_value_pairs(count: usize) -> String {
+    vec!["(?, ?)"; count].join(", ")
+}
+
+/// Collapses repeated identifiers inside a batch so a multi-row upsert carries
+/// each key once, keeping the payload of the last occurrence and the position
+/// of the first one.
+pub(crate) fn collapse_batch_rows<T, Id, Payload>(
+    batch: &[T],
+    mut map_entity: impl FnMut(&T) -> Result<(Id, Payload), RepositoryError>,
+) -> Result<Vec<(Id, Payload)>, RepositoryError>
+where
+    Id: Eq + Hash + Clone,
+{
+    let mut rows = Vec::<(Id, Payload)>::with_capacity(batch.len());
+    let mut positions = HashMap::with_capacity(batch.len());
+    for entity in batch {
+        let (id, payload) = map_entity(entity)?;
+        if let Some(position) = positions.get(&id).copied() {
+            rows[position].1 = payload;
+        } else {
+            positions.insert(id.clone(), rows.len());
+            rows.push((id, payload));
+        }
+    }
+    Ok(rows)
 }
 
 /// Construction errors shared by the PostgreSQL and MySQL JSON repositories.
@@ -117,8 +157,8 @@ pub(crate) fn map_sqlx_error(
 #[cfg(test)]
 mod tests {
     use super::{
-        anonymous_placeholders, canonical_id, is_valid_table_name, numbered_placeholders,
-        MAX_SQLX_JSON_ID_BYTES,
+        anonymous_placeholders, anonymous_value_pairs, canonical_id, collapse_batch_rows,
+        is_valid_table_name, numbered_placeholders, numbered_value_pairs, MAX_SQLX_JSON_ID_BYTES,
     };
     use crate::RepositoryError;
 
@@ -136,6 +176,31 @@ mod tests {
     fn creates_engine_parameter_placeholders() {
         assert_eq!(numbered_placeholders(3), "$1, $2, $3");
         assert_eq!(anonymous_placeholders(3), "?, ?, ?");
+        assert_eq!(numbered_value_pairs(2), "($1, $2), ($3, $4)");
+        assert_eq!(anonymous_value_pairs(2), "(?, ?), (?, ?)");
+    }
+
+    #[test]
+    fn collapses_repeated_batch_identifiers() {
+        let batch = vec!["alpha", "beta", "alpha", "gamma", "beta"];
+        let collapse = |id: &&str| Ok::<_, RepositoryError>((*id, id.len()));
+        let collapsed = collapse_batch_rows(&batch, collapse);
+        assert_eq!(
+            collapsed.expect("collapse batch identifiers"),
+            vec![("alpha", 5), ("beta", 4), ("gamma", 5)]
+        );
+    }
+
+    #[test]
+    fn propagates_batch_mapping_errors() {
+        let batch = vec!["alpha", ""];
+        let collapsed = collapse_batch_rows(&batch, |id| {
+            if id.is_empty() {
+                return Err(RepositoryError::Storage("invalid identifier".to_owned()));
+            }
+            Ok((*id, id.len()))
+        });
+        assert!(matches!(collapsed, Err(RepositoryError::Storage(_))));
     }
 
     #[test]

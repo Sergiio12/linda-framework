@@ -15,7 +15,7 @@
 | `count()` | Cantidad de elementos. |
 | `find_page(PageRequest)` | Página, total, offset, limit e indicadores de página anterior/siguiente. |
 | `save(entity)` | Inserta o reemplaza, según adapter. |
-| `save_all(entities)` | Guarda varios elementos; los defaults iteran `save` y pueden dejar escrituras parciales ante error. |
+| `save_all(entities)` | Guarda varios elementos; los defaults iteran `save` y pueden dejar escrituras parciales ante error. SQLite y los repositories JSON PostgreSQL/MySQL lo hacen transaccional, y estos últimos agrupan los upserts en lotes acotados. |
 | `delete_by_id(&id)` | Elimina y devuelve si existía. |
 | `delete_all()` | Elimina todo y devuelve el número eliminado. |
 | `delete_all_by_id(ids)` | Elimina claves y cuenta solo eliminaciones reales; IDs repetidos/faltantes no incrementan el resultado. |
@@ -97,7 +97,7 @@ let account = repository.find_by_id(&1).await?;
 
 Para MySQL usa `MySqlJsonRepository` con un `MySqlDatabase`. El constructor crea una tabla simple con clave primaria y payload JSON (`TEXT` en PostgreSQL, `LONGTEXT` en MySQL); no ejecuta migraciones ni es un ORM. Las columnas del payload no son indexables ni consultables directamente desde `Repository`; para filtros, joins, relaciones y constraints de dominio usa una tabla propia, migraciones y `linda::data::sqlx`.
 
-Los nombres de tabla aceptan únicamente identificadores ASCII seguros: hasta 63 bytes en PostgreSQL (sin el prefijo reservado `pg_`) y 64 caracteres en MySQL. La representación `ToString` del ID debe ser estable y única, con un límite de 512 bytes; MySQL la guarda como clave binaria para conservar mayúsculas y bytes exactos. `find_all` y `find_page` ordenan por esa clave. `count` y paginación usan SQL; `save_all` y `delete_all_by_id` son transaccionales. Los repositories JSON PostgreSQL/MySQL optimizan `find_all_by_id`, `exists_all_by_id` y `exists_any_by_id` mediante consultas en lotes de hasta 500 IDs; conservan orden y duplicados donde corresponde. Los defaults no sobrescritos pueden hacer una consulta por ID.
+Los nombres de tabla aceptan únicamente identificadores ASCII seguros: hasta 63 bytes en PostgreSQL (sin el prefijo reservado `pg_`) y 64 caracteres en MySQL. La representación `ToString` del ID debe ser estable y única, con un límite de 512 bytes; MySQL la guarda como clave binaria para conservar mayúsculas y bytes exactos. `find_all` y `find_page` ordenan por esa clave. `count` y paginación usan SQL; `save_all` y `delete_all_by_id` son transaccionales. Los repositories JSON PostgreSQL/MySQL optimizan `find_all_by_id`, `exists_all_by_id` y `exists_any_by_id` mediante consultas en lotes de hasta 500 IDs; conservan orden y duplicados donde corresponde. Su `save_all` agrupa upserts multi-fila en lotes del mismo tamaño, colapsando IDs repetidos dentro de un lote (gana el último payload) y manteniendo la transacción única. Los defaults no sobrescritos pueden hacer una consulta por ID.
 
 ## Adapters SQLx disponibles
 
