@@ -11,12 +11,124 @@ const VALID_STARTERS: &[&str] = &[
     "web",
     "data",
     "data-sqlx",
+    "data-postgres",
+    "data-mysql",
     "security",
     "actuator",
     "actuator-sqlx",
+    "actuator-postgres",
+    "actuator-mysql",
     "validation",
     "test",
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DatabaseBackend {
+    Sqlite,
+    Postgres,
+    MySql,
+}
+
+impl DatabaseBackend {
+    fn from_starter(starter: &str) -> Option<Self> {
+        match starter {
+            "data-sqlx" | "actuator-sqlx" => Some(Self::Sqlite),
+            "data-postgres" | "actuator-postgres" => Some(Self::Postgres),
+            "data-mysql" | "actuator-mysql" => Some(Self::MySql),
+            _ => None,
+        }
+    }
+
+    fn default_url(self) -> &'static str {
+        match self {
+            Self::Sqlite => "sqlite::memory:",
+            Self::Postgres => "postgres://linda:linda@localhost:5432/linda",
+            Self::MySql => "mysql://linda:linda@localhost:3306/linda",
+        }
+    }
+
+    fn migration(self) -> &'static str {
+        match self {
+            Self::Sqlite => {
+                "CREATE TABLE generated_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL);\n"
+            }
+            Self::Postgres | Self::MySql => {
+                "CREATE TABLE generated_records (id BIGINT PRIMARY KEY, payload TEXT NOT NULL);\n"
+            }
+        }
+    }
+
+    fn local_compose_file(self) -> Option<&'static str> {
+        match self {
+            Self::Sqlite => None,
+            Self::Postgres => Some(
+                r#"services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: linda
+      POSTGRES_USER: linda
+      POSTGRES_PASSWORD: linda
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linda -d linda"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  postgres_data:
+"#,
+            ),
+            Self::MySql => Some(
+                r#"services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: linda
+      MYSQL_USER: linda
+      MYSQL_PASSWORD: linda
+      MYSQL_ROOT_PASSWORD: local-root-password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$$MYSQL_USER -p$$MYSQL_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  mysql_data:
+"#,
+            ),
+        }
+    }
+}
+
+fn validate_database_starters(starters: &[String]) -> Result<(), Box<dyn Error>> {
+    let mut selected_backend: Option<DatabaseBackend> = None;
+    for backend in starters
+        .iter()
+        .filter_map(|starter| DatabaseBackend::from_starter(starter))
+    {
+        if selected_backend.is_some_and(|selected| selected != backend) {
+            return Err(input_error(
+                "select only one SQL database backend: SQLite, PostgreSQL, or MySQL",
+            ));
+        }
+        selected_backend = Some(backend);
+    }
+    Ok(())
+}
+
+fn selected_database_backend(starters: &[String]) -> Option<DatabaseBackend> {
+    starters
+        .iter()
+        .find_map(|starter| DatabaseBackend::from_starter(starter))
+}
 
 pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     let Some(name) = arguments.first() else {
@@ -78,6 +190,7 @@ pub(super) fn parse_starters(value: &str) -> Result<Vec<String>, Box<dyn Error>>
             starters.push(starter.to_owned());
         }
     }
+    validate_database_starters(&starters)?;
     Ok(starters)
 }
 
@@ -235,6 +348,9 @@ pub(super) fn scaffold_project_with_options(
     validate_rust_edition(edition).map_err(|error| {
         io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
     })?;
+    validate_database_starters(starters).map_err(|error| {
+        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
+    })?;
     validate_server_port(server_port).map_err(|error| {
         io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
     })?;
@@ -263,9 +379,7 @@ pub(super) fn scaffold_project_with_options(
         .map(|starter| format!("\"{starter}\""))
         .collect::<Vec<_>>()
         .join(", ");
-    let has_sqlx_data = starters
-        .iter()
-        .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
+    let database_backend = selected_database_backend(starters);
     let local_linda_path = local_linda_package_path();
     let linda_source = linda_dependency_source_for(local_linda_path.as_deref());
     let description_line = if description.is_empty() {
@@ -287,26 +401,35 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
     );
     fs::write(destination.join("Cargo.toml"), cargo_toml)?;
     fs::write(destination.join("src/main.rs"), project_main(starters, server_port))?;
-    if has_sqlx_data {
+    if let Some(backend) = database_backend {
         let migrations = destination.join("migrations");
         fs::create_dir(&migrations)?;
         fs::write(
             migrations.join("1_create_generated_records.sql"),
-            "CREATE TABLE generated_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL);\n",
+            backend.migration(),
         )?;
+        if let Some(compose_file) = backend.local_compose_file() {
+            fs::write(destination.join("compose.yaml"), compose_file)?;
+        }
     }
     let mut application_config = format!(
         "[application]\nname = \"{name}\"\n\n[server]\naddress = \"0.0.0.0:{server_port}\"\n"
     );
-    if has_sqlx_data {
-        application_config.push_str("\n[database]\nurl = \"sqlite::memory:\"\n");
+    if let Some(backend) = database_backend {
+        application_config.push_str(&format!(
+            "\n[database]\nurl = {}\n",
+            toml_string(backend.default_url())
+        ));
     }
     fs::write(destination.join("application.toml"), application_config)?;
     fs::write(
         destination.join("application-dev.toml"),
         "[application]\nprofile = \"dev\"\n\n[logging]\nlevel = \"debug\"\n",
     )?;
-    fs::write(destination.join(".gitignore"), "/target\n.env\n")?;
+    fs::write(
+        destination.join(".gitignore"),
+        "/target\n.env\n*.db\n*.db-*\n",
+    )?;
     let mut readme = format!(
         "# {name}\n\nProyecto generado con `cargo-linda`.\n\n\
 Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el código.\n"
@@ -317,7 +440,13 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
     if starters.iter().any(|starter| {
         matches!(
             starter.as_str(),
-            "web" | "validation" | "test" | "actuator" | "actuator-sqlx"
+            "web"
+                | "validation"
+                | "test"
+                | "actuator"
+                | "actuator-sqlx"
+                | "actuator-postgres"
+                | "actuator-mysql"
         )
     }) {
         readme.push_str(&format!(
@@ -330,23 +459,45 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
             "\nEste proyecto depende del crate Linda en el checkout local donde se ejecutó el generador. Conserva ese checkout y su ruta para compilarlo.\n",
         );
     }
-    if starters.iter().any(|starter| starter == "data") && !has_sqlx_data {
+    if starters.iter().any(|starter| starter == "data") && database_backend.is_none() {
         readme.push_str(
             "\nLa aplicación guarda y recupera un registro de ejemplo con un repositorio en memoria; los datos no persisten entre ejecuciones.\n",
         );
     }
-    if has_sqlx_data {
-        readme.push_str(concat!(
-            "\nSQLx usa `database.url` de `application.toml` ",
-            "(por defecto `sqlite::memory:`); `LINDA_DATABASE_URL` lo sobrescribe. ",
-            "La aplicación ejecuta al arrancar las migraciones de `migrations/` ",
-            "y después guarda y lee un registro con `SqliteRepository`.\n",
-        ));
+    if let Some(backend) = database_backend {
+        let database_readme = match backend {
+            DatabaseBackend::Sqlite => concat!(
+                "\nSQLx usa `database.url` de `application.toml` ",
+                "(por defecto `sqlite::memory:`); `LINDA_DATABASE_URL` lo sobrescribe. ",
+                "La aplicación ejecuta al arrancar las migraciones de `migrations/` ",
+                "y guarda y lee un registro con `SqliteRepository`.\n",
+            ),
+            DatabaseBackend::Postgres => concat!(
+                "\nSQLx se conecta a PostgreSQL usando `database.url` de ",
+                "`application.toml`; `LINDA_DATABASE_URL` permite apuntar a una ",
+                "instancia externa. La aplicación ejecuta las migraciones y el pool ",
+                "queda disponible mediante `PostgresDatabase::pool()`.\n",
+            ),
+            DatabaseBackend::MySql => concat!(
+                "\nSQLx se conecta a MySQL usando `database.url` de ",
+                "`application.toml`; `LINDA_DATABASE_URL` permite apuntar a una ",
+                "instancia externa. La aplicación ejecuta las migraciones y el pool ",
+                "queda disponible mediante `MySqlDatabase::pool()`.\n",
+            ),
+        };
+        readme.push_str(database_readme);
+        if backend.local_compose_file().is_some() {
+            readme.push_str(
+                "El archivo `compose.yaml` permite iniciar una base local con `docker compose up -d db`; las credenciales son solo para desarrollo.\n",
+            );
+        }
     }
-    if starters
-        .iter()
-        .any(|starter| starter.as_str() == "actuator-sqlx")
-    {
+    if starters.iter().any(|starter| {
+        matches!(
+            starter.as_str(),
+            "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+        )
+    }) {
         readme.push_str("El health check de Actuator comprueba la base de datos configurada.\n");
     }
     if starters.iter().any(|starter| starter == "validation") {
@@ -383,13 +534,15 @@ async fn generated_route_is_accessible_in_process() -> Result<(), Box<dyn std::e
 }
 
 fn project_main(starters: &[String], server_port: u16) -> String {
-    let has_sqlx_actuator = starters
-        .iter()
-        .any(|starter| starter.as_str() == "actuator-sqlx");
-    let has_sqlx_data = starters
-        .iter()
-        .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
-    let has_actuator = has_sqlx_actuator
+    let database_backend = selected_database_backend(starters);
+    let has_sqlite_data = database_backend == Some(DatabaseBackend::Sqlite);
+    let has_database_health_check = starters.iter().any(|starter| {
+        matches!(
+            starter.as_str(),
+            "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+        )
+    });
+    let has_actuator = has_database_health_check
         || starters
             .iter()
             .any(|starter| starter.as_str() == "actuator");
@@ -397,7 +550,8 @@ fn project_main(starters: &[String], server_port: u16) -> String {
         || starters
             .iter()
             .any(|starter| matches!(starter.as_str(), "web" | "validation" | "test"));
-    let has_in_memory_data = starters.iter().any(|starter| starter == "data") && !has_sqlx_data;
+    let has_in_memory_data = starters.iter().any(|starter| starter == "data")
+        && database_backend.is_none();
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
     if has_in_memory_data {
         source.push_str(
@@ -412,7 +566,7 @@ struct GeneratedRecord {
 "#,
         );
     }
-    if has_sqlx_data {
+    if has_sqlite_data {
         source.push_str(
             r#"use linda::data::{
     Entity, Repository, SqliteRecord, SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
@@ -472,8 +626,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 "#,
         );
     }
-    if has_sqlx_data {
-        source.push_str(
+    match database_backend {
+        Some(DatabaseBackend::Sqlite) => source.push_str(
             r#"    let database_url = environment.get_or("database.url", "sqlite::memory:");
     let database = linda::data::SqliteDatabase::connect(&database_url, 5).await?;
     database.run_migrations("migrations").await?;
@@ -488,7 +642,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     let _records = repository.find_all().await?;
 "#,
-        );
+        ),
+        Some(DatabaseBackend::Postgres) => source.push_str(
+            r#"    let database_url = environment.get_or(
+        "database.url",
+        "postgres://linda:linda@localhost:5432/linda",
+    );
+    let database = linda::data::PostgresDatabase::connect(&database_url, 10).await?;
+    database.run_migrations("migrations").await?;
+    database.ping().await?;
+"#,
+        ),
+        Some(DatabaseBackend::MySql) => source.push_str(
+            r#"    let database_url = environment.get_or(
+        "database.url",
+        "mysql://linda:linda@localhost:3306/linda",
+    );
+    let database = linda::data::MySqlDatabase::connect(&database_url, 10).await?;
+    database.run_migrations("migrations").await?;
+    database.ping().await?;
+"#,
+        ),
+        None => {}
     }
     if has_web {
         source.push_str(
@@ -496,13 +671,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/", linda::web::get(|| async { "Linda is ready" }));
 "#,
         );
-        if has_sqlx_actuator {
-            source.push_str(
+        if has_database_health_check {
+            let health_check = match database_backend {
+                Some(DatabaseBackend::Sqlite) => {
+                    "linda::SqliteHealthCheck::new(database.clone())"
+                }
+                Some(DatabaseBackend::Postgres) => {
+                    "linda::PostgresHealthCheck::new(database.clone())"
+                }
+                Some(DatabaseBackend::MySql) => {
+                    "linda::MySqlHealthCheck::new(database.clone())"
+                }
+                None => unreachable!("a database health check requires a database starter"),
+            };
+            source.push_str(&format!(
                 r#"    let actuator = linda::Actuator::new()
-        .with_health_check(linda::SqliteHealthCheck::new(database.clone()))?;
+        .with_health_check({health_check})?;
     let router = router.merge(actuator.router());
-"#,
-            );
+"#
+            ));
         } else if has_actuator {
             source.push_str("    let router = router.merge(linda::Actuator::new().router());\n");
         }

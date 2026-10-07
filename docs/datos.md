@@ -28,7 +28,7 @@ Los defaults tienen coste intencionado: `count` y `find_page` pueden cargar toda
 
 `InMemoryRepository<T, Id>` usa `HashMap` protegido por `RwLock`; el ID necesita las cotas de hash/igualdad y clonación que requiere el mapa y el trait (`Eq + Hash + Clone`). Es útil en pruebas y ejemplos; no persiste. El orden de `find_all` no es una garantía, porque procede de la iteración de `HashMap`.
 
-`RepositoryHandle<T, Id>` guarda `Arc<dyn Repository<T, Id>>`. Un servicio puede depender del mismo tipo de handle y recibir un repositorio de memoria, SQLite o mock. La implementación reenvía métodos de lote/paginación al adapter para preservar optimizaciones.
+`RepositoryHandle<T, Id>` guarda `Arc<dyn Repository<T, Id>>`. Un servicio puede depender del mismo tipo de handle y recibir un repositorio de memoria, SQLite o mock. La implementación reenvía métodos de lote/paginación al adapter para preservar optimizaciones. Para PostgreSQL y MySQL se expone el pool SQLx, pero el acceso actual es SQL directo, no mediante `RepositoryHandle`.
 
 ```rust
 #[derive(Clone, linda::Repository)]
@@ -43,11 +43,29 @@ repositorio.save(Registro { id: 1, valor: "uno".into() }).await?;
 
 El derive selecciona el campo `id`; `#[id]` permite otro campo. Para tuple structs, usa el primer campo por defecto o uno marcado `#[id]`. El tipo de ID debe implementar `Clone`; enum y unit structs no son compatibles.
 
-## Pool SQLite y migraciones
+## Pools SQLx, configuración y migraciones
 
-SQLx es opcional mediante `linda` feature `data-sqlx` o `linda-starter-data/sqlx`. `SqliteDatabase::connect(url, max_connections)` crea el pool; limita las URLs de base en memoria a una conexión persistente (cada conexión privada tendría una DB distinta), mientras que los archivos usan al menos una y hasta `max_connections` conexiones.
+Los drivers son opcionales y se compilan solo al activar su feature: `data-sqlx` para SQLite, `data-postgres` para PostgreSQL y `data-mysql` para MySQL. Los aliases de los crates starter son `linda-starter-data/sqlx` (SQLite), `linda-starter-data/postgres` y `linda-starter-data/mysql`. Todos usan SQLx con Tokio y Rustls.
 
-La API de `SqliteDatabase` incluye `pool()`, `ping()`, `begin()`, `execute()`, `run_migrations(dir)` y `close()`. Las migraciones SQL se administran en archivos de aplicación; `run_migrations` puede llamarse repetidamente y SQLx omite las ya aplicadas. No se crea esquema relacional implícitamente por el adapter relacional.
+`SqliteDatabase::connect(url, max_connections)` crea un pool; limita las URLs de base en memoria a una conexión persistente (cada conexión privada tendría una DB distinta), mientras que los archivos usan al menos una y hasta `max_connections` conexiones. Para desarrollo local persistente usa, por ejemplo, `sqlite://service.db?mode=rwc`; `sqlite::memory:` no conserva datos al cerrar la aplicación.
+
+`PostgresDatabase::connect(url, max_connections)` y `MySqlDatabase::connect(url, max_connections)` conectan a servidores locales o remotos. El límite de conexiones se ajusta al menos a uno. Sus métodos `pool()`, `ping()`, `begin()`, `execute()`, `run_migrations(dir)` y `close()` tienen el mismo propósito que en SQLite; `from_pool(pool)` permite envolver un pool SQLx configurado por la aplicación. Guarda credenciales en el entorno/gestor de secretos, no en el código: Linda combina `database.url` con el override `LINDA_DATABASE_URL`.
+
+```rust
+use linda::data::{sqlx, PostgresDatabase};
+
+let database_url = environment.get_or(
+    "database.url",
+    "postgres://user:password@db.example:5432/app",
+);
+let database = PostgresDatabase::connect(&database_url, 10).await?;
+database.run_migrations("migrations").await?;
+let _row = sqlx::query("SELECT 1").fetch_one(database.pool()).await?;
+```
+
+Para MySQL cambia el tipo a `MySqlDatabase` y usa un URL `mysql://...`; `linda::data::sqlx` expone la API SQLx correspondiente al driver habilitado. PostgreSQL/MySQL ofrecen pool, SQL directo, transacciones y migraciones, pero todavía no tienen un `Repository<T, Id>` relacional incluido.
+
+Las migraciones son propiedad de la aplicación y se aplican por el migrator de SQLx; ejecutarlas varias veces omite versiones ya aplicadas. Los starters de base de datos no inventan ni alteran esquemas relacionales implícitamente.
 
 ## Dos adapters SQLx distintos
 
@@ -127,5 +145,5 @@ El método debe tener exactamente un parámetro `&SqliteDatabase`, retornar `Res
 
 - Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción.
 - Los límites de filas, conteos y offsets se comprueban al convertir entre `i64`, `u64` y `usize`.
-- La conexión y el repositorio incluidos hoy son SQLite; no hay adapter PostgreSQL/MySQL ni una capa ORM.
+- SQLite incluye adapters JSON y relacional `Repository`; PostgreSQL y MySQL incluyen conectividad SQLx, pool y migraciones, pero todavía no un adapter relacional `Repository` ni una capa ORM.
 - Las transacciones de los adapters no reemplazan un diseño de aislamiento/concurrencia adecuado al dominio.

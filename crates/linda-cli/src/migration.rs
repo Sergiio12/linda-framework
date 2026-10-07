@@ -33,7 +33,7 @@ pub(super) fn sqlx_cli_spawn_error(error: io::Error) -> Box<dyn Error> {
     if error.kind() == io::ErrorKind::NotFound {
         input_error(concat!(
             "`sqlx` CLI is required for `cargo linda migrate run`; install it with `",
-            "cargo install sqlx-cli --no-default-features --features sqlite`",
+            "cargo install sqlx-cli --no-default-features --features sqlite,postgres,mysql`",
         ))
     } else {
         Box::new(error)

@@ -1,7 +1,7 @@
+use crate::SqlxError;
 use sqlx::sqlite::SqlitePoolOptions;
 use sqlx::{Sqlite, SqlitePool, Transaction};
 use std::time::Duration;
-use thiserror::Error;
 
 /// A managed SQLx SQLite connection pool.
 #[derive(Clone)]
@@ -76,11 +76,6 @@ fn is_in_memory_database_url(database_url: &str) -> bool {
     let has_memory_mode = query.split('&').any(|parameter| parameter == "mode=memory");
     filename.contains(":memory:") || has_memory_mode
 }
-
-/// SQLx adapter error.
-#[derive(Debug, Error)]
-#[error(transparent)]
-pub struct SqlxError(#[from] pub sqlx::Error);
 
 #[cfg(test)]
 mod tests {

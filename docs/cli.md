@@ -19,7 +19,9 @@ cargo linda --help
 `new` crea un proyecto Rust en el directorio indicado, que no debe existir todavía. Si se omite `--starters`, el starter predeterminado es `web`. Los valores admitidos son:
 
 ```text
-web, data, data-sqlx, security, actuator, actuator-sqlx, validation, test
+web, data, data-sqlx, data-postgres, data-mysql,
+security, actuator, actuator-sqlx, actuator-postgres, actuator-mysql,
+validation, test
 ```
 
 La lista se separa por comas; los nombres se validan exactamente y duplicados se deduplican. El nombre del paquete comienza por ASCII alfanumérico y después solo permite ASCII alfanumérico, `-` y `_`. El proyecto usa Rust Edition 2024 por defecto; la interfaz gráfica también permite elegir 2021.
@@ -35,11 +37,11 @@ application-dev.toml
 README.md
 ```
 
-SQLx añade un directorio `migrations/`; `test` crea `tests/generated_app.rs`. El `README.md` generado está en español. El `Cargo.toml` generado define un workspace aislado para que Cargo no incorpore accidentalmente el proyecto a otro workspace.
+Los starters SQL crean un directorio `migrations/`; PostgreSQL y MySQL también generan `compose.yaml` para desarrollo local. `test` crea `tests/generated_app.rs`. El `README.md` generado está en español. El `Cargo.toml` generado define un workspace aislado para que Cargo no incorpore accidentalmente el proyecto a otro workspace.
 
 Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`, el manifest generado apunta a `crates/linda` local. De lo contrario, usa la versión del paquete con la que se compiló la CLI. En la primera situación el checkout debe seguir presente al compilar el proyecto.
 
-**Importante:** `security` activa dependencias/características; no crea endpoints de login ni agrega automáticamente JWT middleware a `main.rs`. `data` y `data-sqlx` por sí solos tampoco levantan HTTP; `web`, `test`, `validation`, `actuator` y `actuator-sqlx` sí producen un router/servidor. Cada starter genera un punto de partida, no una aplicación de negocio completa.
+**Importante:** `security` activa dependencias/características; no crea endpoints de login ni agrega automáticamente JWT middleware a `main.rs`. `data` y `data-*` por sí solos tampoco levantan HTTP; `web`, `test`, `validation`, `actuator` y `actuator-*` sí producen un router/servidor. Solo se puede seleccionar un motor SQL por proyecto. Los starters PostgreSQL/MySQL incluyen credenciales de desarrollo para Docker Compose: cámbialas y no las uses en producción. Cada starter genera un punto de partida, no una aplicación de negocio completa.
 
 ### `ui`
 
@@ -47,7 +49,7 @@ Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`,
 cargo linda ui
 ```
 
-Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, la edición de Rust (2024 por defecto o 2021), su versión numérica `major.minor.patch`, una descripción opcional y el puerto HTTP (8080 por defecto; rango 1–65535); después elige los starters, revisa las vistas previas de `Cargo.toml` y `application.toml` y descarga un ZIP con el proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; el puerto se usa cuando los starters elegidos activan HTTP. Las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
+Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, la edición de Rust (2024 por defecto o 2021), su versión numérica `major.minor.patch`, una descripción opcional y el puerto HTTP (8080 por defecto; rango 1–65535); después elige los starters, selecciona SQLite, PostgreSQL o MySQL, revisa las vistas previas de `Cargo.toml` y `application.toml` y descarga un ZIP con el proyecto. Solo se permite un motor SQL por proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; el puerto se usa cuando los starters elegidos activan HTTP. Las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
 
 ### `run`
 
@@ -66,9 +68,9 @@ La CLI no vigila ni reinicia `ng serve`; la recarga del frontend Angular se conf
 
 `cargo linda migrate add nombre` normaliza el nombre a minúsculas ASCII y guiones bajos y crea `migrations/<versión>_<nombre>.sql`. La versión usa el timestamp actual en nanosegundos y se ajusta para superar las versiones SQL existentes. El fichero contiene comentarios iniciales para completar el SQL.
 
-`cargo linda migrate run` ejecuta `sqlx migrate run` como proceso externo. Requiere SQLx CLI (`cargo install sqlx-cli --no-default-features --features sqlite`) y la configuración que reconozca SQLx CLI, normalmente `DATABASE_URL`. Este comando no consulta la configuración Linda `application.toml`.
+`cargo linda migrate run` ejecuta `sqlx migrate run` como proceso externo. Requiere SQLx CLI con el driver elegido (`cargo install sqlx-cli --no-default-features --features sqlite,postgres,mysql`) y una variable `DATABASE_URL` reconocida por SQLx CLI. Este comando no consulta la configuración Linda `application.toml`.
 
-En runtime, la API diferente `SqliteDatabase::run_migrations(directorio)` usa el migrator de SQLx embebido y pool actual.
+En runtime, `SqliteDatabase::run_migrations`, `PostgresDatabase::run_migrations` y `MySqlDatabase::run_migrations` aplican las migraciones del directorio indicado mediante el pool actual.
 
 ## Efecto de los starters en el proyecto generado
 
@@ -76,11 +78,15 @@ En runtime, la API diferente `SqliteDatabase::run_migrations(directorio)` usa el
 | --- | --- |
 | `web` | Router Axum mínimo y escucha en `0.0.0.0:8080`. |
 | `data` | Registro/consulta de un ejemplo mediante `InMemoryRepository`; datos efímeros. |
-| `data-sqlx` | Dependencia de SQLx SQLite, migración `generated_records`, conexión y `SqliteRepository`. URL inicial `sqlite::memory:`; `LINDA_DATABASE_URL` la sobrescribe. |
+| `data-sqlx` | Dependencia SQLx SQLite, migración `generated_records`, conexión y `SqliteRepository`. URL `sqlite::memory:`; `LINDA_DATABASE_URL` la sobrescribe. |
+| `data-postgres` | Pool PostgreSQL, migración, prueba de conexión y `compose.yaml`; `LINDA_DATABASE_URL` permite apuntar a una instancia externa. |
+| `data-mysql` | Pool MySQL, migración, prueba de conexión y `compose.yaml`; `LINDA_DATABASE_URL` permite apuntar a una instancia externa. |
 | `security` | Habilita las APIs del starter de seguridad; no instala auth por sí sola. |
 | `actuator` | Fusiona rutas health y Prometheus. |
-| `actuator-sqlx` | Implica SQLx y genera `SqliteHealthCheck` para la URL configurada. |
+| `actuator-sqlx` | Implica SQLite/SQLx y genera `SqliteHealthCheck`. |
+| `actuator-postgres` | Implica PostgreSQL y genera `PostgresHealthCheck`. |
+| `actuator-mysql` | Implica MySQL y genera `MySqlHealthCheck`. |
 | `validation` | Habilita la feature `validation` (que implica `web`) y documenta las APIs `Validate`/`ValidatedJson`; no genera un modelo de negocio de ejemplo. |
 | `test` | Añade la feature de test y un test HTTP en proceso para `/example`. |
 
-`actuator-sqlx` implica la funcionalidad `actuator` y SQLx. Si están activos `data-sqlx` o `actuator-sqlx`, la CLI trata el proyecto como SQLx y no genera además el ejemplo de memoria.
+Cada `actuator-*` implica la funcionalidad `actuator` y el driver de su motor. `data-postgres`/`actuator-postgres` y `data-mysql`/`actuator-mysql` generan pools SQLx externos; con PostgreSQL/MySQL, ejecuta `docker compose up -d db` para el contenedor de desarrollo o configura `LINDA_DATABASE_URL` con la URL de un servidor administrado. SQLite sigue disponible embebido, en memoria o en archivo.

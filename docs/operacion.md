@@ -1,6 +1,6 @@
 # Operación: Actuator, health, métricas y tracing
 
-La feature `actuator` activa el starter de operaciones. `actuator-sqlx` añade SQLx/SQLite y `SqliteHealthCheck`. Los endpoints se exponen solo cuando la aplicación fusiona `Actuator::router()` con su router.
+La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuator-postgres` y `actuator-mysql` añaden el pool SQLx del motor elegido y sus health checks `SqliteHealthCheck`, `PostgresHealthCheck` o `MySqlHealthCheck`. Los endpoints se exponen solo cuando la aplicación fusiona `Actuator::router()` con su router.
 
 ## Endpoints
 

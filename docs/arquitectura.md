@@ -16,13 +16,15 @@ flowchart TD
     Facade --> Act[linda-starter-actuator]
     Facade --> Test[linda-starter-test]
     Facade --> Validation[linda-starter-validation]
-    Data --> Sqlx[SQLx + SQLite opcional]
+    Data --> SqlxSQLite[SQLx + SQLite opcional]
+    Data --> SqlxPg[SQLx + PostgreSQL opcional]
+    Data --> SqlxMySql[SQLx + MySQL opcional]
     Act --> Data
     Angular[Petclinic Angular SPA] --> Web
     CLI[cargo-linda] --> App
 ```
 
-Las dependencias opcionales del starter Actuator sobre datos existen solo con su feature `sqlx`. La fachada no convierte las capacidades opcionales en dependencias obligatorias: por ejemplo, `web` se habilita por defecto; `validation` añade el extractor HTTP; SQLx/SQLite requiere `data-sqlx` o `actuator-sqlx`.
+Las dependencias opcionales del starter Actuator sobre datos se habilitan únicamente con `sqlx`, `postgres` o `mysql`. La fachada no convierte los drivers en dependencias obligatorias: `web` se habilita por defecto; `validation` añade el extractor HTTP; cada pool SQL requiere su feature `data-*` o el `actuator-*` del mismo motor.
 
 ## Workspace y responsabilidades
 
@@ -33,7 +35,7 @@ Las dependencias opcionales del starter Actuator sobre datos existen solo con su
 | `linda-autoconfigure` | `Condition`, condiciones de propiedad/componente y `configure_if` evaluados en runtime. |
 | `linda-autoconfigure-macros` | Gates que conservan o eliminan ítems durante la compilación según variables del proceso de build. |
 | `linda-starter-web` | Builder Axum, metadatos de rutas, OpenAPI y serving con graceful shutdown. |
-| `linda-starter-data` | Trait `Repository`, implementación en memoria y adaptadores SQLx/SQLite tras activar `sqlx`. |
+| `linda-starter-data` | Trait `Repository`, adapter en memoria, repositorios SQLx/SQLite y pools SQLx opcionales para SQLite, PostgreSQL y MySQL. |
 | `linda-starter-security` | Middleware y primitives de identidad, autorización, hashing y CORS. |
 | `linda-starter-actuator` | Registro de health checks, métricas y middleware HTTP de métricas. |
 | `linda-starter-test` | Cliente HTTP en proceso, `TestContext`, assertions y `MockRepository`. |
@@ -100,6 +102,6 @@ Las operaciones que necesitan atomicidad crean una transacción interna; las var
 - Registro explícito para que wiring, dependencias y errores sean visibles.
 - Características Cargo para no forzar los módulos de datos, seguridad o Actuator.
 - `Arc` para compartir beans/adapters thread-safe, `async_trait` para contratos asíncronos.
-- SQLite es el único driver de base de datos incluido hoy; no hay ORM ni generación de esquema relacional.
+- SQLx ofrece conectividad con SQLite, PostgreSQL y MySQL; los repositorios `Repository<T, Id>` relacionales incluidos siguen siendo SQLite. No hay ORM ni generación implícita de esquema.
 - No hay contenedor de DI con scopes transitorios/request, hooks de destrucción ni autoescaneo.
 - El proyecto es `0.1.0`; no debe suponerse compatibilidad binaria/API estable.

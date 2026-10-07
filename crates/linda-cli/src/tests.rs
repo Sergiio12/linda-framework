@@ -57,6 +57,17 @@ fn parses_starters_and_deduplicates_them() {
         vec![String::from("actuator-sqlx")]
     );
     assert_eq!(
+        parse_starters("data-postgres,actuator-postgres")
+            .expect("PostgreSQL starters"),
+        vec![String::from("data-postgres"), String::from("actuator-postgres")]
+    );
+    assert_eq!(
+        parse_starters("data-mysql").expect("MySQL starter"),
+        vec![String::from("data-mysql")]
+    );
+    assert!(parse_starters("data-postgres,data-mysql").is_err());
+    assert!(parse_starters("actuator-sqlx,data-postgres").is_err());
+    assert_eq!(
         parse_starters("validation").expect("validation starter"),
         vec![String::from("validation")]
     );
@@ -73,7 +84,7 @@ fn reports_how_to_install_sqlx_cli_when_it_is_missing() {
     assert!(error.to_string().contains("cargo linda migrate run"));
     assert!(error
         .to_string()
-        .contains("cargo install sqlx-cli --no-default-features --features sqlite"));
+        .contains("cargo install sqlx-cli --no-default-features --features sqlite,postgres,mysql"));
 }
 
 #[test]
@@ -407,6 +418,71 @@ fn scaffolds_data_sqlx_repository_without_actuator() {
         fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
             .expect("generated relational schema migration");
     assert!(migration.contains("CREATE TABLE generated_records"));
+}
+
+#[test]
+fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("postgres-app");
+    scaffold_project(
+        "postgres-app",
+        &project_path,
+        &["actuator-postgres".to_owned()],
+    )
+    .expect("scaffold PostgreSQL app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let application = fs::read_to_string(project_path.join("application.toml"))
+        .expect("application configuration");
+    let migration = fs::read_to_string(
+        project_path.join("migrations/1_create_generated_records.sql"),
+    )
+    .expect("generated PostgreSQL migration");
+    let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
+
+    assert!(manifest.contains("features = [\"actuator-postgres\"]"));
+    assert!(main.contains("PostgresDatabase::connect"));
+    assert!(main.contains("run_migrations(\"migrations\")"));
+    assert!(main.contains("PostgresHealthCheck::new(database.clone())"));
+    assert!(main.contains("router.merge(actuator.router())"));
+    assert!(application.contains("postgres://linda:linda@localhost:5432/linda"));
+    assert!(migration.contains("id BIGINT PRIMARY KEY"));
+    assert!(compose.contains("image: postgres:17-alpine"));
+    assert!(compose.contains("pg_isready"));
+    assert!(fs::read_to_string(project_path.join("README.md"))
+        .expect("README")
+        .contains("LINDA_DATABASE_URL"));
+}
+
+#[test]
+fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("mysql-app");
+    scaffold_project(
+        "mysql-app",
+        &project_path,
+        &["data-mysql".to_owned(), "actuator-mysql".to_owned()],
+    )
+    .expect("scaffold MySQL app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let application = fs::read_to_string(project_path.join("application.toml"))
+        .expect("application configuration");
+    let migration = fs::read_to_string(
+        project_path.join("migrations/1_create_generated_records.sql"),
+    )
+    .expect("generated MySQL migration");
+    let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
+
+    assert!(manifest.contains("features = [\"data-mysql\", \"actuator-mysql\"]"));
+    assert!(main.contains("MySqlDatabase::connect"));
+    assert!(main.contains("MySqlHealthCheck::new(database.clone())"));
+    assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
+    assert!(migration.contains("id BIGINT PRIMARY KEY"));
+    assert!(compose.contains("image: mysql:8.4"));
+    assert!(compose.contains("mysqladmin ping"));
 }
 
 #[test]

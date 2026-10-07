@@ -33,7 +33,7 @@ También se puede instalar la CLI sin ejecutar el instalador completo:
 cargo install --path crates/linda-cli --force
 ```
 
-Para compilar SQLx/SQLite, conserva el compilador C y las bibliotecas necesarias aunque omitas SQLx en los starters de tu aplicación.
+El compilador C y las bibliotecas SQLite solo son necesarios al compilar el driver SQLite (`data-sqlx`/`actuator-sqlx`); los pools PostgreSQL/MySQL no los requieren.
 
 ## 2. Crear un proyecto
 
@@ -51,7 +51,7 @@ cargo linda new inventario --starters web,data --path ./servicios/inventario
 
 El nombre debe comenzar por una letra o dígito ASCII y contener solo letras, dígitos, `-` o `_`. El destino debe no existir previamente. La lista de starters se separa por comas; los duplicados se eliminan y un nombre desconocido produce un error.
 
-El generador crea `Cargo.toml`, `src/main.rs`, `application.toml`, `application-dev.toml`, `.gitignore` y `README.md`. Si se selecciona un starter SQLx, también crea `migrations/1_create_generated_records.sql`. Si se selecciona `test`, crea `tests/generated_app.rs`.
+El generador crea `Cargo.toml`, `src/main.rs`, `application.toml`, `application-dev.toml`, `.gitignore` y `README.md`. Si se selecciona un starter SQL, también crea `migrations/1_create_generated_records.sql`; PostgreSQL/MySQL generan además `compose.yaml` para desarrollo local. Si se selecciona `test`, crea `tests/generated_app.rs`.
 
 Cuando `cargo-linda` se compila desde este checkout, el `Cargo.toml` generado apunta al crate local `crates/linda`; mantén disponible el checkout hasta compilar el proyecto. Si no encuentra el paquete local, utiliza la versión del paquete que se compiló.
 
@@ -61,7 +61,7 @@ Cuando `cargo-linda` se compila desde este checkout, el `Cargo.toml` generado ap
 cargo linda ui
 ```
 
-Abre <http://127.0.0.1:8787>, configura el nombre, la edición de Rust (2024 por defecto o 2021), la versión numérica `major.minor.patch`, la descripción opcional y el puerto HTTP, elige los starters y descarga el proyecto ZIP. La descripción se añade a `Cargo.toml` y `README.md`; el puerto se escribe en `application.toml`. La interfaz escucha solo en loopback de forma predeterminada y termina con Ctrl-C. No la expongas a redes no confiables. Si la CLI viene del checkout actual, el proyecto descargado necesita que mantengas ese checkout disponible.
+Abre <http://127.0.0.1:8787>, configura el nombre, la edición de Rust (2024 por defecto o 2021), la versión numérica `major.minor.patch`, la descripción opcional y el puerto HTTP, elige los starters y una sola base SQL (SQLite, PostgreSQL o MySQL) y descarga el proyecto ZIP. La vista previa muestra el `database.url` elegido. La descripción se añade a `Cargo.toml` y `README.md`; el puerto se escribe en `application.toml`. La interfaz escucha solo en loopback de forma predeterminada y termina con Ctrl-C. No la expongas a redes no confiables. Si la CLI viene del checkout actual, el proyecto descargado necesita que mantengas ese checkout disponible.
 
 ## 3. Ejecutar y recargar
 
@@ -114,15 +114,36 @@ El generador elige `dev` si no se define `LINDA_PROFILE`; cuando está definida,
 LINDA_PROFILE=prod cargo run
 LINDA_SERVER__ADDRESS=0.0.0.0:9000 cargo run
 LINDA_DATABASE_URL=sqlite://inventario.db?mode=rwc cargo run
+LINDA_DATABASE_URL=postgres://user:password@db.example:5432/inventario cargo run
+LINDA_DATABASE_URL=mysql://user:password@db.example:3306/inventario cargo run
 ```
 
 `LINDA_SERVER__ADDRESS` se convierte en `server.address`; `__` separa niveles de tabla. `LINDA_PROFILE` es especial: selecciona perfiles y no se incorpora como una propiedad ordinaria. Los nombres de perfil aceptan ASCII alfanumérico, punto, guion y guion bajo.
 
 Consulta [Configuración y perfiles](docs/configuracion.md) para precedencia, aplanamiento, conversión de tipos y casos límite.
 
-## 5. Migraciones SQLite
+## 5. Bases de datos y migraciones
 
-`data-sqlx` y `actuator-sqlx` usan SQLite. La aplicación generada lee `database.url`, aplica las migraciones de `migrations/` al arrancar con `SqliteDatabase::run_migrations` y después utiliza `SqliteRepository`.
+Linda ofrece SQLite embebido (`data-sqlx`) y pools SQLx para PostgreSQL (`data-postgres`) y MySQL (`data-mysql`). SQLite puede ser efímero en memoria o persistente en un archivo. PostgreSQL/MySQL pueden ejecutarse localmente con Docker Compose o conectarse a una instancia externa; la configuración `database.url` puede sobrescribirse siempre con `LINDA_DATABASE_URL`.
+
+Ejemplo de proyecto con un servidor PostgreSQL local:
+
+```sh
+cargo linda new inventario --starters web,actuator-postgres
+cd inventario
+docker compose up -d db
+cargo run
+```
+
+Para una base administrada, configura su URL y las opciones TLS del proveedor sin guardar secretos en el repositorio:
+
+```sh
+LINDA_DATABASE_URL='postgres://usuario:clave@db.example:5432/inventario' cargo run
+# O bien:
+LINDA_DATABASE_URL='mysql://usuario:clave@db.example:3306/inventario' cargo run
+```
+
+Usa `actuator-mysql` para generar health check MySQL; `data-mysql` permite solo pool y migraciones. PostgreSQL/MySQL exponen el pool mediante `PostgresDatabase::pool()` y `MySqlDatabase::pool()`, con SQL directo desde `linda::data::sqlx`. Los `Repository<T, Id>` SQLx incluidos siguen siendo SQLite-only.
 
 Crear una migración:
 
@@ -130,19 +151,19 @@ Crear una migración:
 cargo linda migrate add crear_productos
 ```
 
-El comando crea un archivo versionado `<número>_crear_productos.sql` y un encabezado de ejemplo. Edita el SQL antes de volver a ejecutar la aplicación.
+El comando crea un archivo versionado `<número>_crear_productos.sql` con un encabezado de ejemplo. Escribe SQL compatible con el motor seleccionado antes de ejecutar la aplicación.
 
 El comando siguiente delega en el ejecutable externo `sqlx`:
 
 ```sh
-cargo install sqlx-cli --no-default-features --features sqlite
-export DATABASE_URL='sqlite://inventario.db?mode=rwc'
+cargo install sqlx-cli --no-default-features --features sqlite,postgres,mysql
+export DATABASE_URL='postgres://usuario:clave@localhost:5432/inventario'
 cargo linda migrate run
 ```
 
-En PowerShell configura la variable con `$env:DATABASE_URL = 'sqlite://inventario.db?mode=rwc'`. `cargo linda migrate run` requiere `sqlx` CLI y `DATABASE_URL` (o la configuración que reconozca ese CLI); no lee automáticamente `database.url` desde `application.toml`. En cambio, `SqliteDatabase::run_migrations` recibe un directorio explícito y se ejecuta dentro de la aplicación.
+En PowerShell configura `$env:DATABASE_URL`. `cargo linda migrate run` requiere SQLx CLI y su variable `DATABASE_URL`; no consulta `application.toml` ni la variable `LINDA_DATABASE_URL`. En runtime, `SqliteDatabase::run_migrations`, `PostgresDatabase::run_migrations` y `MySqlDatabase::run_migrations` reciben el directorio de migraciones y usan el pool activo.
 
-Para la diferencia entre repositorio JSON y relacional, transacciones y migraciones, consulta [Datos y transacciones](docs/datos.md).
+Para ver diferencias entre repositorios JSON/relacionales, transacciones y migraciones, consulta [Datos y transacciones](docs/datos.md).
 
 ## 6. Probar la API de ejemplo
 

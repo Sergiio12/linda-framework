@@ -119,7 +119,19 @@ async fn starter_options() -> Json<Vec<StarterOption>> {
         StarterOption {
             id: "data-sqlx",
             title: "SQLx + SQLite",
-            description: "Persistencia SQLite, pool y migraciones SQL.",
+            description: "Persistencia embebida, pool y migraciones SQL.",
+            category: "Datos",
+        },
+        StarterOption {
+            id: "data-postgres",
+            title: "SQLx + PostgreSQL",
+            description: "Pool para PostgreSQL local o remoto y migraciones.",
+            category: "Datos",
+        },
+        StarterOption {
+            id: "data-mysql",
+            title: "SQLx + MySQL",
+            description: "Pool para MySQL local o remoto y migraciones.",
             category: "Datos",
         },
         StarterOption {
@@ -136,8 +148,20 @@ async fn starter_options() -> Json<Vec<StarterOption>> {
         },
         StarterOption {
             id: "actuator-sqlx",
-            title: "Health de SQLx",
-            description: "Actuator con una comprobación de salud de SQLite.",
+            title: "Health de SQLite",
+            description: "SQLite integrado con health check de base de datos.",
+            category: "Operación",
+        },
+        StarterOption {
+            id: "actuator-postgres",
+            title: "Health de PostgreSQL",
+            description: "PostgreSQL local o remoto con health check.",
+            category: "Operación",
+        },
+        StarterOption {
+            id: "actuator-mysql",
+            title: "Health de MySQL",
+            description: "MySQL local o remoto con health check.",
             category: "Operación",
         },
         StarterOption {
@@ -322,6 +346,20 @@ mod tests {
     use super::*;
     use std::io::Read;
     use zip::ZipArchive;
+
+    #[tokio::test]
+    async fn exposes_the_supported_database_starters() {
+        let Json(options) = starter_options().await;
+        let starter_ids = options
+            .into_iter()
+            .map(|option| option.id)
+            .collect::<Vec<_>>();
+        assert!(starter_ids.contains(&"data-sqlx"));
+        assert!(starter_ids.contains(&"data-postgres"));
+        assert!(starter_ids.contains(&"data-mysql"));
+        assert!(starter_ids.contains(&"actuator-postgres"));
+        assert!(starter_ids.contains(&"actuator-mysql"));
+    }
 
     #[test]
     fn generated_archive_contains_a_runnable_project() {

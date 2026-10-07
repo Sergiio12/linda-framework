@@ -12,7 +12,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Servicios organizados como componentes con dependencias explícitas.
 - Configuraciones que registran factories como beans con dependencias nombradas.
 - Acceso a datos detrás de `Repository<T, Id>` y adapters con `RepositoryHandle`.
-- Persistencia de desarrollo o aplicaciones pequeñas con SQLite/SQLx.
+- Persistencia SQLite embebida y conectividad SQLx a servidores PostgreSQL/MySQL locales o remotos.
 - Autenticación de bearer JWT, autorización RBAC, hashing Argon2 y helpers OAuth2 PKCE.
 - Endpoints de health, readiness/liveness y métricas Prometheus.
 - Tests HTTP en proceso y mocks de repositorio.
@@ -25,32 +25,36 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 | --- | --- | --- |
 | `web` | Axum, builder `WebApplication`, controllers/macros, metadata OpenAPI. | No infiere todos los schemas, no genera cliente TypeScript y no registra controllers sin código de arranque. |
 | `data` | `Entity`, `Repository`, `InMemoryRepository`, `RepositoryHandle`. | El almacenamiento en memoria no persiste entre ejecuciones y el orden de `HashMap` no es un contrato estable. |
-| `data-sqlx` | Pool SQLx y repositorios JSON/relacional para SQLite. | No incluye PostgreSQL/MySQL, ORM ni creación automática de tablas relacionales. |
+| `data-sqlx` | Pool SQLx SQLite y repositorios JSON/relacional, con migraciones. | No crea automáticamente esquemas relacionales ni persiste si se usa `sqlite::memory:`. |
+| `data-postgres` | Pool SQLx PostgreSQL, ping, transacciones y migraciones para servidores locales/remotos. | No incluye todavía `Repository<T, Id>` para PostgreSQL; se usa SQLx directamente. |
+| `data-mysql` | Pool SQLx MySQL, ping, transacciones y migraciones para servidores locales/remotos. | No incluye todavía `Repository<T, Id>` para MySQL; se usa SQLx directamente. |
 | `security` | Middleware JWT, RBAC, Argon2, OAuth2 Authorization Code + PKCE y CORS allow-list. | No crea endpoints de registro/login, usuarios, sesiones servidoras ni política completa de refresh tokens. |
 | `actuator` | Health, liveness/readiness y endpoint Prometheus. | No protege endpoints ni instala automáticamente métricas HTTP en un router. |
-| `actuator-sqlx` | Lo anterior más SQLx SQLite y health check `SELECT 1`. | No incluye otros drivers SQL. |
+| `actuator-sqlx` | Actuator más SQLite y health check `SELECT 1`. | No incluye PostgreSQL/MySQL. |
+| `actuator-postgres` | Actuator, pool PostgreSQL y health check. | Requiere un servidor PostgreSQL accesible al arrancar. |
+| `actuator-mysql` | Actuator, pool MySQL y health check. | Requiere un servidor MySQL accesible al arrancar. |
 | `validation` | Derive `Validate`, extractor `ValidatedJson` y respuestas RFC 9457. Implica `web`. | No hace reglas entre campos, sanitización ni validación RFC completa de correo. |
 | `test` | TestContext, TestClient, macros de test y MockRepository. | No es un generador de mocks universal ni sustituye tests con infraestructura real. |
 
-La opción `all` de la fachada incluye `web`, `data`, `security`, `actuator`, `validation` y `test`, pero no `data-sqlx` ni `actuator-sqlx`.
+La opción `all` de la fachada incluye `web`, `data`, `security`, `actuator`, `validation` y `test`, pero no incluye los drivers SQL opcionales: `data-sqlx`, `data-postgres`, `data-mysql` ni sus variantes de Actuator.
 
 ## Flujo funcional de arranque
 
 Una app generada carga propiedades de `application.toml` y perfiles, construye un contexto, crea sus adapters/servicios/controllers, registra beans y llama `ApplicationContext::start()`. Después combina el router de API con los endpoints operativos y sirve el router. El arranque es código Rust visible, no escaneo automático.
 
-La CLI crea una app de ejemplo para cada combinación de starters: `data` guarda/lee un registro en memoria; SQLx crea migración y usa SQLite; `actuator-sqlx` añade un health check de base de datos; `validation` habilita el extractor sin generar un modelo de negocio; `test` genera un test de ruta. Seleccionar `security` activa la feature pero no instala auth middleware ni crea login en `main.rs`.
+La CLI crea una app de ejemplo para cada combinación de starters: `data` guarda/lee un registro en memoria; `data-sqlx` crea una migración y un `SqliteRepository`; `data-postgres`/`data-mysql` conectan, migran y verifican el pool del servidor seleccionado; `actuator-*` añade el health check del motor correspondiente. PostgreSQL/MySQL generan también `compose.yaml` para desarrollo local y aceptan servidores externos mediante `LINDA_DATABASE_URL`. `validation` habilita el extractor sin generar un modelo de negocio; `test` genera un test de ruta. Seleccionar `security` activa la feature pero no instala auth middleware ni crea login en `main.rs`.
 
 ## Escenarios adecuados hoy
 
 - Aprendizaje y prototipos de arquitectura backend en Rust.
-- MVPs, servicios internos o APIs con alcance controlado, siempre que SQLite cubra persistencia y el equipo acepte cambios de API.
+- MVPs y servicios conectados a SQLite, PostgreSQL o MySQL; para PostgreSQL/MySQL deben configurarse por separado credenciales, TLS, backups y disponibilidad.
 - Aplicaciones Angular separadas que consumen endpoints Linda mediante HTTP/JSON.
 - Tests rápidos de componentes, repositorios y rutas con doubles en proceso.
 
 ## Lo que debe evaluarse antes de producción
 
 1. **Madurez:** paquete `0.1.0`; no existe promesa de estabilidad ni guía de migración entre versiones.
-2. **Persistencia:** adapters SQLx únicamente para SQLite. Concurrencia multi-nodo o requisitos de PostgreSQL necesitan otro adapter, que no está incluido.
+2. **Persistencia:** los adapters `Repository<T, Id>` SQLx incluidos son SQLite; PostgreSQL/MySQL tienen pools, transacciones, SQL directo y migraciones, pero no un ORM ni repositorio relacional integrado.
 3. **Identidad:** la app debe diseñar almacenamiento de usuarios, login, sesiones, expiración/renovación y revocación de credenciales.
 4. **Contrato HTTP:** varios schemas OpenAPI son manuales; se debe mantener el contrato y cubrir errores/validación.
 5. **Operación:** proteger métricas/health según el entorno, configurar TLS/proxy, secretos, logging, backups y alertas.

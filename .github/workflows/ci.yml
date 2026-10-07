@@ -17,6 +17,34 @@ jobs:
   quality:
     name: Format, build, test, lint, and inspect macros
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: linda
+          POSTGRES_USER: linda
+          POSTGRES_PASSWORD: linda
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U linda -d linda"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: linda
+          MYSQL_USER: linda
+          MYSQL_PASSWORD: linda
+          MYSQL_ROOT_PASSWORD: local-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -u linda -plinda"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -110,6 +138,18 @@ jobs:
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
             cargo check --manifest-path "$data_project_dir/Cargo.toml"
 
+          postgres_project_dir="$RUNNER_TEMP/linda-postgres-generated"
+          cargo run --quiet -p cargo-linda -- new linda-postgres-generated \
+            --starters web,actuator-postgres --path "$postgres_project_dir"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo check --manifest-path "$postgres_project_dir/Cargo.toml"
+
+          mysql_project_dir="$RUNNER_TEMP/linda-mysql-generated"
+          cargo run --quiet -p cargo-linda -- new linda-mysql-generated \
+            --starters web,actuator-mysql --path "$mysql_project_dir"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo check --manifest-path "$mysql_project_dir/Cargo.toml"
+
       - name: Run workspace and SQLx tests
         shell: bash
         run: |
@@ -145,6 +185,14 @@ jobs:
           run_logged workspace-tests cargo test --workspace
           run_logged sqlx-tests cargo test -p linda-starter-data --features sqlx
           run_logged actuator-sqlx-tests cargo test -p linda-starter-actuator --features sqlx
+          run_logged data-multi-database-tests env \
+            LINDA_TEST_POSTGRES_URL=postgres://linda:linda@localhost:5432/linda \
+            LINDA_TEST_MYSQL_URL=mysql://linda:linda@localhost:3306/linda \
+            cargo test -p linda-starter-data --features sqlx,postgres,mysql
+          run_logged actuator-multi-database-tests env \
+            LINDA_TEST_POSTGRES_URL=postgres://linda:linda@localhost:5432/linda \
+            LINDA_TEST_MYSQL_URL=mysql://linda:linda@localhost:3306/linda \
+            cargo test -p linda-starter-actuator --features postgres,mysql
           run_logged validation-tests cargo test -p linda-starter-validation
 
       - name: Run Clippy with warnings denied

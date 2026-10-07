@@ -1,4 +1,4 @@
-//! Data contracts, repository implementations, and optional SQLx/SQLite adapters.
+//! Data contracts, repository implementations, and optional SQLx database pools.
 
 mod repository;
 
@@ -7,26 +7,53 @@ pub use repository::{
     RepositoryHandle,
 };
 
-#[cfg(feature = "sqlx")]
+#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+mod sqlx_error;
+
+#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+pub use sqlx_error::SqlxError;
+
+#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+pub use sqlx;
+
+#[cfg(feature = "sqlite")]
 mod sqlx_support;
 
-#[cfg(feature = "sqlx")]
-pub use sqlx_support::{SqliteDatabase, SqlxError};
+#[cfg(feature = "sqlite")]
+pub use sqlx_support::SqliteDatabase;
 
-#[cfg(feature = "sqlx")]
+#[cfg(feature = "sqlite")]
 pub use sqlx::sqlite::SqliteRow;
 
-#[cfg(feature = "sqlx")]
+#[cfg(feature = "sqlite")]
 pub use sqlx::Row as SqliteRowExt;
 
-#[cfg(feature = "sqlx")]
+#[cfg(feature = "sqlite")]
 mod sqlite_repository;
 
-#[cfg(feature = "sqlx")]
+#[cfg(feature = "sqlite")]
 pub use sqlite_repository::{SqliteJsonRepository, SqliteRepositoryError};
 
-#[cfg(feature = "sqlx")]
+#[cfg(feature = "sqlite")]
 mod sqlite_relational;
 
-#[cfg(feature = "sqlx")]
+#[cfg(feature = "sqlite")]
 pub use sqlite_relational::{SqliteRecord, SqliteRepository, SqliteValue};
+
+#[cfg(feature = "postgres")]
+mod postgres_support;
+
+#[cfg(feature = "postgres")]
+pub use postgres_support::PostgresDatabase;
+
+#[cfg(feature = "postgres")]
+pub use sqlx::postgres::PgRow as PostgresRow;
+
+#[cfg(feature = "mysql")]
+mod mysql_support;
+
+#[cfg(feature = "mysql")]
+pub use mysql_support::MySqlDatabase;
+
+#[cfg(feature = "mysql")]
+pub use sqlx::mysql::MySqlRow;

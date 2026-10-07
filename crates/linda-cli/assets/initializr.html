@@ -842,7 +842,7 @@
             <h2>Dependencias y starters</h2>
             <span class="section-number">02 / 02</span>
           </div>
-          <p class="hint" style="margin: -8px 0 16px">Selecciona capacidades para tu aplicación. Puedes combinarlas.</p>
+          <p class="hint" style="margin: -8px 0 16px">Selecciona capacidades para tu aplicación. Puedes combinarlas, pero elige solo un motor SQL: SQLite, PostgreSQL o MySQL.</p>
           <div class="starter-grid" id="starter-list" aria-live="polite">
             <p class="hint">Cargando starters…</p>
           </div>
@@ -920,6 +920,19 @@ cargo run</pre>
       const buttonLabel = document.getElementById('button-label');
       const message = document.getElementById('form-message');
       let lindaSource = 'version = "0.1.0"';
+      const databaseUrls = new Map([
+        ['data-sqlx', 'sqlite::memory:'],
+        ['actuator-sqlx', 'sqlite::memory:'],
+        ['data-postgres', 'postgres://linda:linda@localhost:5432/linda'],
+        ['actuator-postgres', 'postgres://linda:linda@localhost:5432/linda'],
+        ['data-mysql', 'mysql://linda:linda@localhost:3306/linda'],
+        ['actuator-mysql', 'mysql://linda:linda@localhost:3306/linda'],
+      ]);
+
+      function databaseBackendForStarter(id) {
+        const backend = id.replace(/^(data|actuator)-/, '');
+        return backend === 'sqlx' ? 'sqlite' : backend;
+      }
 
       function chosenStarters() {
         return [...document.querySelectorAll('input[name="starter"]:checked')].map(
@@ -937,7 +950,7 @@ cargo run</pre>
         const description = descriptionField.value.trim();
         const serverPort = serverPortField.value.trim() || '8080';
         const chosen = chosenStarters();
-        const hasSqlx = chosen.some((id) => id === 'data-sqlx' || id === 'actuator-sqlx');
+        const databaseStarter = chosen.find((id) => databaseUrls.has(id));
         selectedList.replaceChildren();
 
         if (chosen.length === 0) {
@@ -971,7 +984,9 @@ cargo run</pre>
           '',
           '[server]',
           `address = ${tomlQuote('0.0.0.0:' + serverPort)}`,
-          ...(hasSqlx ? ['', '[database]', 'url = "sqlite::memory:"'] : []),
+          ...(databaseStarter
+            ? ['', '[database]', `url = ${tomlQuote(databaseUrls.get(databaseStarter))}`]
+            : []),
         ].join('\n');
         commandPreview.textContent = `unzip ${name}.zip\ncd ${name}\ncargo run`;
       }
@@ -1033,6 +1048,21 @@ cargo run</pre>
           copy.append(title, description, category);
           label.append(input, check, copy);
           input.addEventListener('change', () => {
+            if (input.checked && databaseUrls.has(input.value)) {
+              const selectedBackend = databaseBackendForStarter(input.value);
+              for (const selectedInput of starterList.querySelectorAll(
+                'input[name="starter"]:checked',
+              )) {
+                if (
+                  selectedInput !== input &&
+                  databaseUrls.has(selectedInput.value) &&
+                  databaseBackendForStarter(selectedInput.value) !== selectedBackend
+                ) {
+                  selectedInput.checked = false;
+                  selectedInput.closest('.starter-card').classList.remove('selected');
+                }
+              }
+            }
             label.classList.toggle('selected', input.checked);
             updatePreview();
           });

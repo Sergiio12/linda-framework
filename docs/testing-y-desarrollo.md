@@ -2,7 +2,7 @@
 
 ## Tests disponibles
 
-Los crates llevan pruebas unitarias y de integración junto a sus módulos. El workspace incluye pruebas de `ApplicationContext`, perfiles, grafo de dependencias, expansión de macros, rutas, validación, seguridad, SQLx/SQLite, Actuator, CLI y `cargo-linda` watcher. Petclinic Rust incorpora tests de controllers/macros, validación de solicitudes y transacciones; Petclinic Angular prueba el cliente HTTP REST, manejo RFC 9457, health check, filtrado del listado, validación/alta del formulario y shell.
+Los crates llevan pruebas unitarias y de integración junto a sus módulos. El workspace incluye pruebas de `ApplicationContext`, perfiles, grafo de dependencias, expansión de macros, rutas, validación, seguridad, SQLx/SQLite, drivers SQLx PostgreSQL/MySQL, Actuator, CLI y `cargo-linda` watcher. Petclinic Rust incorpora tests de controllers/macros, validación de solicitudes y transacciones; Petclinic Angular prueba el cliente HTTP REST, manejo RFC 9457, health check, filtrado del listado, validación/alta del formulario y shell.
 
 Con la feature `test` de la fachada:
 
@@ -23,7 +23,9 @@ cargo check --workspace
 cargo check -p linda --all-features
 cargo check -p linda --no-default-features --features test
 cargo check -p linda-starter-data --features sqlx
+cargo check -p linda-starter-data --features postgres,mysql
 cargo check -p linda-starter-actuator --features sqlx
+cargo check -p linda-starter-actuator --features postgres,mysql
 cargo check -p linda-starter-validation
 cargo test --workspace
 cargo test -p linda-starter-data --features sqlx
@@ -53,7 +55,7 @@ cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-
 
 - `tests/install-smoke.sh` y `tests/install-smoke.ps1` prueban el flujo de los instaladores con toolchains/Cargo simulados: versión mínima, compilador C, llamadas previstas y propagación de errores. No compilan código Rust.
 - El workflow `.github/workflows/ci.yml` instala Rust estable, comprueba formato, workspaces/features, proyectos generados, tests, Clippy y `cargo expand`, compila Petclinic y valida macOS/Windows y MSRV 1.88. Un job independiente de Node ejecuta format-check, tests y build de Petclinic Angular.
-- SQLx se verifica como feature separada, además de en la fachada.
+- SQLx SQLite se verifica con sus pruebas de adapter; PostgreSQL y MySQL se compilan y se ejercitan contra servicios efímeros del workflow (pool, ping, transacción, migraciones idempotentes y health check).
 
 Si GitHub Actions marca jobs fallidos con `steps: []`, revisa si el job se inició realmente y el mensaje de anotación. Un límite de gasto/pago puede impedir que GitHub ejecute cualquier step; eso no demuestra ni el éxito ni el fallo de compilación del commit. Recupera primero CI o ejecuta localmente los comandos completos.
 

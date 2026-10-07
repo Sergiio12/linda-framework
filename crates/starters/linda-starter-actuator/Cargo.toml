@@ -8,6 +8,8 @@ rust-version.workspace = true
 [features]
 default = []
 sqlx = ["dep:linda-starter-data", "linda-starter-data/sqlx"]
+postgres = ["dep:linda-starter-data", "linda-starter-data/postgres"]
+mysql = ["dep:linda-starter-data", "linda-starter-data/mysql"]
 
 [dependencies]
 async-trait.workspace = true
