@@ -97,6 +97,25 @@ interface EnvironmentReport {
   }[];
 }
 
+/** `/actuator/caches`: the caches of the backend manager. */
+interface CachesReport {
+  caches?: {
+    name?: string;
+    entries?: number;
+    statistics?: { requests?: number; hitRatio?: number | null };
+  }[];
+}
+
+/** What the footer reports about the backend caches. */
+export interface CacheSummary {
+  /** Caches the backend registered. */
+  caches: number;
+  /** Entries stored across every cache. */
+  entries: number;
+  /** Share of cache lookups answered with a value, or `null` before the first. */
+  hitRatio: number | null;
+}
+
 /** `/actuator/configprops`: one bound configuration struct. */
 interface ConfigPropsReport {
   prefixes?: {
@@ -203,6 +222,12 @@ export class ApiHealthService {
   readonly boundPrefixes = signal<BoundPrefix[]>([]);
   /** Active backend profiles from `/actuator/env`, for the panel header. */
   readonly environmentProfiles = signal<string[]>([]);
+  /** Cache counters of `/actuator/caches`; `null` when the backend has none. */
+  readonly caches = signal<CacheSummary | null>(null);
+  /** Whether a cache-clear request is in flight. */
+  readonly clearingCaches = signal(false);
+  /** Outcome of the last clear: how many caches were emptied, or why it failed. */
+  readonly cacheClearStatus = signal<string | null>(null);
   /** Whether a manual `/actuator/refresh` call is in flight. */
   readonly refreshing = signal(false);
   /** Summary of the last successful reload; `null` before the first one. */
@@ -275,12 +300,27 @@ export class ApiHealthService {
                 map((report) => propertySourceCounts(report)),
                 catchError(() => of(null)),
               ),
+            caches: this.http.get<CachesReport>(`${this.actuatorBaseUrl}/actuator/caches`).pipe(
+              map((report) => cacheSummaryOf(report)),
+              catchError(() => of(null)),
+            ),
           }),
         ),
         takeUntilDestroyed(destroyRef),
       )
       .subscribe(
-        ({ health, info, requestCount, events, jobs, beans, loggers, conditions, environment }) => {
+        ({
+          health,
+          info,
+          requestCount,
+          events,
+          jobs,
+          beans,
+          loggers,
+          conditions,
+          environment,
+          caches,
+        }) => {
           this.state.set(health);
           if (info) {
             this.applicationName.set(info.app?.name ?? null);
@@ -314,8 +354,55 @@ export class ApiHealthService {
           if (environment !== null && environment.sources > 0) {
             this.propertySources.set(environment);
           }
+          // A backend without a cache manager answers with an empty list, which
+          // is the same as not having the extension: keep the last known stats.
+          if (caches !== null && caches.caches > 0) {
+            this.caches.set(caches);
+          }
         },
       );
+  }
+
+  /**
+   * Empties every cache the backend reports through `DELETE /actuator/caches/{name}`.
+   *
+   * The names come from a fresh `/actuator/caches` read, so the action uses what
+   * the backend actually has instead of a hard-coded list; an empty manager is a
+   * successful no-op. A successful clear triggers an immediate poll, so the
+   * footer shows the counters reset instead of waiting for the 30 s tick.
+   */
+  clearCaches(): Observable<number> {
+    this.clearingCaches.set(true);
+    this.cacheClearStatus.set(null);
+    return this.http.get<CachesReport>(`${this.actuatorBaseUrl}/actuator/caches`).pipe(
+      map((report) => (report.caches ?? []).map((cache) => cache.name).filter(isName)),
+      switchMap((names) =>
+        names.length === 0
+          ? of(0)
+          : forkJoin(
+              names.map((name) =>
+                this.http.delete<void>(
+                  `${this.actuatorBaseUrl}/actuator/caches/${encodeURIComponent(name)}`,
+                ),
+              ),
+            ).pipe(map(() => names.length)),
+      ),
+      tap((count) => {
+        this.cacheClearStatus.set(
+          count === 0
+            ? 'No hay cachés que vaciar'
+            : count === 1
+              ? '1 caché vaciada'
+              : `${count} cachés vaciadas`,
+        );
+        this.refreshRequests.next();
+      }),
+      catchError((error: unknown) => {
+        this.cacheClearStatus.set(`No se pudo vaciar: ${clearErrorMessage(error)}`);
+        return of(0);
+      }),
+      finalize(() => this.clearingCaches.set(false)),
+    );
   }
 
   /**
@@ -468,6 +555,52 @@ function boundPrefixesOf(report: ConfigPropsReport | null): BoundPrefix[] {
         .map(([key, value]) => ({ key, value: String(value) }))
         .sort((left, right) => left.key.localeCompare(right.key)),
     }));
+}
+
+/** Narrows an optional cache name to a usable one. */
+function isName(name: string | undefined): name is string {
+  return typeof name === 'string' && name.length > 0;
+}
+
+/** Reads `/actuator/caches` into the two numbers the footer shows. */
+function cacheSummaryOf(report: CachesReport): CacheSummary | null {
+  const caches = report?.caches;
+  if (!Array.isArray(caches)) {
+    return null;
+  }
+  const entries = caches.reduce(
+    (total, cache) => total + (typeof cache?.entries === 'number' ? cache.entries : 0),
+    0,
+  );
+  let hits = 0;
+  let requests = 0;
+  for (const cache of caches) {
+    const ratio = cache?.statistics?.hitRatio;
+    const lookups = cache?.statistics?.requests;
+    if (typeof ratio === 'number' && typeof lookups === 'number' && lookups > 0) {
+      hits += ratio * lookups;
+      requests += lookups;
+    }
+  }
+  return {
+    caches: caches.length,
+    entries,
+    hitRatio: requests > 0 ? hits / requests : null,
+  };
+}
+
+/** Turns a failed clear into a sentence for the footer. */
+function clearErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 501) {
+      return 'el backend no expone /actuator/caches';
+    }
+    if (error.status === 0) {
+      return 'sin conexión con el backend';
+    }
+    return `error ${error.status}`;
+  }
+  return 'error inesperado';
 }
 
 function propertySourceCounts(report: EnvironmentReport): PropertySourceCounts | null {

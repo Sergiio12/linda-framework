@@ -60,6 +60,16 @@ export class App {
     if (sources !== null) {
       parts.push(`${sources.properties} propiedades en ${sources.sources} fuentes`);
     }
+    const caches = this.apiHealth.caches();
+    if (caches !== null) {
+      const label =
+        caches.entries === 1 ? '1 entrada en caché' : `${caches.entries} entradas en caché`;
+      parts.push(
+        caches.hitRatio === null
+          ? label
+          : `${label} · ${Math.round(caches.hitRatio * 100)}% aciertos`,
+      );
+    }
     if (uptime !== null) parts.push(formatUptime(uptime));
     return parts.join(' · ');
   });
@@ -191,6 +201,21 @@ export class App {
 
   constructor() {
     this.apiHealth.startPolling(this.destroyRef);
+  }
+
+  /**
+   * Empties the backend caches through the actuator.
+   *
+   * A successful clear re-polls immediately (the service does it), so the footer
+   * counters reset on screen right away.
+   */
+  clearCache(): void {
+    this.apiHealth.clearCaches().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  /** Outcome of the last clear, or why it failed; `null` before the first one. */
+  get cacheClearLabel(): string | null {
+    return this.apiHealth.cacheClearStatus();
   }
 
   /** Reloads the backend configuration without restarting it. */

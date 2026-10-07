@@ -104,10 +104,14 @@ describe('ApiHealthService', () => {
         },
       ],
     },
+    caches: object = {
+      caches: [{ name: 'pets', entries: 1, statistics: { requests: 2, hitRatio: 0.5 } }],
+    },
   ): void {
     http.expectOne('/actuator/info').flush(info);
     http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
     http.expectOne('/actuator/events').flush(events);
+    http.expectOne('/actuator/caches').flush(caches);
     http.expectOne('/actuator/jobs').flush(jobs);
     http.expectOne('/actuator/beans').flush(beans);
     http.expectOne('/actuator/loggers').flush(loggers);
@@ -241,6 +245,7 @@ describe('ApiHealthService', () => {
       .expectOne('/actuator/conditions')
       .flush({ contexts: { application: { positiveMatches: {}, negativeMatches: {} } } });
     http.expectOne('/actuator/env').flush({ activeProfiles: [], propertySources: [] });
+    http.expectOne('/actuator/caches').flush({ caches: [] });
 
     expect(service.eventCount()).toBe(7);
     expect(service.conditions()).toEqual({ positive: 0, negative: 0 });
@@ -318,6 +323,9 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/env')
       .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/caches')
+      .flush({ error: 'no manager' }, { status: 404, statusText: 'Not Found' });
 
     expect(service.state()).toBe('online');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
@@ -417,6 +425,90 @@ describe('ApiHealthService', () => {
     expect(loaded).toBe(true);
     expect(service.sources().length).toBe(1);
     expect(service.boundPrefixes()).toEqual([]);
+  });
+
+  it('summarises the caches with a weighted hit ratio', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    http.expectOne('/actuator/info').flush({});
+    http
+      .expectOne('/actuator/metrics/linda_http_requests_total')
+      .flush({ measurements: [{ statistic: 'COUNT', value: 1 }] });
+    http.expectOne('/actuator/events').flush({ events: [] });
+    http.expectOne('/actuator/jobs').flush({ jobs: [] });
+    http.expectOne('/actuator/beans').flush({ beans: [] });
+    http.expectOne('/actuator/loggers').flush({ loggers: {} });
+    http
+      .expectOne('/actuator/conditions')
+      .flush({ contexts: { application: { positiveMatches: {}, negativeMatches: {} } } });
+    http.expectOne('/actuator/env').flush({ activeProfiles: [], propertySources: [] });
+    http.expectOne('/actuator/caches').flush({
+      caches: [
+        // Ten lookups at 50% weigh ten times as much as one, so the ratio the
+        // footer shows is the overall one, not an average of averages.
+        { name: 'pets', entries: 3, statistics: { requests: 10, hitRatio: 0.5 } },
+        // A cache nobody looked at yet has no ratio and must not skew the rest.
+        { name: 'pets-by-species', entries: 2, statistics: { requests: 0, hitRatio: null } },
+      ],
+    });
+
+    expect(service.caches()).toEqual({ caches: 2, entries: 5, hitRatio: 0.5 });
+  });
+
+  it('empties every cache named by the backend and re-polls', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+
+    let cleared: number | null = null;
+    service.clearCaches().subscribe((count) => (cleared = count));
+    expect(service.clearingCaches()).toBe(true);
+
+    http.expectOne('/actuator/caches').flush({
+      caches: [{ name: 'pets' }, { name: 'pets by species' }],
+    });
+    // Names are percent-encoded, so a space in a cache name is still one segment.
+    http.expectOne({ method: 'DELETE', url: '/actuator/caches/pets' }).flush(null);
+    http.expectOne({ method: 'DELETE', url: '/actuator/caches/pets%20by%20species' }).flush(null);
+
+    expect(cleared).toBe(2);
+    expect(service.cacheClearStatus()).toBe('2 cachés vaciadas');
+    expect(service.clearingCaches()).toBe(false);
+    // The clear triggers an immediate poll instead of waiting for the tick.
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+  });
+
+  it('reports a backend without the cache endpoint without failing', () => {
+    let cleared: number | null = null;
+    service.clearCaches().subscribe((count) => (cleared = count));
+
+    http
+      .expectOne('/actuator/caches')
+      .flush({ message: 'not mapped' }, { status: 501, statusText: 'Not Implemented' });
+
+    expect(cleared).toBe(0);
+    expect(service.cacheClearStatus()).toBe(
+      'No se pudo vaciar: el backend no expone /actuator/caches',
+    );
+    expect(service.clearingCaches()).toBe(false);
+  });
+
+  it('treats an empty manager as a successful no-op', () => {
+    let cleared: number | null = null;
+    service.clearCaches().subscribe((count) => (cleared = count));
+
+    http.expectOne('/actuator/caches').flush({ caches: [] });
+
+    expect(cleared).toBe(0);
+    expect(service.cacheClearStatus()).toBe('No hay cachés que vaciar');
+    // Nothing was emptied, so no clear request was sent at all.
+    http.expectNone({ method: 'DELETE' });
   });
 
   it('posts a refresh and re-polls so the footer sees the reloaded values', async () => {

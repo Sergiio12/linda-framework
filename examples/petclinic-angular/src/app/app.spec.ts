@@ -40,6 +40,9 @@ const boundPrefixes = signal<
   { prefix: string; type: string; properties: { key: string; value: string }[] }[]
 >([]);
 const environmentProfiles = signal<string[]>([]);
+const caches = signal<{ caches: number; entries: number; hitRatio: number | null } | null>(null);
+const clearingCaches = signal(false);
+const cacheClearStatus = signal<string | null>(null);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -63,9 +66,13 @@ const healthStub = {
   sources,
   boundPrefixes,
   environmentProfiles,
+  caches,
+  clearingCaches,
+  cacheClearStatus,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
+  clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
   applicationLabel: computed(() => {
     const name = applicationName();
@@ -105,6 +112,9 @@ describe('App', () => {
     sources.set([]);
     boundPrefixes.set([]);
     environmentProfiles.set([]);
+    caches.set(null);
+    clearingCaches.set(false);
+    cacheClearStatus.set(null);
     vi.clearAllMocks();
   });
 
@@ -236,6 +246,43 @@ describe('App', () => {
     expect(html.textContent).not.toContain('s3cret');
     expect(html.textContent).toContain('cors.origins');
     expect(html.textContent).toContain('petclinic_rust::CorsProperties');
+  });
+
+  it('counts the backend caches in the footer', () => {
+    caches.set({ caches: 1, entries: 1, hitRatio: 0.5 });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const stats = (fixture.nativeElement as HTMLElement).querySelector(
+      '.backend-stats',
+    )?.textContent;
+
+    expect(stats).toContain('1 entrada en caché');
+    expect(stats).toContain('50% aciertos');
+  });
+
+  it('offers to empty the caches and shows the outcome', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const button = html.querySelector('.clear-cache-button') as HTMLButtonElement;
+
+    button.click();
+    fixture.detectChanges();
+
+    expect(healthStub.clearCaches).toHaveBeenCalled();
+
+    // The service reports the outcome; the footer shows it verbatim.
+    cacheClearStatus.set('1 caché vaciada');
+    fixture.detectChanges();
+    expect((html.querySelector('.cache-status') as HTMLElement).textContent).toContain(
+      '1 caché vaciada',
+    );
+
+    // While the request is in flight the button says so and is disabled.
+    clearingCaches.set(true);
+    fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain('Vaciando…');
   });
 
   it('renders the clinic shell and API status', () => {

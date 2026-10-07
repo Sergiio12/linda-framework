@@ -69,6 +69,17 @@
     >
       {{ configOpen() ? 'Ocultar configuración' : 'Configuración' }}
     </button>
+    <button
+      type="button"
+      class="button button--light refresh-button clear-cache-button"
+      [disabled]="apiHealth.clearingCaches()"
+      (click)="clearCache()"
+    >
+      {{ apiHealth.clearingCaches() ? 'Vaciando…' : 'Vaciar caché' }}
+    </button>
+    @if (cacheClearLabel; as cacheStatus) {
+      <span class="cache-status" role="status">{{ cacheStatus }}</span>
+    }
   </span>
   <span class="footer-brand">PETCLINIC <i>×</i> LINDA</span>
 </footer>
