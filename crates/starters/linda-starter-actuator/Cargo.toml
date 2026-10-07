@@ -27,4 +27,5 @@ tracing-subscriber.workspace = true
 http.workspace = true
 linda-autoconfigure = { path = "../../linda-autoconfigure" }
 http-body-util.workspace = true
+tempfile = "3"
 tower.workspace = true

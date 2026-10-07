@@ -10,7 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use linda_core::{
-    ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, LogLevel, LogRegistry,
+    masked_value, ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, LogLevel,
+    LogRegistry,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -284,29 +285,6 @@ struct ConfigurationPropertiesResponse {
     prefixes: Vec<ConfigurationPropertiesDescription>,
 }
 
-/// One property source in `/actuator/env`.
-#[derive(Debug, Serialize)]
-struct EnvironmentPropertySource {
-    name: String,
-    properties: BTreeMap<String, EnvironmentProperty>,
-}
-
-/// One property in an `/actuator/env` source; the nested `value` object mirrors
-/// the shape Spring Boot serves so existing dashboards keep working.
-#[derive(Debug, Serialize)]
-struct EnvironmentProperty {
-    value: String,
-}
-
-/// Response of `/actuator/env`.
-#[derive(Debug, Serialize)]
-struct EnvironmentResponse {
-    #[serde(rename = "activeProfiles")]
-    active_profiles: Vec<String>,
-    #[serde(rename = "propertySources")]
-    property_sources: Vec<EnvironmentPropertySource>,
-}
-
 /// One event type in `/actuator/events`.
 #[derive(Debug, Serialize)]
 struct EventDescription {
@@ -400,8 +378,6 @@ struct ConfigureLoggerRequest {
     configured_level: Option<String>,
 }
 
-const MASKED_VALUE: &str = "****";
-
 async fn beans_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
     let beans = actuator
         .application_context()
@@ -431,45 +407,25 @@ async fn configprops_endpoint(State(actuator): State<Actuator>) -> impl IntoResp
     )
 }
 
-/// Serves the merged environment as a single property source.
+/// Reports the effective configuration grouped by the source that provided it.
 ///
-/// Linda keeps one immutable merged environment instead of Spring's stack of
-/// property sources, so attribution is not available: every key arrives under the
-/// synthetic source `linda.environment`. Values are masked with the same rules as
-/// `/actuator/configprops`.
+/// The environment records where each value came from, so the response mirrors
+/// Spring Boot's `propertySources` with the variables, the profile files, the
+/// base file, and the values set from code, highest precedence first, plus an
+/// `origin` per value. Grouping and masking live in [`linda_core::PropertySources`].
 async fn env_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
-    let (active_profiles, property_sources) = match actuator.application_context() {
+    let body = match actuator.application_context() {
         Some(context) => {
             let environment = context.environment();
-            let properties = environment
-                .properties()
-                .iter()
-                .map(|(key, value)| {
-                    (
-                        key.clone(),
-                        EnvironmentProperty {
-                            value: masked_value(key, value),
-                        },
-                    )
-                })
-                .collect();
-            (
-                environment.active_profiles().to_vec(),
-                vec![EnvironmentPropertySource {
-                    name: "linda.environment".to_owned(),
-                    properties,
-                }],
-            )
+            environment
+                .property_sources()
+                .to_json(environment.active_profiles())
         }
-        None => (Vec::new(), Vec::new()),
+        // No context means no configuration to report, which mirrors the empty
+        // collections of `/actuator/beans` and `/actuator/configprops`.
+        None => "{\"activeProfiles\":[],\"propertySources\":[]}".to_owned(),
     };
-    (
-        StatusCode::OK,
-        Json(EnvironmentResponse {
-            active_profiles,
-            property_sources,
-        }),
-    )
+    (StatusCode::OK, [(CONTENT_TYPE, "application/json")], body)
 }
 
 /// Lists every event type the context bus has seen, with live listener counts.
@@ -690,32 +646,6 @@ fn configuration_description(
         prefix: binding.prefix.clone(),
         type_name: binding.type_name,
         properties,
-    }
-}
-
-/// Masks values whose key looks like a credential.
-///
-/// `/actuator/configprops` reports configuration values, so keys containing
-/// `password`, `secret`, `token`, `credential`, `api-key`, or `private-key`
-/// are replaced before serialization. Masking is a safety net, not access
-/// control: restrict the endpoint when the configuration is sensitive.
-fn masked_value(key: &str, value: &str) -> String {
-    let normalized = key.to_ascii_lowercase();
-    const SENSITIVE_MARKERS: [&str; 6] = [
-        "password",
-        "secret",
-        "token",
-        "credential",
-        "api-key",
-        "private-key",
-    ];
-    if SENSITIVE_MARKERS
-        .iter()
-        .any(|marker| normalized.contains(marker))
-    {
-        MASKED_VALUE.to_owned()
-    } else {
-        value.to_owned()
     }
 }
 
@@ -1215,7 +1145,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn env_endpoint_serves_the_merged_environment_with_masked_values() {
+    async fn env_endpoint_attributes_and_masks_properties() {
         use linda_core::EnvironmentBuilder;
 
         let environment = EnvironmentBuilder::new()
@@ -1230,10 +1160,53 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("\"activeProfiles\":[\"dev\"]"));
-        assert!(body.contains("\"name\":\"linda.environment\""));
-        assert!(body.contains("\"server.port\":{\"value\":\"8080\"}"));
-        assert!(body.contains("\"database.password\":{\"value\":\"****\"}"));
+        assert!(body.contains("\"name\":\"linda.programmatic\""));
+        assert!(
+            body.contains("\"server.port\":{\"value\":\"8080\",\"origin\":\"linda.programmatic\"}")
+        );
+        assert!(body.contains(
+            "\"database.password\":{\"value\":\"****\",\"origin\":\"linda.programmatic\"}"
+        ));
         assert!(!body.contains("s3cret"));
+    }
+
+    /// Configuration files are reported as separate sources, highest precedence
+    /// first, which is what turns `/actuator/env` into an origin report.
+    #[tokio::test]
+    async fn env_endpoint_lists_configuration_files_in_precedence_order() {
+        use linda_core::EnvironmentBuilder;
+        use std::fs;
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        fs::write(
+            directory.path().join("application.toml"),
+            "server.port = 8000\ndatabase.url = \"file.db\"\n",
+        )
+        .expect("write base config");
+        fs::write(
+            directory.path().join("application-dev.toml"),
+            "server.port = 8080\n",
+        )
+        .expect("write profile config");
+        let environment = linda_core::Environment::from_directory(directory.path(), ["dev"])
+            .expect("environment");
+        let context = ApplicationContext::new(environment);
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/env").await;
+
+        assert_eq!(status, StatusCode::OK);
+        let profile = body
+            .find("\"name\":\"application-dev.toml\"")
+            .expect("profile source");
+        let base = body
+            .find("\"name\":\"application.toml\"")
+            .expect("base source");
+        assert!(profile < base, "profile file must come first: {body}");
+        assert!(body
+            .contains("\"server.port\":{\"value\":\"8080\",\"origin\":\"application-dev.toml\"}"));
+        assert!(body
+            .contains("\"database.url\":{\"value\":\"file.db\",\"origin\":\"application.toml\"}"));
     }
 
     #[tokio::test]
@@ -1549,12 +1522,14 @@ mod tests {
         assert!(body.contains("\"error\":\"invalid request body\""));
     }
 
+    /// The rule itself is tested in `linda_core`; this checks that the actuator
+    /// endpoints use it, so a value never leaves the process unmasked.
     #[test]
     fn masks_credential_shaped_keys_without_touching_other_values() {
-        assert_eq!(masked_value("database.password", "s3cret"), MASKED_VALUE);
-        assert_eq!(masked_value("auth.refresh-Token", "abc"), MASKED_VALUE);
-        assert_eq!(masked_value("cloud.credentials", "abc"), MASKED_VALUE);
-        assert_eq!(masked_value("cloud.private-key", "abc"), MASKED_VALUE);
+        assert_eq!(masked_value("database.password", "s3cret"), "****");
+        assert_eq!(masked_value("auth.refresh-Token", "abc"), "****");
+        assert_eq!(masked_value("cloud.credentials", "abc"), "****");
+        assert_eq!(masked_value("cloud.private-key", "abc"), "****");
         assert_eq!(
             masked_value("server.address", "0.0.0.0:8080"),
             "0.0.0.0:8080"

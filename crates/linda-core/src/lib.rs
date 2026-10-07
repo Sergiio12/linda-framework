@@ -8,6 +8,7 @@ mod dependency;
 mod environment;
 mod event;
 mod logging;
+mod property_sources;
 mod schedule;
 
 pub use conditions::{
@@ -25,6 +26,10 @@ pub use event::{
     EventSubscription,
 };
 pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
+pub use property_sources::{
+    collect as collect_property_sources, is_sensitive, masked_value, PropertyLayers,
+    PropertySource, PropertySources, PropertyValue,
+};
 pub use schedule::{
     format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
     ScheduleError, SchedulingProperties, ShutdownReport,

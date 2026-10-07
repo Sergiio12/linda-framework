@@ -232,15 +232,39 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === '/actuator/env') {
+    // Mirrors the Rust example: the profile file overrides the base file for
+    // `logging.level`, and an environment variable overrides the address, so the
+    // payload shows the override chain of each key with its origin.
     return send(response, 200, {
       activeProfiles: ['dev'],
       propertySources: [
         {
           name: 'linda.environment',
           properties: {
-            'database.url': { value: 'sqlite://petclinic.db?mode=rwc' },
-            'database.password': { value: '****' },
-            'server.address': { value: '0.0.0.0:8080' },
+            'server.address': {
+              value: '127.0.0.1:9090',
+              origin: 'linda.environment',
+            },
+          },
+        },
+        {
+          name: 'application-dev.toml',
+          properties: {
+            'application.profile': { value: 'dev', origin: 'application-dev.toml' },
+            'logging.level': { value: 'debug', origin: 'application-dev.toml' },
+            'server.address': { value: '0.0.0.0:8080', origin: 'application-dev.toml' },
+          },
+        },
+        {
+          name: 'application.toml',
+          properties: {
+            'application.name': { value: 'petclinic-rust', origin: 'application.toml' },
+            'database.url': {
+              value: 'sqlite://petclinic.db?mode=rwc',
+              origin: 'application.toml',
+            },
+            'database.password': { value: '****', origin: 'application.toml' },
+            'server.address': { value: '0.0.0.0:8080', origin: 'application.toml' },
           },
         },
       ],
@@ -359,11 +383,7 @@ const server = createServer(async (request, response) => {
         { statistic: 'TOTAL_TIME', value: Number((uptimeSeconds() + 0.125).toFixed(3)) },
         { statistic: 'MAX', value: 0.031 },
       ],
-      buckets: [
-        { le: 0.005, count: 0 },
-        { le: 0.01, count: 1 },
-        { count: requestCount },
-      ],
+      buckets: [{ le: 0.005, count: 0 }, { le: 0.01, count: 1 }, { count: requestCount }],
     });
   }
   if (path.startsWith('/actuator/metrics/')) {

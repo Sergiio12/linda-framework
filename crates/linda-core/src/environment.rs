@@ -8,6 +8,10 @@ use thiserror::Error;
 /// Immutable configuration values and active profiles for an application.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Environment {
+    /// Every value a source provided, in application order, so `/actuator/env`
+    /// can report the override chain of a key.
+    layers: crate::property_sources::PropertyLayers,
+    /// Winning value per key, resolved when the environment is built.
     properties: BTreeMap<String, String>,
     active_profiles: Vec<String>,
 }
@@ -169,6 +173,36 @@ impl Environment {
         &self.properties
     }
 
+    /// Source that provided the winning value of `key`, when it is known.
+    pub fn origin(&self, key: &str) -> Option<&str> {
+        self.layers.origin(key)
+    }
+
+    /// Every value a key received, lowest precedence first.
+    ///
+    /// Each entry is `(source, value)`, in the order the sources were applied,
+    /// which is what lets a caller see which file a value came from and what it
+    /// overrode.
+    pub fn value_history(&self, key: &str) -> &[(String, String)] {
+        self.layers.history(key)
+    }
+
+    /// Sources in the order they were applied, lowest precedence first.
+    ///
+    /// Reverse the list to get the precedence order `/actuator/env` reports.
+    pub fn source_order(&self) -> &[String] {
+        self.layers.source_order()
+    }
+
+    /// Effective configuration grouped by source, highest precedence first.
+    ///
+    /// Every source reports its own values, so an overridden key appears once
+    /// per source that set it, exactly like Spring Boot's `propertySources`;
+    /// [`PropertySources::get`] returns the winning value for a key.
+    pub fn property_sources(&self) -> crate::PropertySources {
+        self.layers.property_sources()
+    }
+
     /// Reports whether `prefix` owns nested keys.
     ///
     /// A nested key is a property that starts with `prefix` followed by a dot,
@@ -188,7 +222,8 @@ impl Environment {
 /// Mutable builder for layered application configuration.
 #[derive(Debug, Clone, Default)]
 pub struct EnvironmentBuilder {
-    properties: BTreeMap<String, String>,
+    /// Every value a source provided, in application order.
+    layers: crate::property_sources::PropertyLayers,
     active_profiles: Vec<String>,
 }
 
@@ -198,9 +233,14 @@ impl EnvironmentBuilder {
         Self::default()
     }
 
-    /// Adds or replaces a property.
+    /// Adds or replaces a property, attributed to
+    /// [`PROGRAMMATIC_SOURCE`](crate::property_sources::PROGRAMMATIC_SOURCE).
     pub fn property(mut self, key: impl Into<String>, value: impl ToString) -> Self {
-        self.properties.insert(key.into(), value.to_string());
+        self.layers.record(
+            crate::property_sources::PROGRAMMATIC_SOURCE,
+            key,
+            value.to_string(),
+        );
         self
     }
 
@@ -214,6 +254,8 @@ impl EnvironmentBuilder {
     }
 
     /// Loads a TOML configuration file, flattening nested tables into dotted keys.
+    ///
+    /// The file name becomes the origin of the properties it provides.
     pub fn load_file(mut self, path: impl AsRef<Path>) -> Result<Self, EnvironmentError> {
         let path = path.as_ref();
         let content = fs::read_to_string(path).map_err(|source| EnvironmentError::Io {
@@ -247,7 +289,12 @@ impl EnvironmentBuilder {
                 path: path.clone(),
                 source,
             })?;
-        flatten_value(String::new(), &value, &mut self.properties);
+        let mut loaded = BTreeMap::new();
+        flatten_value(String::new(), &value, &mut loaded);
+        let source = source_name(&path);
+        for (key, value) in loaded {
+            self.layers.record(&source, key, value);
+        }
         Ok(())
     }
 
@@ -275,18 +322,32 @@ impl EnvironmentBuilder {
                     .to_ascii_lowercase()
                     .replace("__", ".")
                     .replace('_', ".");
-                self.properties.insert(property, value);
+                self.layers
+                    .record(crate::property_sources::ENVIRONMENT_SOURCE, property, value);
             }
         }
     }
 
     /// Consumes the builder and creates an immutable environment.
+    ///
+    /// The last value recorded for a key wins, which is what makes later sources
+    /// (profile files, then `LINDA_*` variables) override earlier ones.
     pub fn build(self) -> Environment {
         Environment {
-            properties: self.properties,
+            properties: self.layers.winners(),
+            layers: self.layers,
             active_profiles: self.active_profiles,
         }
     }
+}
+
+/// Name reported as the origin of a loaded file: its file name, or the full path
+/// when the file name cannot be read.
+fn source_name(path: &Path) -> String {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
 fn validate_profile_name(profile: &str) -> Result<(), EnvironmentError> {
@@ -544,5 +605,132 @@ count = 4
         assert_eq!(environment.get_bool("one"), Some(true));
         assert_eq!(environment.get_bool("zero"), Some(false));
         assert_eq!(environment.get_or("absent", "fallback"), "fallback");
+    }
+
+    #[test]
+    fn records_the_origin_of_every_property() {
+        let mut builder = EnvironmentBuilder::new();
+        builder
+            .load_toml_str(
+                PathBuf::from("application.toml"),
+                "server.port = 8000\ndatabase.url = \"file.db\"\n",
+            )
+            .expect("base file");
+        builder
+            .load_toml_str(
+                PathBuf::from("application-dev.toml"),
+                "server.port = 8080\n",
+            )
+            .expect("profile file");
+        builder = builder.property("feature.debug", "true");
+        builder.load_prefixed_environment_from([(
+            "LINDA_DATABASE_PASSWORD".to_owned(),
+            "s3cret".to_owned(),
+        )]);
+        let environment = builder.build();
+
+        assert_eq!(
+            environment.origin("server.port"),
+            Some("application-dev.toml")
+        );
+        assert_eq!(environment.origin("database.url"), Some("application.toml"));
+        assert_eq!(
+            environment.origin("feature.debug"),
+            Some("linda.programmatic")
+        );
+        assert_eq!(
+            environment.origin("database.password"),
+            Some("linda.environment")
+        );
+        assert_eq!(environment.origin("absent"), None);
+        assert_eq!(
+            environment.source_order(),
+            &[
+                "application.toml".to_owned(),
+                "application-dev.toml".to_owned(),
+                "linda.programmatic".to_owned(),
+                "linda.environment".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn property_sources_follow_precedence_and_mask_credentials() {
+        let mut builder = EnvironmentBuilder::new();
+        builder
+            .load_toml_str(PathBuf::from("application.toml"), "server.port = 8000\n")
+            .expect("base file");
+        builder
+            .load_toml_str(
+                PathBuf::from("application-dev.toml"),
+                "server.port = 8080\n",
+            )
+            .expect("profile file");
+        builder
+            .load_prefixed_environment_from([("LINDA_SERVER_PORT".to_owned(), "9090".to_owned())]);
+        let environment = builder.build();
+
+        let sources = environment.property_sources();
+
+        assert_eq!(
+            sources.names(),
+            vec![
+                "linda.environment",
+                "application-dev.toml",
+                "application.toml"
+            ]
+        );
+        // Every source reports its own value, so the override chain is visible.
+        assert_eq!(sources.total(), 3);
+        let value = sources.get("server.port").expect("server.port");
+        assert_eq!(value.value, "9090");
+        assert_eq!(value.origin, "linda.environment");
+        assert_eq!(
+            sources
+                .source("application-dev.toml")
+                .expect("profile source")
+                .properties["server.port"]
+                .value,
+            "8080"
+        );
+        // The environment itself keeps the winning value and the full history.
+        assert_eq!(environment.get("server.port"), Some("9090"));
+        assert_eq!(
+            environment.value_history("server.port").to_vec(),
+            vec![
+                ("application.toml".to_owned(), "8000".to_owned()),
+                ("application-dev.toml".to_owned(), "8080".to_owned()),
+                ("linda.environment".to_owned(), "9090".to_owned()),
+            ]
+        );
+        assert!(environment.value_history("absent").is_empty());
+        assert_eq!(
+            sources.to_json(environment.active_profiles()),
+            "{\"activeProfiles\":[],\"propertySources\":[{".to_owned()
+                + "\"name\":\"linda.environment\",\"properties\":{\"server.port\":"
+                + "{\"value\":\"9090\",\"origin\":\"linda.environment\"}}},"
+                + "{\"name\":\"application-dev.toml\",\"properties\":{\"server.port\":"
+                + "{\"value\":\"8080\",\"origin\":\"application-dev.toml\"}}},"
+                + "{\"name\":\"application.toml\",\"properties\":{\"server.port\":"
+                + "{\"value\":\"8000\",\"origin\":\"application.toml\"}}}]}"
+        );
+    }
+
+    #[test]
+    fn masked_credentials_never_reach_the_property_sources() {
+        let environment = EnvironmentBuilder::new()
+            .property("database.password", "s3cret")
+            .property("server.address", "0.0.0.0:8080")
+            .build();
+
+        let sources = environment.property_sources();
+        let json = sources.to_json(&[]);
+
+        assert_eq!(
+            sources.get("database.password").expect("password").value,
+            "****"
+        );
+        assert!(!json.contains("s3cret"));
+        assert!(json.contains("\"server.address\":{\"value\":\"0.0.0.0:8080\""));
     }
 }

@@ -10,7 +10,23 @@
 
 `LINDA_PROFILE` es especial: admite una lista de perfiles separada por comas. Se combina con los perfiles pasados al método, sin duplicarlos. Los nombres seleccionados se validan antes de construir la ruta de perfil para evitar traversal fuera del directorio.
 
-`Environment::from_environment()` solo lee variables `LINDA_*`; no carga archivos. `EnvironmentBuilder` permite crear valores directamente, añadir perfiles y cargar un archivo TOML requerido u opcional.
+`Environment::from_environment()` solo lee variables `LINDA_*`; no carga archivos. `EnvironmentBuilder` permite crear valores directamente, añadir perfiles y cargar un archivo TOML requerido u opcional. Los valores creados con `EnvironmentBuilder::property` se atribuyen a la fuente `linda.programmatic`.
+
+### Origen de cada valor
+
+El entorno recuerda de qué fuente salió cada clave, no solo el valor ganador. `PropertyLayers` guarda la historia completa en orden de aplicación (de menor a mayor prioridad) y `Environment` la expone:
+
+```rust
+let environment = Environment::from_directory(".", ["dev"])?;
+
+environment.get("server.port");                 // valor ganador
+environment.origin("server.port");              // "application-dev.toml"
+environment.value_history("server.port");       // [("application.toml", "8000"), ("application-dev.toml", "8080")]
+environment.source_order();                     // fuentes aplicadas, de menor a mayor prioridad
+let sources = environment.property_sources();   // agrupadas, de mayor a menor prioridad
+```
+
+`property_sources()` devuelve un `PropertySources` con una entrada por fuente, cada una con sus propios valores (también los que quedaron anulados), y `PropertySources::get` devuelve el valor que gana. `collect_property_sources(entries, order)` permite construir la misma vista a mano, y `masked_value(key, value)` aplica el enmascarado de credenciales que usan `/actuator/env` y `/actuator/configprops`. Esta vista es la que sirve `/actuator/env`; ver [Operación](operacion.md).
 
 ## Aplanamiento de TOML
 
