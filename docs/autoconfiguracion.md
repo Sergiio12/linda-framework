@@ -25,6 +25,8 @@ let condition = PropertyCondition::equals("feature.cache", "true");
 assert!(condition.matches(&context));
 ```
 
+Guardada como `Box<dyn DescribedCondition>` —la vista object-safe que usan las `AutoConfiguration`— la misma condición responde a `evaluate`, `describe` y `observe`. El espejo no reutiliza los nombres de `Condition` a propósito: un tipo concreto implementa los dos traits, así que `condition.matches(&context)` con ambos en alcance sería ambiguo.
+
 Las condiciones también **se explican**: `description()` devuelve el requisito
 (``property `cache.enabled` equals `true` ``) y `observation(&context)` el estado
 observado (``property `cache.enabled` is `false` ``), que es lo que alimenta el

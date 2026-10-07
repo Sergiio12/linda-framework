@@ -119,7 +119,7 @@ impl PropertyCondition {
 
 impl Condition for PropertyCondition {
     fn matches(&self, context: &ApplicationContext) -> bool {
-        self.matches_environment(context.environment())
+        self.matches_environment(&context.environment())
     }
 
     fn description(&self) -> String {
@@ -197,7 +197,7 @@ impl ProfileCondition {
 
 impl Condition for ProfileCondition {
     fn matches(&self, context: &ApplicationContext) -> bool {
-        self.matches_environment(context.environment())
+        self.matches_environment(&context.environment())
     }
 
     fn description(&self) -> String {
@@ -212,7 +212,7 @@ impl Condition for ProfileCondition {
     }
 
     fn observation(&self, context: &ApplicationContext) -> Option<String> {
-        Some(linda_core::observe_active_profiles(context.environment()))
+        Some(linda_core::observe_active_profiles(&context.environment()))
     }
 }
 
@@ -255,28 +255,34 @@ where
 /// and the framework can still describe and explain them.
 pub trait DescribedCondition: Send + Sync {
     /// Returns whether the requirement holds.
-    fn matches(&self, context: &ApplicationContext) -> bool;
+    ///
+    /// Named differently from [`Condition::matches`] on purpose: a concrete
+    /// condition implements both traits, so sharing the name would make
+    /// `condition.matches(&context)` ambiguous at every call site while both
+    /// traits are in scope.
+    fn evaluate(&self, context: &ApplicationContext) -> bool;
 
-    /// Human-readable requirement.
-    fn description(&self) -> String;
+    /// Human-readable requirement, same text as [`Condition::description`].
+    fn describe(&self) -> String;
 
-    /// Observed state that decided `matches`, when the condition explains itself.
-    fn observation(&self, context: &ApplicationContext) -> Option<String>;
+    /// Observed state that decided [`DescribedCondition::evaluate`], when the
+    /// condition explains itself.
+    fn observe(&self, context: &ApplicationContext) -> Option<String>;
 }
 
 impl<C> DescribedCondition for C
 where
     C: Condition + Send + Sync,
 {
-    fn matches(&self, context: &ApplicationContext) -> bool {
+    fn evaluate(&self, context: &ApplicationContext) -> bool {
         Condition::matches(self, context)
     }
 
-    fn description(&self) -> String {
+    fn describe(&self) -> String {
         Condition::description(self)
     }
 
-    fn observation(&self, context: &ApplicationContext) -> Option<String> {
+    fn observe(&self, context: &ApplicationContext) -> Option<String> {
         Condition::observation(self, context)
     }
 }
@@ -345,13 +351,13 @@ pub fn apply(
     let conditions = configuration.conditions();
     let mut matched = true;
     for condition in &conditions {
-        let holds = condition.matches(context);
+        let holds = condition.evaluate(context);
         let message = condition
-            .observation(context)
-            .unwrap_or_else(|| condition.description());
+            .observe(context)
+            .unwrap_or_else(|| condition.describe());
         context
             .conditions()
-            .record(name, condition.description(), holds, message);
+            .record(name, condition.describe(), holds, message);
         matched &= holds;
     }
     if conditions.is_empty() {
@@ -408,7 +414,7 @@ where
     C: Condition,
     F: FnOnce(&ApplicationContext) -> Result<(), linda_core::ContextError>,
 {
-    let matched = condition.matches(context);
+    let matched = Condition::matches(condition, context);
     let message = condition
         .observation(context)
         .unwrap_or_else(|| condition.description());
@@ -753,10 +759,10 @@ mod tests {
         let context = ApplicationContext::new(EnvironmentBuilder::new().profile("prod").build());
         let condition: Box<dyn DescribedCondition> = Box::new(ProfileCondition::any(["dev"]));
 
-        assert!(!condition.matches(&context));
-        assert_eq!(condition.description(), "profile any([\"dev\"])");
+        assert!(!condition.evaluate(&context));
+        assert_eq!(condition.describe(), "profile any([\"dev\"])");
         assert_eq!(
-            condition.observation(&context).as_deref(),
+            condition.observe(&context).as_deref(),
             Some("active profiles are [prod]")
         );
     }

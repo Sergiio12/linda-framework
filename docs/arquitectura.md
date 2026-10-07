@@ -97,7 +97,7 @@ Cada trabajo acumula ejecuciones, fallos, duración y último error, que `/actua
 
 ## Condiciones y autoconfiguración
 
-`configure_if` evalúa una condición contra el entorno y los beans registrados, y antes de ejecutar el closure anota el resultado en el `ConditionsReport` del contexto. `AutoConfiguration` + `apply` agrupan nombre, lista de condiciones (`Box<dyn DescribedCondition>`, la vista object-safe de `Condition`) y registro; basta con que falle una condición para omitir la configuración, y cada evaluación queda registrada por separado para que `/actuator/conditions` muestre el motivo exacto. El informe es un `RwLock<Vec<ConditionEntry>>` compartido por los clones del contexto, con entradas en el orden en que se aplicaron las configuraciones. Detalles en [Autoconfiguración y condiciones](autoconfiguracion.md).
+`configure_if` evalúa una condición contra el entorno y los beans registrados, y antes de ejecutar el closure anota el resultado en el `ConditionsReport` del contexto. `AutoConfiguration` + `apply` agrupan nombre, lista de condiciones (`Box<dyn DescribedCondition>`, la vista object-safe de `Condition`, con `evaluate`/`describe`/`observe` para no chocar con los nombres de `Condition`) y registro; basta con que falle una condición para omitir la configuración, y cada evaluación queda registrada por separado para que `/actuator/conditions` muestre el motivo exacto. El informe es un `RwLock<Vec<ConditionEntry>>` compartido por los clones del contexto, con entradas en el orden en que se aplicaron las configuraciones. Detalles en [Autoconfiguración y condiciones](autoconfiguracion.md).
 
 ## Logging
 
