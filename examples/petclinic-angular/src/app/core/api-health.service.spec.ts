@@ -331,6 +331,32 @@ describe('ApiHealthService', () => {
     expect(service.propertySources()).toEqual({ sources: 3, properties: 4 });
   });
 
+  it('reads the symbol and its address from /actuator/qr', () => {
+    let url: string | null = 'pending';
+    service.loadQrCode().subscribe((value) => (url = value));
+
+    const request = http.expectOne('/actuator/qr?format=json');
+    request.flush({ url: 'http://192.168.1.20:8080', svg: '<svg/>' });
+
+    expect(url).toBe('http://192.168.1.20:8080');
+    expect(service.qrTarget()).toBe('http://192.168.1.20:8080');
+    expect(service.qrAvailable()).toBe(true);
+  });
+
+  it('reports a backend without /actuator/qr instead of keeping a stale symbol', () => {
+    service.loadQrCode().subscribe();
+
+    http
+      .expectOne('/actuator/qr?format=json')
+      .flush(
+        { message: 'GET /actuator/qr is not mapped' },
+        { status: 404, statusText: 'Not Found' },
+      );
+
+    expect(service.qrTarget()).toBeNull();
+    expect(service.qrAvailable()).toBe(false);
+  });
+
   it('posts a refresh and re-polls so the footer sees the reloaded values', async () => {
     vi.useFakeTimers();
     service.startPolling(TestBed.inject(DestroyRef));

@@ -31,6 +31,8 @@ const lastRefresh = signal<{
   failedRebinds: number;
 } | null>(null);
 const refreshError = signal<string | null>(null);
+const qrTarget = signal<string | null>(null);
+const qrAvailable = signal<boolean | null>(null);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -49,6 +51,10 @@ const healthStub = {
   refreshing,
   lastRefresh,
   refreshError,
+  qrTarget,
+  qrAvailable,
+  actuatorBaseUrl: '',
+  loadQrCode: vi.fn(() => of(null)),
   refreshConfiguration: vi.fn(() => of(null)),
   applicationLabel: computed(() => {
     const name = applicationName();
@@ -83,6 +89,75 @@ describe('App', () => {
     refreshing.set(false);
     lastRefresh.set(null);
     refreshError.set(null);
+    qrTarget.set(null);
+    qrAvailable.set(null);
+    vi.clearAllMocks();
+  });
+
+  it('opens the QR panel and asks the backend for the symbol', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.qr-toggle') as HTMLButtonElement;
+    expect(html.querySelector('.qr-panel')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    const image = html.querySelector('.qr-image') as HTMLImageElement;
+    // Actuator lives on the same origin, so the source is relative.
+    expect(image.getAttribute('src')).toBe('/actuator/qr?t=1');
+    expect(healthStub.loadQrCode).toHaveBeenCalled();
+    expect(toggle.textContent).toContain('Ocultar QR');
+  });
+
+  it('labels the symbol with the address the backend reports and refetches on reopen', () => {
+    qrTarget.set('http://192.168.1.20:8080');
+    qrAvailable.set(true);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.qr-toggle') as HTMLButtonElement;
+
+    toggle.click();
+    fixture.detectChanges();
+    expect((html.querySelector('.qr-address') as HTMLElement).textContent).toContain(
+      'http://192.168.1.20:8080',
+    );
+
+    // Closing and reopening bumps the token, so the browser cannot reuse a
+    // cached symbol for an address that a reload may have changed.
+    toggle.click();
+    fixture.detectChanges();
+    expect(html.querySelector('.qr-panel')).toBeNull();
+    toggle.click();
+    fixture.detectChanges();
+    expect((html.querySelector('.qr-image') as HTMLImageElement).getAttribute('src')).toBe(
+      '/actuator/qr?t=2',
+    );
+  });
+
+  it('tells an older backend from a pending answer and closes on demand', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    (html.querySelector('.qr-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Before the JSON answer arrives the panel explains what it is waiting for.
+    expect((html.querySelector('.qr-address') as HTMLElement).textContent).toContain(
+      '/actuator/qr',
+    );
+
+    qrAvailable.set(false);
+    fixture.detectChanges();
+    expect((html.querySelector('.qr-address') as HTMLElement).textContent).toContain(
+      'El backend no expone /actuator/qr',
+    );
+
+    (html.querySelector('.qr-close') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(html.querySelector('.qr-panel')).toBeNull();
   });
 
   it('renders the clinic shell and API status', () => {

@@ -263,6 +263,14 @@ impl QrCode {
     /// units — the image is `(size + 2 * QUIET_ZONE) * module_pixels` square —
     /// and `inverted` swaps the colours for light-on-dark backgrounds.
     pub fn to_svg(&self, module_pixels: usize, inverted: bool) -> String {
+        self.to_svg_with_title(module_pixels, inverted, "")
+    }
+
+    /// [`QrCode::to_svg`] with a `<title>` the browser shows on hover and screen
+    /// readers announce.
+    ///
+    /// The title is XML-escaped, so it can carry the URL the symbol encodes.
+    pub fn to_svg_with_title(&self, module_pixels: usize, inverted: bool, title: &str) -> String {
         let side = self.rendered_width() * module_pixels;
         let (background, foreground) = if inverted {
             ("#000000", "#ffffff")
@@ -281,17 +289,23 @@ impl QrCode {
                 }
             }
         }
+        let label = if title.is_empty() {
+            String::new()
+        } else {
+            format!("<title>{}</title>", escape_xml(title))
+        };
         format!(
             concat!(
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}" "#,
-                r#"viewBox="0 0 {side} {side}" role="img" aria-label="QR code">"#,
+                r#"viewBox="0 0 {side} {side}" role="img" aria-label="QR code">{label}"#,
                 r#"<rect width="{side}" height="{side}" fill="{background}"/>"#,
                 r#"<path d="{path}" fill="{foreground}"/></svg>"#
             ),
             side = side,
             background = background,
             path = path,
-            foreground = foreground
+            foreground = foreground,
+            label = label
         )
     }
 
@@ -485,6 +499,22 @@ impl Default for QrRequest {
             error_correction: ErrorCorrection::Medium,
         }
     }
+}
+
+/// Escapes the characters XML reserves in text nodes.
+fn escape_xml(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            other => escaped.push(other),
+        }
+    }
+    escaped
 }
 
 /// Ready-to-print block: a label, the code, and the URL it encodes.
@@ -1577,6 +1607,22 @@ mod tests {
         assert_eq!(
             normal.matches("h8v8h-8z").count(),
             inverted.matches("h8v8h-8z").count()
+        );
+    }
+
+    #[test]
+    fn the_svg_carries_an_escaped_title() {
+        let url = "http://192.168.1.20:8080/pets?a=1&b=2";
+        let code = encode("http://192.168.1.20:8080").expect("encode");
+        let plain = code.to_svg(4, false);
+        let titled = code.to_svg_with_title(4, false, url);
+
+        assert!(!plain.contains("<title>"));
+        assert!(titled.contains("<title>http://192.168.1.20:8080/pets?a=1&amp;b=2</title>"));
+        // Only the title changes: the geometry is the same.
+        assert_eq!(
+            titled.matches("h4v4h-4z").count(),
+            plain.matches("h4v4h-4z").count()
         );
     }
 

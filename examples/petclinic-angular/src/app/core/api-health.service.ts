@@ -122,6 +122,12 @@ export interface ConfigurationRefresh {
   failedRebinds: number;
 }
 
+/** `/actuator/qr?format=json`: the address drawn by the backend and its SVG. */
+interface QrReport {
+  url?: string;
+  svg?: string;
+}
+
 /** `/actuator/loggers`: the root logger drives the level chip in the footer. */
 interface LoggersReport {
   loggers?: Record<string, { configuredLevel?: string | null; effectiveLevel?: string }>;
@@ -169,6 +175,10 @@ export class ApiHealthService {
   readonly lastRefresh = signal<ConfigurationRefresh | null>(null);
   /** Why the last reload failed, or `null` when it did not. */
   readonly refreshError = signal<string | null>(null);
+  /** Address the backend draws with `/actuator/qr`; `null` while unknown. */
+  readonly qrTarget = signal<string | null>(null);
+  /** Whether the backend exposes `/actuator/qr`; `null` before the first look. */
+  readonly qrAvailable = signal<boolean | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -177,7 +187,8 @@ export class ApiHealthService {
     return name ?? version;
   });
   private readonly http = inject(HttpClient);
-  private readonly actuatorBaseUrl = environment.actuatorBaseUrl.replace(/\/+$/, '');
+  /** Origin serving the actuator, empty for same-origin deployments. */
+  readonly actuatorBaseUrl = environment.actuatorBaseUrl.replace(/\/+$/, '');
   private started = false;
   /** Triggers an immediate poll after a reload, without waiting for the timer. */
   private readonly refreshRequests = new Subject<void>();
@@ -271,6 +282,28 @@ export class ApiHealthService {
           }
         },
       );
+  }
+
+  /**
+   * Asks the backend for the symbol of `GET /actuator/qr`.
+   *
+   * The JSON variant carries both the address and the SVG document, so the panel
+   * can label the image with what it actually encodes and tell an older backend
+   * (one without the endpoint) from an unreachable one.
+   */
+  loadQrCode(): Observable<string | null> {
+    return this.http.get<QrReport>(`${this.actuatorBaseUrl}/actuator/qr?format=json`).pipe(
+      map((report) => (typeof report.url === 'string' ? report.url : null)),
+      tap((url) => {
+        this.qrTarget.set(url);
+        this.qrAvailable.set(url !== null);
+      }),
+      catchError(() => {
+        this.qrTarget.set(null);
+        this.qrAvailable.set(false);
+        return of<string | null>(null);
+      }),
+    );
   }
 
   /**

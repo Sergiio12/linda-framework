@@ -2,13 +2,14 @@ use crate::{
     HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry, MetricError,
     MetricsRegistry,
 };
-use axum::extract::{Path, Request, State};
-use axum::http::header::CONTENT_TYPE;
-use axum::http::StatusCode;
+use axum::extract::{Path, Query, Request, State};
+use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
     json_string_literal, masked_value, ApplicationContext, BeanDefinition,
     ConfigurationPropertiesBinding, ConfigurationSources, LogLevel, LogRegistry,
@@ -40,6 +41,8 @@ pub struct Actuator {
     log_registry: Option<Arc<LogRegistry>>,
     /// Sources `/actuator/refresh` reloads; `None` disables the endpoint.
     configuration_sources: Option<ConfigurationSources>,
+    /// URL `/actuator/qr` draws; `None` falls back to `server.address`.
+    qr_url: Option<String>,
     active_profiles: Vec<String>,
     expose_health_details: bool,
 }
@@ -89,6 +92,33 @@ impl Actuator {
     /// Configuration sources reloaded by `/actuator/refresh`, when attached.
     pub fn configuration_sources(&self) -> Option<&ConfigurationSources> {
         self.configuration_sources.as_ref()
+    }
+
+    /// Sets the URL `/actuator/qr` draws, for applications that know their public
+    /// address.
+    ///
+    /// Without it the endpoint builds one from `server.address` in the attached
+    /// context, replacing a wildcard or loopback host with the address this
+    /// machine is reachable at: the same rewrite `cargo linda run --qr` prints,
+    /// so a phone on the same network can scan what the dashboard shows.
+    pub fn with_qr_url(mut self, url: impl Into<String>) -> Self {
+        self.qr_url = Some(url.into());
+        self
+    }
+
+    /// URL `/actuator/qr` draws, when one was configured explicitly.
+    pub fn qr_url(&self) -> Option<&str> {
+        self.qr_url.as_deref()
+    }
+
+    /// URL the QR endpoint encodes: the configured one, or the server address.
+    pub fn qr_target(&self) -> Option<String> {
+        if let Some(url) = self.qr_url.as_deref() {
+            return Some(url.to_owned());
+        }
+        let environment = self.application_context.as_ref()?.environment();
+        let address = environment.get("server.address")?;
+        Some(reachable_url(&format!("http://{address}"), local_ipv4()))
     }
 
     /// Uses `registry` for `/actuator/loggers` instead of the global one.
@@ -191,6 +221,7 @@ impl Actuator {
             .route("/actuator/configprops", get(configprops_endpoint))
             .route("/actuator/env", get(env_endpoint))
             .route("/actuator/refresh", post(refresh_endpoint))
+            .route("/actuator/qr", get(qr_endpoint))
             .route("/actuator/events", get(events_endpoint))
             .route("/actuator/jobs", get(jobs_endpoint))
             .route("/actuator/loggers", get(loggers_endpoint))
@@ -759,6 +790,83 @@ async fn metrics_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse
     )
 }
 
+/// Query string of `/actuator/qr`: `format=json` asks for the document and the
+/// address it encodes instead of the image alone.
+#[derive(Debug, Deserialize)]
+struct QrQuery {
+    #[serde(default)]
+    format: Option<String>,
+}
+
+/// Draws the URL of [`Actuator::qr_target`] as an SVG document.
+///
+/// The response is an image by default, so a dashboard can point an `<img>` at
+/// it and a browser shows it without any client-side encoder; `format=json`, or
+/// an `Accept: application/json` header, returns the same document next to the
+/// address it encodes, which is what a caption or an offline copy needs. A
+/// missing target is a `404` — there is nothing to draw — while an unencodable
+/// URL is the only `500`, because it means the address is too long for the
+/// supported versions.
+async fn qr_endpoint(
+    State(actuator): State<Actuator>,
+    Query(query): Query<QrQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let wants_json = query
+        .format
+        .as_deref()
+        .is_some_and(|format| format.eq_ignore_ascii_case("json"))
+        || headers
+            .get(ACCEPT)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|accept| accept.contains("application/json"));
+    let Some(url) = actuator.qr_target() else {
+        return (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "application/json")],
+            "{\"message\":\"no qr target: call `Actuator::with_qr_url` or set `server.address`\"}",
+        )
+            .into_response();
+    };
+    match encode_qr(&url) {
+        Ok(code) => {
+            let svg = code.to_svg_with_title(8, false, &url);
+            if wants_json {
+                (
+                    StatusCode::OK,
+                    [(CONTENT_TYPE, "application/json")],
+                    format!(
+                        "{{\"url\":{},\"svg\":{}}}",
+                        json_string_literal(&url),
+                        json_string_literal(&svg)
+                    ),
+                )
+                    .into_response()
+            } else {
+                (
+                    StatusCode::OK,
+                    [
+                        (CONTENT_TYPE, "image/svg+xml; charset=utf-8"),
+                        (CACHE_CONTROL, "no-store"),
+                    ],
+                    svg,
+                )
+                    .into_response()
+            }
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(CONTENT_TYPE, "application/json")],
+            format!(
+                "{{\"error\":{},\"url\":{}}}",
+                json_string_literal(&error.to_string()),
+                json_string_literal(&url)
+            ),
+        )
+            .into_response(),
+    }
+}
+
 /// Initializes a formatted `tracing` subscriber using `RUST_LOG` or `info`.
 pub fn init_tracing() -> Result<(), Box<dyn Error + Send + Sync>> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
@@ -1287,9 +1395,126 @@ mod tests {
         assert_eq!(body, "{\"activeProfiles\":[],\"propertySources\":[]}");
     }
 
+    #[tokio::test]
+    async fn qr_endpoint_draws_the_configured_url_as_svg() {
+        let actuator = Actuator::new().with_qr_url("http://192.168.1.20:8080");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/qr").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+        assert!(body.contains("<title>http://192.168.1.20:8080</title>"));
+        assert!(body.ends_with("</svg>"));
+        // One subpath per dark module, so the code is not an empty frame.
+        assert!(body.matches("h8v8h-8z").count() > 100);
+    }
+
+    #[tokio::test]
+    async fn qr_endpoint_answers_json_with_the_document_and_its_target() {
+        let actuator = Actuator::new().with_qr_url("http://192.168.1.20:8080");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/qr?format=json").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"url\":\"http://192.168.1.20:8080\""));
+        // The escaped document travels with the address, so a client can inline it.
+        assert!(body.contains("\"svg\":\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\""));
+        assert!(body.contains("<title>http://192.168.1.20:8080</title>"));
+    }
+
+    #[tokio::test]
+    async fn qr_endpoint_honours_an_accept_header_for_json() {
+        let actuator = Actuator::new().with_qr_url("http://192.168.1.20:8080");
+
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri("/actuator/qr")
+                    .header("accept", "application/json")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).expect("content type"),
+            "application/json"
+        );
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        assert!(String::from_utf8_lossy(&body).contains("\"url\":\"http://192.168.1.20:8080\""));
+    }
+
+    #[tokio::test]
+    async fn qr_endpoint_serves_an_uncached_svg_image_by_default() {
+        let actuator = Actuator::new().with_qr_url("http://192.168.1.20:8080");
+
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri("/actuator/qr")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).expect("content type"),
+            "image/svg+xml; charset=utf-8"
+        );
+        // The address behind the symbol can change with a reload, so the image
+        // must not be reused from a cache.
+        assert_eq!(
+            response
+                .headers()
+                .get(CACHE_CONTROL)
+                .expect("cache control"),
+            "no-store"
+        );
+    }
+
+    #[tokio::test]
+    async fn qr_endpoint_falls_back_to_the_server_address_of_the_context() {
+        use linda_core::EnvironmentBuilder;
+
+        let environment = EnvironmentBuilder::new()
+            .property("server.address", "127.0.0.1:9090")
+            .build();
+        let actuator =
+            Actuator::new().with_application_context(ApplicationContext::new(environment));
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/qr").await;
+
+        assert_eq!(status, StatusCode::OK);
+        // A loopback host is rewritten to one other devices can reach, so the
+        // port is what the test can pin down.
+        assert!(body.contains("<title>http://"));
+        assert!(body.contains(":9090</title>"));
+    }
+
+    #[tokio::test]
+    async fn qr_endpoint_reports_a_missing_target() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/qr").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body.contains("no qr target"));
+        assert!(actuator.qr_url().is_none());
+    }
+
+    #[tokio::test]
     /// Refresh is opt-in: without configuration sources the endpoint says so
     /// instead of pretending the configuration was reloaded.
-    #[tokio::test]
     async fn refresh_endpoint_answers_not_implemented_without_configuration_sources() {
         let actuator = Actuator::new();
 

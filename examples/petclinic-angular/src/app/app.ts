@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiHealthService } from './core/api-health.service';
@@ -81,6 +88,48 @@ export class App {
     }
     return parts.join(' · ');
   });
+  /** Whether the QR panel is on screen; it starts closed. */
+  readonly qrOpen = signal(false);
+  /** Bumped whenever the backend may draw a different address. */
+  private readonly qrReload = signal(0);
+  /**
+   * Source of the image drawn by `GET /actuator/qr`.
+   *
+   * The token changes on every open and after every reload, so the browser asks
+   * the backend again instead of showing a cached symbol.
+   */
+  readonly qrImage = computed(
+    () => `${this.apiHealth.actuatorBaseUrl}/actuator/qr?t=${this.qrReload()}`,
+  );
+
+  /**
+   * Shows or hides the panel, asking the backend for the symbol when it opens.
+   *
+   * The `<img>` needs nothing else, but the JSON variant names the address it
+   * encodes and distinguishes an older backend from an unreachable one.
+   */
+  toggleQr(): void {
+    const open = !this.qrOpen();
+    this.qrOpen.set(open);
+    if (open) {
+      this.qrReload.update((token) => token + 1);
+      this.apiHealth.loadQrCode().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    }
+  }
+
+  /** Closes the panel, used by its close button and the Escape key. */
+  closeQr(): void {
+    this.qrOpen.set(false);
+  }
+
+  /** What the panel says about the symbol: the address, or why there is none. */
+  readonly qrStatus = computed(() => {
+    if (this.apiHealth.qrAvailable() === false) {
+      return 'El backend no expone /actuator/qr';
+    }
+    return this.apiHealth.qrTarget();
+  });
+
   private readonly destroyRef = inject(DestroyRef);
 
   constructor() {
@@ -89,7 +138,13 @@ export class App {
 
   /** Reloads the backend configuration without restarting it. */
   reloadConfiguration(): void {
-    this.apiHealth.refreshConfiguration().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    this.apiHealth
+      .refreshConfiguration()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((refresh) => {
+        // A reloaded `server.address` changes the symbol, so the panel refetches.
+        if (refresh) this.qrReload.update((token) => token + 1);
+      });
   }
 
   get healthLabel(): string {

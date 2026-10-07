@@ -51,6 +51,50 @@
     >
       {{ apiHealth.refreshing() ? 'Recargando…' : 'Recargar configuración' }}
     </button>
+    <button
+      type="button"
+      class="button button--light refresh-button qr-toggle"
+      [attr.aria-expanded]="qrOpen()"
+      aria-controls="backend-qr"
+      (click)="toggleQr()"
+    >
+      {{ qrOpen() ? 'Ocultar QR' : 'Código QR' }}
+    </button>
   </span>
   <span class="footer-brand">PETCLINIC <i>×</i> LINDA</span>
 </footer>
+
+@if (qrOpen()) {
+  <section
+    id="backend-qr"
+    class="qr-panel"
+    aria-label="Código QR del backend"
+    (keydown.escape)="closeQr()"
+  >
+    <img
+      class="qr-image"
+      [src]="qrImage()"
+      width="174"
+      height="174"
+      alt="Código QR con la dirección del backend"
+    />
+    <div class="qr-copy">
+      <strong>Escanea para abrir el backend</strong>
+      @if (qrStatus(); as status) {
+        <p class="qr-address" role="status">{{ status }}</p>
+      } @else {
+        <p class="qr-address" role="status">Consultando <code>/actuator/qr</code>…</p>
+      }
+      <p>
+        El símbolo lo dibuja el servidor Linda y lo sirve <code>/actuator/qr</code>: el mismo que
+        imprime <code>cargo linda run --qr</code>, listo para un móvil en la misma red.
+      </p>
+      <a class="qr-link" [href]="qrImage()" target="_blank" rel="noreferrer">
+        Abrir el SVG en una pestaña
+      </a>
+    </div>
+    <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeQr()">
+      ×
+    </button>
+  </section>
+}
