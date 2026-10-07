@@ -1,3 +1,4 @@
+use crate::qr::{self, ErrorCorrection, QrRequest};
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Json};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
@@ -18,11 +19,15 @@ const INDEX_HTML: &str = include_str!("../assets/initializr.html");
 pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     let mut host = String::from("127.0.0.1");
     let mut port = 8787_u16;
+    let mut qr = QrRequest::default();
     let mut index = 0;
     while index < arguments.len() {
         match arguments[index].as_str() {
             "--help" | "-h" => {
-                println!("Usage: cargo linda ui [--host 127.0.0.1] [--port 8787]");
+                println!(
+                    "Usage: cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr] [--qr-ascii] \
+                     [--qr-invert] [--ec L|M|Q|H]"
+                );
                 return Ok(());
             }
             "--host" => {
@@ -39,6 +44,25 @@ pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Erro
                     .ok_or("`--port` requires a port number")?
                     .parse()?;
             }
+            "--qr" => qr.enabled = true,
+            "--qr-ascii" => {
+                qr.enabled = true;
+                qr.ascii = true;
+            }
+            "--qr-invert" => {
+                qr.enabled = true;
+                qr.inverted = Some(true);
+            }
+            "--ec" => {
+                index += 1;
+                let level = arguments
+                    .get(index)
+                    .ok_or("`--ec` requires an error-correction level (L, M, Q, or H)")?;
+                qr.error_correction = ErrorCorrection::parse_level(level)?;
+            }
+            option if option.starts_with("--ec=") => {
+                qr.error_correction = ErrorCorrection::parse_level(&option["--ec=".len()..])?;
+            }
             option => return Err(format!("unexpected option `{option}`").into()),
         }
         index += 1;
@@ -51,12 +75,15 @@ pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Erro
     let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
     let display_host = match host.as_str() {
         "0.0.0.0" => "127.0.0.1",
-        "::" => "[::1]",
+        "::" | "::1" => "[::1]",
         host => host,
     };
     println!("Linda Initializr: http://{display_host}:{port}");
     if host != "127.0.0.1" && host != "::1" && host != "localhost" {
         eprintln!("Warning: UI is exposed beyond loopback; avoid untrusted networks.");
+    }
+    if qr.enabled {
+        qr::print_panel(&format!("http://{display_host}:{port}"), qr);
     }
     println!("Press Ctrl-C to stop.");
 

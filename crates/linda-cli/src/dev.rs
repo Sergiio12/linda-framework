@@ -1,36 +1,84 @@
 use crate::error::input_error;
+use crate::qr::{self, ErrorCorrection, QrRequest};
 use std::collections::hash_map::DefaultHasher;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io;
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
-    let mut watch = true;
-    let mut cargo_arguments = Vec::new();
+/// Arguments of `linda run` split into what the watcher honours and what Cargo
+/// receives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RunOptions {
+    pub(super) watch: bool,
+    pub(super) cargo_arguments: Vec<String>,
+    pub(super) qr: QrRequest,
+}
+
+/// Reads the Linda flags, leaving everything else for `cargo run`.
+pub(super) fn parse_arguments(arguments: &[String]) -> Result<RunOptions, Box<dyn Error>> {
+    let mut options = RunOptions {
+        watch: true,
+        cargo_arguments: Vec::new(),
+        qr: QrRequest::default(),
+    };
     let mut forward = false;
-    for argument in arguments {
+    let mut index = 0;
+    while index < arguments.len() {
+        let argument = arguments[index].as_str();
         if forward {
-            cargo_arguments.push(argument.clone());
-        } else if argument == "--" {
-            cargo_arguments.push(argument.clone());
-            forward = true;
-        } else if argument == "--no-watch" {
-            watch = false;
+            options.cargo_arguments.push(arguments[index].clone());
         } else {
-            cargo_arguments.push(argument.clone());
+            match argument {
+                "--" => {
+                    options.cargo_arguments.push(argument.to_string());
+                    forward = true;
+                }
+                "--no-watch" => options.watch = false,
+                "--qr" => options.qr.enabled = true,
+                "--qr-ascii" => {
+                    options.qr.enabled = true;
+                    options.qr.ascii = true;
+                }
+                "--qr-invert" => {
+                    options.qr.enabled = true;
+                    options.qr.inverted = Some(true);
+                }
+                "--ec" => {
+                    index += 1;
+                    let level = arguments.get(index).ok_or_else(|| {
+                        input_error("`--ec` requires an error-correction level (L, M, Q, or H)")
+                    })?;
+                    options.qr.error_correction =
+                        ErrorCorrection::parse_level(level).map_err(input_error)?;
+                }
+                option if option.starts_with("--ec=") => {
+                    let level = &option["--ec=".len()..];
+                    options.qr.error_correction =
+                        ErrorCorrection::parse_level(level).map_err(input_error)?;
+                }
+                _ => options.cargo_arguments.push(arguments[index].clone()),
+            }
         }
+        index += 1;
     }
-    if !watch {
-        return run_once(&cargo_arguments);
+    Ok(options)
+}
+
+pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
+    let options = parse_arguments(arguments)?;
+    let qr = options.qr;
+    let cargo_arguments = options.cargo_arguments;
+    if !options.watch {
+        return run_once(&cargo_arguments, qr);
     }
 
     SHUTDOWN_REQUESTED.store(false, Ordering::SeqCst);
@@ -43,7 +91,7 @@ pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         println!("Starting application (watching Rust, TOML, SQL, and Cargo.lock files)…");
-        let mut child = spawn_cargo_run(&cargo_arguments)?;
+        let mut child = spawn_cargo_run(&cargo_arguments, qr)?;
         let mut changed_during_run = false;
         loop {
             if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
@@ -89,8 +137,17 @@ pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn run_once(arguments: &[String]) -> Result<(), Box<dyn Error>> {
-    let status = Command::new("cargo").arg("run").args(arguments).status()?;
+fn run_once(arguments: &[String], qr: QrRequest) -> Result<(), Box<dyn Error>> {
+    if !qr.enabled {
+        let status = Command::new("cargo").arg("run").args(arguments).status()?;
+        return run_status(status);
+    }
+    let mut child = spawn_cargo_run(arguments, qr)?;
+    let status = child.wait()?;
+    run_status(status)
+}
+
+fn run_status(status: std::process::ExitStatus) -> Result<(), Box<dyn Error>> {
     if status.success() {
         Ok(())
     } else {
@@ -98,16 +155,69 @@ fn run_once(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn spawn_cargo_run(arguments: &[String]) -> io::Result<Child> {
+fn spawn_cargo_run(arguments: &[String], qr: QrRequest) -> io::Result<Child> {
     let mut command = Command::new("cargo");
     command
         .arg("run")
         .args(arguments)
         .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit());
+        .stderr(Stdio::inherit())
+        // Without `--qr` the application keeps the terminal, so it still detects
+        // colours and widths exactly as it would without the wrapper.
+        .stdout(if qr.enabled {
+            Stdio::piped()
+        } else {
+            Stdio::inherit()
+        });
     configure_process_group(&mut command);
-    command.spawn()
+    let mut child = command.spawn()?;
+    if qr.enabled {
+        if let Some(stdout) = child.stdout.take() {
+            forward_output(stdout, qr);
+        }
+    }
+    Ok(child)
+}
+
+/// Copies the application output, adding a scannable code the first time it
+/// announces where it listens.
+fn forward_output(stdout: ChildStdout, qr: QrRequest) {
+    thread::spawn(move || {
+        let mut reader = io::BufReader::new(stdout);
+        let mut buffer = Vec::new();
+        let mut printed = false;
+        loop {
+            buffer.clear();
+            match reader.read_until(b'\n', &mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let text = String::from_utf8_lossy(&buffer);
+            let text = text.trim_end_matches(['\n', '\r']);
+            println!("{text}");
+            let _ = io::stdout().flush();
+            if !printed {
+                if let Some(url) = logged_url(text) {
+                    printed = true;
+                    qr::print_panel(&url, qr);
+                }
+            }
+        }
+    });
+}
+
+/// Address announced by a Linda application, as in
+/// `petclinic listening on http://127.0.0.1:8080`.
+pub(super) fn logged_url(line: &str) -> Option<String> {
+    let marker = "listening on ";
+    let start = line.find(marker)? + marker.len();
+    let candidate = line[start..].split_whitespace().next()?;
+    let candidate = candidate.trim_end_matches([',', '.', ';', ')', ']']);
+    if candidate.starts_with("http://") || candidate.starts_with("https://") {
+        Some(candidate.to_string())
+    } else {
+        None
+    }
 }
 
 #[cfg(unix)]

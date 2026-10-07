@@ -1,6 +1,7 @@
 use super::dev::source_signature;
 #[cfg(unix)]
 use super::dev::{configure_process_group, terminate_child_tree};
+use super::dev::{logged_url, parse_arguments, RunOptions};
 use super::error::input_error;
 use super::migration::{create_migration_file, sqlx_cli_spawn_error};
 use super::project::{
@@ -8,6 +9,7 @@ use super::project::{
     scaffold_project_with_options, toml_string, validate_project_metadata, validate_project_name,
     validate_rust_edition, validate_server_port,
 };
+use super::qr::{ErrorCorrection, QrRequest};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -633,4 +635,76 @@ fn toml_string_escapes_paths_and_control_characters_for_round_trip() {
         parsed.get("path").and_then(toml::Value::as_str),
         Some(value)
     );
+}
+
+#[test]
+fn run_arguments_split_qr_flags_from_cargo_arguments() {
+    let arguments = [
+        "--qr",
+        "--ec",
+        "H",
+        "--qr-invert",
+        "--no-watch",
+        "--",
+        "--features",
+        "extra",
+    ]
+    .map(str::to_string);
+    let options = parse_arguments(&arguments).expect("parse run arguments");
+
+    assert_eq!(
+        options,
+        RunOptions {
+            watch: false,
+            cargo_arguments: vec![
+                "--".to_string(),
+                "--features".to_string(),
+                "extra".to_string(),
+            ],
+            qr: QrRequest {
+                enabled: true,
+                ascii: false,
+                inverted: Some(true),
+                error_correction: ErrorCorrection::High,
+            },
+        }
+    );
+}
+
+#[test]
+fn run_arguments_accept_the_inline_error_correction_level() {
+    let arguments = ["--qr", "--ec=quartile"].map(str::to_string);
+    let options = parse_arguments(&arguments).expect("parse run arguments");
+
+    assert!(options.qr.enabled);
+    assert_eq!(options.qr.error_correction, ErrorCorrection::Quartile);
+    assert_eq!(options.qr.inverted, None);
+    assert!(options.cargo_arguments.is_empty());
+}
+
+#[test]
+fn run_arguments_reject_a_missing_or_unknown_error_correction_level() {
+    let arguments = ["--qr", "--ec", "extra"].map(str::to_string);
+    let error = parse_arguments(&arguments).expect_err("unknown level");
+    assert!(error
+        .to_string()
+        .contains("unknown error-correction level `extra`"));
+
+    let arguments = ["--ec"].map(str::to_string);
+    let error = parse_arguments(&arguments).expect_err("missing level");
+    assert!(error.to_string().contains("requires an error-correction level"));
+}
+
+#[test]
+fn the_application_address_is_read_from_the_listening_line() {
+    assert_eq!(
+        logged_url("petclinic listening on http://127.0.0.1:8080"),
+        Some("http://127.0.0.1:8080".to_string())
+    );
+    assert_eq!(
+        logged_url("  app listening on https://localhost:8443,"),
+        Some("https://localhost:8443".to_string())
+    );
+    assert_eq!(logged_url("listening on 127.0.0.1:8080"), None);
+    assert_eq!(logged_url("nothing to see here"), None);
 }

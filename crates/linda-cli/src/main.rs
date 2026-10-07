@@ -2,6 +2,7 @@ mod dev;
 mod error;
 mod migration;
 mod project;
+mod qr;
 mod ui;
 
 #[cfg(test)]
@@ -15,8 +16,9 @@ USAGE:\n\
   cargo linda new <name> [--starters lista] [--path <dir>]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,security,\n\
              actuator,actuator-sqlx,actuator-postgres,actuator-mysql,validation,test\n\
-  cargo linda ui [--host 127.0.0.1] [--port 8787]\n\
-  cargo linda run [--no-watch] [-- <cargo run arguments>]\n\
+  cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr]\n\
+  cargo linda run [--no-watch] [--qr] [-- <cargo run arguments>]\n\
+  QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
   cargo linda migrate add <name>\n\
   cargo linda migrate run\n\
   cargo linda --version\n";

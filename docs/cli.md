@@ -6,8 +6,8 @@
 
 ```text
 cargo linda new <nombre> [--starters lista] [--path directorio]
-cargo linda ui [--host 127.0.0.1] [--port 8787]
-cargo linda run [--no-watch] [-- argumentos-de-cargo-run]
+cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr]
+cargo linda run [--no-watch] [--qr] [-- argumentos-de-cargo-run]
 cargo linda migrate add <nombre>
 cargo linda migrate run
 cargo linda --version
@@ -49,7 +49,7 @@ Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`,
 cargo linda ui
 ```
 
-Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, la edición de Rust (2024 por defecto o 2021), su versión numérica `major.minor.patch`, una descripción opcional y el puerto HTTP (8080 por defecto; rango 1–65535); después elige los starters, selecciona SQLite, PostgreSQL o MySQL, revisa las vistas previas de `Cargo.toml` y `application.toml` y descarga un ZIP con el proyecto. Solo se permite un motor SQL por proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; el puerto se usa cuando los starters elegidos activan HTTP. Las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
+Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, la edición de Rust (2024 por defecto o 2021), su versión numérica `major.minor.patch`, una descripción opcional y el puerto HTTP (8080 por defecto; rango 1–65535); después elige los starters, selecciona SQLite, PostgreSQL o MySQL, revisa las vistas previas de `Cargo.toml` y `application.toml` y descarga un ZIP con el proyecto. Solo se permite un motor SQL por proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; el puerto se usa cuando los starters elegidos activan HTTP. Las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. `--qr` imprime además un código escaneable para abrir el Initializr desde otro dispositivo (ver «Códigos QR desde la terminal»). Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
 
 ### `run`
 
@@ -71,6 +71,24 @@ La CLI no vigila ni reinicia `ng serve`; la recarga del frontend Angular se conf
 `cargo linda migrate run` ejecuta `sqlx migrate run` como proceso externo. Requiere SQLx CLI con el driver elegido (`cargo install sqlx-cli --no-default-features --features sqlite,postgres,mysql`) y una variable `DATABASE_URL` reconocida por SQLx CLI. Este comando no consulta la configuración Linda `application.toml`.
 
 En runtime, `SqliteDatabase::run_migrations`, `PostgresDatabase::run_migrations` y `MySqlDatabase::run_migrations` aplican las migraciones del directorio indicado mediante el pool actual.
+
+## Códigos QR desde la terminal
+
+`run` y `ui` comparten las banderas de QR, que imprimen un código escaneable para abrir la aplicación desde el móvil sin teclear la dirección a mano:
+
+```sh
+cargo linda run --qr
+cargo linda ui --qr
+cargo linda run --qr --ec H
+cargo linda run --qr --qr-ascii
+```
+
+- `--qr`: con `run`, espera a que la aplicación anuncie su dirección (`… listening on http://…`) y dibuja el código justo debajo, una sola vez por arranque; con `ui`, dibuja el código del Initializr.
+- `--ec L|M|Q|H`: nivel de corrección de errores del código (`M` por defecto, unos 15 % recuperable). `H` tolera más suciedad a cambio de más módulos.
+- `--qr-ascii`: un carácter por módulo, para terminales que no dibujan medios bloques (`▀▄█`).
+- `--qr-invert`: fuerza la polaridad invertida, para terminales oscuros que no exportan `COLORFGBG`. Sin la bandera, la polaridad se deduce de esa variable y, si no existe, se usa la normal (fondo claro).
+
+El código nunca codifica `127.0.0.1` ni `0.0.0.0`: cuando la aplicación escucha en loopback o en comodín, la CLI detecta la dirección de red de esta máquina, codifica esa y avisa con `Using this machine's network address: …`. Debajo del código se repite la URL, para copiarla a mano si el escaneo falla. Sin `--qr` el proceso hijo conserva el terminal tal cual (stdout y stderr heredados), de modo que los colores y la detección de TTY de la aplicación no cambian.
 
 ## Efecto de los starters en el proyecto generado
 
