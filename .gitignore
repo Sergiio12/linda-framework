@@ -13,3 +13,4 @@ petclinic.db*
 .env.*
 !.env.example
 .DS_Store
+.linda-tools/

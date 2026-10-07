@@ -37,7 +37,7 @@ El detalle de componentes y ejecución está en [`examples/petclinic-angular/REA
 
 ## Funcionalidad del ejemplo
 
-La SPA proporciona listado en orden alfabético, búsqueda por nombre/especie/id, filtro por especie, vista de ficha, alta, edición y borrado con confirmación. Incluye skeleton/loading, estado vacío, reintento de red, un indicador que consulta `/actuator/health`, un footer que muestra la identidad, los perfiles activos y el uptime publicados en `/actuator/info` junto al counter `linda_http_requests_total` de `/actuator/metrics/{name}` y el total de eventos de `/actuator/events`, y navegación con deep links. La API de datos es real: no se usa un mock ni almacenamiento del navegador.
+La SPA proporciona listado en orden alfabético, búsqueda por nombre/especie/id, filtro por especie, vista de ficha, alta, edición y borrado con confirmación. Incluye skeleton/loading, estado vacío, reintento de red, un indicador que consulta `/actuator/health`, un footer que muestra la identidad, los perfiles activos y el uptime publicados en `/actuator/info` junto al counter `linda_http_requests_total` de `/actuator/metrics/{name}` el total de eventos de `/actuator/events` y las ejecuciones de `/actuator/jobs`, y navegación con deep links. La API de datos es real: no se usa un mock ni almacenamiento del navegador.
 
 | Interacción | Request del frontend | Contrato de Petclinic |
 | --- | --- | --- |

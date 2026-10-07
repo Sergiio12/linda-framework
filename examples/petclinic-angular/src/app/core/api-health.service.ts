@@ -43,13 +43,25 @@ interface EventsReport {
   events?: EventDescription[];
 }
 
+/** One entry of the Linda extension `/actuator/jobs`. */
+interface JobDescription {
+  name?: string;
+  executions?: number;
+  failures?: number;
+}
+
+interface JobsReport {
+  jobs?: JobDescription[];
+}
+
 /**
  * Polls the Linda actuator and exposes the REST API status, the application
  * identity, and the backend request counter to the UI.
  *
  * Health failures drive `state`; `/actuator/info`, `/actuator/metrics`, and the
- * Linda extension `/actuator/events` are best-effort, so a backend built without
- * those endpoints still reports its status instead of going offline.
+ * Linda extensions `/actuator/events` and `/actuator/jobs` are best-effort, so a
+ * backend built without those endpoints still reports its status instead of
+ * going offline.
  */
 @Injectable({ providedIn: 'root' })
 export class ApiHealthService {
@@ -66,6 +78,10 @@ export class ApiHealthService {
   readonly uptimeSeconds = signal<number | null>(null);
   /** Publications summed over every event type, or `null` when unknown. */
   readonly eventCount = signal<number | null>(null);
+  /** Scheduled jobs registered in the backend; `null` when unknown. */
+  readonly jobCount = signal<number | null>(null);
+  /** Runs started across every job, or `null` when unknown. */
+  readonly jobExecutions = signal<number | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -101,11 +117,15 @@ export class ApiHealthService {
               map((report) => eventCountOf(report)),
               catchError(() => of(null)),
             ),
+            jobs: this.http.get<JobsReport>(`${this.actuatorBaseUrl}/actuator/jobs`).pipe(
+              map((report) => jobSummaryOf(report)),
+              catchError(() => of(null)),
+            ),
           }),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe(({ health, info, requestCount, events }) => {
+      .subscribe(({ health, info, requestCount, events, jobs }) => {
         this.state.set(health);
         if (info) {
           this.applicationName.set(info.app?.name ?? null);
@@ -122,6 +142,10 @@ export class ApiHealthService {
         if (events !== null) {
           this.eventCount.set(events);
         }
+        if (jobs !== null) {
+          this.jobCount.set(jobs.count);
+          this.jobExecutions.set(jobs.executions);
+        }
       });
   }
 
@@ -135,6 +159,17 @@ export class ApiHealthService {
       ),
     );
   }
+}
+
+function jobSummaryOf(report: JobsReport): { count: number; executions: number } {
+  const jobs = report.jobs ?? [];
+  return {
+    count: jobs.length,
+    executions: jobs.reduce(
+      (total, job) => total + (typeof job.executions === 'number' ? job.executions : 0),
+      0,
+    ),
+  };
 }
 
 function eventCountOf(report: EventsReport): number {

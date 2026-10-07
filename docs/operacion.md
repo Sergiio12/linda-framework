@@ -14,6 +14,7 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | `/actuator/configprops` | Prefijos de configuración enlazados con sus valores de entorno; los valores con aspecto de credencial se enmascaran. |
 | `/actuator/env` | `{"activeProfiles":[...],"propertySources":[...]}` con el entorno fusionado como única fuente `linda.environment`; los valores con aspecto de credencial se enmascaran. |
 | `/actuator/events` | `{"events":[{"type","listeners","publications"}]}` con los tipos vistos por el bus del contexto; extensión de Linda. |
+| `/actuator/jobs` | `{"jobs":[{"name","timing","intervalMillis","initialDelayMillis","state","executions","failures","lastDurationMillis","lastError"}]}` con los trabajos del planificador; extensión de Linda. |
 | `/actuator/metrics` | `{"names":[...]}` con las métricas registradas, ordenadas por nombre. |
 | `/actuator/metrics/{name}` | Snapshot JSON de una métrica; 404 con `{"error":"unknown metric","name":"..."}` si no existe. |
 | `/actuator/prometheus` | Texto con formato de exposición Prometheus. |
@@ -92,6 +93,8 @@ Histogramas usan buckets acumulativos estándar `0.005`, `0.01`, `0.025`, `0.05`
 `/actuator/env` sirve el entorno del contexto como una sola fuente de propiedades. Linda mantiene un entorno fusionado en lugar de la pila de `PropertySource` de Spring, así que no hay atribución por origen: todas las claves llegan bajo `linda.environment`. Los valores se enmascaran con los mismos marcadores que `/actuator/configprops`, y `activeProfiles` refleja `Environment::active_profiles()`. Sin contexto adjunto responde `{"activeProfiles":[],"propertySources":[]}`.
 
 `/actuator/events` es una **extensión de Linda** (Spring Boot no tiene equivalente): lista cada tipo de evento del bus con listeners vivos y publicaciones acumuladas, en orden alfabético de tipo. Se alimenta de `ApplicationContext::event_bus()` y `EventBus::published_events()`. Ver [Eventos de aplicación](eventos.md).
+
+`/actuator/jobs` es también una **extensión de Linda**: describe el `JobScheduler` del contexto (`ApplicationContext::scheduler()`), ordenado por nombre, con el tipo de temporización (`fixedRate`/`fixedDelay`), el periodo y el retardo inicial en milisegundos, el estado (`scheduled`/`running`/`stopped`), las ejecuciones, los fallos, la duración de la última ejecución y el último error (que se limpia con el siguiente éxito). Sin contexto adjunto responde `{"jobs":[]}`. Ver [Tareas programadas](tareas-programadas.md).
 
 `/actuator/metrics` y `/actuator/metrics/{name}` sirven el mismo registry en JSON con los nombres de estadísticos de Spring Boot. `MetricsRegistry::names()` devuelve los nombres ordenados, `snapshot()` todas las métricas y `metric(name)` una concreta:
 

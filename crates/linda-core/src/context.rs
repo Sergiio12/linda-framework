@@ -1,6 +1,6 @@
 use crate::{
     ApplicationClosed, ApplicationStarted, ConfigurationProperties, ConfigurationPropertiesError,
-    DependencyError, DependencyGraph, Environment, EventBus, EventSubscription,
+    DependencyError, DependencyGraph, Environment, EventBus, EventSubscription, JobScheduler,
 };
 use parking_lot::RwLock;
 use std::any::{type_name, Any, TypeId};
@@ -75,6 +75,7 @@ struct ContextInner {
     environment: Environment,
     registry: RwLock<Registry>,
     events: EventBus,
+    scheduler: JobScheduler,
 }
 
 /// A cloneable application context containing type-resolved and named singletons.
@@ -108,8 +109,19 @@ impl ApplicationContext {
                 environment,
                 registry: RwLock::new(registry),
                 events: EventBus::new(),
+                scheduler: JobScheduler::new(),
             }),
         }
+    }
+
+    /// Returns the job scheduler shared by every clone of this context.
+    ///
+    /// Register jobs with [`JobScheduler::schedule`]; [`ApplicationContext::start`]
+    /// spawns them on the current Tokio runtime and
+    /// [`ApplicationContext::close`] aborts them. The shared scheduler is also what
+    /// `/actuator/jobs` introspects.
+    pub fn scheduler(&self) -> &JobScheduler {
+        &self.inner.scheduler
     }
 
     /// Returns the event bus shared by every clone of this context.
@@ -462,7 +474,7 @@ impl ApplicationContext {
     /// them. Calling `start()` on an already running context is idempotent.
     pub fn start(&self) -> Result<Vec<String>, ContextError> {
         let order = {
-            let mut registry = self.inner.registry.write();
+            let registry = self.inner.registry.read();
             match registry.phase.unwrap_or(ContextPhase::Stopped) {
                 ContextPhase::Running => {
                     return registry.graph.topological_order().map_err(Into::into)
@@ -481,10 +493,20 @@ impl ApplicationContext {
                     }
                 }
             }
-            let order = registry.graph.topological_order()?;
-            registry.phase = Some(ContextPhase::Running);
-            order
+            registry.graph.topological_order()?
         };
+        // Start jobs before flipping the phase: a missing Tokio runtime leaves
+        // the context configurable instead of half-started.
+        if self.inner.scheduler.job_count() > 0 && !self.inner.scheduler.is_running() {
+            self.inner.scheduler.start()?;
+        }
+        {
+            let mut registry = self.inner.registry.write();
+            if registry.phase == Some(ContextPhase::Stopped) {
+                return Err(ContextError::ContextStopped);
+            }
+            registry.phase = Some(ContextPhase::Running);
+        }
         // Publish after releasing the registry lock: handlers are user code and
         // may freely read the context, resolve beans, or subscribe.
         self.publish_event(ApplicationStarted::now(
@@ -509,6 +531,7 @@ impl ApplicationContext {
             return;
         }
         self.publish_event(ApplicationClosed::now());
+        self.inner.scheduler.shutdown();
         self.inner.events.clear();
     }
 }
@@ -556,6 +579,8 @@ pub enum ContextError {
     ConfigurationProperties(#[from] ConfigurationPropertiesError),
     #[error(transparent)]
     Dependency(#[from] DependencyError),
+    #[error("scheduled jobs could not start: {0}")]
+    Scheduling(#[from] crate::ScheduleError),
 }
 
 #[cfg(test)]
@@ -841,6 +866,48 @@ mod tests {
         assert_eq!(context.event_bus().listener_count::<ApplicationClosed>(), 0);
         // The counter survives the bus cleanup so introspection still reports it.
         assert_eq!(context.event_bus().publication_count::<ApplicationClosed>(), 1);
+    }
+
+    #[test]
+    fn refuses_to_start_jobs_without_a_runtime_and_stays_configurable() {
+        let context = ApplicationContext::default();
+        context
+            .scheduler()
+            .schedule(
+                "report",
+                crate::JobTiming::FixedRate(std::time::Duration::from_millis(10)),
+                || async { Ok(()) },
+            )
+            .expect("register job");
+
+        assert!(matches!(
+            context.start(),
+            Err(ContextError::Scheduling(crate::ScheduleError::NoRuntime))
+        ));
+        assert_eq!(context.phase(), ContextPhase::Configuring);
+        assert!(!context.scheduler().is_running());
+    }
+
+    #[tokio::test]
+    async fn starts_jobs_with_the_context_and_stops_them_on_close() {
+        let context = ApplicationContext::default();
+        context
+            .scheduler()
+            .schedule(
+                "report",
+                crate::JobTiming::FixedRate(std::time::Duration::from_millis(10)),
+                || async { Ok(()) },
+            )
+            .expect("register job");
+
+        context.start().expect("start");
+        assert!(context.scheduler().is_running());
+        tokio::time::sleep(std::time::Duration::from_millis(35)).await;
+        assert!(context.scheduler().descriptions()[0].executions >= 1);
+
+        context.close();
+        assert!(!context.scheduler().is_running());
+        assert_eq!(context.scheduler().descriptions()[0].state, crate::JobState::Stopped);
     }
 
     #[test]

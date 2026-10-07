@@ -174,6 +174,36 @@ const server = createServer(async (request, response) => {
       ],
     });
   }
+  if (path === '/actuator/jobs') {
+    // Two jobs mirror the Rust example: a fast heartbeat whose run count grows
+    // with uptime (so the footer moves) and an inventory job tied to CRUD.
+    return send(response, 200, {
+      jobs: [
+        {
+          name: 'heartbeat',
+          timing: 'fixedRate',
+          intervalMillis: 10000,
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: Math.floor(uptimeSeconds() / 10),
+          failures: 0,
+          lastDurationMillis: 0,
+          lastError: null,
+        },
+        {
+          name: 'pet_inventory',
+          timing: 'fixedDelay',
+          intervalMillis: 30000,
+          initialDelayMillis: 5000,
+          state: 'running',
+          executions: savedPets + deletedPets,
+          failures: 0,
+          lastDurationMillis: 1,
+          lastError: null,
+        },
+      ],
+    });
+  }
   if (path === '/actuator/metrics') {
     return send(response, 200, {
       names: ['linda_http_request_duration_seconds', 'linda_http_requests_total'],

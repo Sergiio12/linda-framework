@@ -147,6 +147,7 @@ impl Actuator {
             .route("/actuator/configprops", get(configprops_endpoint))
             .route("/actuator/env", get(env_endpoint))
             .route("/actuator/events", get(events_endpoint))
+            .route("/actuator/jobs", get(jobs_endpoint))
             .route("/actuator/metrics", get(metrics_index_endpoint))
             .route("/actuator/metrics/:name", get(metric_endpoint))
             .route("/actuator/prometheus", get(metrics_endpoint))
@@ -293,6 +294,32 @@ struct EventsResponse {
     events: Vec<EventDescription>,
 }
 
+/// One scheduled job in `/actuator/jobs`.
+#[derive(Debug, Serialize)]
+struct JobDescription {
+    name: String,
+    /// `fixedRate` or `fixedDelay`.
+    timing: &'static str,
+    #[serde(rename = "intervalMillis")]
+    interval_millis: u64,
+    #[serde(rename = "initialDelayMillis")]
+    initial_delay_millis: u64,
+    /// `scheduled`, `running`, or `stopped`.
+    state: &'static str,
+    executions: u64,
+    failures: u64,
+    #[serde(rename = "lastDurationMillis")]
+    last_duration_millis: Option<u64>,
+    #[serde(rename = "lastError")]
+    last_error: Option<String>,
+}
+
+/// Response of `/actuator/jobs`.
+#[derive(Debug, Serialize)]
+struct JobsResponse {
+    jobs: Vec<JobDescription>,
+}
+
 const MASKED_VALUE: &str = "****";
 
 async fn beans_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
@@ -384,6 +411,39 @@ async fn events_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse 
         })
         .unwrap_or_default();
     (StatusCode::OK, Json(EventsResponse { events }))
+}
+
+/// Lists the jobs registered on the context scheduler.
+///
+/// This endpoint is a Linda extension; Spring Boot leaves scheduling
+/// introspection to Quartz. Without an attached context it serves an empty list.
+async fn jobs_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let jobs = actuator
+        .application_context()
+        .map(|context| {
+            context
+                .scheduler()
+                .descriptions()
+                .into_iter()
+                .map(job_description)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    (StatusCode::OK, Json(JobsResponse { jobs }))
+}
+
+fn job_description(job: linda_core::JobDescription) -> JobDescription {
+    JobDescription {
+        name: job.name,
+        timing: job.timing.kind(),
+        interval_millis: job.timing.period().as_millis() as u64,
+        initial_delay_millis: job.initial_delay.as_millis() as u64,
+        state: job.state.as_str(),
+        executions: job.executions,
+        failures: job.failures,
+        last_duration_millis: job.last_duration.map(|duration| duration.as_millis() as u64),
+        last_error: job.last_error,
+    }
 }
 
 fn bean_description(definition: BeanDefinition) -> BeanDescription {
@@ -976,6 +1036,55 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "{\"events\":[]}");
+    }
+
+    #[tokio::test]
+    async fn jobs_endpoint_describes_the_context_scheduler() {
+        use linda_core::JobTiming;
+        use std::time::Duration;
+
+        let context = ApplicationContext::new(linda_core::Environment::default());
+        context
+            .scheduler()
+            .schedule(
+                "inventory",
+                JobTiming::FixedRate(Duration::from_secs(30)),
+                || async { Ok(()) },
+            )
+            .expect("register rate job");
+        context
+            .scheduler()
+            .schedule_with_initial_delay(
+                "cleanup",
+                JobTiming::FixedDelay(Duration::from_secs(120)),
+                Duration::from_secs(5),
+                || async { Ok(()) },
+            )
+            .expect("register delay job");
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/jobs").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"jobs\":[{\"name\":\"cleanup\",\"timing\":\"fixedDelay\",\
+             \"intervalMillis\":120000,\"initialDelayMillis\":5000,\"state\":\"scheduled\",\
+             \"executions\":0,\"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},\
+             {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"intervalMillis\":30000,\
+             \"initialDelayMillis\":0,\"state\":\"scheduled\",\"executions\":0,\
+             \"failures\":0,\"lastDurationMillis\":null,\"lastError\":null}]}"
+        );
+    }
+
+    #[tokio::test]
+    async fn jobs_endpoint_is_empty_without_an_application_context() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/jobs").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "{\"jobs\":[]}");
     }
 
     #[test]

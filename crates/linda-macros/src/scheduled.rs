@@ -1,0 +1,303 @@
+use proc_macro::TokenStream;
+use quote::{format_ident, quote};
+use std::time::Duration;
+use syn::{parse_macro_input, Expr, ExprLit, ItemFn, Lit, LitStr, Meta, ReturnType, Token, Type};
+
+/// Timing requested through the attribute.
+enum Timing {
+    FixedRate(Duration),
+    FixedDelay(Duration),
+}
+
+/// Expands `#[scheduled]` on an async free function.
+///
+/// Exactly one of `fixed_rate` / `fixed_delay` is required; `initial_delay` and
+/// `name` are optional. Durations are string literals (`"30s"`, `"250ms"`,
+/// `"2m"`, `"1h"`, `"1d"`) validated while expanding, so a typo is a compile
+/// error rather than a silent no-op at runtime.
+pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    let function = parse_macro_input!(item as ItemFn);
+    let name = &function.sig.ident;
+    let registrar = format_ident!("register_{}", name);
+
+    if function.sig.asyncness.is_none() {
+        return syn::Error::new_spanned(
+            &function.sig,
+            "scheduled jobs must be async functions, even when the body is synchronous",
+        )
+        .to_compile_error()
+        .into();
+    }
+    if !function.sig.generics.params.is_empty() {
+        return syn::Error::new_spanned(
+            &function.sig.generics,
+            "scheduled jobs cannot be generic: capture dependencies in a closure instead",
+        )
+        .to_compile_error()
+        .into();
+    }
+    if !function.sig.inputs.is_empty() {
+        return syn::Error::new_spanned(
+            &function.sig.inputs,
+            "scheduled jobs take no arguments; register a closure with JobScheduler::schedule \
+             to capture dependencies",
+        )
+        .to_compile_error()
+        .into();
+    }
+
+    let options = match parse_options(attributes) {
+        Ok(options) => options,
+        Err(error) => return error.to_compile_error().into(),
+    };
+    let timing = &options.timing;
+    let job_name = options
+        .name
+        .map(|name| name.value())
+        .unwrap_or_else(|| name.to_string());
+    let initial_delay = options.initial_delay.unwrap_or(Duration::ZERO);
+    let rate_millis = timing.period().as_millis() as u64;
+    let timing_expression = match timing {
+        Timing::FixedRate(_) => quote! {
+            ::linda::core::JobTiming::FixedRate(
+                ::std::time::Duration::from_millis(#rate_millis),
+            )
+        },
+        Timing::FixedDelay(_) => quote! {
+            ::linda::core::JobTiming::FixedDelay(
+                ::std::time::Duration::from_millis(#rate_millis),
+            )
+        },
+    };
+    let initial_delay_millis = initial_delay.as_millis() as u64;
+    let body = match job_body(&function) {
+        Ok(body) => body,
+        Err(error) => return error.to_compile_error().into(),
+    };
+
+    let documentation = format!(
+        "Registers `{name}` as the `{job_name}` job ({kind} every {period}).\n\n\
+         The job starts when the scheduler starts, which happens with \
+         `ApplicationContext::start`.",
+        kind = timing.kind(),
+        period = format_duration(timing),
+    );
+    let visibility = &function.vis;
+    let allow_dead_code = quote!(#[allow(dead_code)]);
+
+    quote! {
+        #allow_dead_code
+        #function
+
+        #[doc = #documentation]
+        #[allow(dead_code)]
+        #visibility fn #registrar(
+            scheduler: &::linda::core::JobScheduler,
+        ) -> ::std::result::Result<(), ::linda::core::ScheduleError> {
+            scheduler.schedule_with_initial_delay(
+                #job_name,
+                #timing_expression,
+                ::std::time::Duration::from_millis(#initial_delay_millis),
+                || async {
+                    #body
+                },
+            )
+        }
+    }
+    .into()
+}
+
+struct Options {
+    timing: Timing,
+    initial_delay: Option<Duration>,
+    name: Option<LitStr>,
+}
+
+fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
+    if attributes.is_empty() {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "scheduled jobs need a timing, e.g. #[scheduled(fixed_rate = \"30s\")]",
+        ));
+    }
+    let parser = syn::punctuated::Punctuated::<Meta, Token![,]>::parse_terminated;
+    let entries = syn::parse::Parser::parse2(parser, attributes.into())?;
+
+    let mut fixed_rate = None;
+    let mut fixed_delay = None;
+    let mut initial_delay = None;
+    let mut name = None;
+    for entry in entries {
+        let Meta::NameValue(entry) = entry else {
+            return Err(syn::Error::new_spanned(
+                entry,
+                "scheduled options use the form `fixed_rate = \"30s\"`",
+            ));
+        };
+        if entry.path.is_ident("fixed_rate") {
+            fixed_rate = Some(duration_of(&entry.value, "fixed_rate")?);
+        } else if entry.path.is_ident("fixed_delay") {
+            fixed_delay = Some(duration_of(&entry.value, "fixed_delay")?);
+        } else if entry.path.is_ident("initial_delay") {
+            initial_delay = Some(duration_of(&entry.value, "initial_delay")?);
+        } else if entry.path.is_ident("name") {
+            match &entry.value {
+                Expr::Lit(ExprLit {
+                    lit: Lit::Str(literal),
+                    ..
+                }) => name = Some(literal.clone()),
+                other => {
+                    return Err(syn::Error::new_spanned(other, "`name` expects a string literal"))
+                }
+            }
+        } else {
+            return Err(syn::Error::new_spanned(
+                entry.path,
+                "unknown scheduled option; use fixed_rate, fixed_delay, initial_delay, or name",
+            ));
+        }
+    }
+
+    let timing = match (fixed_rate, fixed_delay) {
+        (Some(_), Some(_)) => {
+            return Err(syn::Error::new(
+                proc_macro2::Span::call_site(),
+                "choose either `fixed_rate` or `fixed_delay`, not both",
+            ))
+        }
+        (Some(rate), None) => Timing::FixedRate(rate),
+        (None, Some(delay)) => Timing::FixedDelay(delay),
+        (None, None) => {
+            return Err(syn::Error::new(
+                proc_macro2::Span::call_site(),
+                "scheduled jobs need `fixed_rate` or `fixed_delay`",
+            ))
+        }
+    };
+    if matches!(timing, Timing::FixedRate(period) | Timing::FixedDelay(period) if period.is_zero())
+    {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "the period must be greater than zero",
+        ));
+    }
+    Ok(Options {
+        timing,
+        initial_delay,
+        name,
+    })
+}
+
+fn duration_of(expression: &Expr, option: &str) -> syn::Result<Duration> {
+    let Expr::Lit(ExprLit {
+        lit: Lit::Str(literal),
+        ..
+    }) = expression
+    else {
+        return Err(syn::Error::new_spanned(
+            expression,
+            format!("`{option}` expects a string literal such as \"30s\""),
+        ));
+    };
+    parse_duration(&literal.value()).map_err(|error| syn::Error::new_spanned(literal, error))
+}
+
+/// Builds the closure body, mapping `Result<(), E: Display>` onto the `String`
+/// error the scheduler records.
+fn job_body(function: &ItemFn) -> syn::Result<proc_macro2::TokenStream> {
+    let name = &function.sig.ident;
+    match &function.sig.output {
+        ReturnType::Default => Ok(quote! {
+            #name().await;
+            ::std::result::Result::Ok(())
+        }),
+        ReturnType::Type(_, ty) => {
+            if !is_result(ty.as_ref()) {
+                return Err(syn::Error::new_spanned(
+                    ty,
+                    "scheduled jobs return `()` or `Result<(), E: Display>`",
+                ));
+            }
+            Ok(quote! {
+                #name().await.map_err(|error| error.to_string())
+            })
+        }
+    }
+}
+
+fn is_result(ty: &Type) -> bool {
+    let Type::Path(path) = ty else {
+        return false;
+    };
+    path.path
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident == "Result")
+}
+
+/// Renders the period for the generated documentation.
+fn format_duration(timing: &Timing) -> String {
+    let millis = timing.period().as_millis() as u64;
+    if millis % 86_400_000 == 0 {
+        format!("{}d", millis / 86_400_000)
+    } else if millis % 3_600_000 == 0 {
+        format!("{}h", millis / 3_600_000)
+    } else if millis % 60_000 == 0 {
+        format!("{}m", millis / 60_000)
+    } else if millis % 1_000 == 0 {
+        format!("{}s", millis / 1_000)
+    } else {
+        format!("{millis}ms")
+    }
+}
+
+impl Timing {
+    fn period(&self) -> Duration {
+        match self {
+            Self::FixedRate(period) | Self::FixedDelay(period) => *period,
+        }
+    }
+
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::FixedRate(_) => "fixed rate",
+            Self::FixedDelay(_) => "fixed delay",
+        }
+    }
+}
+
+/// Compile-time counterpart of `linda_core::parse_duration`.
+///
+/// Kept in sync with the runtime parser on purpose: the macro rejects a bad
+/// literal, and the runtime function documents the same spellings.
+fn parse_duration(text: &str) -> Result<Duration, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("duration cannot be empty".to_owned());
+    }
+    let split = text.find(|character: char| !character.is_ascii_digit() && character != '.');
+    let (number, unit) = match split {
+        Some(index) => text.split_at(index),
+        None => (text, "s"),
+    };
+    let number = number.trim();
+    let unit = unit.trim().to_ascii_lowercase();
+    if number.is_empty() {
+        return Err(format!("`{text}` is missing a numeric value"));
+    }
+    let value = number
+        .parse::<f64>()
+        .map_err(|_| format!("`{number}` is not a number"))?;
+    if !value.is_finite() || value < 0.0 {
+        return Err(format!("`{value}` must be a non-negative number"));
+    }
+    let millis = match unit.as_str() {
+        "" | "s" => value * 1_000.0,
+        "ms" => value,
+        "m" => value * 60_000.0,
+        "h" => value * 3_600_000.0,
+        "d" => value * 86_400_000.0,
+        other => return Err(format!("unknown unit `{other}`; use ms, s, m, h, or d")),
+    };
+    Ok(Duration::from_millis(millis.round() as u64))
+}

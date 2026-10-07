@@ -6,6 +6,7 @@ mod context;
 mod dependency;
 mod environment;
 mod event;
+mod schedule;
 
 pub use configuration::{ConfigurationProperties, ConfigurationPropertiesError};
 pub use context::{
@@ -17,4 +18,8 @@ pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
+};
+pub use schedule::{
+    format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
+    ScheduleError,
 };

@@ -8,6 +8,7 @@ mod component;
 mod configuration;
 mod configuration_properties;
 mod event_listener;
+mod scheduled;
 mod controller;
 mod repository;
 mod shared;
@@ -192,6 +193,28 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 /// Declares a comma-separated role policy for routes inside `#[rest_controller]` impls.
 ///
 /// Outside those impls this attribute preserves the item unchanged.
+/// Marks an async free function as a background job and generates its
+/// `register_<name>` companion.
+///
+/// ```ignore
+/// #[scheduled(fixed_rate = "30s", initial_delay = "5s", name = "inventory")]
+/// async fn pet_inventory() {
+///     println!("counting pets");
+/// }
+///
+/// register_pet_inventory(&context.scheduler())?;
+/// ```
+///
+/// Exactly one of `fixed_rate` or `fixed_delay` is required, both as duration
+/// strings such as `"250ms"`, `"30s"` or `"2m"`; the literal is validated while
+/// expanding, so a typo fails the build. Jobs must be async, take no arguments,
+/// and return either `()` or `Result<(), E: Display>`; use
+/// `JobScheduler::schedule` directly when a job needs captured dependencies.
+#[proc_macro_attribute]
+pub fn scheduled(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    scheduled::expand(attributes, item)
+}
+
 #[proc_macro_attribute]
 pub fn pre_authorize(_attributes: TokenStream, item: TokenStream) -> TokenStream {
     item

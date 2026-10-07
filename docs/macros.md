@@ -155,6 +155,23 @@ let _listeners = [register_log_pet_saved(&context)];
 
 El parámetro debe ser una referencia compartida (`&PetCreated`); el macro rechaza funciones `async`, genéricas, con retorno, con `self` o con más de un argumento. El registrador devuelve un `EventSubscription`: mientras viva, el listener recibe eventos. Semántica de entrega, eventos de ciclo de vida e introspección en [Eventos de aplicación](eventos.md).
 
+## `#[scheduled]`
+
+Marca una función `async` sin argumentos como trabajo de fondo y genera su registrador `register_<nombre>`:
+
+```rust
+use linda::scheduled;
+
+#[scheduled(fixed_rate = "1m", initial_delay = "10s", name = "heartbeat")]
+async fn heartbeat() {
+    println!("tick");
+}
+
+register_heartbeat(context.scheduler())?;
+```
+
+Exige exactamente una de `fixed_rate` o `fixed_delay`, acepta `initial_delay` y `name`, y valida el literal de duración (`"250ms"`, `"30s"`, `"2m"`, `"1h"`, `"1d"` o segundos sueltos) durante la expansión. Rechaza funciones no `async`, genéricas, con argumentos o con un retorno distinto de `()` / `Result<(), E: Display>`. Para trabajos que necesitan dependencias, registra una closure con `JobScheduler::schedule`. Detalles en [Tareas programadas](tareas-programadas.md).
+
 ## `#[transactional]`
 
 Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En resumen: método async, `Result<T,E>`, exactamente un argumento `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`, y `E: From<linda::data::sqlx::Error>` (`RepositoryError` ya lo cumple). Crea el binding `transaction` (o el nombre elegido), commitea con éxito y revierte en error. El cuerpo debe utilizar APIs repository `*_in_transaction`. Requiere `data-sqlx`, `data-postgres` o `data-mysql` según el parámetro.

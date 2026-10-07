@@ -8,10 +8,12 @@ use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
 use linda::{
     component, configuration_properties, event_listener, linda_application, rest_controller,
+    scheduled,
 };
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::Path as FilePath;
+use std::time::Duration;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
@@ -60,6 +62,15 @@ fn log_pet_saved(event: &PetSaved) {
 #[event_listener]
 fn log_pet_deleted(event: &PetDeleted) {
     println!("pet deleted: id={}", event.id);
+}
+
+/// Generates `register_heartbeat`, counted by `/actuator/jobs`.
+///
+/// The rate is deliberately slow: the job only proves that the scheduler is
+/// wired, while the pet inventory job below does the real work.
+#[scheduled(fixed_rate = "1m", initial_delay = "10s", name = "heartbeat")]
+async fn heartbeat() {
+    println!("petclinic-rust heartbeat");
 }
 
 type PetRepository = RepositoryHandle<Pet, i64>;
@@ -322,7 +333,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sqlite_repository = SqliteRepository::<Pet, i64>::new(database.clone())?;
     let repository = Arc::new(PetRepository::new(sqlite_repository));
     NEXT_PET_ID.store(seed_pets(&repository).await?, Ordering::Relaxed);
-    context.register_named_arc("pet_repository", repository, Vec::new())?;
+    context.register_named_arc("pet_repository", repository.clone(), Vec::new())?;
     // The bus is also a bean, so `#[inject]` fields can publish domain events.
     context.register(context.event_bus().clone())?;
     // Listeners registered before `start()` also observe `ApplicationStarted`.
@@ -339,7 +350,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         controller.clone(),
         vec!["pet_service".to_owned()],
     )?;
+    // A macro-generated job plus a closure job: the closure captures the
+    // repository, which is the escape hatch for jobs that need dependencies.
+    register_heartbeat(context.scheduler())?;
+    let inventory_repository = repository.clone();
+    context.scheduler().schedule_with_initial_delay(
+        "pet_inventory",
+        linda::core::JobTiming::FixedDelay(Duration::from_secs(30)),
+        Duration::from_secs(15),
+        move || {
+            let repository = inventory_repository.clone();
+            async move {
+                let count = repository
+                    .find_all()
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .len();
+                println!("pet inventory: {count} pets");
+                Ok(())
+            }
+        },
+    )?;
     let cors_properties = context.register_configuration_properties::<CorsProperties>()?;
+    // `start()` spawns the registered jobs on the Tokio runtime.
     context.start()?;
 
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
@@ -377,6 +410,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use linda::{configuration, linda_data_test, transactional};
+
+    #[linda::linda_data_test]
+    async fn registers_and_runs_scheduled_jobs_with_the_context() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+        let context = linda::core::ApplicationContext::new(environment);
+        register_heartbeat(context.scheduler()).expect("register heartbeat");
+        context
+            .scheduler()
+            .schedule(
+                "fast",
+                linda::core::JobTiming::FixedRate(Duration::from_millis(10)),
+                || async { Ok(()) },
+            )
+            .expect("register fast job");
+
+        // Starting the context spawns the jobs; closing it aborts them.
+        context.start().expect("start");
+        linda::tokio::time::sleep(Duration::from_millis(35)).await;
+
+        let descriptions = context.scheduler().descriptions();
+        assert_eq!(descriptions.len(), 2);
+        let heartbeat = descriptions
+            .iter()
+            .find(|job| job.name == "heartbeat")
+            .expect("heartbeat is registered");
+        assert_eq!(heartbeat.timing.kind(), "fixedRate");
+        assert_eq!(heartbeat.timing.period(), Duration::from_secs(60));
+        assert_eq!(heartbeat.initial_delay, Duration::from_secs(10));
+        assert_eq!(heartbeat.state, linda::core::JobState::Running);
+        let fast = descriptions
+            .iter()
+            .find(|job| job.name == "fast")
+            .expect("fast job is registered");
+        assert!(fast.executions >= 1, "the fast job ran");
+        assert_eq!(fast.failures, 0);
+
+        context.close();
+        assert!(!context.scheduler().is_running());
+        assert_eq!(
+            context.scheduler().descriptions()[0].state,
+            linda::core::JobState::Stopped
+        );
+    }
 
     #[test]
     fn logs_pet_saved_events_through_the_context_bus() {

@@ -38,10 +38,17 @@ describe('ApiHealthService', () => {
         { type: 'PetDeleted', listeners: 1, publications: 1 },
       ],
     },
+    jobs: object = {
+      jobs: [
+        { name: 'heartbeat', executions: 4, failures: 0 },
+        { name: 'pet_inventory', executions: 2, failures: 1 },
+      ],
+    },
   ): void {
     http.expectOne('/actuator/info').flush(info);
     http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
     http.expectOne('/actuator/events').flush(events);
+    http.expectOne('/actuator/jobs').flush(jobs);
   }
 
   it('polls the same-origin health endpoint and reports an online API', async () => {
@@ -72,6 +79,25 @@ describe('ApiHealthService', () => {
     expect(service.activeProfiles()).toBe('dev,local');
     expect(service.uptimeSeconds()).toBe(125);
     expect(service.eventCount()).toBe(4);
+    expect(service.jobCount()).toBe(2);
+    expect(service.jobExecutions()).toBe(6);
+  });
+
+  it('sums job runs and tolerates jobs without counters', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails(
+      {},
+      { measurements: [{ statistic: 'COUNT', value: 1 }] },
+      { events: [] },
+      { jobs: [{ name: 'heartbeat', executions: 5 }, { name: 'idle' }] },
+    );
+
+    expect(service.jobCount()).toBe(2);
+    expect(service.jobExecutions()).toBe(5);
   });
 
   it('sums event publications and treats unusable payloads as zero', async () => {
@@ -91,8 +117,11 @@ describe('ApiHealthService', () => {
         { listeners: 1 },
       ],
     });
+    http.expectOne('/actuator/jobs').flush({ jobs: [] });
 
     expect(service.eventCount()).toBe(7);
+    expect(service.jobCount()).toBe(0);
+    expect(service.jobExecutions()).toBe(0);
   });
 
   it('ignores a missing spring section and malformed uptime', async () => {
@@ -146,11 +175,15 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/events')
       .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/jobs')
+      .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
 
     expect(service.state()).toBe('online');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
     expect(service.requestCount()).toBe(42);
     expect(service.eventCount()).toBe(4);
+    expect(service.jobExecutions()).toBe(6);
   });
 
   it('marks a degraded response and treats network errors as offline', async () => {

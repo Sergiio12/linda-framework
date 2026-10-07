@@ -10,6 +10,8 @@ const requestCount = signal<number | null>(42);
 const activeProfiles = signal<string | null>('dev');
 const uptimeSeconds = signal<number | null>(125);
 const eventCount = signal<number | null>(3);
+const jobCount = signal<number | null>(2);
+const jobExecutions = signal<number | null>(12);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -19,6 +21,8 @@ const healthStub = {
   activeProfiles,
   uptimeSeconds,
   eventCount,
+  jobCount,
+  jobExecutions,
   applicationLabel: computed(() => {
     const name = applicationName();
     const version = applicationVersion();
@@ -43,6 +47,8 @@ describe('App', () => {
     activeProfiles.set('dev');
     uptimeSeconds.set(125);
     eventCount.set(3);
+    jobCount.set(2);
+    jobExecutions.set(12);
   });
 
   it('renders the clinic shell and API status', () => {
@@ -63,6 +69,7 @@ describe('App', () => {
     expect(stats).toContain('dev');
     expect(stats).toContain('42 peticiones');
     expect(stats).toContain('3 eventos');
+    expect(stats).toContain('12 ejecuciones');
     expect(stats).toContain('2m 05s');
   });
 
@@ -73,10 +80,23 @@ describe('App', () => {
     activeProfiles.set(null);
     uptimeSeconds.set(null);
     eventCount.set(null);
+    jobCount.set(null);
+    jobExecutions.set(null);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
     expect(html.querySelector('.backend-stats')).toBeNull();
+  });
+
+  it('hides the job counter when no job is registered', () => {
+    jobCount.set(0);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const stats = (fixture.nativeElement as HTMLElement).querySelector(
+      '.backend-stats',
+    )?.textContent;
+    expect(stats).not.toContain('ejecuciones');
+    expect(stats).toContain('42 peticiones');
   });
 
   it('formats uptime for minutes, hours, and days', () => {
