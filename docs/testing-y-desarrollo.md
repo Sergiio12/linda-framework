@@ -55,7 +55,7 @@ cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-
 
 - `tests/install-smoke.sh` y `tests/install-smoke.ps1` prueban el flujo de los instaladores con toolchains/Cargo simulados: versión mínima, compilador C, llamadas previstas y propagación de errores. No compilan código Rust.
 - El workflow `.github/workflows/ci.yml` instala Rust estable, comprueba formato, workspaces/features, proyectos generados, tests, Clippy y `cargo expand`, compila Petclinic y valida macOS/Windows y MSRV 1.88. Un job independiente de Node ejecuta format-check, tests y build de Petclinic Angular.
-- SQLx SQLite se verifica con sus pruebas de adapter; PostgreSQL y MySQL se compilan y se ejercitan contra servicios efímeros del workflow (pool, ping, transacciones, migraciones idempotentes, health checks, CRUD/upsert/paginación, consultas, upserts multi-fila y borrados por lote que cruzan el límite de 500 IDs en los repositories JSON).
+- SQLx SQLite se verifica con sus pruebas de adapter (incluidos lotes de lectura, existencia, upsert y borrado que cruzan el límite de 400 IDs); PostgreSQL y MySQL se compilan y se ejercitan contra servicios efímeros del workflow (pool, ping, transacciones, migraciones idempotentes, health checks, CRUD/upsert/paginación, consultas, upserts multi-fila y borrados por lote que cruzan el límite de 500 IDs en los repositories JSON).
 
 Si GitHub Actions marca jobs fallidos con `steps: []`, revisa si el job se inició realmente y el mensaje de anotación. Un límite de gasto/pago puede impedir que GitHub ejecute cualquier step; eso no demuestra ni el éxito ni el fallo de compilación del commit. Recupera primero CI o ejecuta localmente los comandos completos.
 

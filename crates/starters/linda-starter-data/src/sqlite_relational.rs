@@ -1,6 +1,7 @@
 use super::sqlite_repository::{
-    map_sqlx_error, sqlite_count_to_usize, sqlite_id_batch_values_placeholder,
-    sqlite_page_bindings, sqlite_rows_affected_to_usize, SQLITE_ID_BATCH_SIZE,
+    map_sqlx_error, sqlite_anonymous_placeholders, sqlite_count_to_usize,
+    sqlite_id_batch_values_placeholder, sqlite_page_bindings, sqlite_rows_affected_to_usize,
+    SQLITE_ID_BATCH_SIZE,
 };
 use crate::{
     Entity, Page, PageRequest, Repository, RepositoryError, SqliteDatabase, SqliteRepositoryError,
@@ -387,24 +388,26 @@ where
 
     /// Deletes several entities using the supplied SQLite transaction.
     ///
-    /// Missing or repeated IDs do not increase the returned count. If a delete
-    /// fails, the caller owns the transaction and must roll it back.
+    /// Missing or repeated IDs do not increase the returned count. IDs are
+    /// grouped into bounded `IN` statements. If a delete fails, the caller owns
+    /// the transaction and must roll it back.
     pub async fn delete_all_by_id_in_transaction(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
         ids: Vec<Id>,
     ) -> Result<usize, RepositoryError> {
-        let statement = delete_statement::<T, Id>();
         let mut deleted = 0;
-        for id in ids {
-            let result = sqlx::query(&statement)
-                .bind(id.to_string())
+        for requested_ids in ids.chunks(SQLITE_ID_BATCH_SIZE) {
+            let statement = delete_by_ids_statement::<T, Id>(requested_ids.len());
+            let mut query = sqlx::query(&statement);
+            for id in requested_ids {
+                query = query.bind(id.to_string());
+            }
+            let result = query
                 .execute(&mut **transaction)
                 .await
                 .map_err(map_sqlx_error)?;
-            if result.rows_affected() > 0 {
-                deleted += 1;
-            }
+            deleted += sqlite_rows_affected_to_usize(result.rows_affected())?;
         }
         Ok(deleted)
     }
@@ -700,6 +703,19 @@ where
 {
     format!(
         "DELETE FROM {} WHERE {} = ?",
+        quote_identifier(T::TABLE_NAME),
+        quote_identifier(T::ID_COLUMN)
+    )
+}
+
+fn delete_by_ids_statement<T, Id>(count: usize) -> String
+where
+    T: SqliteRecord<Id>,
+    Id: ToString + Send + Sync + 'static,
+{
+    let placeholders = sqlite_anonymous_placeholders(count);
+    format!(
+        "DELETE FROM {} WHERE {} IN ({placeholders})",
         quote_identifier(T::TABLE_NAME),
         quote_identifier(T::ID_COLUMN)
     )
@@ -1098,6 +1114,32 @@ mod tests {
                 .delete_all_by_id(Vec::new())
                 .await
                 .expect("delete empty batch"),
+            0
+        );
+
+        let boundary_people = (0..=SQLITE_ID_BATCH_SIZE)
+            .map(|index| Person {
+                id: index as i64 + 1,
+                name: format!("Person {index}"),
+                active: true,
+            })
+            .collect::<Vec<_>>();
+        repository
+            .save_all(boundary_people)
+            .await
+            .expect("seed people across delete chunks");
+        let mut delete_ids = (1..=SQLITE_ID_BATCH_SIZE as i64 + 1).collect::<Vec<_>>();
+        delete_ids.push(50_000);
+        delete_ids.push(1);
+        assert_eq!(
+            repository
+                .delete_all_by_id(delete_ids)
+                .await
+                .expect("delete IDs across chunks"),
+            SQLITE_ID_BATCH_SIZE + 1
+        );
+        assert_eq!(
+            repository.count().await.expect("count after chunked deletes"),
             0
         );
     }

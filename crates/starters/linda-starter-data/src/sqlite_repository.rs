@@ -266,8 +266,10 @@ where
 
     /// Saves a batch using the supplied SQLite transaction.
     ///
-    /// All JSON payloads are serialized before the first write. The caller owns
-    /// the transaction and must roll it back if a later SQL statement fails.
+    /// All JSON payloads are serialized before the first write, and the upserts
+    /// are grouped into bounded multi-row statements. Repeated IDs follow the
+    /// last write of the batch. The caller owns the transaction and must roll it
+    /// back if a later SQL statement fails.
     pub async fn save_all_in_transaction(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
@@ -277,11 +279,13 @@ where
             .iter()
             .map(|entity| self.encode_record(entity))
             .collect::<Result<Vec<_>, _>>()?;
-        let statement = self.upsert_statement();
-        for (id, payload) in encoded {
-            sqlx::query(&statement)
-                .bind(id)
-                .bind(payload)
+        for batch in encoded.chunks(SQLITE_ID_BATCH_SIZE) {
+            let statement = self.upsert_batch_statement(batch.len());
+            let mut query = sqlx::query(&statement);
+            for (id, payload) in batch {
+                query = query.bind(id.clone()).bind(payload.clone());
+            }
+            query
                 .execute(&mut **transaction)
                 .await
                 .map_err(map_sqlx_error)?;
@@ -291,24 +295,26 @@ where
 
     /// Deletes several entities using the supplied SQLite transaction.
     ///
-    /// Missing or repeated IDs do not increase the returned count. If a delete
-    /// fails, the caller owns the transaction and must roll it back.
+    /// Missing or repeated IDs do not increase the returned count. IDs are
+    /// grouped into bounded `IN` statements. If a delete fails, the caller owns
+    /// the transaction and must roll it back.
     pub async fn delete_all_by_id_in_transaction(
         &self,
         transaction: &mut Transaction<'_, Sqlite>,
         ids: Vec<Id>,
     ) -> Result<usize, RepositoryError> {
-        let statement = self.delete_statement();
         let mut deleted = 0;
-        for id in ids {
-            let result = sqlx::query(&statement)
-                .bind(id.to_string())
+        for requested_ids in ids.chunks(SQLITE_ID_BATCH_SIZE) {
+            let statement = self.delete_by_ids_statement(requested_ids.len());
+            let mut query = sqlx::query(&statement);
+            for id in requested_ids {
+                query = query.bind(id.to_string());
+            }
+            let result = query
                 .execute(&mut **transaction)
                 .await
                 .map_err(map_sqlx_error)?;
-            if result.rows_affected() > 0 {
-                deleted += 1;
-            }
+            deleted += sqlite_rows_affected_to_usize(result.rows_affected())?;
         }
         Ok(deleted)
     }
@@ -420,6 +426,23 @@ where
 
     fn delete_statement(&self) -> String {
         format!("DELETE FROM \"{}\" WHERE \"id\" = ?", self.table_name)
+    }
+
+    fn upsert_batch_statement(&self, count: usize) -> String {
+        let placeholders = sqlite_id_pairs_placeholder(count);
+        format!(
+            "INSERT INTO \"{}\" (\"id\", \"payload\") VALUES {placeholders} \
+             ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = excluded.\"payload\"",
+            self.table_name
+        )
+    }
+
+    fn delete_by_ids_statement(&self, count: usize) -> String {
+        let placeholders = sqlite_anonymous_placeholders(count);
+        format!(
+            "DELETE FROM \"{}\" WHERE \"id\" IN ({placeholders})",
+            self.table_name
+        )
     }
 }
 
@@ -598,6 +621,14 @@ pub(crate) fn sqlite_id_batch_values_placeholder(count: usize) -> String {
         .join(", ")
 }
 
+pub(crate) fn sqlite_anonymous_placeholders(count: usize) -> String {
+    vec!["?"; count].join(", ")
+}
+
+pub(crate) fn sqlite_id_pairs_placeholder(count: usize) -> String {
+    vec!["(?, ?)"; count].join(", ")
+}
+
 pub(crate) fn sqlite_page_bindings(request: PageRequest) -> Result<(i64, i64), RepositoryError> {
     let limit = i64::try_from(request.limit()).map_err(|_| {
         RepositoryError::Storage("SQLite page limit is outside the supported range".to_owned())
@@ -671,6 +702,27 @@ mod tests {
         SqliteDatabase::connect("sqlite::memory:", 4)
             .await
             .expect("open in-memory SQLite")
+    }
+
+    #[test]
+    fn builds_anonymous_placeholders_for_bounded_statements() {
+        use super::{sqlite_anonymous_placeholders, sqlite_id_pairs_placeholder};
+
+        assert_eq!(sqlite_anonymous_placeholders(1), "?");
+        assert_eq!(sqlite_anonymous_placeholders(3), "?, ?, ?");
+        assert_eq!(
+            sqlite_anonymous_placeholders(SQLITE_ID_BATCH_SIZE)
+                .matches('?')
+                .count(),
+            SQLITE_ID_BATCH_SIZE
+        );
+        assert_eq!(sqlite_id_pairs_placeholder(2), "(?, ?), (?, ?)");
+        assert_eq!(
+            sqlite_id_pairs_placeholder(SQLITE_ID_BATCH_SIZE)
+                .matches('?')
+                .count(),
+            SQLITE_ID_BATCH_SIZE * 2
+        );
     }
 
     #[tokio::test]
@@ -897,6 +949,64 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sqlite_json_save_all_writes_batches_across_query_chunks() {
+        let database = database().await;
+        let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
+            .await
+            .expect("create SQLite repository");
+        let records = (0..=SQLITE_ID_BATCH_SIZE)
+            .map(|index| Record {
+                id: format!("chunked_{index}"),
+                label: format!("payload {index}"),
+            })
+            .collect::<Vec<_>>();
+        let saved = repository
+            .save_all(records)
+            .await
+            .expect("save records across chunks");
+        assert_eq!(saved.len(), SQLITE_ID_BATCH_SIZE + 1);
+        assert_eq!(
+            repository.count().await.expect("count saved records"),
+            SQLITE_ID_BATCH_SIZE + 1
+        );
+        assert_eq!(
+            repository
+                .find_by_id(&format!("chunked_{SQLITE_ID_BATCH_SIZE}"))
+                .await
+                .expect("find record from the last chunk")
+                .expect("record from the last chunk exists")
+                .label,
+            format!("payload {SQLITE_ID_BATCH_SIZE}")
+        );
+        repository
+            .save_all(vec![
+                Record {
+                    id: "chunked_0".to_owned(),
+                    label: "stale".to_owned(),
+                },
+                Record {
+                    id: "chunked_0".to_owned(),
+                    label: "fresh".to_owned(),
+                },
+            ])
+            .await
+            .expect("upsert repeated identifiers");
+        assert_eq!(
+            repository
+                .find_by_id(&"chunked_0".to_owned())
+                .await
+                .expect("find repeated identifier")
+                .expect("repeated identifier exists")
+                .label,
+            "fresh"
+        );
+        assert_eq!(
+            repository.count().await.expect("count after upserts"),
+            SQLITE_ID_BATCH_SIZE + 1
+        );
+    }
+
+    #[tokio::test]
     async fn sqlite_json_repository_deletes_batches_and_counts_removed_ids() {
         let database = database().await;
         let repository = SqliteJsonRepository::<Record, String>::new(database, "records")
@@ -934,6 +1044,30 @@ mod tests {
                 .expect("delete empty batch"),
             0
         );
+
+        let boundary_records = (0..=SQLITE_ID_BATCH_SIZE)
+            .map(|index| Record {
+                id: format!("boundary_{index}"),
+                label: "chunk filler".to_owned(),
+            })
+            .collect::<Vec<_>>();
+        repository
+            .save_all(boundary_records)
+            .await
+            .expect("seed records across delete chunks");
+        let mut delete_ids = (0..=SQLITE_ID_BATCH_SIZE)
+            .map(|index| format!("boundary_{index}"))
+            .collect::<Vec<_>>();
+        delete_ids.push("missing".to_owned());
+        delete_ids.push("boundary_0".to_owned());
+        assert_eq!(
+            repository
+                .delete_all_by_id(delete_ids)
+                .await
+                .expect("delete IDs across chunks"),
+            SQLITE_ID_BATCH_SIZE + 1
+        );
+        assert_eq!(repository.count().await.expect("count after chunked deletes"), 0);
     }
 
     #[tokio::test]

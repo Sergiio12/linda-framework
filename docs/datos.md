@@ -15,7 +15,7 @@
 | `count()` | Cantidad de elementos. |
 | `find_page(PageRequest)` | Página, total, offset, limit e indicadores de página anterior/siguiente. |
 | `save(entity)` | Inserta o reemplaza, según adapter. |
-| `save_all(entities)` | Guarda varios elementos; los defaults iteran `save` y pueden dejar escrituras parciales ante error. SQLite y los repositories JSON PostgreSQL/MySQL lo hacen transaccional, y estos últimos agrupan los upserts en lotes acotados. |
+| `save_all(entities)` | Guarda varios elementos; los defaults iteran `save` y pueden dejar escrituras parciales ante error. SQLite y los repositories JSON PostgreSQL/MySQL lo hacen transaccional y agrupan los upserts en lotes acotados; el adapter relacional SQLite valida todas las filas antes de escribir pero emite una sentencia por entidad. |
 | `delete_by_id(&id)` | Elimina y devuelve si existía. |
 | `delete_all()` | Elimina todo y devuelve el número eliminado. |
 | `delete_all_by_id(ids)` | Elimina claves y cuenta solo eliminaciones reales; IDs repetidos/faltantes no incrementan el resultado. |
@@ -152,7 +152,7 @@ Los IDs relacionales también se envían mediante `ToString`; la representación
 
 ## Lotes, orden y paginación SQLite
 
-Las consultas masivas de lectura/existencia se dividen en lotes de 400 IDs, por debajo del límite habitual de parámetros SQLite. Los adapters usan queries key-only para operaciones de existencia. `exists_any_by_id` evalúa chunks en orden y deja de consultar al encontrar uno con match. Las lecturas por ID preservan orden y duplicados a través de la posición solicitada.
+Las consultas masivas de lectura/existencia y los borrados por ID se dividen en lotes de 400 IDs, por debajo del límite habitual de parámetros SQLite. Los adapters usan queries key-only para operaciones de existencia. `exists_any_by_id` evalúa chunks en orden y deja de consultar al encontrar uno con match. Las lecturas por ID preservan orden y duplicados a través de la posición solicitada, y `delete_all_by_id` emite un `DELETE ... WHERE id IN (...)` por lote, de modo que IDs repetidos o ausentes no inflan el total. El adapter JSON agrupa además `save_all` en `INSERT ... VALUES (...), (...) ON CONFLICT` por lote: dentro de un mismo enunciado los IDs repetidos terminan con el último payload escrito.
 
 `PageRequest::new(offset, limit)` rechaza `limit == 0`; `Page` incluye `items`, `total`, `offset`, `limit`, `has_next()` y `has_previous()`. SQLite aplica `LIMIT/OFFSET` y ordena por clave; el adapter en memoria pagina el resultado del `find_all` del mapa.
 
