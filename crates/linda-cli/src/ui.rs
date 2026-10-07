@@ -63,6 +63,7 @@ pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Erro
     let application = Router::new()
         .route("/", get(index_page))
         .route("/api/starter-options", get(starter_options))
+        .route("/api/project-defaults", get(project_defaults))
         .route("/api/projects", post(generate_project))
         .layer(DefaultBodyLimit::max(32 * 1024));
 
@@ -76,6 +77,17 @@ pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Erro
 
 async fn index_page() -> Html<&'static str> {
     Html(INDEX_HTML)
+}
+
+#[derive(Serialize)]
+struct ProjectDefaults {
+    linda_source: String,
+}
+
+async fn project_defaults() -> Json<ProjectDefaults> {
+    Json(ProjectDefaults {
+        linda_source: super::project::linda_dependency_source(),
+    })
 }
 
 #[derive(Serialize)]
@@ -142,7 +154,15 @@ async fn starter_options() -> Json<Vec<StarterOption>> {
 #[derive(Deserialize)]
 struct CreateProjectRequest {
     name: String,
+    #[serde(default = "default_project_version")]
+    version: String,
+    #[serde(default)]
+    description: String,
     starters: Vec<String>,
+}
+
+fn default_project_version() -> String {
+    "0.1.0".to_owned()
 }
 
 #[derive(Serialize)]
@@ -182,16 +202,21 @@ async fn generate_project(
     Json(request): Json<CreateProjectRequest>,
 ) -> Result<Response, UiError> {
     let name = request.name.trim().to_owned();
+    let version = request.version.trim().to_owned();
+    let description = request.description.trim().to_owned();
     super::project::validate_project_name(&name)
+        .map_err(|error| UiError::bad_request(error.to_string()))?;
+    super::project::validate_project_metadata(&version, &description)
         .map_err(|error| UiError::bad_request(error.to_string()))?;
 
     let starters = super::project::parse_starters(&request.starters.join(","))
         .map_err(|error| UiError::bad_request(error.to_string()))?;
 
-    let archive = create_project_archive(&name, &starters).map_err(|error| {
-        eprintln!("cargo-linda: failed to create Initializr archive: {error}");
-        UiError::internal()
-    })?;
+    let archive =
+        create_project_archive(&name, &version, &description, &starters).map_err(|error| {
+            eprintln!("cargo-linda: failed to create Initializr archive: {error}");
+            UiError::internal()
+        })?;
 
     let mut response = Response::new(Body::from(archive));
     response
@@ -205,11 +230,23 @@ async fn generate_project(
     Ok(response)
 }
 
-fn create_project_archive(name: &str, starters: &[String]) -> Result<Vec<u8>, Box<dyn Error>> {
+fn create_project_archive(
+    name: &str,
+    version: &str,
+    description: &str,
+    starters: &[String],
+) -> Result<Vec<u8>, Box<dyn Error>> {
     super::project::validate_project_name(name)?;
+    super::project::validate_project_metadata(version, description)?;
     let staging = tempfile::tempdir()?;
     let project_root = staging.path().join(name);
-    super::project::scaffold_project(name, &project_root, starters)?;
+    super::project::scaffold_project_with_metadata(
+        name,
+        &project_root,
+        starters,
+        version,
+        description,
+    )?;
 
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
@@ -253,8 +290,13 @@ mod tests {
 
     #[test]
     fn generated_archive_contains_a_runnable_project() {
-        let bytes = create_project_archive("hello-linda", &["web".to_owned()])
-            .expect("create project archive");
+        let bytes = create_project_archive(
+            "hello-linda",
+            "1.2.3",
+            "A generated web application",
+            &["web".to_owned()],
+        )
+        .expect("create project archive");
         let mut archive = ZipArchive::new(Cursor::new(bytes)).expect("open generated ZIP");
 
         let mut manifest = String::new();
@@ -264,6 +306,8 @@ mod tests {
             .read_to_string(&mut manifest)
             .expect("read generated manifest");
         assert!(manifest.contains("name = \"hello-linda\""));
+        assert!(manifest.contains("version = \"1.2.3\""));
+        assert!(manifest.contains("description = \"A generated web application\""));
         assert!(manifest.contains("features = [\"web\"]"));
 
         let mut main = String::new();
@@ -277,6 +321,8 @@ mod tests {
 
     #[test]
     fn archive_generation_rejects_path_traversal_names() {
-        assert!(create_project_archive("../outside", &["web".to_owned()]).is_err());
+        assert!(
+            create_project_archive("../outside", "0.1.0", "", &["web".to_owned()]).is_err()
+        );
     }
 }

@@ -96,11 +96,54 @@ pub(super) fn validate_project_name(name: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+pub(super) fn validate_project_metadata(
+    version: &str,
+    description: &str,
+) -> Result<(), Box<dyn Error>> {
+    if version.len() > 32 {
+        return Err(input_error("project version must be 32 characters or fewer"));
+    }
+    let version_parts = version.split('.').collect::<Vec<_>>();
+    let valid_version = version_parts.len() == 3
+        && version_parts.iter().all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (part.len() == 1 || !part.starts_with('0'))
+        });
+    if !valid_version {
+        return Err(input_error(
+            "project version must use numeric semantic version format, such as `0.1.0`",
+        ));
+    }
+    if description.chars().count() > 200 {
+        return Err(input_error("project description must be 200 characters or fewer"));
+    }
+    if description.chars().any(|character| character.is_control()) {
+        return Err(input_error("project description must be a single line of text"));
+    }
+    Ok(())
+}
+
 pub(super) fn local_linda_package_path() -> Option<PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .map(|directory| directory.join("crates/linda"))
         .find(|package| package.join("Cargo.toml").is_file())
+}
+
+pub(super) fn linda_dependency_source() -> String {
+    let local_path = local_linda_package_path();
+    linda_dependency_source_for(local_path.as_deref())
+}
+
+fn linda_dependency_source_for(local_path: Option<&Path>) -> String {
+    match local_path {
+        Some(path) => {
+            let normalized_path = path.to_string_lossy().replace('\\', "/");
+            format!("path = \"{}\"", toml_string(&normalized_path))
+        }
+        None => format!("version = \"{}\"", env!("CARGO_PKG_VERSION")),
+    }
 }
 
 pub(super) fn toml_string(value: &str) -> String {
@@ -131,6 +174,19 @@ pub(super) fn scaffold_project(
     destination: &Path,
     starters: &[String],
 ) -> io::Result<()> {
+    scaffold_project_with_metadata(name, destination, starters, "0.1.0", "")
+}
+
+pub(super) fn scaffold_project_with_metadata(
+    name: &str,
+    destination: &Path,
+    starters: &[String],
+    version: &str,
+    description: &str,
+) -> io::Result<()> {
+    validate_project_metadata(version, description).map_err(|error| {
+        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
+    })?;
     if destination.as_os_str().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -160,19 +216,18 @@ pub(super) fn scaffold_project(
         .iter()
         .any(|starter| matches!(starter.as_str(), "data-sqlx" | "actuator-sqlx"));
     let local_linda_path = local_linda_package_path();
-    let linda_source = match &local_linda_path {
-        Some(path) => {
-            let normalized_path = path.to_string_lossy().replace('\\', "/");
-            format!("path = \"{}\"", toml_string(&normalized_path))
-        }
-        None => format!("version = \"{}\"", env!("CARGO_PKG_VERSION")),
+    let linda_source = linda_dependency_source_for(local_linda_path.as_deref());
+    let description_line = if description.is_empty() {
+        String::new()
+    } else {
+        format!("description = \"{}\"\n", toml_string(description))
     };
     let cargo_toml = format!(
         r#"[package]
 name = "{name}"
-version = "0.1.0"
+version = "{version}"
 edition = "2021"
-
+{description_line}
 [dependencies]
 linda = {{ {linda_source}, default-features = false, features = [{feature_list}] }}
 
@@ -204,6 +259,9 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
         "# {name}\n\nProyecto generado con `cargo-linda`.\n\n\
 Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el código.\n"
     );
+    if !description.is_empty() {
+        readme.push_str(&format!("\n{description}\n"));
+    }
     if local_linda_path.is_some() {
         readme.push_str(
             "\nEste proyecto depende del crate Linda en el checkout local donde se ejecutó el generador. Conserva ese checkout y su ruta para compilarlo.\n",

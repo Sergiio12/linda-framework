@@ -258,6 +258,26 @@
         font-size: 12px;
       }
 
+      .metadata-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 20px;
+      }
+
+      .metadata-grid .input-shell {
+        height: 48px;
+      }
+
+      .metadata-grid input[readonly] {
+        color: var(--muted);
+        cursor: default;
+      }
+
+      .description-field {
+        margin-top: 18px;
+      }
+
       .divider {
         height: 1px;
         margin: 30px 0 25px;
@@ -659,6 +679,7 @@
           padding: 21px 16px;
         }
 
+        .metadata-grid,
         .starter-grid {
           grid-template-columns: 1fr;
         }
@@ -745,6 +766,49 @@
           </div>
           <p class="hint" id="name-hint">Empieza con una letra o número; después puedes usar guiones y guiones bajos.</p>
 
+          <div class="metadata-grid">
+            <div>
+              <label class="field-label" for="project-version">Versión</label>
+              <div class="input-shell">
+                <input
+                  id="project-version"
+                  name="version"
+                  type="text"
+                  value="0.1.0"
+                  pattern="(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+                  maxlength="32"
+                  spellcheck="false"
+                  required
+                  aria-describedby="version-hint"
+                />
+              </div>
+              <p class="hint" id="version-hint">Formato numérico major.minor.patch.</p>
+            </div>
+            <div>
+              <label class="field-label" for="project-edition">Edición de Rust</label>
+              <div class="input-shell">
+                <input id="project-edition" type="text" value="2021" readonly aria-label="Edición Rust 2021" />
+              </div>
+              <p class="hint">Compatible con Rust estable 1.88 o posterior.</p>
+            </div>
+          </div>
+
+          <div class="description-field">
+            <label class="field-label" for="project-description">Descripción <span style="font-weight: 500; color: #87958f">(opcional)</span></label>
+            <div class="input-shell">
+              <input
+                id="project-description"
+                name="description"
+                type="text"
+                maxlength="200"
+                autocomplete="off"
+                placeholder="¿Qué construye este proyecto?"
+                aria-describedby="description-hint"
+              />
+            </div>
+            <p class="hint" id="description-hint">Hasta 200 caracteres; se incluirá en Cargo.toml y README.md.</p>
+          </div>
+
           <div class="divider"></div>
 
           <div class="section-heading">
@@ -777,7 +841,13 @@
             <div class="selected-list" id="selected-list"><span class="empty-tag">Cargando opciones…</span></div>
 
             <p class="summary-label">Cargo.toml</p>
-            <pre class="manifest" id="manifest-preview">linda = { default-features = false, features = ["web"] }</pre>
+            <pre class="manifest" id="manifest-preview">[package]
+name = "hello-linda"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+linda = { version = "0.1.0", default-features = false, features = ["web"] }</pre>
 
             <div class="next-steps">
               <p class="steps-title">Después de descargar</p>
@@ -803,6 +873,8 @@ cargo run</pre>
     <script>
       const form = document.getElementById('generator-form');
       const nameField = document.getElementById('project-name');
+      const versionField = document.getElementById('project-version');
+      const descriptionField = document.getElementById('project-description');
       const starterList = document.getElementById('starter-list');
       const selectedList = document.getElementById('selected-list');
       const manifestPreview = document.getElementById('manifest-preview');
@@ -810,6 +882,7 @@ cargo run</pre>
       const generateButton = document.getElementById('generate-button');
       const buttonLabel = document.getElementById('button-label');
       const message = document.getElementById('form-message');
+      let lindaSource = 'version = "0.1.0"';
 
       function chosenStarters() {
         return [...document.querySelectorAll('input[name="starter"]:checked')].map(
@@ -817,8 +890,14 @@ cargo run</pre>
         );
       }
 
+      function tomlQuote(value) {
+        return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+      }
+
       function updatePreview() {
         const name = nameField.value.trim() || 'mi-proyecto';
+        const version = versionField.value.trim() || '0.1.0';
+        const description = descriptionField.value.trim();
         const chosen = chosenStarters();
         selectedList.replaceChildren();
 
@@ -837,7 +916,16 @@ cargo run</pre>
         }
 
         const features = chosen.map((id) => `"${id}"`).join(', ');
-        manifestPreview.textContent = `linda = { default-features = false, features = [${features}] }`;
+        manifestPreview.textContent = [
+          '[package]',
+          `name = ${tomlQuote(name)}`,
+          `version = ${tomlQuote(version)}`,
+          'edition = "2021"',
+          ...(description ? [`description = ${tomlQuote(description)}`] : []),
+          '',
+          '[dependencies]',
+          `linda = { ${lindaSource}, default-features = false, features = [${features}] }`,
+        ].join('\n');
         commandPreview.textContent = `unzip ${name}.zip\ncd ${name}\ncargo run`;
       }
 
@@ -847,9 +935,21 @@ cargo run</pre>
       }
 
       async function loadStarterOptions() {
-        const response = await fetch('/api/starter-options');
-        if (!response.ok) throw new Error('No se pudieron cargar los starters.');
-        const options = await response.json();
+        const [optionsResponse, defaultsResponse] = await Promise.all([
+          fetch('/api/starter-options'),
+          fetch('/api/project-defaults'),
+        ]);
+        if (!optionsResponse.ok || !defaultsResponse.ok) {
+          throw new Error('No se pudieron cargar las opciones del proyecto.');
+        }
+        const [options, defaults] = await Promise.all([
+          optionsResponse.json(),
+          defaultsResponse.json(),
+        ]);
+        if (typeof defaults.linda_source !== 'string') {
+          throw new Error('No se pudo cargar la fuente de la dependencia Linda.');
+        }
+        lindaSource = defaults.linda_source;
         starterList.replaceChildren();
 
         for (const option of options) {
@@ -890,6 +990,8 @@ cargo run</pre>
       }
 
       nameField.addEventListener('input', updatePreview);
+      versionField.addEventListener('input', updatePreview);
+      descriptionField.addEventListener('input', updatePreview);
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -902,7 +1004,12 @@ cargo run</pre>
           const response = await fetch('/api/projects', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: nameField.value.trim(), starters: chosenStarters() }),
+            body: JSON.stringify({
+              name: nameField.value.trim(),
+              version: versionField.value.trim(),
+              description: descriptionField.value.trim(),
+              starters: chosenStarters(),
+            }),
           });
 
           if (!response.ok) {

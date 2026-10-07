@@ -47,7 +47,7 @@ Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`,
 cargo linda ui
 ```
 
-Inicia Linda Initializr en `http://127.0.0.1:8787`. Elige el nombre del paquete y los starters disponibles, revisa la feature list y descarga un ZIP con `Cargo.toml`, `src/main.rs`, configuración y README. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
+Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, su versión numérica `major.minor.patch` y una descripción opcional; después elige los starters, revisa la vista previa de `Cargo.toml` y descarga un ZIP con el proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
 
 ### `run`
 

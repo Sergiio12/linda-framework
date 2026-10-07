@@ -4,7 +4,8 @@ use super::dev::{configure_process_group, terminate_child_tree};
 use super::error::input_error;
 use super::migration::{create_migration_file, sqlx_cli_spawn_error};
 use super::project::{
-    local_linda_package_path, parse_starters, scaffold_project, toml_string, validate_project_name,
+    local_linda_package_path, parse_starters, scaffold_project, scaffold_project_with_metadata,
+    toml_string, validate_project_metadata, validate_project_name,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -213,6 +214,49 @@ fn scaffolds_a_working_web_application() {
     let address_setting = "get_or(\"server.address\", \"0.0.0.0:8080\")";
     assert!(main.contains(address_setting));
     assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
+}
+
+#[test]
+fn generated_project_metadata_is_written_and_escaped_in_the_manifest() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("metadata-app");
+    let description = "Linda's \"fast\" API\\ for teams";
+    scaffold_project_with_metadata(
+        "metadata-app",
+        &project_path,
+        &["web".to_owned()],
+        "2.4.6",
+        description,
+    )
+    .expect("scaffold project with metadata");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let parsed: toml::Table = toml::from_str(&manifest).expect("valid generated TOML");
+    let package = parsed
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .expect("package metadata");
+    assert_eq!(
+        package.get("version").and_then(toml::Value::as_str),
+        Some("2.4.6")
+    );
+    assert_eq!(
+        package.get("description").and_then(toml::Value::as_str),
+        Some(description)
+    );
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains(description));
+}
+
+#[test]
+fn project_metadata_validation_rejects_invalid_versions_and_multiline_descriptions() {
+    assert!(validate_project_metadata("1.2", "Valid description").is_err());
+    assert!(validate_project_metadata("01.2.3", "Valid description").is_err());
+    assert!(validate_project_metadata("1.02.3", "Valid description").is_err());
+    assert!(validate_project_metadata("1.2.3-beta", "Valid description").is_err());
+    assert!(validate_project_metadata(&format!("{}.0.0", "1".repeat(31)), "").is_err());
+    assert!(validate_project_metadata("1.2.3", "two lines\nnot allowed").is_err());
+    assert!(validate_project_metadata("1.2.3", &"x".repeat(201)).is_err());
 }
 
 #[test]
