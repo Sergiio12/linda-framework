@@ -181,6 +181,9 @@ async fn heartbeat() {
     linda::log_debug!(target: "petclinic_rust::jobs", "heartbeat");
 }
 
+/// Key the whole listing lives under, so the write handlers can drop it.
+const LISTING_KEY: &str = "all";
+
 type PetRepository = RepositoryHandle<Pet, i64>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, linda::Repository)]
@@ -254,6 +257,9 @@ struct PetPatch {
     species: Option<String>,
 }
 
+/// Cache the listing is stored in; `/actuator/caches` reports it too.
+type PetCache = linda::core::Cache<Vec<Pet>>;
+
 #[component]
 struct PetService {
     #[inject]
@@ -261,11 +267,23 @@ struct PetService {
     /// Bus shared with the application context, used to publish domain events.
     #[inject]
     events: Arc<linda::core::EventBus>,
+    /// Listing cache: read on every `GET /pets`, dropped on every write.
+    #[inject]
+    cache: Arc<PetCache>,
 }
 
 impl PetService {
+    /// The whole listing, from the cache when it is fresh.
+    ///
+    /// The repository is only read on a miss, and every write below drops the
+    /// cached listing, so a client never sees a stale list.
     async fn all(&self) -> Result<Vec<Pet>, linda::data::RepositoryError> {
-        self.repository.find_all().await
+        if let Some(listing) = self.cache.get(LISTING_KEY) {
+            return Ok(listing);
+        }
+        let listing = self.repository.find_all().await?;
+        self.cache.put(LISTING_KEY, listing.clone());
+        Ok(listing)
     }
 
     async fn find(&self, id: &i64) -> Result<Option<Pet>, linda::data::RepositoryError> {
@@ -279,6 +297,7 @@ impl PetService {
             species: new_pet.species,
         };
         let pet = self.repository.save(pet).await?;
+        self.cache.remove(LISTING_KEY);
         self.events.publish(PetSaved { pet: pet.clone() });
         Ok(pet)
     }
@@ -299,6 +318,7 @@ impl PetService {
                 species: replacement.species,
             })
             .await?;
+        self.cache.remove(LISTING_KEY);
         self.events.publish(PetSaved { pet: pet.clone() });
         Ok(Some(pet))
     }
@@ -318,6 +338,7 @@ impl PetService {
             pet.species = species;
         }
         let pet = self.repository.save(pet).await?;
+        self.cache.remove(LISTING_KEY);
         self.events.publish(PetSaved { pet: pet.clone() });
         Ok(Some(pet))
     }
@@ -326,6 +347,7 @@ impl PetService {
         if !self.repository.delete_by_id(&id).await? {
             return Ok(false);
         }
+        self.cache.remove(LISTING_KEY);
         self.events.publish(PetDeleted { id });
         Ok(true)
     }
@@ -466,6 +488,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         register_log_pet_saved(&context),
         register_log_pet_deleted(&context),
     ];
+    // Caching is opt-in: the manager is a bean — `/actuator/caches` lists it and
+    // clears it on demand — and the typed cache is registered as well, so
+    // `#[inject]` hands it to the service. A listing is cheap to rebuild and
+    // stale quickly, hence the 30 s bound; the capacity keeps a runaway key
+    // space out of memory.
+    // Named so the dependency below reads as a bean name; a single bean of a
+    // type still resolves by type, which is how the service receives the cache.
+    let caches = context.register_named_arc(
+        "cache_manager",
+        std::sync::Arc::new(
+            linda::core::CacheManager::new().with_default_options(
+                linda::core::CacheOptions::new()
+                    .with_ttl(std::time::Duration::from_secs(30))
+                    .with_max_entries(32),
+            ),
+        ),
+        Vec::new(),
+    )?;
+    let pet_cache = caches.cache::<Vec<Pet>>("pets")?;
+    context.register_named_arc("pet_cache", pet_cache, vec!["cache_manager".to_owned()])?;
     let service = Arc::new(PetService::from_context(&context)?);
     context.register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])?;
     let controller = Arc::new(PetController::from_context(&context)?);

@@ -7,8 +7,9 @@ use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use linda_core::cache::{CacheDescription, CacheManager};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
     json_string_literal, masked_value, ApplicationContext, BeanDefinition,
@@ -27,6 +28,9 @@ pub const HTTP_REQUESTS_TOTAL_METRIC: &str = "linda_http_requests_total";
 /// Prometheus histogram name recorded by [`Actuator::instrument_router`].
 pub const HTTP_REQUEST_DURATION_SECONDS_METRIC: &str = "linda_http_request_duration_seconds";
 
+/// Prometheus counter incremented by every `DELETE /actuator/caches/{name}`.
+pub const CACHE_CLEARS_TOTAL_METRIC: &str = "linda_cache_clears_total";
+
 /// Prometheus counter incremented by every `/actuator/refresh` call.
 pub const CONFIG_REFRESH_TOTAL_METRIC: &str = "linda_config_refresh_total";
 
@@ -43,6 +47,8 @@ pub struct Actuator {
     configuration_sources: Option<ConfigurationSources>,
     /// URL `/actuator/qr` draws; `None` falls back to `server.address`.
     qr_url: Option<String>,
+    /// Cache manager of `/actuator/caches`; `None` falls back to the context.
+    cache_manager: Option<Arc<CacheManager>>,
     active_profiles: Vec<String>,
     expose_health_details: bool,
 }
@@ -109,6 +115,29 @@ impl Actuator {
     /// URL `/actuator/qr` draws, when one was configured explicitly.
     pub fn qr_url(&self) -> Option<&str> {
         self.qr_url.as_deref()
+    }
+
+    /// Uses `manager` for `/actuator/caches` instead of the context's.
+    ///
+    /// An application that registers its [`CacheManager`] as a bean needs nothing
+    /// else: the endpoint reads it from the attached context. Pass the manager
+    /// here for an application that keeps it outside the container, or to expose
+    /// a manager built for a test.
+    pub fn with_cache_manager(mut self, manager: Arc<CacheManager>) -> Self {
+        self.cache_manager = Some(manager);
+        self
+    }
+
+    /// The cache manager `/actuator/caches` reads: the attached one, or the
+    /// context's bean.
+    pub fn cache_manager(&self) -> Option<Arc<CacheManager>> {
+        if let Some(manager) = &self.cache_manager {
+            return Some(Arc::clone(manager));
+        }
+        self.application_context
+            .as_ref()?
+            .get::<CacheManager>()
+            .ok()
     }
 
     /// URL the QR endpoint encodes: the configured one, or the server address.
@@ -217,6 +246,8 @@ impl Actuator {
             .route("/actuator/health/readiness", get(health_endpoint))
             .route("/actuator/info", get(info_endpoint))
             .route("/actuator/beans", get(beans_endpoint))
+            .route("/actuator/caches", get(caches_endpoint))
+            .route("/actuator/caches/:name", delete(clear_cache_endpoint))
             .route("/actuator/conditions", get(conditions_endpoint))
             .route("/actuator/configprops", get(configprops_endpoint))
             .route("/actuator/env", get(env_endpoint))
@@ -331,7 +362,43 @@ struct ConfigurationPropertiesDescription {
     properties: BTreeMap<String, String>,
 }
 
-/// Configuration response of `/actuator/configprops`.
+/// Counters of one cache in `/actuator/caches`.
+#[derive(Debug, Serialize)]
+struct CacheStatisticsJson {
+    hits: u64,
+    misses: u64,
+    puts: u64,
+    evictions: u64,
+    expirations: u64,
+    removals: u64,
+    clears: u64,
+    /// Lookups answered either way, which is what a hit ratio is measured over.
+    requests: u64,
+    #[serde(rename = "hitRatio")]
+    hit_ratio: Option<f64>,
+}
+
+/// One cache in `/actuator/caches`.
+#[derive(Debug, Serialize)]
+struct CacheDescriptionJson {
+    name: String,
+    #[serde(rename = "valueType")]
+    value_type: &'static str,
+    entries: usize,
+    #[serde(rename = "ttlSeconds")]
+    ttl_seconds: Option<f64>,
+    #[serde(rename = "maxEntries")]
+    max_entries: Option<usize>,
+    statistics: CacheStatisticsJson,
+}
+
+/// Response of `/actuator/caches`.
+#[derive(Debug, Serialize)]
+struct CachesResponse {
+    caches: Vec<CacheDescriptionJson>,
+}
+
+/// Response of `/actuator/configprops`.
 #[derive(Debug, Serialize)]
 struct ConfigurationPropertiesResponse {
     prefixes: Vec<ConfigurationPropertiesDescription>,
@@ -457,6 +524,61 @@ async fn configprops_endpoint(State(actuator): State<Actuator>) -> impl IntoResp
         StatusCode::OK,
         Json(ConfigurationPropertiesResponse { prefixes }),
     )
+}
+
+/// Lists the caches of the attached manager with their size and counters.
+///
+/// This is Linda's counterpart of Spring Boot's `/actuator/caches`, shaped like
+/// the other Linda endpoints (`{"caches":[...]}`). Without a manager — no bean in
+/// the context and no [`Actuator::with_cache_manager`] — the list is empty
+/// instead of failing, the way `/actuator/beans` behaves.
+async fn caches_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let caches = actuator
+        .cache_manager()
+        .map(|manager| {
+            manager
+                .descriptions()
+                .into_iter()
+                .map(cache_description)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    (StatusCode::OK, Json(CachesResponse { caches }))
+}
+
+/// Empties one cache and counts the call, mirroring `DELETE /actuator/caches/{name}`.
+///
+/// Clearing is an action, so an actuator without a manager answers `501` instead
+/// of pretending the cache was emptied; an unknown name is a `404` that names it.
+async fn clear_cache_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+) -> Response {
+    let Some(manager) = actuator.cache_manager() else {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            [(CONTENT_TYPE, "application/json")],
+            "{\"message\":\"no cache manager is attached to the actuator\"}",
+        )
+            .into_response();
+    };
+    if !manager.clear(&name) {
+        return (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "application/json")],
+            format!(
+                "{{\"message\":{}}}",
+                json_string_literal(&format!("cache `{name}` does not exist"))
+            ),
+        )
+            .into_response();
+    }
+    // Counting is best effort: a metric name owned by another type must not hide
+    // a cache that is already empty.
+    let _ = actuator
+        .metrics_registry()
+        .increment(CACHE_CLEARS_TOTAL_METRIC);
+    (StatusCode::NO_CONTENT, "").into_response()
 }
 
 /// Reports the effective configuration grouped by the source that provided it.
@@ -727,6 +849,29 @@ fn bean_description(definition: BeanDefinition) -> BeanDescription {
 /// Renders one binding: every environment key under its prefix, masked when the
 /// key looks like a credential. A root-level binding (empty prefix) reports the
 /// whole environment, which is what a prefix-less struct consumes.
+/// Turns one core description into the payload `/actuator/caches` serves.
+fn cache_description(description: CacheDescription) -> CacheDescriptionJson {
+    let statistics = description.statistics;
+    CacheDescriptionJson {
+        name: description.name,
+        value_type: description.value_type,
+        entries: description.entries,
+        ttl_seconds: description.ttl.map(|ttl| ttl.as_secs_f64()),
+        max_entries: description.max_entries,
+        statistics: CacheStatisticsJson {
+            hits: statistics.hits,
+            misses: statistics.misses,
+            puts: statistics.puts,
+            evictions: statistics.evictions,
+            expirations: statistics.expirations,
+            removals: statistics.removals,
+            clears: statistics.clears,
+            requests: statistics.requests(),
+            hit_ratio: statistics.hit_ratio(),
+        },
+    }
+}
+
 fn configuration_description(
     binding: &ConfigurationPropertiesBinding,
     properties: &BTreeMap<String, String>,
@@ -919,6 +1064,29 @@ mod tests {
     }
 
     /// Posts a JSON body through the actuator router, mirroring `get_endpoint`.
+    /// Sends a `DELETE` through the actuator router, mirroring `get_endpoint`.
+    async fn delete_endpoint(actuator: &Actuator, path: &str) -> (StatusCode, String) {
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(path)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
     async fn post_endpoint(
         actuator: &Actuator,
         path: &str,
@@ -1265,6 +1433,98 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "{\"beans\":[]}");
         assert!(actuator.application_context().is_none());
+    }
+
+    #[tokio::test]
+    async fn caches_endpoint_describes_every_cache_of_the_context() {
+        use linda_core::cache::CacheOptions;
+        use std::time::Duration;
+
+        let context = ApplicationContext::new(linda_core::Environment::default());
+        let manager = context
+            .register(
+                CacheManager::new()
+                    .with_default_options(CacheOptions::new().with_ttl(Duration::from_secs(60))),
+            )
+            .expect("register the manager");
+        let pets = manager
+            .cache_with_options::<String>(
+                "pets",
+                CacheOptions::new()
+                    .with_ttl(Duration::from_secs(60))
+                    .with_max_entries(4),
+            )
+            .expect("cache");
+        pets.put("all", "luna".to_owned());
+        assert_eq!(pets.get("all").as_deref(), Some("luna"));
+        assert_eq!(pets.get("one"), None);
+
+        let actuator = Actuator::new().with_application_context(context);
+        let (status, body) = get_endpoint(&actuator, "/actuator/caches").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"name\":\"pets\""), "{body}");
+        assert!(body.contains("\"entries\":1"), "{body}");
+        assert!(body.contains("\"ttlSeconds\":60.0"), "{body}");
+        assert!(body.contains("\"maxEntries\":4"), "{body}");
+        assert!(body.contains("\"hits\":1"), "{body}");
+        assert!(body.contains("\"misses\":1"), "{body}");
+        assert!(body.contains("\"requests\":2"), "{body}");
+        assert!(body.contains("\"hitRatio\":0.5"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn caches_endpoint_is_empty_without_a_manager() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/caches").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "{\"caches\":[]}");
+        assert!(actuator.cache_manager().is_none());
+    }
+
+    #[tokio::test]
+    async fn clearing_a_cache_empties_it_and_counts_the_call() {
+        let manager = Arc::new(CacheManager::new());
+        manager
+            .cache::<String>("pets")
+            .expect("cache")
+            .put("all", "luna".to_owned());
+        let actuator = Actuator::new().with_cache_manager(Arc::clone(&manager));
+
+        let (status, body) = delete_endpoint(&actuator, "/actuator/caches/pets").await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, "");
+        assert!(manager.get::<String>("pets").expect("cache").is_empty());
+        let counter = actuator
+            .metrics_registry()
+            .snapshot()
+            .into_iter()
+            .find(|metric| metric.name == CACHE_CLEARS_TOTAL_METRIC)
+            .expect("the clear is counted");
+        assert!(format!("{counter:?}").contains("1.0"), "{counter:?}");
+    }
+
+    #[tokio::test]
+    async fn clearing_an_unknown_cache_names_it() {
+        let actuator = Actuator::new().with_cache_manager(Arc::new(CacheManager::new()));
+
+        let (status, body) = delete_endpoint(&actuator, "/actuator/caches/absent").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body.contains("cache `absent` does not exist"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn clearing_a_cache_without_a_manager_is_not_implemented() {
+        let actuator = Actuator::new();
+
+        let (status, body) = delete_endpoint(&actuator, "/actuator/caches/pets").await;
+
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        assert!(body.contains("no cache manager"), "{body}");
     }
 
     #[tokio::test]

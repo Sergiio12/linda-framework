@@ -1,0 +1,977 @@
+//! Named caches with time-to-live, capacity limits, and statistics.
+//!
+//! This is Linda's counterpart of Spring's cache abstraction: an application
+//! asks the [`CacheManager`] for a named cache, and a cache answers the two
+//! questions that matter — "is there a fresh value for this key?" and "remember
+//! this value for a while". Nothing here is bound to a web framework, so a cache
+//! can front a database query, an HTTP call, or a rendered page:
+//!
+//! ```no_run
+//! use linda_core::cache::{CacheManager, CacheOptions};
+//! use std::time::Duration;
+//!
+//! let manager = CacheManager::new();
+//! let pets = manager.cache::<Vec<String>>("pets").expect("cache");
+//! // The closure runs only on a miss; a hit returns the stored clone.
+//! let listing = pets.get_or_insert_with("all", || load_pets());
+//! # fn load_pets() -> Vec<String> { Vec::new() }
+//! ```
+//!
+//! A cache with `max_entries` evicts the entry used least recently, and one with
+//! a `ttl` treats older entries as missing — the expired entry is dropped and
+//! counted when it is found, and [`Cache::purge_expired`] drops them eagerly for
+//! a scheduled sweep. [`Cache::statistics`] keeps hits, misses, inserts,
+//! evictions, expirations, and removals, which is what `/actuator/caches`
+//! publishes.
+//!
+//! The module depends on nothing but `std`: a single mutex guards the entries of
+//! each cache, and the counters are atomics, so reading statistics never blocks
+//! a lookup.
+
+use std::any::Any;
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// How a cache is built.
+///
+/// Both limits are optional: without `ttl` an entry stays fresh until it is
+/// replaced or removed, and without `max_entries` the cache grows while keys are
+/// added. The default is therefore "unbounded and never stale", which is right
+/// for small fixed data sets and wrong for anything fed by user input, so a cache
+/// that grows from requests should set both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CacheOptions {
+    ttl: Option<Duration>,
+    max_entries: Option<usize>,
+}
+
+impl CacheOptions {
+    /// Options with no limits.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets how long an entry stays fresh, counted from the moment it was stored.
+    pub fn with_ttl(mut self, ttl: Duration) -> Self {
+        self.ttl = Some(ttl);
+        self
+    }
+
+    /// Sets the number of entries the cache holds before evicting.
+    ///
+    /// A capacity of zero makes every insert evict something, so the cache never
+    /// stores a value: it is a legal way of disabling a cache without changing
+    /// the call sites.
+    pub fn with_max_entries(mut self, max_entries: usize) -> Self {
+        self.max_entries = Some(max_entries);
+        self
+    }
+
+    /// Time an entry stays fresh, when one was set.
+    pub fn ttl(&self) -> Option<Duration> {
+        self.ttl
+    }
+
+    /// Entry count the cache keeps, when a limit was set.
+    pub fn max_entries(&self) -> Option<usize> {
+        self.max_entries
+    }
+
+    /// Whether an entry stored at `stored_at` is stale by `now`.
+    fn is_expired(&self, stored_at: Instant, now: Instant) -> bool {
+        match self.ttl {
+            Some(ttl) => now.duration_since(stored_at) >= ttl,
+            None => false,
+        }
+    }
+}
+
+/// Counters a cache keeps since it was created.
+///
+/// `hits + misses` is the number of lookups, so `hit_ratio` is what tells whether
+/// the cache is earning its memory. `puts` counts stored values — including the
+/// ones [`Cache::get_or_insert_with`] computed — and `expirations` counts entries
+/// dropped because their time-to-live had passed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CacheStatistics {
+    /// Lookups answered with a fresh value.
+    pub hits: u64,
+    /// Lookups answered with nothing, expired entries included.
+    pub misses: u64,
+    /// Values stored, by [`Cache::put`] or a computation.
+    pub puts: u64,
+    /// Entries dropped to respect `max_entries`.
+    pub evictions: u64,
+    /// Entries dropped because their time-to-live had passed.
+    pub expirations: u64,
+    /// Entries dropped by [`Cache::remove`].
+    pub removals: u64,
+    /// Times the whole cache was emptied by [`Cache::clear`].
+    pub clears: u64,
+}
+
+impl CacheStatistics {
+    /// Lookups answered either way.
+    pub fn requests(&self) -> u64 {
+        self.hits.saturating_add(self.misses)
+    }
+
+    /// Share of lookups answered with a value, or `None` before the first one.
+    pub fn hit_ratio(&self) -> Option<f64> {
+        let requests = self.requests();
+        if requests == 0 {
+            None
+        } else {
+            Some(self.hits as f64 / requests as f64)
+        }
+    }
+}
+
+/// One value with the bookkeeping a cache needs.
+#[derive(Debug)]
+struct Entry<V> {
+    value: V,
+    stored_at: Instant,
+    /// Sequence number of the last hit, used to find the coldest entry.
+    last_used: u64,
+}
+
+/// Counters kept behind atomics so reading them never waits for the entries.
+#[derive(Debug, Default)]
+struct Counters {
+    hits: AtomicU64,
+    misses: AtomicU64,
+    puts: AtomicU64,
+    evictions: AtomicU64,
+    expirations: AtomicU64,
+    removals: AtomicU64,
+    clears: AtomicU64,
+}
+
+impl Counters {
+    fn snapshot(&self) -> CacheStatistics {
+        CacheStatistics {
+            hits: self.hits.load(Ordering::Relaxed),
+            misses: self.misses.load(Ordering::Relaxed),
+            puts: self.puts.load(Ordering::Relaxed),
+            evictions: self.evictions.load(Ordering::Relaxed),
+            expirations: self.expirations.load(Ordering::Relaxed),
+            removals: self.removals.load(Ordering::Relaxed),
+            clears: self.clears.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// A named cache of `V` values keyed by string.
+///
+/// Every method takes `&self`: the cache is shared, not cloned, so a
+/// [`CacheManager`] hands out one `Arc<Cache<V>>` per name. A poisoned mutex is
+/// recovered from rather than propagated, because a panic elsewhere must not
+/// turn a lookup into a second panic.
+pub struct Cache<V> {
+    name: String,
+    options: CacheOptions,
+    entries: Mutex<HashMap<String, Entry<V>>>,
+    /// Monotonic counter stamping each use, so the coldest entry is findable.
+    sequence: AtomicU64,
+    counters: Counters,
+}
+
+impl<V> fmt::Debug for Cache<V>
+where
+    V: Clone + Send + Sync + 'static,
+{
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Cache")
+            .field("name", &self.name)
+            .field("options", &self.options)
+            .field("entries", &self.len())
+            .field("statistics", &self.statistics())
+            .finish()
+    }
+}
+
+impl<V> Cache<V>
+where
+    V: Clone + Send + Sync + 'static,
+{
+    /// Creates a cache with `name` and `options`.
+    pub fn new(name: impl Into<String>, options: CacheOptions) -> Self {
+        Self {
+            name: name.into(),
+            options,
+            entries: Mutex::new(HashMap::new()),
+            sequence: AtomicU64::new(0),
+            counters: Counters::default(),
+        }
+    }
+
+    /// Name the cache was registered under.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Options the cache was created with.
+    pub fn options(&self) -> CacheOptions {
+        self.options
+    }
+
+    /// The value stored for `key`, when it exists and is still fresh.
+    ///
+    /// An expired entry counts as a miss and is dropped on the spot, so a stale
+    /// value is never handed out, not even once.
+    pub fn get(&self, key: &str) -> Option<V> {
+        let now = Instant::now();
+        let mut entries = self.entries();
+        let Some(entry) = entries.get(key) else {
+            self.counters.misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        };
+        if self.options.is_expired(entry.stored_at, now) {
+            entries.remove(key);
+            self.counters.expirations.fetch_add(1, Ordering::Relaxed);
+            self.counters.misses.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        let stamp = self.next_sequence();
+        let value = {
+            let entry = entries.get_mut(key).expect("the entry was just seen");
+            entry.last_used = stamp;
+            entry.value.clone()
+        };
+        self.counters.hits.fetch_add(1, Ordering::Relaxed);
+        Some(value)
+    }
+
+    /// The fresh value for `key`, computing and storing it on a miss.
+    ///
+    /// This is the shape a cached query takes: the closure runs only when there
+    /// is nothing fresh to return.
+    pub fn get_or_insert_with(&self, key: impl Into<String>, compute: impl FnOnce() -> V) -> V {
+        let key = key.into();
+        if let Some(value) = self.get(&key) {
+            return value;
+        }
+        let value = compute();
+        self.put(key, value.clone());
+        value
+    }
+
+    /// Stores `value` under `key`, replacing what was there.
+    ///
+    /// When the cache is full, the entry used least recently is dropped first.
+    pub fn put(&self, key: impl Into<String>, value: V) {
+        let key = key.into();
+        let now = Instant::now();
+        let stamp = self.next_sequence();
+        let mut entries = self.entries();
+        let fresh = !entries.contains_key(&key);
+        if let Some(max_entries) = self.options.max_entries {
+            if fresh {
+                // A capacity of zero means "store nothing": evicting before an
+                // empty insert would leave the value in place instead.
+                if max_entries == 0 {
+                    self.counters.puts.fetch_add(1, Ordering::Relaxed);
+                    self.counters.evictions.fetch_add(1, Ordering::Relaxed);
+                    return;
+                }
+                if entries.len() >= max_entries {
+                    self.evict_coldest(&mut entries, 1);
+                }
+            }
+        }
+        entries.insert(
+            key,
+            Entry {
+                value,
+                stored_at: now,
+                last_used: stamp,
+            },
+        );
+        self.counters.puts.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Removes `key`, returning the value it held when it was there and fresh.
+    pub fn remove(&self, key: &str) -> Option<V> {
+        let now = Instant::now();
+        let mut entries = self.entries();
+        let entry = entries.remove(key)?;
+        if self.options.is_expired(entry.stored_at, now) {
+            self.counters.expirations.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        self.counters.removals.fetch_add(1, Ordering::Relaxed);
+        Some(entry.value)
+    }
+
+    /// Whether a fresh value is stored for `key`, without counting a lookup.
+    pub fn contains_key(&self, key: &str) -> bool {
+        let now = Instant::now();
+        self.entries()
+            .get(key)
+            .is_some_and(|entry| !self.options.is_expired(entry.stored_at, now))
+    }
+
+    /// Empties the cache, keeping the statistics.
+    pub fn clear(&self) {
+        self.entries().clear();
+        self.counters.clears.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Drops every entry whose time-to-live has passed, returning how many.
+    ///
+    /// [`Cache::get`] already drops what it touches; this is for a cache whose
+    /// keys are looked up rarely, so memory does not wait for a lookup to
+    /// reclaim it.
+    pub fn purge_expired(&self) -> usize {
+        if self.options.ttl.is_none() {
+            return 0;
+        }
+        let now = Instant::now();
+        let mut entries = self.entries();
+        let stale = entries
+            .iter()
+            .filter(|(_, entry)| self.options.is_expired(entry.stored_at, now))
+            .map(|(key, _)| key.clone())
+            .collect::<Vec<_>>();
+        for key in &stale {
+            entries.remove(key);
+        }
+        self.counters
+            .expirations
+            .fetch_add(stale.len() as u64, Ordering::Relaxed);
+        stale.len()
+    }
+
+    /// Entries currently stored, expired ones included until they are found.
+    pub fn len(&self) -> usize {
+        self.entries().len()
+    }
+
+    /// Whether the cache holds no entry at all.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Stored keys, ordered, for diagnostics.
+    pub fn keys(&self) -> Vec<String> {
+        let mut keys = self.entries().keys().cloned().collect::<Vec<_>>();
+        keys.sort();
+        keys
+    }
+
+    /// Counters kept since the cache was created.
+    pub fn statistics(&self) -> CacheStatistics {
+        self.counters.snapshot()
+    }
+
+    /// Locks the entries, recovering from a poisoned mutex.
+    fn entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry<V>>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn next_sequence(&self) -> u64 {
+        self.sequence.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Drops the `count` entries whose last use is the oldest.
+    fn evict_coldest(&self, entries: &mut HashMap<String, Entry<V>>, count: usize) {
+        let mut coldest = entries
+            .iter()
+            .map(|(key, entry)| (entry.last_used, key.clone()))
+            .collect::<Vec<_>>();
+        coldest.sort();
+        for (_, key) in coldest.into_iter().take(count) {
+            entries.remove(&key);
+            self.counters.evictions.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// What a [`CacheManager`] can do with a cache whose value type it erased.
+///
+/// Implemented by [`Cache`] for every value type, so the manager can list,
+/// describe and clear caches it cannot name the type of, and hand the typed
+/// `Arc` back when the caller asks for it with the right type.
+pub trait ErasedCache: Send + Sync {
+    /// Name the cache was registered under.
+    fn name(&self) -> &str;
+    /// Rust type of the stored values, as `std::any::type_name` spells it.
+    fn value_type(&self) -> &'static str;
+    /// Entries currently stored.
+    fn len(&self) -> usize;
+    /// Whether the cache holds no entry at all.
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Empties the cache.
+    fn clear(&self);
+    /// Drops the entries whose time-to-live has passed.
+    fn purge_expired(&self) -> usize;
+    /// Options the cache was created with.
+    fn options(&self) -> CacheOptions;
+    /// Counters kept since the cache was created.
+    fn statistics(&self) -> CacheStatistics;
+    /// The same cache as `Arc<dyn Any>`, so the manager can downcast it.
+    fn as_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
+}
+
+impl<V> ErasedCache for Cache<V>
+where
+    V: Clone + Send + Sync + 'static,
+{
+    fn name(&self) -> &str {
+        Cache::name(self)
+    }
+
+    fn value_type(&self) -> &'static str {
+        std::any::type_name::<V>()
+    }
+
+    fn len(&self) -> usize {
+        Cache::len(self)
+    }
+
+    fn clear(&self) {
+        Cache::clear(self)
+    }
+
+    fn purge_expired(&self) -> usize {
+        Cache::purge_expired(self)
+    }
+
+    fn options(&self) -> CacheOptions {
+        Cache::options(self)
+    }
+
+    fn statistics(&self) -> CacheStatistics {
+        Cache::statistics(self)
+    }
+
+    fn as_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+        self
+    }
+}
+
+/// What went wrong while getting a cache from the manager.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CacheError {
+    /// The name is taken by a cache holding another type.
+    WrongType {
+        /// Name of the cache that already exists.
+        name: String,
+        /// Type it was created with.
+        existing: &'static str,
+        /// Type this call asked for.
+        requested: &'static str,
+    },
+}
+
+impl fmt::Display for CacheError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CacheError::WrongType {
+                name,
+                existing,
+                requested,
+            } => write!(
+                formatter,
+                "cache `{name}` already holds `{existing}`, so it cannot be opened as `{requested}`"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for CacheError {}
+
+/// One cache as `/actuator/caches` reports it.
+///
+/// Plain data: the core does not know how the actuator serializes, and the
+/// manager should not need an HTTP stack to be described.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CacheDescription {
+    /// Name the cache was registered under.
+    pub name: String,
+    /// Rust type of the stored values.
+    pub value_type: &'static str,
+    /// Entries currently stored.
+    pub entries: usize,
+    /// Time an entry stays fresh, when one was set.
+    pub ttl: Option<Duration>,
+    /// Entry limit, when one was set.
+    pub max_entries: Option<usize>,
+    /// Counters kept since the cache was created.
+    pub statistics: CacheStatistics,
+}
+
+/// The caches of one application, keyed by name.
+///
+/// Caches are created on first use, the way Spring's `CacheManager` creates them
+/// on demand, and the manager keeps the options a new cache starts from — so an
+/// application can set the house rules once (`with_default_options`) and let a
+/// repository ask for `cache::<Vec<Pet>>("pets")` wherever it needs one.
+#[derive(Default)]
+pub struct CacheManager {
+    caches: Mutex<HashMap<String, Arc<dyn ErasedCache>>>,
+    default_options: CacheOptions,
+}
+
+impl fmt::Debug for CacheManager {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CacheManager")
+            .field("caches", &self.names())
+            .field("default_options", &self.default_options)
+            .finish()
+    }
+}
+
+impl CacheManager {
+    /// A manager with no caches and no default limits.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the options a cache created from now on starts from.
+    pub fn with_default_options(mut self, options: CacheOptions) -> Self {
+        self.default_options = options;
+        self
+    }
+
+    /// Options new caches start from.
+    pub fn default_options(&self) -> CacheOptions {
+        self.default_options
+    }
+
+    /// The cache called `name`, creating it with `options` when it is new.
+    ///
+    /// When the name is already taken by a cache of another type the call fails
+    /// instead of silently handing back the wrong cache; ask with the original
+    /// type, or pick another name.
+    pub fn cache_with_options<V>(
+        &self,
+        name: impl Into<String>,
+        options: CacheOptions,
+    ) -> Result<Arc<Cache<V>>, CacheError>
+    where
+        V: Clone + Send + Sync + 'static,
+    {
+        let name = name.into();
+        let mut caches = self.caches();
+        if let Some(existing) = caches.get(&name) {
+            // Downcast on a clone so the error can still name the type the
+            // existing cache holds, not the type this call asked for.
+            match Arc::clone(existing).as_any().downcast::<Cache<V>>() {
+                Ok(cache) => return Ok(cache),
+                Err(_) => {
+                    return Err(CacheError::WrongType {
+                        name,
+                        existing: existing.value_type(),
+                        requested: std::any::type_name::<V>(),
+                    })
+                }
+            }
+        }
+        let cache = Arc::new(Cache::new(name.clone(), options));
+        caches.insert(name, Arc::clone(&cache) as Arc<dyn ErasedCache>);
+        Ok(cache)
+    }
+
+    /// The cache called `name`, creating it with the default options when new.
+    pub fn cache<V>(&self, name: impl Into<String>) -> Result<Arc<Cache<V>>, CacheError>
+    where
+        V: Clone + Send + Sync + 'static,
+    {
+        self.cache_with_options(name, self.default_options)
+    }
+
+    /// The cache called `name`, when it exists and holds `V` values.
+    pub fn get<V>(&self, name: &str) -> Option<Arc<Cache<V>>>
+    where
+        V: Clone + Send + Sync + 'static,
+    {
+        let cache = Arc::clone(self.caches().get(name)?);
+        cache.as_any().downcast::<Cache<V>>().ok()
+    }
+
+    /// Forgets the cache called `name`, dropping it and its statistics.
+    pub fn remove(&self, name: &str) -> bool {
+        self.caches().remove(name).is_some()
+    }
+
+    /// Empties the cache called `name`, answering whether it existed.
+    pub fn clear(&self, name: &str) -> bool {
+        match self.caches().get(name) {
+            Some(cache) => {
+                cache.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Empties every cache.
+    pub fn clear_all(&self) {
+        for cache in self.caches().values() {
+            cache.clear();
+        }
+    }
+
+    /// Drops the expired entries of every cache, returning how many were dropped.
+    pub fn purge_expired(&self) -> usize {
+        self.caches()
+            .values()
+            .map(|cache| cache.purge_expired())
+            .sum()
+    }
+
+    /// Registered names, ordered.
+    pub fn names(&self) -> Vec<String> {
+        let mut names = self.caches().keys().cloned().collect::<Vec<_>>();
+        names.sort();
+        names
+    }
+
+    /// How many caches are registered.
+    pub fn len(&self) -> usize {
+        self.caches().len()
+    }
+
+    /// Whether no cache is registered yet.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every cache with its options and counters, ordered by name.
+    pub fn descriptions(&self) -> Vec<CacheDescription> {
+        let caches = self.caches();
+        let mut descriptions = caches
+            .values()
+            .map(|cache| CacheDescription {
+                name: cache.name().to_owned(),
+                value_type: cache.value_type(),
+                entries: cache.len(),
+                ttl: cache.options().ttl(),
+                max_entries: cache.options().max_entries(),
+                statistics: cache.statistics(),
+            })
+            .collect::<Vec<_>>();
+        descriptions.sort_by(|left, right| left.name.cmp(&right.name));
+        descriptions
+    }
+
+    fn caches(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<dyn ErasedCache>>> {
+        self.caches
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stores_and_returns_values_counting_every_lookup() {
+        let cache = Cache::<String>::new("pets", CacheOptions::new());
+
+        assert_eq!(cache.get("all"), None);
+        cache.put("all", "luna, michi".to_owned());
+        assert_eq!(cache.get("all").as_deref(), Some("luna, michi"));
+        assert_eq!(cache.len(), 1);
+        assert!(cache.contains_key("all"));
+        assert_eq!(cache.keys(), vec!["all".to_owned()]);
+
+        let statistics = cache.statistics();
+        assert_eq!(statistics.hits, 1);
+        assert_eq!(statistics.misses, 1);
+        assert_eq!(statistics.puts, 1);
+        assert_eq!(statistics.requests(), 2);
+        assert_eq!(statistics.hit_ratio(), Some(0.5));
+    }
+
+    #[test]
+    fn a_missing_value_is_computed_once_and_reused() {
+        let cache = Cache::<u32>::new("counters", CacheOptions::new());
+        let computed = std::sync::atomic::AtomicU32::new(0);
+
+        let first =
+            cache.get_or_insert_with("visits", || computed.fetch_add(1, Ordering::SeqCst) + 1);
+        let second =
+            cache.get_or_insert_with("visits", || computed.fetch_add(1, Ordering::SeqCst) + 1);
+
+        assert_eq!(first, 1);
+        assert_eq!(second, 1, "the closure must not run twice");
+        assert_eq!(computed.load(Ordering::SeqCst), 1);
+        assert_eq!(cache.statistics().misses, 1);
+        assert_eq!(cache.statistics().hits, 1);
+    }
+
+    #[test]
+    fn an_expired_entry_is_stale_but_still_counted_in_the_size() {
+        // A zero time-to-live is the only value that expires deterministically
+        // without waiting on a clock.
+        let cache = Cache::<String>::new("short", CacheOptions::new().with_ttl(Duration::ZERO));
+        cache.put("key", "value".to_owned());
+
+        assert_eq!(cache.len(), 1, "the entry is stored");
+        assert_eq!(cache.get("key"), None, "but never handed out");
+        assert_eq!(cache.len(), 0, "and the lookup drops it");
+        assert_eq!(cache.statistics().expirations, 1);
+        assert_eq!(cache.statistics().misses, 1);
+        assert_eq!(cache.statistics().hits, 0);
+    }
+
+    #[test]
+    fn purge_drops_every_expired_entry_at_once() {
+        let cache = Cache::<u32>::new("short", CacheOptions::new().with_ttl(Duration::ZERO));
+        cache.put("a", 1);
+        cache.put("b", 2);
+
+        assert_eq!(cache.purge_expired(), 2);
+        assert!(cache.is_empty());
+        assert_eq!(cache.statistics().expirations, 2);
+        // A cache without a time-to-live has nothing to purge.
+        let forever = Cache::<u32>::new("forever", CacheOptions::new());
+        forever.put("a", 1);
+        assert_eq!(forever.purge_expired(), 0);
+        assert_eq!(forever.len(), 1);
+    }
+
+    #[test]
+    fn a_full_cache_evicts_the_entry_used_least_recently() {
+        let cache = Cache::<u32>::new("small", CacheOptions::new().with_max_entries(2));
+        cache.put("first", 1);
+        cache.put("second", 2);
+        // Touching `first` makes `second` the coldest.
+        assert_eq!(cache.get("first"), Some(1));
+
+        cache.put("third", 3);
+
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache.get("second"), None, "the coldest entry went first");
+        assert_eq!(cache.get("first"), Some(1));
+        assert_eq!(cache.get("third"), Some(3));
+        assert_eq!(cache.statistics().evictions, 1);
+    }
+
+    #[test]
+    fn replacing_a_key_does_not_evict_another_one() {
+        let cache = Cache::<u32>::new("small", CacheOptions::new().with_max_entries(1));
+        cache.put("key", 1);
+        cache.put("key", 2);
+
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.get("key"), Some(2));
+        assert_eq!(cache.statistics().evictions, 0);
+        assert_eq!(cache.statistics().puts, 2);
+    }
+
+    #[test]
+    fn a_zero_capacity_cache_never_keeps_a_value() {
+        let cache = Cache::<u32>::new("off", CacheOptions::new().with_max_entries(0));
+        cache.put("key", 1);
+
+        assert!(cache.is_empty());
+        assert_eq!(cache.get("key"), None);
+        assert_eq!(cache.statistics().evictions, 1);
+    }
+
+    #[test]
+    fn remove_clear_and_contains_agree_with_the_size() {
+        let cache = Cache::<u32>::new("values", CacheOptions::new());
+        cache.put("a", 1);
+        cache.put("b", 2);
+
+        assert_eq!(cache.remove("a"), Some(1));
+        assert_eq!(cache.remove("a"), None);
+        assert_eq!(cache.statistics().removals, 1);
+        assert!(!cache.contains_key("a"));
+        assert_eq!(cache.len(), 1);
+
+        cache.clear();
+        assert!(cache.is_empty());
+        assert_eq!(cache.statistics().clears, 1);
+        // Counters survive a clear: they are history, not state.
+        assert_eq!(cache.statistics().puts, 2);
+    }
+
+    #[test]
+    fn removing_an_expired_entry_reports_nothing() {
+        let cache = Cache::<u32>::new("short", CacheOptions::new().with_ttl(Duration::ZERO));
+        cache.put("key", 1);
+
+        assert_eq!(cache.remove("key"), None);
+        assert_eq!(cache.statistics().expirations, 1);
+        assert_eq!(cache.statistics().removals, 0);
+    }
+
+    #[test]
+    fn a_manager_creates_caches_on_demand_with_its_default_options() {
+        let manager = CacheManager::new().with_default_options(
+            CacheOptions::new()
+                .with_ttl(Duration::from_secs(30))
+                .with_max_entries(10),
+        );
+
+        let pets = manager.cache::<Vec<String>>("pets").expect("create");
+        pets.put("all", vec!["luna".to_owned()]);
+        // The same cache comes back for the same name and type.
+        let again = manager.cache::<Vec<String>>("pets").expect("reuse");
+        assert_eq!(again.get("all"), Some(vec!["luna".to_owned()]));
+        // The manager and both handles point at one cache, not three caches.
+        assert_eq!(Arc::strong_count(&pets), 3);
+
+        assert_eq!(manager.names(), vec!["pets".to_owned()]);
+        assert_eq!(manager.len(), 1);
+        assert!(!manager.is_empty());
+        let options = manager.cache::<u32>("counters").expect("create").options();
+        assert_eq!(options.ttl(), Some(Duration::from_secs(30)));
+        assert_eq!(options.max_entries(), Some(10));
+        assert_eq!(manager.default_options().max_entries(), Some(10));
+    }
+
+    #[test]
+    fn a_name_bound_to_another_type_is_refused() {
+        let manager = CacheManager::new();
+        manager.cache::<String>("shared").expect("first");
+
+        let error = manager.cache::<u32>("shared").expect_err("type mismatch");
+
+        match &error {
+            CacheError::WrongType {
+                name, requested, ..
+            } => {
+                assert_eq!(name, "shared");
+                assert_eq!(*requested, "u32");
+            }
+        }
+        assert!(error.to_string().contains("already holds"), "{error}");
+        // The original cache is untouched and still reachable by its type.
+        assert!(manager.cache::<String>("shared").is_ok());
+        assert!(manager.get::<u32>("shared").is_none());
+    }
+
+    #[test]
+    fn a_manager_clears_removes_and_purges() {
+        let manager = CacheManager::new();
+        let short = manager
+            .cache_with_options::<String>("short", CacheOptions::new().with_ttl(Duration::ZERO))
+            .expect("short");
+        let long = manager
+            .cache_with_options::<String>("long", CacheOptions::new())
+            .expect("long");
+        short.put("a", "1".to_owned());
+        long.put("b", "2".to_owned());
+
+        assert_eq!(manager.purge_expired(), 1);
+        assert_eq!(short.len(), 0);
+        assert_eq!(long.len(), 1);
+
+        assert!(manager.clear("long"));
+        assert_eq!(long.len(), 0);
+        assert!(!manager.clear("absent"));
+
+        assert!(manager.remove("long"));
+        assert!(!manager.remove("long"));
+        assert_eq!(manager.names(), vec!["short".to_owned()]);
+
+        manager.clear_all();
+        assert_eq!(long.len(), 0);
+    }
+
+    #[test]
+    fn descriptions_carry_what_the_actuator_reports() {
+        let manager = CacheManager::new();
+        let cache = manager
+            .cache_with_options::<String>(
+                "pets",
+                CacheOptions::new()
+                    .with_ttl(Duration::from_secs(60))
+                    .with_max_entries(5),
+            )
+            .expect("cache");
+        cache.put("all", "luna".to_owned());
+        assert_eq!(cache.get("all").as_deref(), Some("luna"));
+        assert_eq!(cache.get("one"), None);
+        manager.cache::<u32>("counters").expect("second");
+
+        let descriptions = manager.descriptions();
+
+        assert_eq!(
+            descriptions
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["counters", "pets"],
+            "ordered by name"
+        );
+        let pets = &descriptions[1];
+        assert_eq!(pets.entries, 1);
+        assert_eq!(pets.ttl, Some(Duration::from_secs(60)));
+        assert_eq!(pets.max_entries, Some(5));
+        assert_eq!(pets.statistics.hits, 1);
+        assert_eq!(pets.statistics.misses, 1);
+        assert_eq!(pets.statistics.hit_ratio(), Some(0.5));
+        assert!(pets.value_type.ends_with("String"), "{}", pets.value_type);
+        // A cache nobody touched still reports its options and zero counters.
+        assert_eq!(descriptions[0].entries, 0);
+        assert_eq!(descriptions[0].ttl, None);
+        assert_eq!(descriptions[0].statistics.requests(), 0);
+        assert_eq!(descriptions[0].statistics.hit_ratio(), None);
+    }
+
+    #[test]
+    fn caches_are_shared_across_threads() {
+        let manager = Arc::new(CacheManager::new());
+        let cache = manager
+            .cache_with_options::<u64>("hits", CacheOptions::new().with_max_entries(64))
+            .expect("cache");
+        let mut handles = Vec::new();
+        for worker in 0..4u64 {
+            let cache = Arc::clone(&cache);
+            handles.push(std::thread::spawn(move || {
+                for index in 0..50u64 {
+                    let key = format!("{worker}-{}", index % 10);
+                    cache.get_or_insert_with(key, || index);
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("worker");
+        }
+
+        // 200 lookups, at most 40 distinct keys, so the counters must add up
+        // and the capacity must be respected.
+        let statistics = cache.statistics();
+        assert_eq!(statistics.requests(), 200);
+        assert_eq!(statistics.puts, 40, "each key is computed once");
+        assert_eq!(statistics.hits, 160);
+        assert!(cache.len() <= 40);
+        assert!(manager.descriptions()[0].entries <= 40);
+    }
+
+    #[test]
+    fn a_poisoned_cache_keeps_working() {
+        let cache = Arc::new(Cache::<u32>::new("poisoned", CacheOptions::new()));
+        let poisoned = Arc::clone(&cache);
+        let _ = std::thread::spawn(move || {
+            // Panicking while the entries are locked poisons the mutex, which a
+            // cache must survive: the data is still consistent, only the panic
+            // is remembered.
+            let _guard = poisoned.entries();
+            panic!("poison the cache");
+        })
+        .join();
+
+        cache.put("key", 7);
+        assert_eq!(cache.get("key"), Some(7));
+        assert_eq!(cache.len(), 1);
+    }
+}

@@ -1,6 +1,8 @@
 //! Core primitives for Linda: a type-keyed singleton container, application
 //! lifecycle, dependency validation, and layered configuration.
 
+/// Named caches with time-to-live, capacity limits, and statistics.
+pub mod cache;
 mod conditions;
 mod configuration;
 mod context;
@@ -15,6 +17,9 @@ pub mod qr;
 mod refresh;
 mod schedule;
 
+pub use cache::{
+    Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheStatistics, ErasedCache,
+};
 pub use conditions::{
     describe_active_profiles, describe_profiles, observe_active_profiles, ConditionEntry,
     ConditionsReport,

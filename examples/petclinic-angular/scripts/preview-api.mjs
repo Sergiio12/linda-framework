@@ -35,6 +35,11 @@ let refreshCount = 0;
 // Stands in for a value an edited `application-dev.toml` would provide: every
 // reload flips it, so `POST /actuator/refresh` reports a real change.
 let cacheEnabled = false;
+// The listing cache of the Rust example, so `/actuator/caches` reports movement:
+// reads hit it, writes drop it, and the next read fills it again.
+let listingCached = false;
+let cacheHits = 0;
+let cacheMisses = 0;
 
 const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'];
 
@@ -267,6 +272,42 @@ const server = createServer(async (request, response) => {
         },
       ],
     });
+  }
+  if (path === '/actuator/caches') {
+    // Mirrors the Rust example: the pet listing lives in a 30 s cache that every
+    // write invalidates, so the counters move as the UI creates and deletes.
+    return send(response, 200, {
+      caches: [
+        {
+          name: 'pets',
+          valueType: 'alloc::vec::Vec<petclinic_rust::Pet>',
+          entries: listingCached ? 1 : 0,
+          ttlSeconds: 30.0,
+          maxEntries: 32,
+          statistics: {
+            hits: cacheHits,
+            misses: cacheMisses,
+            puts: savedPets,
+            evictions: 0,
+            expirations: 0,
+            removals: deletedPets,
+            clears: 0,
+            requests: cacheHits + cacheMisses,
+            hitRatio: cacheHits + cacheMisses === 0 ? null : cacheHits / (cacheHits + cacheMisses),
+          },
+        },
+      ],
+    });
+  }
+  if (path.startsWith('/actuator/caches/') && method === 'DELETE') {
+    const name = path.slice('/actuator/caches/'.length);
+    if (name !== 'pets') {
+      return problem(response, 404, 'Not Found', `cache \`${name}\` does not exist`);
+    }
+    listingCached = false;
+    cacheHits = 0;
+    cacheMisses = 0;
+    return send(response, 204, '');
   }
   if (path === '/actuator/configprops') {
     return send(response, 200, {
@@ -504,6 +545,12 @@ const server = createServer(async (request, response) => {
   }
 
   if (path === '/api/v1/pets' && method === 'GET') {
+    if (listingCached) {
+      cacheHits += 1;
+    } else {
+      cacheMisses += 1;
+      listingCached = true;
+    }
     return send(response, 200, sortedPets());
   }
   if (path === '/api/v1/pets' && method === 'POST') {
@@ -522,6 +569,7 @@ const server = createServer(async (request, response) => {
       const created = { id: nextId, ...pet };
       nextId += 1;
       savedPets += 1;
+      listingCached = false;
       pets.push(created);
       return send(response, 201, created);
     } catch {
@@ -556,6 +604,7 @@ const server = createServer(async (request, response) => {
         }
         pets[index] = { id, ...pet };
         savedPets += 1;
+        listingCached = false;
         return send(response, 200, pets[index]);
       } catch {
         return problem(response, 400, 'Bad Request', 'the request body is not valid JSON');
@@ -567,6 +616,7 @@ const server = createServer(async (request, response) => {
       }
       pets.splice(index, 1);
       deletedPets += 1;
+      listingCached = false;
       return send(response, 204, '');
     }
   }

@@ -10,6 +10,7 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | `/actuator/health/liveness` | Liveness independiente de dependencias; devuelve `UP` y 200. |
 | `/actuator/health/readiness` | Usa el mismo reporte que health agregado; devuelve 503 si una dependencia no está sana. |
 | `/actuator/info` | Árbol JSON con las entradas registradas; `{}` si no hay ninguna. |
+| `/actuator/caches` | `{"caches":[{"name","valueType","entries","ttlSeconds","maxEntries","statistics":{...}}]}` con las cachés del `CacheManager` del contexto; `DELETE /actuator/caches/{name}` la vacía (`204`) y suma a `linda_cache_clears_total`. |
 | `/actuator/beans` | `{"beans":[{"name","type","scope","dependencies"}]}` con los beans del contexto adjunto, ordenados por nombre. |
 | `/actuator/conditions` | `{"contexts":{"application":{"positiveMatches":{...},"negativeMatches":{...},"unconditionalClasses":[]}}}` con el informe de condiciones evaluadas; extensión de Linda basada en la forma de Spring Boot. |
 | `/actuator/configprops` | Prefijos de configuración enlazados con sus valores de entorno; los valores con aspecto de credencial se enmascaran. |
@@ -102,6 +103,8 @@ Histogramas usan buckets acumulativos estándar `0.005`, `0.01`, `0.025`, `0.05`
 ```rust
 let actuator = Actuator::new().with_qr_url("https://petclinic.example.com");
 ```
+
+`/actuator/caches` es una **extensión de Linda** basada en la forma de Spring Boot: describe el [`CacheManager`](cache.md) del contexto —o el que se adjunte con `Actuator::with_cache_manager`— ordenado por nombre, con el tipo del valor almacenado, el número de entradas, el TTL en segundos, la capacidad y los contadores (`hits`, `misses`, `puts`, `evictions`, `expirations`, `removals`, `clears`, `requests` y `hitRatio`). Sin gestor la lista sale vacía, como `/actuator/beans`; `DELETE /actuator/caches/{name}` la vacía y responde `204`, `404` con el nombre si no existe y `501` si no hay gestor, porque vaciar es una acción y simularla sería mentir. Los contadores son los mismos que `Cache::statistics()` expone en el proceso, así que una caché que no está ganando su memoria se ve a la primera.
 
 `/actuator/events` es una **extensión de Linda** (Spring Boot no tiene equivalente): lista cada tipo de evento del bus con listeners vivos y publicaciones acumuladas, en orden alfabético de tipo. Se alimenta de `ApplicationContext::event_bus()` y `EventBus::published_events()`. Ver [Eventos de aplicación](eventos.md).
 
