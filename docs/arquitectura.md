@@ -89,7 +89,7 @@ Angular y otros clientes son aplicaciones separadas de los crates Rust del works
 
 ## Flujo de datos y transacciones
 
-El contrato `Repository` contiene operaciones genéricas. Los métodos por defecto priorizan compatibilidad y pueden cargar colecciones completas o iterar una entidad a la vez. Los adaptadores SQLite y los repositories JSON PostgreSQL/MySQL sobrescriben los métodos calientes con SQL key-only, `COUNT`, paginación, lotes acotados de lectura/existencia y upserts multi-fila por lotes. `RepositoryHandle` reenvía métodos optimizados al adaptador envuelto.
+El contrato `Repository` contiene operaciones genéricas. Los métodos por defecto priorizan compatibilidad y pueden cargar colecciones completas o iterar una entidad a la vez. Los adaptadores SQLite y los repositories JSON PostgreSQL/MySQL sobrescriben los métodos calientes con SQL key-only, `COUNT`, paginación, lotes acotados de lectura, existencia y borrado, además de upserts multi-fila por lotes. `RepositoryHandle` reenvía métodos optimizados al adaptador envuelto.
 
 Las operaciones que necesitan atomicidad crean una transacción interna; las variantes `*_in_transaction` usan una transacción proporcionada por el llamador. El macro `#[transactional]` solo conoce `SqliteDatabase`; no es un gestor de transacciones agnóstico a base de datos.
 

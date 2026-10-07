@@ -182,6 +182,14 @@ where
         )
     }
 
+    fn delete_by_ids_statement(&self, count: usize) -> String {
+        let placeholders = numbered_placeholders(count);
+        format!(
+            "DELETE FROM \"{}\" WHERE \"id\" IN ({placeholders})",
+            self.table_name
+        )
+    }
+
     fn delete_all_statement(&self) -> String {
         format!("DELETE FROM \"{}\"", self.table_name)
     }
@@ -409,17 +417,23 @@ where
         if ids.is_empty() {
             return Ok(0);
         }
+        let keys = ids
+            .iter()
+            .map(|id| canonical_id(id, "PostgreSQL"))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut transaction = self
             .database
             .begin()
             .await
             .map_err(|error| map_repository_error("PostgreSQL", "begin transaction", error))?;
-        let statement = self.delete_by_id_statement();
         let mut deleted = 0_usize;
-        for id in &ids {
-            let id = canonical_id(id, "PostgreSQL")?;
-            let result = sqlx::query(&statement)
-                .bind(id)
+        for batch in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let statement = self.delete_by_ids_statement(batch.len());
+            let mut query = sqlx::query(&statement);
+            for id in batch {
+                query = query.bind(id.clone());
+            }
+            let result = query
                 .execute(&mut *transaction)
                 .await
                 .map_err(|error| map_sqlx_error("PostgreSQL", "batch delete", error))?;
@@ -677,6 +691,10 @@ mod tests {
             id: "spanning".to_owned(),
             label: "fresh".to_owned(),
         });
+        let spanning_ids = spanning
+            .iter()
+            .map(|record| record.id.clone())
+            .collect::<Vec<_>>();
         repository
             .save_all(spanning)
             .await
@@ -691,6 +709,14 @@ mod tests {
             repository.count().await.expect("count spanning records"),
             SQLX_JSON_ID_BATCH_SIZE
         );
+        assert_eq!(
+            repository
+                .delete_all_by_id(spanning_ids)
+                .await
+                .expect("delete identifiers across query chunks"),
+            SQLX_JSON_ID_BATCH_SIZE
+        );
+        assert_eq!(repository.count().await.expect("count removed records"), 0);
 
         drop(repository);
         database
