@@ -265,7 +265,7 @@ fn create_project_archive(
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     archive.add_directory(format!("{name}/"), options)?;
-    append_project_files(&mut archive, &project_root, name, options)?;
+    append_project_files(&mut archive, &project_root, &project_root, name, options)?;
     Ok(archive.finish()?.into_inner())
 }
 
