@@ -7,7 +7,7 @@
 | Método | Semántica |
 | --- | --- |
 | `find_by_id(&id)` | Entidad opcional por clave. |
-| `exists_by_id(&id)` | Existencia; el default carga `find_by_id`, los adapters SQLite consultan la clave sin decodificar entidad. |
+| `exists_by_id(&id)` | Existencia; el default carga `find_by_id`, los adapters SQLx consultan la clave sin decodificar la entidad. |
 | `exists_all_by_id(ids)` | Un booleano por ID, en el orden solicitado; los faltantes son `false`, los repetidos también producen resultados repetidos. |
 | `exists_any_by_id(ids)` | `true` si algún ID existe; lista vacía `false`; el default evalúa en orden y corta al primer match. |
 | `find_all()` | Todos los elementos; el orden depende del adapter. |
@@ -97,7 +97,7 @@ let account = repository.find_by_id(&1).await?;
 
 Para MySQL usa `MySqlJsonRepository` con un `MySqlDatabase`. El constructor crea una tabla simple con clave primaria y payload JSON (`TEXT` en PostgreSQL, `LONGTEXT` en MySQL); no ejecuta migraciones ni es un ORM. Las columnas del payload no son indexables ni consultables directamente desde `Repository`; para filtros, joins, relaciones y constraints de dominio usa una tabla propia, migraciones y `linda::data::sqlx`.
 
-Los nombres de tabla aceptan únicamente identificadores ASCII seguros: hasta 63 bytes en PostgreSQL (sin el prefijo reservado `pg_`) y 64 caracteres en MySQL. La representación `ToString` del ID debe ser estable y única, con un límite de 512 bytes; MySQL la guarda como clave binaria para conservar mayúsculas y bytes exactos. `find_all` y `find_page` ordenan por esa clave. `count` y paginación usan SQL; `save_all` y `delete_all_by_id` son transaccionales. Los métodos por lote de lectura/existencia que no se sobrescriben usan el default del trait y pueden hacer una consulta por ID.
+Los nombres de tabla aceptan únicamente identificadores ASCII seguros: hasta 63 bytes en PostgreSQL (sin el prefijo reservado `pg_`) y 64 caracteres en MySQL. La representación `ToString` del ID debe ser estable y única, con un límite de 512 bytes; MySQL la guarda como clave binaria para conservar mayúsculas y bytes exactos. `find_all` y `find_page` ordenan por esa clave. `count` y paginación usan SQL; `save_all` y `delete_all_by_id` son transaccionales. Los repositories JSON PostgreSQL/MySQL optimizan `find_all_by_id`, `exists_all_by_id` y `exists_any_by_id` mediante consultas en lotes de hasta 500 IDs; conservan orden y duplicados donde corresponde. Los defaults no sobrescritos pueden hacer una consulta por ID.
 
 ## Adapters SQLx disponibles
 

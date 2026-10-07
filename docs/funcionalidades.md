@@ -63,7 +63,7 @@ La CLI crea una app de ejemplo para cada combinación de starters: `data` guarda
 
 ## Semántica importante para el usuario
 
-- El `Repository` por defecto puede cargar toda la tabla en memoria y hacer varias llamadas; los adapters optimizados solo cubren los adapters incluidos.
+- El `Repository` por defecto puede cargar toda la tabla en memoria y hacer varias llamadas; los adapters SQLx incluidos optimizan las operaciones calientes y los lotes, pero los defaults siguen costando una consulta por elemento.
 - El `find_all` de `InMemoryRepository` itera `HashMap`: no asumas orden determinista.
 - La política RBAC es de **cualquier rol** (OR). Una política vacía deniega.
 - `pre_authorize` no verifica tokens por sí sola; requiere que middleware ponga `Claims` en request extensions.

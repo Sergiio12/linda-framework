@@ -1,11 +1,13 @@
 use crate::sqlx_json_repository::{
-    canonical_id, deserialize_json, entity_id, is_valid_table_name, map_repository_error,
-    map_sqlx_error, serialize_json, SqlxJsonRepositoryError,
+    anonymous_placeholders, canonical_id, deserialize_json, entity_id, is_valid_table_name,
+    map_repository_error, map_sqlx_error, serialize_json, SqlxJsonRepositoryError,
+    SQLX_JSON_ID_BATCH_SIZE,
 };
 use crate::{Entity, MySqlDatabase, Page, PageRequest, Repository, RepositoryError};
 use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 
 /// A SQLx repository that stores serialized entities in MySQL text payloads.
@@ -97,6 +99,71 @@ where
         format!("SELECT `id` FROM `{}` WHERE `id` = ?", self.table_name)
     }
 
+    fn select_by_ids_statement(&self, count: usize) -> String {
+        let placeholders = anonymous_placeholders(count);
+        format!(
+            "SELECT `id`, `payload` FROM `{}` WHERE `id` IN ({placeholders})",
+            self.table_name
+        )
+    }
+
+    fn select_ids_by_ids_statement(&self, count: usize) -> String {
+        let placeholders = anonymous_placeholders(count);
+        format!(
+            "SELECT `id` FROM `{}` WHERE `id` IN ({placeholders})",
+            self.table_name
+        )
+    }
+
+    async fn fetch_payloads_by_ids(
+        &self,
+        ids: &[String],
+    ) -> Result<HashMap<String, String>, RepositoryError> {
+        let mut payloads = HashMap::with_capacity(ids.len());
+        for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let statement = self.select_by_ids_statement(batch.len());
+            let mut query = sqlx::query_as::<_, (Vec<u8>, String)>(&statement);
+            for id in batch {
+                query = query.bind(id.as_bytes().to_vec());
+            }
+            let rows = query
+                .fetch_all(self.database.pool())
+                .await
+                .map_err(|error| map_sqlx_error("MySQL", "batch query", error))?;
+            for (id, payload) in rows {
+                let id = String::from_utf8(id)
+                    .map_err(|error| map_repository_error("MySQL", "batch query", error))?;
+                payloads.insert(id, payload);
+            }
+        }
+        Ok(payloads)
+    }
+
+    async fn fetch_existing_ids(
+        &self,
+        ids: &[String],
+    ) -> Result<HashSet<String>, RepositoryError> {
+        let mut existing = HashSet::with_capacity(ids.len());
+        for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let statement = self.select_ids_by_ids_statement(batch.len());
+            let mut query = sqlx::query_scalar::<_, Vec<u8>>(&statement);
+            for id in batch {
+                query = query.bind(id.as_bytes().to_vec());
+            }
+            let found = query
+                .fetch_all(self.database.pool())
+                .await
+                .map_err(|error| map_sqlx_error("MySQL", "batch existence query", error))?;
+            for id in found {
+                let id = String::from_utf8(id).map_err(|error| {
+                    map_repository_error("MySQL", "batch existence query", error)
+                })?;
+                existing.insert(id);
+            }
+        }
+        Ok(existing)
+    }
+
     fn upsert_statement(&self) -> String {
         format!(
             "INSERT INTO `{}` (`id`, `payload`) VALUES (?, ?) \
@@ -162,6 +229,39 @@ where
         Ok(found.is_some())
     }
 
+    async fn exists_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<bool>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let keys = ids
+            .iter()
+            .map(|id| canonical_id(id, "MySQL"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let existing = self.fetch_existing_ids(&keys).await?;
+        Ok(keys.iter().map(|id| existing.contains(id)).collect())
+    }
+
+    async fn exists_any_by_id(&self, ids: Vec<Id>) -> Result<bool, RepositoryError> {
+        for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let mut keys = Vec::with_capacity(batch.len());
+            for id in batch {
+                match canonical_id(id, "MySQL") {
+                    Ok(key) => keys.push(key),
+                    Err(error) => {
+                        if !keys.is_empty() && !self.fetch_existing_ids(&keys).await?.is_empty() {
+                            return Ok(true);
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            if !self.fetch_existing_ids(&keys).await?.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
         let payloads = sqlx::query_scalar::<_, String>(&self.select_all_statement())
             .fetch_all(self.database.pool())
@@ -171,6 +271,24 @@ where
             .iter()
             .map(|payload| deserialize_json(payload, "MySQL"))
             .collect()
+    }
+
+    async fn find_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<T>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let keys = ids
+            .iter()
+            .map(|id| canonical_id(id, "MySQL"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let payloads = self.fetch_payloads_by_ids(&keys).await?;
+        let mut entities = Vec::with_capacity(keys.len());
+        for id in keys {
+            if let Some(payload) = payloads.get(&id) {
+                entities.push(deserialize_json(payload, "MySQL")?);
+            }
+        }
+        Ok(entities)
     }
 
     async fn count(&self) -> Result<usize, RepositoryError> {
@@ -309,7 +427,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::MySqlJsonRepository;
+    use super::{MySqlJsonRepository, SQLX_JSON_ID_BATCH_SIZE};
     use crate::{Entity, MySqlDatabase, PageRequest, Repository};
     use serde::{Deserialize, Serialize};
 
@@ -410,6 +528,50 @@ mod tests {
                 .expect("check identifiers"),
             vec![true, false]
         );
+        let requested_ids = vec![
+            "beta".to_owned(),
+            "missing".to_owned(),
+            "alpha".to_owned(),
+            "Alpha".to_owned(),
+            "beta".to_owned(),
+        ];
+        let requested_records = repository
+            .find_all_by_id(requested_ids.clone())
+            .await
+            .expect("find entities by IDs");
+        assert_eq!(
+            requested_records
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["beta", "alpha", "Alpha", "beta"]
+        );
+        assert_eq!(
+            repository
+                .exists_all_by_id(requested_ids)
+                .await
+                .expect("check batch identifiers"),
+            vec![true, false, true, true, true]
+        );
+        let mut ids_across_chunks = vec!["missing".to_owned(); SQLX_JSON_ID_BATCH_SIZE];
+        ids_across_chunks.push("Alpha".to_owned());
+        assert!(repository
+            .exists_any_by_id(ids_across_chunks)
+            .await
+            .expect("check IDs across query chunks"));
+        let existing_across_chunks = repository
+            .exists_all_by_id(vec![alpha.id.clone(); SQLX_JSON_ID_BATCH_SIZE + 1])
+            .await
+            .expect("check all IDs across query chunks");
+        assert_eq!(
+            existing_across_chunks,
+            vec![true; SQLX_JSON_ID_BATCH_SIZE + 1]
+        );
+        let repeated_records = repository
+            .find_all_by_id(vec![alpha.id.clone(); SQLX_JSON_ID_BATCH_SIZE + 1])
+            .await
+            .expect("find repeated IDs across query chunks");
+        assert_eq!(repeated_records.len(), SQLX_JSON_ID_BATCH_SIZE + 1);
 
         let failed_batch = repository
             .save_all(vec![

@@ -5,6 +5,19 @@ use thiserror::Error;
 
 /// Maximum identifier length supported by the SQLx JSON repository adapters.
 pub(crate) const MAX_SQLX_JSON_ID_BYTES: usize = 512;
+/// Maximum number of IDs bound to one batch query.
+pub(crate) const SQLX_JSON_ID_BATCH_SIZE: usize = 500;
+
+pub(crate) fn numbered_placeholders(count: usize) -> String {
+    (1..=count)
+        .map(|index| format!("${index}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(crate) fn anonymous_placeholders(count: usize) -> String {
+    vec!["?"; count].join(", ")
+}
 
 /// Construction errors shared by the PostgreSQL and MySQL JSON repositories.
 #[derive(Debug, Error)]
@@ -103,7 +116,10 @@ pub(crate) fn map_sqlx_error(
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical_id, is_valid_table_name, MAX_SQLX_JSON_ID_BYTES};
+    use super::{
+        anonymous_placeholders, canonical_id, is_valid_table_name, numbered_placeholders,
+        MAX_SQLX_JSON_ID_BYTES,
+    };
     use crate::RepositoryError;
 
     #[test]
@@ -114,6 +130,12 @@ mod tests {
         assert!(!is_valid_table_name("pg_shadow", 63, Some("pg_")));
         assert!(!is_valid_table_name("a".repeat(64).as_str(), 63, Some("pg_")));
         assert!(is_valid_table_name("records", 64, None));
+    }
+
+    #[test]
+    fn creates_engine_parameter_placeholders() {
+        assert_eq!(numbered_placeholders(3), "$1, $2, $3");
+        assert_eq!(anonymous_placeholders(3), "?, ?, ?");
     }
 
     #[test]
