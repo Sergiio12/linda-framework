@@ -4,6 +4,7 @@ pub use linda_autoconfigure as autoconfigure;
 pub use linda_autoconfigure_macros::{conditional_on_missing_component, conditional_on_property};
 pub use linda_core as core;
 pub use linda_core::*;
+pub use linda_core::{log_debug, log_error, log_info, log_trace, log_warn};
 pub use linda_macros::{
     bean, component, configuration, configuration_properties, delete, event_listener, get,
     linda_application, linda_data_test, linda_web_test, patch, post, pre_authorize, profile, put,

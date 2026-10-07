@@ -20,6 +20,38 @@ let requestCount = 0;
 let savedPets = 0;
 let deletedPets = 0;
 
+const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'];
+// Configured (explicit) levels; `null` means "inherit from the parent logger".
+const configuredLogLevels = {
+  ROOT: 'INFO',
+  petclinic_rust: 'DEBUG',
+  'petclinic_rust::pets': null,
+};
+
+function loggerConfiguration() {
+  return configuredLogLevels;
+}
+
+/** Resolves the most specific configured ancestor, like `LogRegistry::level_for`. */
+function effectiveLogLevel(name) {
+  const configured = configuredLogLevels[name];
+  if (configured && name !== 'ROOT') return configured;
+  const segments = name.split(/::|[.:]/).filter(Boolean);
+  while (segments.length > 1) {
+    segments.pop();
+    const ancestor = configuredLogLevels[segments.join('::')];
+    if (ancestor) return ancestor;
+  }
+  return configuredLogLevels.ROOT;
+}
+
+function loggerReport(name) {
+  return {
+    configuredLevel: configuredLogLevels[name] ?? null,
+    effectiveLevel: effectiveLogLevel(name),
+  };
+}
+
 const pets = [
   { id: 1, name: 'Aurora', species: 'cat' },
   { id: 2, name: 'Bruno', species: 'dog' },
@@ -211,6 +243,46 @@ const server = createServer(async (request, response) => {
         },
       ],
     });
+  }
+  // Loggers mirror the Rust registry: `ROOT` is the default level, the dotted
+  // target inherits from the module prefix, and POST changes either in place.
+  if (path === '/actuator/loggers' && method === 'GET') {
+    return send(response, 200, {
+      levels: LOG_LEVELS,
+      loggers: Object.fromEntries(
+        Object.keys(loggerConfiguration()).map((name) => [name, loggerReport(name)]),
+      ),
+    });
+  }
+  if (path.startsWith('/actuator/loggers/') && method === 'POST') {
+    const name = path.slice('/actuator/loggers/'.length);
+    if (!Object.hasOwn(loggerConfiguration(), name)) {
+      return problem(response, 404, 'Not Found', `no logger named \`${name}\``);
+    }
+    try {
+      const level = (await readJson(request))?.configuredLevel;
+      if (level === null || level === undefined) {
+        loggerConfiguration()[name] = name === 'ROOT' ? 'INFO' : null;
+        return send(response, 204, '');
+      }
+      const normalized = String(level).toUpperCase();
+      if (!LOG_LEVELS.includes(normalized)) {
+        return problem(response, 400, 'unknown log level', `\`${level}\` is not a log level`, [
+          { field: 'configuredLevel', message: 'use TRACE, DEBUG, INFO, WARN, ERROR, or OFF' },
+        ]);
+      }
+      loggerConfiguration()[name] = normalized;
+      return send(response, 204, '');
+    } catch {
+      return problem(response, 400, 'Bad Request', 'the request body is not valid JSON');
+    }
+  }
+  if (path.startsWith('/actuator/loggers/') && method === 'GET') {
+    const name = path.slice('/actuator/loggers/'.length);
+    if (!Object.hasOwn(loggerConfiguration(), name)) {
+      return problem(response, 404, 'Not Found', `no logger named \`${name}\``);
+    }
+    return send(response, 200, loggerReport(name));
   }
   if (path === '/actuator/metrics') {
     return send(response, 200, {

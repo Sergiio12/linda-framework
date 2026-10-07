@@ -51,12 +51,20 @@ describe('ApiHealthService', () => {
         { name: 'demo_dataset', type: 'DemoDataset', scope: 'singleton', dependencies: [] },
       ],
     },
+    loggers: object = {
+      levels: ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'],
+      loggers: {
+        ROOT: { configuredLevel: 'DEBUG', effectiveLevel: 'DEBUG' },
+        petclinic_rust: { configuredLevel: null, effectiveLevel: 'DEBUG' },
+      },
+    },
   ): void {
     http.expectOne('/actuator/info').flush(info);
     http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
     http.expectOne('/actuator/events').flush(events);
     http.expectOne('/actuator/jobs').flush(jobs);
     http.expectOne('/actuator/beans').flush(beans);
+    http.expectOne('/actuator/loggers').flush(loggers);
   }
 
   it('polls the same-origin health endpoint and reports an online API', async () => {
@@ -90,6 +98,25 @@ describe('ApiHealthService', () => {
     expect(service.jobCount()).toBe(2);
     expect(service.jobExecutions()).toBe(6);
     expect(service.beanCount()).toBe(3);
+    expect(service.rootLogLevel()).toBe('DEBUG');
+  });
+
+  it('reads the root log level and ignores unusable loggers payloads', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails(
+      {},
+      { measurements: [{ statistic: 'COUNT', value: 1 }] },
+      { events: [] },
+      { jobs: [] },
+      { beans: [] },
+      { loggers: { ROOT: { effectiveLevel: '' } } },
+    );
+
+    expect(service.rootLogLevel()).toBeNull();
   });
 
   it('counts the beans registered by the profile-gated context', async () => {
@@ -146,8 +173,11 @@ describe('ApiHealthService', () => {
     });
     http.expectOne('/actuator/jobs').flush({ jobs: [] });
     http.expectOne('/actuator/beans').flush({ beans: [] });
+    http.expectOne('/actuator/loggers').flush({ loggers: { ROOT: { effectiveLevel: 'INFO' } } });
 
     expect(service.eventCount()).toBe(7);
+    expect(service.rootLogLevel()).toBe('INFO');
+    expect(service.beanCount()).toBe(0);
     expect(service.jobCount()).toBe(0);
     expect(service.jobExecutions()).toBe(0);
   });
@@ -209,6 +239,9 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/beans')
       .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/loggers')
+      .flush({ error: 'no registry' }, { status: 404, statusText: 'Not Found' });
 
     expect(service.state()).toBe('online');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
@@ -216,6 +249,7 @@ describe('ApiHealthService', () => {
     expect(service.eventCount()).toBe(4);
     expect(service.jobExecutions()).toBe(6);
     expect(service.beanCount()).toBe(3);
+    expect(service.rootLogLevel()).toBe('DEBUG');
   });
 
   it('marks a degraded response and treats network errors as offline', async () => {

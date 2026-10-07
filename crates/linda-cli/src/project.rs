@@ -448,6 +448,12 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
     if !description.is_empty() {
         readme.push_str(&format!("\n{description}\n"));
     }
+    readme.push_str(
+        "\nEl logging se configura con `logging.level.*` (por ejemplo \
+         `logging.level.root = \"warn\"`), o con `[logging] level` como \
+         atajo del nivel por defecto; con el starter de actuator puedes \
+         cambiarlo en caliente desde `/actuator/loggers`.\n",
+    );
     if starters.iter().any(|starter| {
         matches!(
             starter.as_str(),
@@ -690,6 +696,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![String::from("dev")]
     };
     let environment = Environment::from_directory(".", profiles)?;
+    // `logging.level.*` properties configure the registry the `log_*!` macros
+    // write to; `/actuator/loggers` can change it at runtime.
+    linda::core::LogRegistry::global().apply_environment(&environment)?;
 "#,
     );
     if has_actuator {
@@ -704,7 +713,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         DevelopmentDiagnostics::new(),
         Vec::new(),
     )? {
-        println!("{}", diagnostics.describe());
+        linda::log_debug!(target: "app::diagnostics", "{}", diagnostics.describe());
     }
     context.start()?;
 "#,
@@ -839,18 +848,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             r#"    let address: std::net::SocketAddr = environment
         .get_or("server.address", "0.0.0.0:{server_port}")
         .parse()?;
-    println!("{} listening on http://{{address}}", application.name);
+    linda::log_info!(target: "app", "{} listening on http://{{address}}", application.name);
     linda::WebApplication::from_router(router).serve(address).await?;
     Ok(())
 }}
 "#
         ));
-    } else {
+    } else if has_actuator {
+        // The actuator branch above already created, started, and logged the
+        // context, so the non-web path only reports readiness.
         source.push_str(
-            r#"    let application = ApplicationProperties::from_environment(&environment)?;
-    let context = linda::core::ApplicationContext::new(environment);
+            r#"    linda::log_info!(target: "app", "{} application context started", application.name);
+    Ok(())
+}
+"#,
+        );
+    } else {
+        // No actuator means no context yet; `application` was bound straight
+        // from the environment, so this is the only place that creates one.
+        source.push_str(
+            r#"    let context = linda::core::ApplicationContext::new(environment);
     context.start()?;
-    println!("{} application context started", application.name);
+    linda::log_info!(target: "app", "{} application context started", application.name);
     Ok(())
 }
 "#,

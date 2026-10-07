@@ -138,6 +138,21 @@ level = "info"
 
 Arranca con `LINDA_PROFILE=prod cargo run`. No guardes secretos de producción en TOML versionado; usa variables de entorno o un secret manager externo.
 
+## Logging por propiedades
+
+Las claves `logging.level.<target>` (y `logging.level.root`, o la forma corta `logging.level`) no enlazan con un struct: `LogRegistry::apply_environment` las traduce a niveles del sistema de logging al arrancar.
+
+```toml
+[logging]
+level = "debug"          # nivel por defecto
+
+[logging.level]
+root = "warn"            # gana sobre la forma corta anterior
+"clinic::visits" = "trace"
+```
+
+El nivel se aplica de inmediato y `/actuator/loggers` puede cambiarlo en caliente. Ver [Logging](logging.md).
+
 ## Perfiles y beans condicionales
 
 Los perfiles activos dejan de ser solo un mecanismo de carga de archivos: también deciden qué beans se registran. `Environment::has_profile` acepta tres formas:

@@ -78,7 +78,8 @@ struct PetDeleted {
 /// Announced by the context once the dependency graph has been validated.
 #[event_listener]
 fn log_application_started(event: &linda::core::ApplicationStarted) {
-    println!(
+    linda::log_info!(
+        target: "petclinic_rust",
         "petclinic-rust {} ready with profiles [{}]",
         env!("CARGO_PKG_VERSION"),
         event.profiles.join(", ")
@@ -88,13 +89,18 @@ fn log_application_started(event: &linda::core::ApplicationStarted) {
 /// Records writes without touching the pet service.
 #[event_listener]
 fn log_pet_saved(event: &PetSaved) {
-    println!("pet saved: {} ({})", event.pet.name, event.pet.species);
+    linda::log_debug!(
+        target: "petclinic_rust::pets",
+        "pet saved: {} ({})",
+        event.pet.name,
+        event.pet.species
+    );
 }
 
 /// Reports removals; the identifier is enough because the row is already gone.
 #[event_listener]
 fn log_pet_deleted(event: &PetDeleted) {
-    println!("pet deleted: id={}", event.id);
+    linda::log_debug!(target: "petclinic_rust::pets", "pet deleted: id={}", event.id);
 }
 
 /// Generates `register_heartbeat`, counted by `/actuator/jobs`.
@@ -103,7 +109,7 @@ fn log_pet_deleted(event: &PetDeleted) {
 /// wired, while the pet inventory job below does the real work.
 #[scheduled(fixed_rate = "1m", initial_delay = "10s", name = "heartbeat")]
 async fn heartbeat() {
-    println!("petclinic-rust heartbeat");
+    linda::log_debug!(target: "petclinic_rust::jobs", "heartbeat");
 }
 
 type PetRepository = RepositoryHandle<Pet, i64>;
@@ -362,6 +368,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .run_migrations(FilePath::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
         .await?;
 
+    // `logging.level.*` properties configure the shared registry, which is also
+    // what `/actuator/loggers` reads and writes at runtime.
+    linda::core::LogRegistry::global().apply_environment(&environment)?;
     let context = linda::core::ApplicationContext::new(environment);
     let sqlite_repository = SqliteRepository::<Pet, i64>::new(database.clone())?;
     let repository = Arc::new(PetRepository::new(sqlite_repository));
@@ -399,7 +408,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .await
                     .map_err(|error| error.to_string())?
                     .len();
-                println!("pet inventory: {count} pets");
+                linda::log_info!(target: "petclinic_rust::jobs", "pet inventory: {count} pets");
                 Ok(())
             }
         },
@@ -413,9 +422,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Vec::new(),
         )?;
     if let Some(dataset) = &demo_dataset {
-        println!("{}", dataset.summary());
+        linda::log_info!(target: "petclinic_rust", "{}", dataset.summary());
     }
-    println!(
+    linda::log_info!(
+        target: "petclinic_rust",
         "active profiles: {}",
         context.environment().active_profiles().join(", ")
     );
@@ -438,7 +448,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .environment()
         .get_or("server.address", "0.0.0.0:8080")
         .parse()?;
-    println!("Petclinic listening on http://{address}");
+    linda::log_info!(target: "petclinic_rust", "Petclinic listening on http://{address}");
     let cors_origins = cors_properties.origins.clone();
     let mut application = linda::WebApplication::from_router(router)
         .with_route_descriptions(PetController::linda_route_descriptions())
@@ -458,6 +468,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use linda::{configuration, linda_data_test, transactional};
+
+    #[test]
+    fn applies_logging_levels_from_the_environment() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+        let registry = linda::core::LogRegistry::new();
+
+        let applied = registry
+            .apply_environment(&environment)
+            .expect("valid logging levels");
+
+        // `application-dev.toml` sets `[logging] level = "debug"`, which the bare
+        // key spelling maps to the default level.
+        assert!(applied
+            .iter()
+            .any(|(target, level)| target == "ROOT" && *level == linda::core::LogLevel::Debug));
+        assert_eq!(
+            registry.default_level(),
+            linda::core::LogLevel::Debug,
+            "the dev profile turns the default level down to DEBUG"
+        );
+        assert!(registry.is_enabled(linda::core::LogLevel::Debug, "petclinic_rust::pets"));
+        assert!(!registry.is_enabled(linda::core::LogLevel::Trace, "petclinic_rust::pets"));
+        registry.set_level("petclinic_rust::pets", linda::core::LogLevel::Warn);
+        assert!(!registry.is_enabled(linda::core::LogLevel::Debug, "petclinic_rust::pets"));
+        assert!(registry.is_enabled(linda::core::LogLevel::Warn, "petclinic_rust::pets"));
+    }
 
     #[test]
     fn registers_the_demo_dataset_only_under_matching_profiles() {

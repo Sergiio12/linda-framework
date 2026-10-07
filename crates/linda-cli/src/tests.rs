@@ -233,6 +233,11 @@ fn scaffolds_a_working_web_application() {
     // template neither declares nor registers them.
     assert!(!main.contains("register_named_if_profile"));
     assert!(!main.contains("DevelopmentDiagnostics"));
+    // Logging lives in linda-core, so even this variant configures the registry
+    // and logs through it instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!"));
+    assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
 }
 
@@ -331,6 +336,11 @@ fn scaffolds_non_web_application_with_file_environment() {
     assert!(main.contains("Environment::from_directory"));
     assert!(main.contains("ApplicationContext::new(environment)"));
     assert!(!main.contains("linda::web::Router"));
+    // Without an actuator the context is created here and only here: the
+    // generated main must not bind `application` twice.
+    assert_eq!(main.matches("let application =").count(), 1);
+    assert_eq!(main.matches("let context =").count(), 1);
+    assert!(main.contains("linda::log_info!"));
     assert!(!readme.contains("El servidor HTTP usa"));
 }
 
@@ -386,6 +396,12 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("router.merge(actuator.router())"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    assert!(!main.contains("println!(\"{} listening on http://"));
     let migration =
         fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
             .expect("generated relational schema migration");
@@ -414,6 +430,12 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(main.contains("linda::Actuator::new()"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(main.contains("router.merge(actuator.router())"));
 }
 
@@ -490,6 +512,12 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
     assert!(main.contains("run_migrations(\"migrations\")"));
     assert!(main.contains("PostgresHealthCheck::new(database.clone())"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(main.contains("#[linda::profile(\"dev\")]"));
     assert!(main.contains("register_named_if_profile"));
     assert!(main.contains("router.merge(actuator.router())"));
@@ -536,6 +564,12 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("#[linda::profile(\"dev\")]"));
     assert!(main.contains("register_named_if_profile"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
     assert!(migration.contains("id VARBINARY(512) NOT NULL PRIMARY KEY"));
     assert!(compose.contains("image: mysql:8.4"));

@@ -6,6 +6,7 @@ mod context;
 mod dependency;
 mod environment;
 mod event;
+mod logging;
 mod schedule;
 
 pub use configuration::{ConfigurationProperties, ConfigurationPropertiesError};
@@ -19,6 +20,7 @@ pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
 };
+pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
 pub use schedule::{
     format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
     ScheduleError,

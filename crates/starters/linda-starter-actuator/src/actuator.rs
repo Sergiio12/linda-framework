@@ -2,7 +2,9 @@ use crate::{
     HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry, MetricError,
     MetricsRegistry,
 };
-use linda_core::{ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding};
+use linda_core::{
+    ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, LogLevel, LogRegistry,
+};
 use axum::extract::{Path, Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
@@ -10,9 +12,10 @@ use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
 
@@ -29,6 +32,8 @@ pub struct Actuator {
     metrics: MetricsRegistry,
     info: InfoRegistry,
     application_context: Option<ApplicationContext>,
+    /// Registry backing `/actuator/loggers`; `None` means the global one.
+    log_registry: Option<Arc<LogRegistry>>,
     active_profiles: Vec<String>,
     expose_health_details: bool,
 }
@@ -63,6 +68,23 @@ impl Actuator {
     pub fn with_application_context(mut self, context: ApplicationContext) -> Self {
         self.application_context = Some(context);
         self
+    }
+
+    /// Uses `registry` for `/actuator/loggers` instead of the global one.
+    ///
+    /// [`LogRegistry::global`] is shared with the `log_*!` macros, so the default
+    /// already reflects what the application logs. Pass a private registry in
+    /// tests, or to expose a registry whose sink differs from the console.
+    pub fn with_log_registry(mut self, registry: LogRegistry) -> Self {
+        self.log_registry = Some(Arc::new(registry));
+        self
+    }
+
+    /// The registry `/actuator/loggers` reads and writes.
+    pub fn log_registry(&self) -> Arc<LogRegistry> {
+        self.log_registry
+            .clone()
+            .unwrap_or_else(LogRegistry::global)
     }
 
     /// Reports the given profiles as `spring.profiles` in `/actuator/info`.
@@ -148,6 +170,11 @@ impl Actuator {
             .route("/actuator/env", get(env_endpoint))
             .route("/actuator/events", get(events_endpoint))
             .route("/actuator/jobs", get(jobs_endpoint))
+            .route("/actuator/loggers", get(loggers_endpoint))
+            .route(
+                "/actuator/loggers/:name",
+                get(logger_endpoint).post(configure_logger_endpoint),
+            )
             .route("/actuator/metrics", get(metrics_index_endpoint))
             .route("/actuator/metrics/:name", get(metric_endpoint))
             .route("/actuator/prometheus", get(metrics_endpoint))
@@ -320,6 +347,32 @@ struct JobsResponse {
     jobs: Vec<JobDescription>,
 }
 
+/// One logger in `/actuator/loggers`.
+///
+/// `configuredLevel` is `null` when the level is inherited, matching Spring
+/// Boot's payload; `effectiveLevel` is what actually filters records.
+#[derive(Debug, Serialize)]
+struct LoggerDescription {
+    #[serde(rename = "configuredLevel")]
+    configured_level: Option<&'static str>,
+    #[serde(rename = "effectiveLevel")]
+    effective_level: &'static str,
+}
+
+/// Response of `/actuator/loggers`.
+#[derive(Debug, Serialize)]
+struct LoggersResponse {
+    levels: Vec<&'static str>,
+    loggers: BTreeMap<String, LoggerDescription>,
+}
+
+/// Request body of `POST /actuator/loggers/{name}`; `null` clears the level.
+#[derive(Debug, Default, Deserialize)]
+struct ConfigureLoggerRequest {
+    #[serde(rename = "configuredLevel", default)]
+    configured_level: Option<String>,
+}
+
 const MASKED_VALUE: &str = "****";
 
 async fn beans_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
@@ -411,6 +464,88 @@ async fn events_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse 
         })
         .unwrap_or_default();
     (StatusCode::OK, Json(EventsResponse { events }))
+}
+
+/// Lists every level and the configured loggers, plus `ROOT`.
+///
+/// The names are the registry targets, which may be Rust module paths. Only
+/// explicitly configured targets appear, plus `ROOT` for the default level, and
+/// the map is sorted by name.
+async fn loggers_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let registry = actuator.log_registry();
+    let mut loggers = BTreeMap::new();
+    loggers.insert("ROOT".to_owned(), logger_description(&registry, "ROOT"));
+    for (target, _) in registry.targets() {
+        loggers.insert(target.clone(), logger_description(&registry, &target));
+    }
+    (
+        StatusCode::OK,
+        Json(LoggersResponse {
+            levels: LogLevel::ALL.iter().map(|level| level.as_str()).collect(),
+            loggers,
+        }),
+    )
+}
+
+/// Serves one logger, configured or not.
+///
+/// Unlike Spring Boot, an unknown name is not a 404: Linda resolves any target
+/// through the hierarchy and reports its effective level, which is more useful
+/// when targets are module paths created lazily by the macros.
+async fn logger_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+) -> impl IntoResponse {
+    let registry = actuator.log_registry();
+    (StatusCode::OK, Json(logger_description(&registry, &name)))
+}
+
+/// Changes the level of one logger, or clears it when `configuredLevel` is null.
+///
+/// Answers `204 No Content` on success and `400` with `{"error":..., "level":...}`
+/// when the level is not one of `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, or
+/// `OFF`. `ROOT` configures the default level, and clearing it restores `INFO`.
+async fn configure_logger_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+    payload: Result<Json<ConfigureLoggerRequest>, axum::extract::rejection::JsonRejection>,
+) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
+    let Json(payload) = payload.map_err(|rejection| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "invalid request body",
+                "message": rejection.body_text(),
+            })),
+        )
+    })?;
+    let registry = actuator.log_registry();
+    match payload.configured_level {
+        None => {
+            registry.reset_level(&name);
+        }
+        Some(level) => match level.parse::<LogLevel>() {
+            Ok(level) => registry.set_level(&name, level),
+            Err(_) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "error": "unknown log level",
+                        "level": level,
+                        "levels": LogLevel::ALL.map(|level| level.as_str()),
+                    })),
+                ))
+            }
+        },
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn logger_description(registry: &LogRegistry, name: &str) -> LoggerDescription {
+    LoggerDescription {
+        configured_level: registry.configured_level(name).map(LogLevel::as_str),
+        effective_level: registry.level_for(name).as_str(),
+    }
 }
 
 /// Lists the jobs registered on the context scheduler.
@@ -578,6 +713,34 @@ mod tests {
 
     async fn get_health(actuator: &Actuator) -> (StatusCode, String) {
         get_endpoint(actuator, "/actuator/health").await
+    }
+
+    /// Posts a JSON body through the actuator router, mirroring `get_endpoint`.
+    async fn post_endpoint(
+        actuator: &Actuator,
+        path: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, String) {
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
     }
 
     async fn get_endpoint(actuator: &Actuator, path: &str) -> (StatusCode, String) {
@@ -1085,6 +1248,166 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "{\"jobs\":[]}");
+    }
+
+    #[tokio::test]
+    async fn loggers_endpoint_lists_levels_root_and_configured_targets() {
+        use linda_core::{LogLevel, LogRegistry};
+
+        let registry = LogRegistry::new();
+        registry.set_level("petclinic_rust::pets", LogLevel::Debug);
+        let actuator = Actuator::new().with_log_registry(registry);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/loggers").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"levels\":[\"TRACE\",\"DEBUG\",\"INFO\",\"WARN\",\"ERROR\",\"OFF\"],\
+             \"loggers\":{\"ROOT\":{\"configuredLevel\":\"INFO\",\"effectiveLevel\":\"INFO\"},\
+             \"petclinic_rust::pets\":{\"configuredLevel\":\"DEBUG\",\"effectiveLevel\":\"DEBUG\"}}}"
+        );
+        assert!(actuator.application_context().is_none());
+    }
+
+    #[tokio::test]
+    async fn logger_endpoint_reports_effective_levels_through_the_hierarchy() {
+        use linda_core::{LogLevel, LogRegistry};
+
+        let registry = LogRegistry::new();
+        registry.set_level("petclinic_rust", LogLevel::Debug);
+        let actuator = Actuator::new().with_log_registry(registry);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/loggers/ROOT").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"configuredLevel\":\"INFO\",\"effectiveLevel\":\"INFO\"}"
+        );
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/loggers/petclinic_rust").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"configuredLevel\":\"DEBUG\",\"effectiveLevel\":\"DEBUG\"}"
+        );
+
+        let (status, body) =
+            get_endpoint(&actuator, "/actuator/loggers/petclinic_rust::pets").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"configuredLevel\":null,\"effectiveLevel\":\"DEBUG\"}"
+        );
+    }
+
+    #[tokio::test]
+    async fn configuring_a_logger_changes_the_level_and_clearing_restores_it() {
+        use linda_core::LogRegistry;
+
+        let actuator = Actuator::new().with_log_registry(LogRegistry::new());
+
+        let (status, body) = post_endpoint(
+            &actuator,
+            "/actuator/loggers/petclinic_rust::pets",
+            serde_json::json!({ "configuredLevel": "trace" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(body, "");
+
+        let (status, body) =
+            get_endpoint(&actuator, "/actuator/loggers/petclinic_rust::pets").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"configuredLevel\":\"TRACE\",\"effectiveLevel\":\"TRACE\"}"
+        );
+
+        let (status, _) = post_endpoint(
+            &actuator,
+            "/actuator/loggers/petclinic_rust::pets",
+            serde_json::json!({ "configuredLevel": serde_json::Value::Null }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let (status, body) =
+            get_endpoint(&actuator, "/actuator/loggers/petclinic_rust::pets").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"configuredLevel\":null,\"effectiveLevel\":\"INFO\"}"
+        );
+    }
+
+    #[tokio::test]
+    async fn configuring_root_sets_and_resets_the_default_level() {
+        use linda_core::LogRegistry;
+
+        let actuator = Actuator::new().with_log_registry(LogRegistry::new());
+
+        let (status, _) = post_endpoint(
+            &actuator,
+            "/actuator/loggers/ROOT",
+            serde_json::json!({ "configuredLevel": "WARN" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/loggers/ROOT").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"configuredLevel\":\"WARN\",\"effectiveLevel\":\"WARN\"}"
+        );
+
+        let (status, _) = post_endpoint(
+            &actuator,
+            "/actuator/loggers/root",
+            serde_json::json!({ "configuredLevel": serde_json::Value::Null }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(actuator.log_registry().default_level(), linda_core::LogLevel::Info);
+    }
+
+    #[tokio::test]
+    async fn rejects_unknown_log_levels_without_changing_the_registry() {
+        use linda_core::LogRegistry;
+
+        let actuator = Actuator::new().with_log_registry(LogRegistry::new());
+
+        let (status, body) = post_endpoint(
+            &actuator,
+            "/actuator/loggers/app",
+            serde_json::json!({ "configuredLevel": "LOUD" }),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body.contains("\"error\":\"unknown log level\""));
+        assert!(body.contains("\"level\":\"LOUD\""));
+        assert_eq!(actuator.log_registry().configured_level("app"), None);
+
+        // A body without the field is treated like `null`: it clears the level.
+        let (status, _) = post_endpoint(
+            &actuator,
+            "/actuator/loggers/app",
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+
+        // A body that is valid JSON but not an object is rejected outright.
+        let (status, body) = post_endpoint(
+            &actuator,
+            "/actuator/loggers/app",
+            serde_json::json!("LOUD"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body.contains("\"error\":\"invalid request body\""));
     }
 
     #[test]

@@ -52,7 +52,12 @@ def render(literal, mapping):
 
 
 def build(engine, port=8080):
-    """Render one generated main.rs; `engine` is a driver name, None, or 'NoActuator'."""
+    """Render one generated main.rs.
+
+    `engine` is a driver name, `None` (actuator without a database),
+    `'NoActuator'` (web without actuator), or `'NonWeb'` (neither web nor
+    actuator, the shape of a worker application).
+    """
     mapping = {'server_port': str(port)}
     pieces = ['use linda::linda_application;\nuse linda::core::Environment;\n']
     if engine not in (None, 'NoActuator'):
@@ -65,11 +70,16 @@ def build(engine, port=8080):
     pieces.append(render(find('#[linda::configuration_properties'), mapping))
     # Actuator projects register the bound struct through the application context
     # and carry the profile-gated diagnostics bean.
-    if engine != 'NoActuator':
+    if engine not in ('NoActuator', 'NonWeb'):
         pieces.append(find('register_named_if_profile'))
         pieces.append(find('DevelopmentDiagnostics', exclude='register_named_if_profile'))
     else:
         pieces.append(find('from_environment', exclude='register_configuration_properties'))
+    if engine == 'NonWeb':
+        # The plain non-web path is the literal that creates its own context (the
+        # actuator path would have created one already) and logs readiness.
+        pieces.append(find('let context = linda::core::ApplicationContext::new(environment);'))
+        return '\n'.join(pieces)
     pieces.append(render(find('linda::web::Router::new()'), mapping))
     if engine == 'Sqlite':
         pieces.append(find('sqlite::memory:'))
@@ -96,7 +106,7 @@ def syntax_errors(rendered):
 
 def main():
     failures = 0
-    for engine in ('Postgres', 'MySql', 'Sqlite', None, 'NoActuator'):
+    for engine in ('Postgres', 'MySql', 'Sqlite', None, 'NoActuator', 'NonWeb'):
         rendered = build(engine)
         has_errors = syntax_errors(rendered)
         label = engine or 'actuator-only'
@@ -110,6 +120,7 @@ def main():
 
     tests = open(TESTS).read()
     engines = {
+        'scaffolds_non_web_application_with_file_environment': 'NonWeb',
         'scaffolds_postgresql_pool_migrations_compose_and_health_check': 'Postgres',
         'scaffolds_mysql_pool_migrations_compose_and_health_check': 'MySql',
         'scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag': 'Sqlite',

@@ -59,6 +59,11 @@ interface BeansReport {
   beans?: unknown[];
 }
 
+/** `/actuator/loggers`: the root logger drives the level chip in the footer. */
+interface LoggersReport {
+  loggers?: Record<string, { configuredLevel?: string | null; effectiveLevel?: string }>;
+}
+
 /**
  * Polls the Linda actuator and exposes the REST API status, the application
  * identity, and the backend request counter to the UI.
@@ -89,6 +94,8 @@ export class ApiHealthService {
   readonly jobExecutions = signal<number | null>(null);
   /** Beans registered in the backend context; `null` when unknown. */
   readonly beanCount = signal<number | null>(null);
+  /** Effective level of the `ROOT` logger, e.g. `INFO`; `null` when unknown. */
+  readonly rootLogLevel = signal<string | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -132,11 +139,15 @@ export class ApiHealthService {
               map((report) => beansOf(report)),
               catchError(() => of(null)),
             ),
+            loggers: this.http.get<LoggersReport>(`${this.actuatorBaseUrl}/actuator/loggers`).pipe(
+              map((report) => rootLevelOf(report)),
+              catchError(() => of(null)),
+            ),
           }),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe(({ health, info, requestCount, events, jobs, beans }) => {
+      .subscribe(({ health, info, requestCount, events, jobs, beans, loggers }) => {
         this.state.set(health);
         if (info) {
           this.applicationName.set(info.app?.name ?? null);
@@ -160,6 +171,9 @@ export class ApiHealthService {
         if (beans !== null) {
           this.beanCount.set(beans);
         }
+        if (loggers !== null) {
+          this.rootLogLevel.set(loggers);
+        }
       });
   }
 
@@ -173,6 +187,11 @@ export class ApiHealthService {
       ),
     );
   }
+}
+
+function rootLevelOf(report: LoggersReport): string | null {
+  const level = report.loggers?.['ROOT']?.effectiveLevel;
+  return typeof level === 'string' && level.length > 0 ? level : null;
 }
 
 function beansOf(report: BeansReport): number {

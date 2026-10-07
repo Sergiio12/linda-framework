@@ -30,7 +30,7 @@ Las dependencias opcionales del starter Actuator sobre datos se habilitan única
 
 | Crate | Responsabilidad interna |
 | --- | --- |
-| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias, entorno inmutable, bus de eventos tipado y planificador de trabajos. |
+| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias, entorno inmutable, bus de eventos tipado, planificador de trabajos y registry de logging. |
 | `linda-macros` | Macros de atributos y derive; cada macro produce llamadas Rust explícitas. |
 | `linda-autoconfigure` | `Condition`, condiciones de propiedad/componente y `configure_if` evaluados en runtime. |
 | `linda-autoconfigure-macros` | Gates que conservan o eliminan ítems durante la compilación según variables del proceso de build. |
@@ -91,6 +91,10 @@ Cada trabajo acumula ejecuciones, fallos, duración y último error, que `/actua
 
 `Environment::has_profile` resuelve `"dev"`, `"!dev"` y `"default"`, y las variantes `matches_any_profile` (OR, como `@Profile` de Spring) y `matches_all_profiles` (AND) deciden el registro. `ApplicationContext::register_if_profile`, `register_named_if_profile` y `register_named_arc_if_profile` devuelven `Option<Arc<T>>` y comprueban los perfiles **antes** de la fase del contexto, así que un bean omitido nunca es un error y puede declararse junto a los incondicionales. `#[profile]` no altera el ítem: emite `PROFILES`, `BEAN_NAME` y `matches_active_profile`, de modo que se compone con `#[component]`.
 
+## Logging
+
+`LogRegistry` guarda un nivel por defecto y niveles por target, resueltos por el ancestro más específico (`a.b` cubre `a.b.c`, no `a.bc`). Los macros `log_*!` de `linda-core` comprueban `is_enabled` **antes** de `format!`, así que un registro descartado no asigna memoria, y emiten al `LogSink` configurado (stdout por defecto). El registry global es el que comparten los macros y `/actuator/loggers`, que puede cambiarlo en caliente; `apply_environment` traduce `logging.level.*` a niveles. Detalles en [Logging](logging.md).
+
 ## Ciclo de una petición
 
 El flujo típico es:
@@ -123,4 +127,5 @@ Las operaciones que necesitan atomicidad crean una transacción interna; las var
 - No hay contenedor de DI con scopes transitorios/request, hooks de destrucción ni autoescaneo.
 - El bus de eventos es síncrono y en proceso: sin jerarquía de tipos, prioridades, reintentos ni persistencia.
 - El planificador no tiene cron, reintentos, límites de concurrencia ni ejecución única distribuida; vive en el proceso.
+- El logging es plano y síncrono: un sink, sin formato configurable, rotación ni appenders múltiples.
 - El proyecto es `0.1.0`; no debe suponerse compatibilidad binaria/API estable.
