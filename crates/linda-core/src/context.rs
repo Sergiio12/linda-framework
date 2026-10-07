@@ -55,8 +55,20 @@ struct Registry {
     beans: HashMap<TypeId, Arc<dyn Any + Send + Sync>>,
     named_beans: BTreeMap<String, NamedBean>,
     definitions: BTreeMap<String, BeanDefinition>,
+    configuration_properties: BTreeMap<String, ConfigurationPropertiesBinding>,
     graph: DependencyGraph,
     phase: Option<ContextPhase>,
+}
+
+/// Metadata for a configuration struct bound through the context.
+///
+/// The prefix and the Rust type name travel together so introspection remains
+/// accurate even when prefixes are shared or empty (a root-level binding).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigurationPropertiesBinding {
+    pub prefix: String,
+    pub type_name: &'static str,
+    pub bean_name: String,
 }
 
 struct ContextInner {
@@ -383,7 +395,34 @@ impl ApplicationContext {
         T: ConfigurationProperties + Any + Send + Sync,
     {
         let value = T::bind(self.environment()).map_err(ContextError::ConfigurationProperties)?;
-        self.register(value)
+        let registered = self.register(value)?;
+        let type_name = type_name::<T>();
+        self.inner.registry.write().configuration_properties.insert(
+            type_name.to_owned(),
+            ConfigurationPropertiesBinding {
+                prefix: T::PREFIX.to_owned(),
+                type_name,
+                bean_name: type_name.to_owned(),
+            },
+        );
+        Ok(registered)
+    }
+
+    /// Returns metadata for every configuration struct bound through this context.
+    ///
+    /// Entries are sorted by type name, which is also the bean name used by
+    /// [`ApplicationContext::register_configuration_properties`]. The values
+    /// themselves live in [`ApplicationContext::environment`]; this metadata lets
+    /// administration endpoints such as `/actuator/configprops` list the bound
+    /// prefixes without duplicating configuration state.
+    pub fn configuration_properties(&self) -> Vec<ConfigurationPropertiesBinding> {
+        self.inner
+            .registry
+            .read()
+            .configuration_properties
+            .values()
+            .cloned()
+            .collect()
     }
 
     /// Validates dependencies and cycles, then freezes bean registration.
@@ -523,6 +562,40 @@ mod tests {
             }) if key == "greeting.message"
         ));
         assert!(context.get_optional::<GreetingProperties>().is_none());
+    }
+
+    #[test]
+    fn records_configuration_property_bindings() {
+        let environment = EnvironmentBuilder::new()
+            .property("greeting.message", "hello linda")
+            .build();
+        let context = ApplicationContext::new(environment);
+        assert!(context.configuration_properties().is_empty());
+
+        context
+            .register_configuration_properties::<GreetingProperties>()
+            .expect("bind greeting properties");
+
+        assert_eq!(
+            context.configuration_properties(),
+            vec![ConfigurationPropertiesBinding {
+                prefix: "greeting".to_owned(),
+                type_name: std::any::type_name::<GreetingProperties>(),
+                bean_name: std::any::type_name::<GreetingProperties>().to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn does_not_record_failed_configuration_bindings() {
+        let context = ApplicationContext::default();
+
+        context
+            .register_configuration_properties::<GreetingProperties>()
+            .expect_err("reject a missing property");
+
+        assert!(context.configuration_properties().is_empty());
+        assert!(context.definitions().is_empty());
     }
 
     #[test]

@@ -672,9 +672,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![String::from("dev")]
     };
     let environment = Environment::from_directory(".", profiles)?;
-    let application = ApplicationProperties::from_environment(&environment)?;
 "#,
     );
+    if has_actuator {
+        source.push_str(
+            r#"    let context = linda::core::ApplicationContext::new(environment.clone());
+    let application = context.register_configuration_properties::<ApplicationProperties>()?;
+    context.start()?;
+"#,
+        );
+    } else {
+        source.push_str(
+            r#"    let application = ApplicationProperties::from_environment(&environment)?;
+"#,
+        );
+    }
     if has_in_memory_data {
         source.push_str(
             r#"    let repository = linda::data::InMemoryRepository::<GeneratedRecord, i64>::new();
@@ -778,6 +790,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             source.push_str(&format!(
                 r#"    let actuator = linda::Actuator::new()
+        .with_application_context(context.clone())
         .with_health_check({health_check})?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
@@ -787,6 +800,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else if has_actuator {
             source.push_str(
                 r#"    let actuator = linda::Actuator::new()
+        .with_application_context(context.clone())
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
     let router = router.merge(actuator.router());
@@ -805,7 +819,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ));
     } else {
         source.push_str(
-            r#"    let context = linda::core::ApplicationContext::new(environment);
+            r#"    let application = ApplicationProperties::from_environment(&environment)?;
+    let context = linda::core::ApplicationContext::new(environment);
     context.start()?;
     println!("{} application context started", application.name);
     Ok(())

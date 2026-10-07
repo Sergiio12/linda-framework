@@ -10,6 +10,8 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | `/actuator/health/liveness` | Liveness independiente de dependencias; devuelve `UP` y 200. |
 | `/actuator/health/readiness` | Usa el mismo reporte que health agregado; devuelve 503 si una dependencia no está sana. |
 | `/actuator/info` | Árbol JSON con las entradas registradas; `{}` si no hay ninguna. |
+| `/actuator/beans` | `{"beans":[{"name","type","scope","dependencies"}]}` con los beans del contexto adjunto, ordenados por nombre. |
+| `/actuator/configprops` | Prefijos de configuración enlazados con sus valores de entorno; los valores con aspecto de credencial se enmascaran. |
 | `/actuator/metrics` | `{"names":[...]}` con las métricas registradas, ordenadas por nombre. |
 | `/actuator/metrics/{name}` | Snapshot JSON de una métrica; 404 con `{"error":"unknown metric","name":"..."}` si no existe. |
 | `/actuator/prometheus` | Texto con formato de exposición Prometheus. |
@@ -38,6 +40,44 @@ let router = api_router.merge(actuator.router());
 ```
 
 `app.name` se sirve como `{"app":{"name":"..."}}`; `InfoRegistry::insert` recorta cada segmento, rechaza claves con segmentos vacíos (`InfoError::InvalidKey`) y no permite reemplazar un objeto por un valor ni recorrer un valor como objeto (`InfoError::ConflictingKey`). Sin entradas, el endpoint devuelve `{}`. Los proyectos generados por la CLI registran `app.name`/`app.version`, y Petclinic hace lo mismo.
+
+## Beans y configuración
+
+`Actuator::with_application_context(context)` adjunta un `ApplicationContext` y habilita dos endpoints de introspección. El contexto se lee al atender la petición, así que los beans y los prefijos registrados son los vigentes; sin contexto adjunto ambos endpoints responden con colecciones vacías en vez de fallar.
+
+```rust
+let context = linda::core::ApplicationContext::new(environment);
+context.register_named_arc("pet_controller", controller, ["pet_service"])?;
+context.register_configuration_properties::<CorsProperties>()?;
+context.start()?;
+
+let actuator = linda::Actuator::new()
+    .with_application_context(context.clone())
+    .with_health_check(linda::SqliteHealthCheck::new(database))?;
+```
+
+`/actuator/beans` describe cada bean con `name`, `type`, `scope` (`singleton`) y `dependencies`, en el orden lexicográfico de `ApplicationContext::definitions()`. Los proyectos generados por la CLI y Petclinic lo usan para ver el grafo registrado sin instrumentación extra.
+
+`/actuator/configprops` lista un elemento por struct enlazado con `prefix`, `type` y las propiedades del entorno bajo ese prefijo (`ApplicationContext::configuration_properties()` + `Environment::properties()`). Un enlace con prefijo vacío reporta todo el entorno, que es lo que consume un struct raíz. Los valores cuyas claves contienen `password`, `secret`, `token`, `credential`, `api-key` o `private-key` se sustituyen por `****` antes de serializar. **El enmascarado es una red de seguridad, no control de acceso**: el endpoint expone configuración, así que protégelo o desactívalo si la instancia guarda valores sensibles que no encajan en esos nombres.
+
+## Beans y configuración
+
+`Actuator::with_application_context(context)` adjunta un `ApplicationContext` y habilita dos endpoints de introspección. El contexto se lee al atender la petición, así que los beans y los prefijos registrados son los vigentes; sin contexto adjunto ambos endpoints responden con colecciones vacías en vez de fallar.
+
+```rust
+let context = linda::core::ApplicationContext::new(environment);
+context.register_named_arc("pet_controller", controller, ["pet_service"])?;
+context.register_configuration_properties::<CorsProperties>()?;
+context.start()?;
+
+let actuator = linda::Actuator::new()
+    .with_application_context(context.clone())
+    .with_health_check(linda::SqliteHealthCheck::new(database))?;
+```
+
+`/actuator/beans` describe cada bean con `name`, `type`, `scope` (`singleton`) y `dependencies`, en el orden lexicográfico de `ApplicationContext::definitions()`. Los proyectos generados por la CLI y Petclinic lo usan para ver el grafo registrado sin instrumentación extra.
+
+`/actuator/configprops` lista un elemento por struct enlazado con `prefix`, `type` y las propiedades del entorno bajo ese prefijo (`ApplicationContext::configuration_properties()` + `Environment::properties()`). Un enlace con prefijo vacío reporta todo el entorno, que es lo que consume un struct raíz. Los valores cuyas claves contienen `password`, `secret`, `token`, `credential`, `api-key` o `private-key` se sustituyen por `****` antes de serializar. **El enmascarado es una red de seguridad, no control de acceso**: el endpoint expone configuración, así que protégelo o desactívalo si la instancia guarda valores sensibles que no encajan en esos nombres.
 
 ## Métricas
 

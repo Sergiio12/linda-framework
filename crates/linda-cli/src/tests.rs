@@ -225,6 +225,10 @@ fn scaffolds_a_working_web_application() {
     assert!(main.contains("var_os(\"LINDA_PROFILE\")"));
     let address_setting = "get_or(\"server.address\", \"0.0.0.0:8080\")";
     assert!(main.contains(address_setting));
+    // Without Actuator there is no context, so the generated code binds the
+    // configuration struct directly.
+    assert!(main.contains("ApplicationProperties::from_environment(&environment)"));
+    assert!(!main.contains("with_application_context"));
     assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
 }
 
@@ -370,7 +374,8 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("run_migrations(\"migrations\")"));
     assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
     assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
-    assert!(main.contains("ApplicationProperties::from_environment(&environment)"));
+    assert!(main.contains("register_configuration_properties::<ApplicationProperties>()"));
+    assert!(main.contains("with_application_context(context.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
@@ -395,7 +400,8 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(manifest.contains("features = [\"actuator\"]"));
     assert!(!main.contains("Database"));
     assert!(main.contains("#[linda::configuration_properties(prefix = \"application\")]"));
-    assert!(main.contains("ApplicationProperties::from_environment(&environment)"));
+    assert!(main.contains("register_configuration_properties::<ApplicationProperties>()"));
+    assert!(main.contains("with_application_context(context.clone())"));
     assert!(main.contains("linda::Actuator::new()"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));

@@ -2,6 +2,7 @@ use crate::{
     HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry, MetricError,
     MetricsRegistry,
 };
+use linda_core::{ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding};
 use axum::extract::{Path, Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
@@ -10,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
@@ -20,12 +22,13 @@ pub const HTTP_REQUESTS_TOTAL_METRIC: &str = "linda_http_requests_total";
 /// Prometheus histogram name recorded by [`Actuator::instrument_router`].
 pub const HTTP_REQUEST_DURATION_SECONDS_METRIC: &str = "linda_http_request_duration_seconds";
 
-/// Actuator state exposing health, info, and metrics endpoints.
+/// Actuator state exposing health, info, metrics, and introspection endpoints.
 #[derive(Clone, Default)]
 pub struct Actuator {
     health: HealthRegistry,
     metrics: MetricsRegistry,
     info: InfoRegistry,
+    application_context: Option<ApplicationContext>,
     expose_health_details: bool,
 }
 
@@ -48,6 +51,22 @@ impl Actuator {
     /// Returns the shared `/actuator/info` registry.
     pub fn info_registry(&self) -> &InfoRegistry {
         &self.info
+    }
+
+    /// Attaches an application context for `/actuator/beans` and `/actuator/configprops`.
+    ///
+    /// The context is read when those endpoints are called, so beans registered
+    /// before or after this builder call are both visible. Without a context the
+    /// endpoints answer with empty collections instead of failing, which keeps
+    /// Actuator usable in applications that do not build a context.
+    pub fn with_application_context(mut self, context: ApplicationContext) -> Self {
+        self.application_context = Some(context);
+        self
+    }
+
+    /// Returns the attached application context, when there is one.
+    pub fn application_context(&self) -> Option<&ApplicationContext> {
+        self.application_context.as_ref()
     }
 
     /// Adds one `/actuator/info` entry and returns this actuator.
@@ -85,17 +104,20 @@ impl Actuator {
         Ok(self)
     }
 
-    /// Creates the health, info, and metrics routes.
+    /// Creates the health, info, metrics, and introspection routes.
     ///
     /// `/actuator/metrics` and `/actuator/metrics/{name}` serve the JSON shape
     /// used by Spring Boot, while `/actuator/prometheus` keeps the Prometheus
-    /// text format.
+    /// text format. `/actuator/beans` and `/actuator/configprops` describe the
+    /// attached application context.
     pub fn router(&self) -> Router {
         Router::new()
             .route("/actuator/health", get(health_endpoint))
             .route("/actuator/health/liveness", get(liveness_endpoint))
             .route("/actuator/health/readiness", get(health_endpoint))
             .route("/actuator/info", get(info_endpoint))
+            .route("/actuator/beans", get(beans_endpoint))
+            .route("/actuator/configprops", get(configprops_endpoint))
             .route("/actuator/metrics", get(metrics_index_endpoint))
             .route("/actuator/metrics/:name", get(metric_endpoint))
             .route("/actuator/prometheus", get(metrics_endpoint))
@@ -171,6 +193,124 @@ struct MetricNames {
 struct UnknownMetric<'a> {
     error: &'a str,
     name: &'a str,
+}
+
+/// Serialized bean metadata served by `/actuator/beans`.
+#[derive(Debug, Serialize)]
+struct BeanDescription {
+    name: String,
+    #[serde(rename = "type")]
+    type_name: &'static str,
+    scope: &'static str,
+    dependencies: Vec<String>,
+}
+
+/// Bean list response of `/actuator/beans`.
+#[derive(Debug, Serialize)]
+struct BeansResponse {
+    beans: Vec<BeanDescription>,
+}
+
+/// One bound configuration struct in `/actuator/configprops`.
+#[derive(Debug, Serialize)]
+struct ConfigurationPropertiesDescription {
+    prefix: String,
+    #[serde(rename = "type")]
+    type_name: &'static str,
+    properties: BTreeMap<String, String>,
+}
+
+/// Configuration response of `/actuator/configprops`.
+#[derive(Debug, Serialize)]
+struct ConfigurationPropertiesResponse {
+    prefixes: Vec<ConfigurationPropertiesDescription>,
+}
+
+const MASKED_VALUE: &str = "****";
+
+async fn beans_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let beans = actuator
+        .application_context()
+        .map(|context| {
+            context
+                .definitions()
+                .into_iter()
+                .map(bean_description)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    (StatusCode::OK, Json(BeansResponse { beans }))
+}
+
+async fn configprops_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let prefixes = match actuator.application_context() {
+        Some(context) => context
+            .configuration_properties()
+            .into_iter()
+            .map(|binding| configuration_description(&binding, context.environment().properties()))
+            .collect::<Vec<_>>(),
+        None => Vec::new(),
+    };
+    (StatusCode::OK, Json(ConfigurationPropertiesResponse { prefixes }))
+}
+
+fn bean_description(definition: BeanDefinition) -> BeanDescription {
+    BeanDescription {
+        name: definition.name,
+        type_name: definition.type_name,
+        scope: "singleton",
+        dependencies: definition.dependencies,
+    }
+}
+
+/// Renders one binding: every environment key under its prefix, masked when the
+/// key looks like a credential. A root-level binding (empty prefix) reports the
+/// whole environment, which is what a prefix-less struct consumes.
+fn configuration_description(
+    binding: &ConfigurationPropertiesBinding,
+    properties: &BTreeMap<String, String>,
+) -> ConfigurationPropertiesDescription {
+    let expected = if binding.prefix.is_empty() {
+        String::new()
+    } else {
+        format!("{}.", binding.prefix)
+    };
+    let properties = properties
+        .iter()
+        .filter(|(key, _)| expected.is_empty() || key.starts_with(&expected))
+        .map(|(key, value)| (key.clone(), masked_value(key, value)))
+        .collect();
+    ConfigurationPropertiesDescription {
+        prefix: binding.prefix.clone(),
+        type_name: binding.type_name,
+        properties,
+    }
+}
+
+/// Masks values whose key looks like a credential.
+///
+/// `/actuator/configprops` reports configuration values, so keys containing
+/// `password`, `secret`, `token`, `credential`, `api-key`, or `private-key`
+/// are replaced before serialization. Masking is a safety net, not access
+/// control: restrict the endpoint when the configuration is sensitive.
+fn masked_value(key: &str, value: &str) -> String {
+    let normalized = key.to_ascii_lowercase();
+    const SENSITIVE_MARKERS: [&str; 6] = [
+        "password",
+        "secret",
+        "token",
+        "credential",
+        "api-key",
+        "private-key",
+    ];
+    if SENSITIVE_MARKERS
+        .iter()
+        .any(|marker| normalized.contains(marker))
+    {
+        MASKED_VALUE.to_owned()
+    } else {
+        value.to_owned()
+    }
 }
 
 async fn info_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
@@ -485,6 +625,116 @@ mod tests {
             body,
             "{\"name\":\"linda_job_duration_seconds\",\"kind\":\"histogram\",\"measurements\":[{\"statistic\":\"COUNT\",\"value\":1.0},{\"statistic\":\"TOTAL_TIME\",\"value\":0.125},{\"statistic\":\"MAX\",\"value\":0.125}],\"buckets\":[{\"le\":0.005,\"count\":0},{\"le\":0.01,\"count\":0},{\"le\":0.025,\"count\":0},{\"le\":0.05,\"count\":0},{\"le\":0.1,\"count\":0},{\"le\":0.25,\"count\":1},{\"le\":0.5,\"count\":1},{\"le\":1.0,\"count\":1},{\"le\":2.5,\"count\":1},{\"le\":5.0,\"count\":1},{\"le\":10.0,\"count\":1},{\"count\":1}]}"
         );
+    }
+
+    #[tokio::test]
+    async fn beans_endpoint_describes_the_attached_application_context() {
+        let context = ApplicationContext::new(linda_core::Environment::default());
+        context
+            .register_named::<String>("pet_repository", String::from("pets"))
+            .expect("register repository");
+        context
+            .register_with_dependencies::<u8>("pet_service", 1, ["pet_repository"])
+            .expect("register service");
+        context.start().expect("start context");
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/beans").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"beans\":[{\"name\":\"pet_repository\",\"type\":\"alloc::string::String\",\"scope\":\"singleton\",\"dependencies\":[]},{\"name\":\"pet_service\",\"type\":\"u8\",\"scope\":\"singleton\",\"dependencies\":[\"pet_repository\"]}]}"
+        );
+    }
+
+    #[tokio::test]
+    async fn beans_endpoint_is_empty_without_an_application_context() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/beans").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "{\"beans\":[]}");
+        assert!(actuator.application_context().is_none());
+    }
+
+    #[tokio::test]
+    async fn configprops_endpoint_lists_bound_prefixes_and_masks_credentials() {
+        use linda_core::{ConfigurationProperties, ConfigurationPropertiesError, EnvironmentBuilder};
+
+        struct DatabaseProperties;
+
+        impl ConfigurationProperties for DatabaseProperties {
+            const PREFIX: &'static str = "database";
+
+            fn bind_at(
+                _environment: &linda_core::Environment,
+                _prefix: &str,
+            ) -> Result<Self, ConfigurationPropertiesError> {
+                Ok(Self)
+            }
+        }
+
+        struct CacheProperties;
+
+        impl ConfigurationProperties for CacheProperties {
+            const PREFIX: &'static str = "cache";
+
+            fn bind_at(
+                _environment: &linda_core::Environment,
+                _prefix: &str,
+            ) -> Result<Self, ConfigurationPropertiesError> {
+                Ok(Self)
+            }
+        }
+
+        let environment = EnvironmentBuilder::new()
+            .property("database.url", "postgres://linda@db:5432/linda")
+            .property("database.password", "s3cret")
+            .property("database.api-key", "abc")
+            .property("cache.ttl-seconds", "60")
+            .property("server.address", "0.0.0.0:8080")
+            .build();
+        let context = ApplicationContext::new(environment);
+        context
+            .register_configuration_properties::<CacheProperties>()
+            .expect("bind cache properties");
+        context
+            .register_configuration_properties::<DatabaseProperties>()
+            .expect("bind database properties");
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/configprops").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"prefix\":\"cache\""));
+        assert!(body.contains("\"cache.ttl-seconds\":\"60\""));
+        assert!(body.contains("\"database.url\":\"postgres://linda@db:5432/linda\""));
+        assert!(body.contains("\"database.password\":\"****\""));
+        assert!(body.contains("\"database.api-key\":\"****\""));
+        assert!(!body.contains("s3cret"));
+        assert!(!body.contains("server.address"));
+    }
+
+    #[tokio::test]
+    async fn configprops_endpoint_is_empty_without_an_application_context() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/configprops").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "{\"prefixes\":[]}");
+    }
+
+    #[test]
+    fn masks_credential_shaped_keys_without_touching_other_values() {
+        assert_eq!(masked_value("database.password", "s3cret"), MASKED_VALUE);
+        assert_eq!(masked_value("auth.refresh-Token", "abc"), MASKED_VALUE);
+        assert_eq!(masked_value("cloud.credentials", "abc"), MASKED_VALUE);
+        assert_eq!(masked_value("cloud.private-key", "abc"), MASKED_VALUE);
+        assert_eq!(masked_value("server.address", "0.0.0.0:8080"), "0.0.0.0:8080");
+        assert_eq!(masked_value("keyring.name", "demo"), "demo");
     }
 
     #[tokio::test]

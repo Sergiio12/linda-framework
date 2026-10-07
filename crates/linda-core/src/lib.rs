@@ -7,6 +7,9 @@ mod dependency;
 mod environment;
 
 pub use configuration::{ConfigurationProperties, ConfigurationPropertiesError};
-pub use context::{ApplicationContext, BeanDefinition, BeanScope, ContextError, ContextPhase};
+pub use context::{
+    ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding, ContextError,
+    ContextPhase,
+};
 pub use dependency::{DependencyError, DependencyGraph};
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};

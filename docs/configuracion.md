@@ -109,6 +109,8 @@ assert_eq!(properties.name, "petclinic");
 
 El ejemplo Petclinic usa este atributo para leer `cors.origins` (property multivalor) y sus tests cubren enlace anidado, valores por defecto, errores y registro como bean.
 
+`ApplicationContext::configuration_properties()` devuelve el prefijo y el tipo de cada struct enlazado; `/actuator/configprops` lo usa para listar la configuración efectiva por prefijo, enmascarando claves con aspecto de credencial. Consulta [Operación](operacion.md).
+
 ## Ejemplo para servicio
 
 `application.toml`:

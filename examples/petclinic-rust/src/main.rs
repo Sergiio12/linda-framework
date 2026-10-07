@@ -282,10 +282,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         controller.clone(),
         vec!["pet_service".to_owned()],
     )?;
+    let cors_properties = context.register_configuration_properties::<CorsProperties>()?;
     context.start()?;
 
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
     let actuator = linda::Actuator::new()
+        .with_application_context(context.clone())
         .with_health_check(linda::SqliteHealthCheck::new(database))?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
@@ -297,9 +299,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .get_or("server.address", "0.0.0.0:8080")
         .parse()?;
     println!("Petclinic listening on http://{address}");
-    let cors_origins = CorsProperties::from_environment(context.environment())
-        .expect("bind CORS configuration")
-        .origins;
+    let cors_origins = cors_properties.origins.clone();
     let mut application = linda::WebApplication::from_router(router)
         .with_route_descriptions(PetController::linda_route_descriptions())
         .with_openapi();
