@@ -22,7 +22,7 @@ cargo linda --help
 web, data, data-sqlx, security, actuator, actuator-sqlx, validation, test
 ```
 
-La lista se separa por comas; los nombres se validan exactamente y duplicados se deduplican. El nombre del paquete comienza por ASCII alfanumérico y después solo permite ASCII alfanumérico, `-` y `_`.
+La lista se separa por comas; los nombres se validan exactamente y duplicados se deduplican. El nombre del paquete comienza por ASCII alfanumérico y después solo permite ASCII alfanumérico, `-` y `_`. El proyecto usa Rust Edition 2024 por defecto; la interfaz gráfica también permite elegir 2021.
 
 Archivos comunes generados:
 
@@ -47,7 +47,7 @@ Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`,
 cargo linda ui
 ```
 
-Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, su versión numérica `major.minor.patch`, una descripción opcional y el puerto HTTP (8080 por defecto; rango 1–65535); después elige los starters, revisa las vistas previas de `Cargo.toml` y `application.toml` y descarga un ZIP con el proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; el puerto se usa cuando los starters elegidos activan HTTP. Las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
+Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, la edición de Rust (2024 por defecto o 2021), su versión numérica `major.minor.patch`, una descripción opcional y el puerto HTTP (8080 por defecto; rango 1–65535); después elige los starters, revisa las vistas previas de `Cargo.toml` y `application.toml` y descarga un ZIP con el proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; el puerto se usa cuando los starters elegidos activan HTTP. Las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
 
 ### `run`
 

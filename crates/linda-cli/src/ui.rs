@@ -83,12 +83,14 @@ async fn index_page() -> Html<&'static str> {
 struct ProjectDefaults {
     linda_source: String,
     server_port: u16,
+    rust_edition: &'static str,
 }
 
 async fn project_defaults() -> Json<ProjectDefaults> {
     Json(ProjectDefaults {
         linda_source: super::project::linda_dependency_source(),
         server_port: super::project::DEFAULT_SERVER_PORT,
+        rust_edition: super::project::DEFAULT_RUST_EDITION,
     })
 }
 
@@ -158,6 +160,8 @@ struct CreateProjectRequest {
     name: String,
     #[serde(default = "default_project_version")]
     version: String,
+    #[serde(default = "default_rust_edition")]
+    edition: String,
     #[serde(default)]
     description: String,
     #[serde(default = "default_server_port")]
@@ -167,6 +171,10 @@ struct CreateProjectRequest {
 
 fn default_project_version() -> String {
     "0.1.0".to_owned()
+}
+
+fn default_rust_edition() -> String {
+    super::project::DEFAULT_RUST_EDITION.to_owned()
 }
 
 fn default_server_port() -> u16 {
@@ -211,11 +219,14 @@ async fn generate_project(
 ) -> Result<Response, UiError> {
     let name = request.name.trim().to_owned();
     let version = request.version.trim().to_owned();
+    let edition = request.edition;
     let description = request.description.trim().to_owned();
     let server_port = request.server_port;
     super::project::validate_project_name(&name)
         .map_err(|error| UiError::bad_request(error.to_string()))?;
     super::project::validate_project_metadata(&version, &description)
+        .map_err(|error| UiError::bad_request(error.to_string()))?;
+    super::project::validate_rust_edition(&edition)
         .map_err(|error| UiError::bad_request(error.to_string()))?;
     super::project::validate_server_port(server_port)
         .map_err(|error| UiError::bad_request(error.to_string()))?;
@@ -223,11 +234,18 @@ async fn generate_project(
     let starters = super::project::parse_starters(&request.starters.join(","))
         .map_err(|error| UiError::bad_request(error.to_string()))?;
 
-    let archive = create_project_archive(&name, &version, &description, server_port, &starters)
-        .map_err(|error| {
-            eprintln!("cargo-linda: failed to create Initializr archive: {error}");
-            UiError::internal()
-        })?;
+    let archive = create_project_archive(
+        &name,
+        &version,
+        &description,
+        &edition,
+        server_port,
+        &starters,
+    )
+    .map_err(|error| {
+        eprintln!("cargo-linda: failed to create Initializr archive: {error}");
+        UiError::internal()
+    })?;
 
     let mut response = Response::new(Body::from(archive));
     response
@@ -245,11 +263,13 @@ fn create_project_archive(
     name: &str,
     version: &str,
     description: &str,
+    edition: &str,
     server_port: u16,
     starters: &[String],
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     super::project::validate_project_name(name)?;
     super::project::validate_project_metadata(version, description)?;
+    super::project::validate_rust_edition(edition)?;
     super::project::validate_server_port(server_port)?;
     let staging = tempfile::tempdir()?;
     let project_root = staging.path().join(name);
@@ -259,6 +279,7 @@ fn create_project_archive(
         starters,
         version,
         description,
+        edition,
         server_port,
     )?;
 
@@ -308,6 +329,7 @@ mod tests {
             "hello-linda",
             "1.2.3",
             "A generated web application",
+            "2021",
             9091,
             &["web".to_owned()],
         )
@@ -322,6 +344,7 @@ mod tests {
             .expect("read generated manifest");
         assert!(manifest.contains("name = \"hello-linda\""));
         assert!(manifest.contains("version = \"1.2.3\""));
+        assert!(manifest.contains("edition = \"2021\""));
         assert!(manifest.contains("description = \"A generated web application\""));
         assert!(manifest.contains("features = [\"web\"]"));
 
@@ -346,7 +369,15 @@ mod tests {
     #[test]
     fn archive_generation_rejects_path_traversal_names() {
         assert!(
-            create_project_archive("../outside", "0.1.0", "", 8080, &["web".to_owned()]).is_err()
+            create_project_archive(
+                "../outside",
+                "0.1.0",
+                "",
+                "2024",
+                8080,
+                &["web".to_owned()],
+            )
+            .is_err()
         );
     }
 }

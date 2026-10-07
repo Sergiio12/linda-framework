@@ -6,7 +6,7 @@ use super::migration::{create_migration_file, sqlx_cli_spawn_error};
 use super::project::{
     local_linda_package_path, parse_starters, scaffold_project, scaffold_project_with_metadata,
     scaffold_project_with_options, toml_string, validate_project_metadata, validate_project_name,
-    validate_server_port,
+    validate_rust_edition, validate_server_port,
 };
 use std::ffi::OsStr;
 use std::fs;
@@ -242,6 +242,10 @@ fn generated_project_metadata_is_written_and_escaped_in_the_manifest() {
         Some("2.4.6")
     );
     assert_eq!(
+        package.get("edition").and_then(toml::Value::as_str),
+        Some("2024")
+    );
+    assert_eq!(
         package.get("description").and_then(toml::Value::as_str),
         Some(description)
     );
@@ -258,6 +262,9 @@ fn project_metadata_validation_rejects_invalid_versions_and_multiline_descriptio
     assert!(validate_project_metadata(&format!("{}.0.0", "1".repeat(31)), "").is_err());
     assert!(validate_project_metadata("1.2.3", "two lines\nnot allowed").is_err());
     assert!(validate_project_metadata("1.2.3", &"x".repeat(201)).is_err());
+    assert!(validate_rust_edition("2021").is_ok());
+    assert!(validate_rust_edition("2024").is_ok());
+    assert!(validate_rust_edition("2030").is_err());
 }
 
 #[test]
@@ -277,14 +284,17 @@ fn custom_server_port_is_written_to_configuration_and_generated_fallback() {
         &["web".to_owned()],
         "0.1.0",
         "",
+        "2021",
         9091,
     )
     .expect("scaffold app with custom port");
 
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
     let application_config =
         fs::read_to_string(project_path.join("application.toml")).expect("application config");
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
     let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(manifest.contains("edition = \"2021\""));
     assert!(application_config.contains("address = \"0.0.0.0:9091\""));
     assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:9091\")"));
     assert!(readme.contains("0.0.0.0:9091"));

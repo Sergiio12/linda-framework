@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub(super) const DEFAULT_SERVER_PORT: u16 = 8080;
+pub(super) const DEFAULT_RUST_EDITION: &str = "2024";
 
 const VALID_STARTERS: &[&str] = &[
     "web",
@@ -126,6 +127,13 @@ pub(super) fn validate_project_metadata(
     Ok(())
 }
 
+pub(super) fn validate_rust_edition(edition: &str) -> Result<(), Box<dyn Error>> {
+    if !matches!(edition, "2021" | "2024") {
+        return Err(input_error("Rust edition must be either `2021` or `2024`"));
+    }
+    Ok(())
+}
+
 pub(super) fn validate_server_port(port: u16) -> Result<(), Box<dyn Error>> {
     if port == 0 {
         return Err(input_error("server port must be between 1 and 65535"));
@@ -189,6 +197,7 @@ pub(super) fn scaffold_project(
         starters,
         "0.1.0",
         "",
+        DEFAULT_RUST_EDITION,
         DEFAULT_SERVER_PORT,
     )
 }
@@ -206,6 +215,7 @@ pub(super) fn scaffold_project_with_metadata(
         starters,
         version,
         description,
+        DEFAULT_RUST_EDITION,
         DEFAULT_SERVER_PORT,
     )
 }
@@ -216,9 +226,13 @@ pub(super) fn scaffold_project_with_options(
     starters: &[String],
     version: &str,
     description: &str,
+    edition: &str,
     server_port: u16,
 ) -> io::Result<()> {
     validate_project_metadata(version, description).map_err(|error| {
+        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
+    })?;
+    validate_rust_edition(edition).map_err(|error| {
         io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
     })?;
     validate_server_port(server_port).map_err(|error| {
@@ -263,7 +277,7 @@ pub(super) fn scaffold_project_with_options(
         r#"[package]
 name = "{name}"
 version = "{version}"
-edition = "2021"
+edition = "{edition}"
 {description_line}
 [dependencies]
 linda = {{ {linda_source}, default-features = false, features = [{feature_list}] }}

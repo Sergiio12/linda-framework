@@ -41,7 +41,8 @@
       }
 
       button,
-      input {
+      input,
+      select {
         font: inherit;
       }
 
@@ -240,7 +241,8 @@
         font-size: 13px;
       }
 
-      .input-shell input {
+      .input-shell input,
+      .input-shell select {
         width: 100%;
         min-width: 0;
         padding: 0;
@@ -250,6 +252,11 @@
         color: var(--ink);
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 15px;
+      }
+
+      .input-shell select {
+        height: 100%;
+        cursor: pointer;
       }
 
       .hint {
@@ -267,11 +274,6 @@
 
       .metadata-grid .input-shell {
         height: 48px;
-      }
-
-      .metadata-grid input[readonly] {
-        color: var(--muted);
-        cursor: default;
       }
 
       .description-field {
@@ -791,9 +793,12 @@
             <div>
               <label class="field-label" for="project-edition">Edición de Rust</label>
               <div class="input-shell">
-                <input id="project-edition" type="text" value="2021" readonly aria-label="Edición Rust 2021" />
+                <select id="project-edition" name="edition" required aria-describedby="edition-hint">
+                  <option value="2024" selected>2024 · recomendada</option>
+                  <option value="2021">2021 · compatibilidad</option>
+                </select>
               </div>
-              <p class="hint">Compatible con Rust estable 1.88 o posterior.</p>
+              <p class="hint" id="edition-hint">Elige la edición de Rust para el proyecto.</p>
             </div>
             <div>
               <label class="field-label" for="server-port">Puerto HTTP</label>
@@ -866,7 +871,7 @@
             <pre class="manifest" id="manifest-preview">[package]
 name = "hello-linda"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 linda = { version = "0.1.0", default-features = false, features = ["web"] }</pre>
@@ -903,6 +908,7 @@ cargo run</pre>
       const form = document.getElementById('generator-form');
       const nameField = document.getElementById('project-name');
       const versionField = document.getElementById('project-version');
+      const editionField = document.getElementById('project-edition');
       const descriptionField = document.getElementById('project-description');
       const serverPortField = document.getElementById('server-port');
       const starterList = document.getElementById('starter-list');
@@ -953,7 +959,7 @@ cargo run</pre>
           '[package]',
           `name = ${tomlQuote(name)}`,
           `version = ${tomlQuote(version)}`,
-          'edition = "2021"',
+          `edition = ${tomlQuote(editionField.value)}`,
           ...(description ? [`description = ${tomlQuote(description)}`] : []),
           '',
           '[dependencies]',
@@ -989,6 +995,7 @@ cargo run</pre>
         ]);
         if (
           typeof defaults.linda_source !== 'string' ||
+          !['2021', '2024'].includes(defaults.rust_edition) ||
           !Number.isInteger(defaults.server_port) ||
           defaults.server_port < 1 ||
           defaults.server_port > 65535
@@ -996,6 +1003,7 @@ cargo run</pre>
           throw new Error('No se pudieron cargar los valores predeterminados del proyecto.');
         }
         lindaSource = defaults.linda_source;
+        editionField.value = defaults.rust_edition;
         serverPortField.value = String(defaults.server_port);
         starterList.replaceChildren();
 
@@ -1038,6 +1046,7 @@ cargo run</pre>
 
       nameField.addEventListener('input', updatePreview);
       versionField.addEventListener('input', updatePreview);
+      editionField.addEventListener('change', updatePreview);
       descriptionField.addEventListener('input', updatePreview);
       serverPortField.addEventListener('input', updatePreview);
 
@@ -1055,6 +1064,7 @@ cargo run</pre>
             body: JSON.stringify({
               name: nameField.value.trim(),
               version: versionField.value.trim(),
+              edition: editionField.value,
               description: descriptionField.value.trim(),
               server_port: Number(serverPortField.value),
               starters: chosenStarters(),

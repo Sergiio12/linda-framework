@@ -61,7 +61,7 @@ Cuando `cargo-linda` se compila desde este checkout, el `Cargo.toml` generado ap
 cargo linda ui
 ```
 
-Abre <http://127.0.0.1:8787>, configura el nombre, la versión numérica `major.minor.patch`, la descripción opcional y el puerto HTTP, elige los starters y descarga el proyecto ZIP. La descripción se añade a `Cargo.toml` y `README.md`; el puerto se escribe en `application.toml`. La interfaz escucha solo en loopback de forma predeterminada y termina con Ctrl-C. No la expongas a redes no confiables. Si la CLI viene del checkout actual, el proyecto descargado necesita que mantengas ese checkout disponible.
+Abre <http://127.0.0.1:8787>, configura el nombre, la edición de Rust (2024 por defecto o 2021), la versión numérica `major.minor.patch`, la descripción opcional y el puerto HTTP, elige los starters y descarga el proyecto ZIP. La descripción se añade a `Cargo.toml` y `README.md`; el puerto se escribe en `application.toml`. La interfaz escucha solo en loopback de forma predeterminada y termina con Ctrl-C. No la expongas a redes no confiables. Si la CLI viene del checkout actual, el proyecto descargado necesita que mantengas ese checkout disponible.
 
 ## 3. Ejecutar y recargar
 
