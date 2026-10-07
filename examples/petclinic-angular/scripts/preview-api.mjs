@@ -50,6 +50,19 @@ const conditionEvaluations = [
   },
 ];
 
+/** One name can carry several evaluations, so entries accumulate per name. */
+function groupEvaluations(matched) {
+  const grouped = {};
+  for (const evaluation of conditionEvaluations) {
+    if (evaluation.matched !== matched) continue;
+    (grouped[evaluation.name] ??= []).push({
+      condition: evaluation.condition,
+      message: evaluation.message,
+    });
+  }
+  return grouped;
+}
+
 function loggerConfiguration() {
   return configuredLogLevels;
 }
@@ -274,22 +287,8 @@ const server = createServer(async (request, response) => {
     return send(response, 200, {
       contexts: {
         application: {
-          positiveMatches: Object.fromEntries(
-            conditionEvaluations
-              .filter((evaluation) => evaluation.matched)
-              .map((evaluation) => [
-                evaluation.name,
-                [{ condition: evaluation.condition, message: evaluation.message }],
-              ]),
-          ),
-          negativeMatches: Object.fromEntries(
-            conditionEvaluations
-              .filter((evaluation) => !evaluation.matched)
-              .map((evaluation) => [
-                evaluation.name,
-                [{ condition: evaluation.condition, message: evaluation.message }],
-              ]),
-          ),
+          positiveMatches: groupEvaluations(true),
+          negativeMatches: groupEvaluations(false),
           unconditionalClasses: [],
         },
       },
