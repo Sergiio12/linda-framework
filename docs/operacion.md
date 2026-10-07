@@ -9,6 +9,9 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | `/actuator/health` | Agrega todos los indicadores registrados; HTTP 200 si están `UP`, HTTP 503 si alguno falla. |
 | `/actuator/health/liveness` | Liveness independiente de dependencias; devuelve `UP` y 200. |
 | `/actuator/health/readiness` | Usa el mismo reporte que health agregado; devuelve 503 si una dependencia no está sana. |
+| `/actuator/info` | Árbol JSON con las entradas registradas; `{}` si no hay ninguna. |
+| `/actuator/metrics` | `{"names":[...]}` con las métricas registradas, ordenadas por nombre. |
+| `/actuator/metrics/{name}` | Snapshot JSON de una métrica; 404 con `{"error":"unknown metric","name":"..."}` si no existe. |
 | `/actuator/prometheus` | Texto con formato de exposición Prometheus. |
 
 `HealthRegistry` mantiene indicadores con nombre único. `HealthCheck::check()` se ejecuta de forma concurrente; cada indicador tiene timeout de cinco segundos por defecto, configurable con `Actuator::with_health_timeout`. Timeout y panic/fallo de tarea se reportan como `DOWN`. El reporte interno conserva el detalle de error; la respuesta HTTP lo oculta por defecto. `expose_health_details(true)` lo hace visible: actívalo solo detrás de controles de acceso y evita introducir secretos en mensajes de diagnóstico.
@@ -23,11 +26,45 @@ let router = api_router.merge(actuator.router());
 
 `SqliteHealthCheck` realiza un `SELECT 1` mediante `SqliteDatabase::ping()` y devuelve un detalle genérico si SQLite no responde. Se puede renombrar con `.with_name("catalog")`.
 
+## Info
+
+`/actuator/info` publica datos estáticos de la aplicación, como `info.*` en Spring Boot. `Actuator::with_info` acepta claves con puntos y crea objetos anidados:
+
+```rust
+let actuator = linda::Actuator::new()
+    .with_info("app.name", env!("CARGO_PKG_NAME"))?
+    .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
+let router = api_router.merge(actuator.router());
+```
+
+`app.name` se sirve como `{"app":{"name":"..."}}`; `InfoRegistry::insert` recorta cada segmento, rechaza claves con segmentos vacíos (`InfoError::InvalidKey`) y no permite reemplazar un objeto por un valor ni recorrer un valor como objeto (`InfoError::ConflictingKey`). Sin entradas, el endpoint devuelve `{}`. Los proyectos generados por la CLI registran `app.name`/`app.version`, y Petclinic hace lo mismo.
+
 ## Métricas
 
 `MetricsRegistry` es compartido y thread-safe; permite `increment`/`add` para counters, `set_gauge` para gauges finitos, y `observe` para histogramas. Nombres validan caracteres Prometheus. Gauges/observaciones no finitas se rechazan; suma de histograma no puede desbordar a infinito. Los samples derivados de histogramas (`_bucket`, `_sum`, `_count`) se protegen de colisiones.
 
 Histogramas usan buckets acumulativos estándar `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10` si no se registra uno personalizado antes. `register_histogram` exige límites finitos estrictamente crecientes; una lista vacía solo emite `+Inf`.
+
+`/actuator/metrics` y `/actuator/metrics/{name}` sirven el mismo registry en JSON con los nombres de estadísticos de Spring Boot. `MetricsRegistry::names()` devuelve los nombres ordenados, `snapshot()` todas las métricas y `metric(name)` una concreta:
+
+```json
+{
+  "name": "linda_http_request_duration_seconds",
+  "kind": "histogram",
+  "measurements": [
+    { "statistic": "COUNT", "value": 3.0 },
+    { "statistic": "TOTAL_TIME", "value": 0.42 },
+    { "statistic": "MAX", "value": 0.31 }
+  ],
+  "buckets": [
+    { "le": 0.1, "count": 1 },
+    { "le": 0.25, "count": 2 },
+    { "count": 3 }
+  ]
+}
+```
+
+Los counters exponen `COUNT`, los gauges `VALUE` y los histogramas `COUNT`, `TOTAL_TIME` y `MAX`. `MetricSnapshot` es serializable; los buckets son acumulativos y el último, sin `le`, es el de desbordamiento (`+Inf`), porque JSON no puede expresar ese número. Los nombres desconocidos devuelven 404 sin revelar el resto del registry, y `kind` usa `counter`, `gauge` o `histogram` en minúsculas.
 
 La ruta Prometheus expone lo registrado en el registry. Para añadir instrumentación básica a peticiones:
 

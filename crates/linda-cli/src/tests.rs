@@ -371,11 +371,32 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
     assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
+    assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
+    assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
     let migration =
         fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
             .expect("generated relational schema migration");
     assert!(migration.contains("CREATE TABLE generated_records"));
     assert!(migration.contains("id INTEGER PRIMARY KEY"));
+}
+
+#[test]
+fn scaffolds_plain_actuator_without_a_database() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("actuator-app");
+    scaffold_project("actuator-app", &project_path, &["actuator".to_owned()])
+        .expect("scaffold actuator app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let _: toml::Table = toml::from_str(&manifest).expect("valid actuator manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+
+    assert!(manifest.contains("features = [\"actuator\"]"));
+    assert!(!main.contains("Database"));
+    assert!(main.contains("linda::Actuator::new()"));
+    assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
+    assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    assert!(main.contains("router.merge(actuator.router())"));
 }
 
 #[test]
@@ -452,6 +473,7 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("run_migrations(\"migrations\")"));
     assert!(main.contains("PostgresHealthCheck::new(database.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
+    assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(application.contains("postgres://linda:linda@localhost:5432/linda"));
     assert!(migration.contains("id VARCHAR(512) COLLATE \"C\" NOT NULL PRIMARY KEY"));
     assert!(compose.contains("image: postgres:17-alpine"));
@@ -491,6 +513,7 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("delete_all_by_id_in_transaction(&mut transaction"));
     assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
     assert!(main.contains("MySqlHealthCheck::new(database.clone())"));
+    assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
     assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
     assert!(migration.contains("id VARBINARY(512) NOT NULL PRIMARY KEY"));
     assert!(compose.contains("image: mysql:8.4"));

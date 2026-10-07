@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { DestroyRef, inject, Injectable, signal } from '@angular/core';
+import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, map, of, switchMap, timer } from 'rxjs';
+import { catchError, forkJoin, map, Observable, of, switchMap, timer } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export type ApiHealthState = 'checking' | 'online' | 'degraded' | 'offline';
@@ -10,9 +10,48 @@ interface HealthReport {
   status: 'UP' | 'DOWN';
 }
 
+/** Nested `/actuator/info` document published by Linda. */
+interface InfoReport {
+  app?: {
+    name?: string;
+    version?: string;
+  };
+}
+
+/** One statistic of a Spring Boot-style `/actuator/metrics/{name}` snapshot. */
+interface MetricMeasurement {
+  statistic: string;
+  value: number;
+}
+
+interface MetricSnapshot {
+  measurements?: MetricMeasurement[];
+}
+
+/**
+ * Polls the Linda actuator and exposes the REST API status, the application
+ * identity, and the backend request counter to the UI.
+ *
+ * Health failures drive `state`; `/actuator/info` and `/actuator/metrics` are
+ * best-effort, so a backend built without those endpoints still reports its
+ * status instead of going offline.
+ */
 @Injectable({ providedIn: 'root' })
 export class ApiHealthService {
   readonly state = signal<ApiHealthState>('checking');
+  /** Application name registered with `/actuator/info`; `null` when absent. */
+  readonly applicationName = signal<string | null>(null);
+  /** Application version registered with `/actuator/info`; `null` when absent. */
+  readonly applicationVersion = signal<string | null>(null);
+  /** Latest `linda_http_requests_total` counter value, or `null` when unknown. */
+  readonly requestCount = signal<number | null>(null);
+  /** `name version` label for headers and footers. */
+  readonly applicationLabel = computed(() => {
+    const name = this.applicationName();
+    const version = this.applicationVersion();
+    if (name && version) return `${name} ${version}`;
+    return name ?? version;
+  });
   private readonly http = inject(HttpClient);
   private readonly actuatorBaseUrl = environment.actuatorBaseUrl.replace(/\/+$/, '');
   private started = false;
@@ -24,17 +63,50 @@ export class ApiHealthService {
     timer(0, 30_000)
       .pipe(
         switchMap(() =>
-          this.http.get<HealthReport>(`${this.actuatorBaseUrl}/actuator/health`).pipe(
-            map((report): ApiHealthState => (report.status === 'UP' ? 'online' : 'degraded')),
-            catchError((error: unknown) =>
-              of<ApiHealthState>(
-                error instanceof HttpErrorResponse && error.status === 503 ? 'degraded' : 'offline',
+          forkJoin({
+            health: this.healthState(),
+            info: this.http
+              .get<InfoReport>(`${this.actuatorBaseUrl}/actuator/info`)
+              .pipe(catchError(() => of(null))),
+            requestCount: this.http
+              .get<MetricSnapshot>(
+                `${this.actuatorBaseUrl}/actuator/metrics/linda_http_requests_total`,
+              )
+              .pipe(
+                map((snapshot) => requestCountOf(snapshot)),
+                catchError(() => of(null)),
               ),
-            ),
-          ),
+          }),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe((state) => this.state.set(state));
+      .subscribe(({ health, info, requestCount }) => {
+        this.state.set(health);
+        if (info) {
+          this.applicationName.set(info.app?.name ?? null);
+          this.applicationVersion.set(info.app?.version ?? null);
+        }
+        if (requestCount !== null) {
+          this.requestCount.set(requestCount);
+        }
+      });
   }
+
+  private healthState(): Observable<ApiHealthState> {
+    return this.http.get<HealthReport>(`${this.actuatorBaseUrl}/actuator/health`).pipe(
+      map((report): ApiHealthState => (report.status === 'UP' ? 'online' : 'degraded')),
+      catchError((error: unknown) =>
+        of<ApiHealthState>(
+          error instanceof HttpErrorResponse && error.status === 503 ? 'degraded' : 'offline',
+        ),
+      ),
+    );
+  }
+}
+
+function requestCountOf(snapshot: MetricSnapshot): number | null {
+  const measurements = snapshot.measurements ?? [];
+  const count =
+    measurements.find((measurement) => measurement.statistic === 'COUNT') ?? measurements[0];
+  return typeof count?.value === 'number' ? count.value : null;
 }

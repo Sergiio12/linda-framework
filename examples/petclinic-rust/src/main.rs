@@ -274,9 +274,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     context.start()?;
 
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
-    let actuator =
-        linda::Actuator::new().with_health_check(linda::SqliteHealthCheck::new(database))?;
+    let actuator = linda::Actuator::new()
+        .with_health_check(linda::SqliteHealthCheck::new(database))?
+        .with_info("app.name", env!("CARGO_PKG_NAME"))?
+        .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
     let router = pets_router.merge(actuator.router());
+    let router = actuator.instrument_router(router)?;
 
     let address: SocketAddr = context
         .environment()

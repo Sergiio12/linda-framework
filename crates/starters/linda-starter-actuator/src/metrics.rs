@@ -1,4 +1,5 @@
 use parking_lot::RwLock;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use thiserror::Error;
@@ -7,10 +8,15 @@ const DEFAULT_HISTOGRAM_BUCKETS: [f64; 11] = [
     0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MetricKind {
+/// Metric type recorded by the registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MetricKind {
+    /// Monotonically increasing counter.
     Counter,
+    /// Point-in-time value.
     Gauge,
+    /// Cumulative bucket distribution.
     Histogram,
 }
 
@@ -20,6 +26,7 @@ struct HistogramValue {
     bucket_counts: Vec<u64>,
     count: u64,
     sum: f64,
+    max: f64,
 }
 
 impl HistogramValue {
@@ -29,7 +36,38 @@ impl HistogramValue {
             bucket_counts: vec![0; bounds.len()],
             count: 0,
             sum: 0.0,
+            max: f64::NEG_INFINITY,
         }
+    }
+
+    /// Largest observation, or `0.0` when nothing was observed yet.
+    ///
+    /// Histograms start at negative infinity so negative observations are
+    /// reported correctly, and JSON cannot carry an infinite number.
+    fn maximum(&self) -> f64 {
+        if self.count == 0 {
+            0.0
+        } else {
+            self.max
+        }
+    }
+
+    /// Cumulative buckets followed by the `+Inf` overflow bucket.
+    fn snapshot_buckets(&self) -> Vec<MetricBucket> {
+        let mut buckets = self
+            .bounds
+            .iter()
+            .zip(&self.bucket_counts)
+            .map(|(bound, count)| MetricBucket {
+                le: Some(*bound),
+                count: *count,
+            })
+            .collect::<Vec<_>>();
+        buckets.push(MetricBucket {
+            le: None,
+            count: self.count,
+        });
+        buckets
     }
 
     fn observe(&mut self, name: &str, value: f64) -> Result<(), MetricError> {
@@ -45,6 +83,7 @@ impl HistogramValue {
         }
         self.count = self.count.saturating_add(1);
         self.sum = sum;
+        self.max = self.max.max(value);
         Ok(())
     }
 }
@@ -64,6 +103,37 @@ impl MetricValue {
             Self::Histogram(_) => MetricKind::Histogram,
         }
     }
+}
+
+/// One boundary of a histogram snapshot.
+///
+/// `le = None` marks the `+Inf` overflow bucket, which JSON cannot express as a
+/// number.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MetricBucket {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub le: Option<f64>,
+    pub count: u64,
+}
+
+/// One measurement of a metric snapshot.
+///
+/// Statistic names follow Spring Boot: `COUNT`, `VALUE`, `TOTAL_TIME`, and
+/// `MAX`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MetricMeasurement {
+    pub statistic: &'static str,
+    pub value: f64,
+}
+
+/// JSON-friendly view of one registered metric.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MetricSnapshot {
+    pub name: String,
+    pub kind: MetricKind,
+    pub measurements: Vec<MetricMeasurement>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub buckets: Vec<MetricBucket>,
 }
 
 /// Thread-safe Prometheus text-format metric registry.
@@ -232,6 +302,30 @@ impl MetricsRegistry {
         }
     }
 
+    /// Returns every registered metric name in sorted order.
+    pub fn names(&self) -> Vec<String> {
+        self.metrics.read().keys().cloned().collect()
+    }
+
+    /// Returns a JSON-friendly snapshot of every registered metric.
+    ///
+    /// Snapshots are sorted by name because the registry uses a `BTreeMap`.
+    pub fn snapshot(&self) -> Vec<MetricSnapshot> {
+        self.metrics
+            .read()
+            .iter()
+            .map(|(name, value)| metric_snapshot(name, value))
+            .collect()
+    }
+
+    /// Returns the snapshot of `name`, or `None` when it is not registered.
+    pub fn metric(&self, name: &str) -> Option<MetricSnapshot> {
+        self.metrics
+            .read()
+            .get(name)
+            .map(|value| metric_snapshot(name, value))
+    }
+
     /// Renders metrics using Prometheus exposition format.
     pub fn render_prometheus(&self) -> String {
         let metrics = self.metrics.read();
@@ -260,6 +354,48 @@ impl MetricsRegistry {
             }
         }
         output
+    }
+}
+
+fn metric_snapshot(name: &str, value: &MetricValue) -> MetricSnapshot {
+    match value {
+        MetricValue::Counter(current) => MetricSnapshot {
+            name: name.to_owned(),
+            kind: MetricKind::Counter,
+            measurements: vec![MetricMeasurement {
+                statistic: "COUNT",
+                value: *current as f64,
+            }],
+            buckets: Vec::new(),
+        },
+        MetricValue::Gauge(current) => MetricSnapshot {
+            name: name.to_owned(),
+            kind: MetricKind::Gauge,
+            measurements: vec![MetricMeasurement {
+                statistic: "VALUE",
+                value: *current,
+            }],
+            buckets: Vec::new(),
+        },
+        MetricValue::Histogram(histogram) => MetricSnapshot {
+            name: name.to_owned(),
+            kind: MetricKind::Histogram,
+            measurements: vec![
+                MetricMeasurement {
+                    statistic: "COUNT",
+                    value: histogram.count as f64,
+                },
+                MetricMeasurement {
+                    statistic: "TOTAL_TIME",
+                    value: histogram.sum,
+                },
+                MetricMeasurement {
+                    statistic: "MAX",
+                    value: histogram.maximum(),
+                },
+            ],
+            buckets: histogram.snapshot_buckets(),
+        },
     }
 }
 
@@ -403,6 +539,91 @@ mod tests {
         assert!(rendered.contains("linda_queue_wait_seconds_bucket{le=\"5\"} 2\n"));
         assert!(rendered.contains("linda_queue_wait_seconds_bucket{le=\"+Inf\"} 3\n"));
         assert!(rendered.contains("linda_queue_wait_seconds_sum 9.5\n"));
+    }
+
+    #[test]
+    fn snapshots_counters_gauges_and_histograms() {
+        let metrics = MetricsRegistry::new();
+        metrics.add("linda_jobs_total", 3).expect("counter");
+        metrics.set_gauge("linda_queue_depth", 7.5).expect("gauge");
+        metrics.register_histogram("linda_job_duration_seconds", [0.1, 1.0])
+            .expect("register custom buckets");
+        for observation in [0.05, 0.5, 2.0] {
+            metrics
+                .observe("linda_job_duration_seconds", observation)
+                .expect("observe duration");
+        }
+
+        let names = metrics.names();
+        assert_eq!(
+            names,
+            vec![
+                "linda_job_duration_seconds".to_owned(),
+                "linda_jobs_total".to_owned(),
+                "linda_queue_depth".to_owned(),
+            ]
+        );
+
+        let counter = metrics.metric("linda_jobs_total").expect("counter snapshot");
+        assert_eq!(counter.kind, MetricKind::Counter);
+        assert_eq!(counter.measurements.len(), 1);
+        assert_eq!(counter.measurements[0].statistic, "COUNT");
+        assert_eq!(counter.measurements[0].value, 3.0);
+        assert!(counter.buckets.is_empty());
+
+        let gauge = metrics.metric("linda_queue_depth").expect("gauge snapshot");
+        assert_eq!(gauge.kind, MetricKind::Gauge);
+        assert_eq!(gauge.measurements[0].statistic, "VALUE");
+        assert_eq!(gauge.measurements[0].value, 7.5);
+
+        let histogram = metrics.metric("linda_job_duration_seconds").expect("histogram snapshot");
+        assert_eq!(histogram.kind, MetricKind::Histogram);
+        let statistics = histogram
+            .measurements
+            .iter()
+            .map(|measurement| (measurement.statistic, measurement.value))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            statistics,
+            vec![("COUNT", 3.0), ("TOTAL_TIME", 2.55), ("MAX", 2.0)]
+        );
+        assert_eq!(
+            histogram.buckets,
+            vec![
+                MetricBucket {
+                    le: Some(0.1),
+                    count: 1,
+                },
+                MetricBucket {
+                    le: Some(1.0),
+                    count: 2,
+                },
+                MetricBucket { le: None, count: 3 },
+            ]
+        );
+        assert_eq!(
+            metrics.snapshot(),
+            vec![histogram, counter, gauge]
+        );
+        assert!(metrics.metric("linda_missing").is_none());
+    }
+
+    #[test]
+    fn reports_zero_maximum_for_histograms_without_observations() {
+        let metrics = MetricsRegistry::new();
+        metrics
+            .register_histogram("linda_idle_seconds", [1.0])
+            .expect("register histogram");
+
+        let snapshot = metrics.metric("linda_idle_seconds").expect("snapshot");
+
+        let maximum = snapshot
+            .measurements
+            .iter()
+            .find(|measurement| measurement.statistic == "MAX")
+            .expect("maximum measurement");
+        assert_eq!(maximum.value, 0.0);
+        assert!(maximum.value.is_finite());
     }
 
     #[test]

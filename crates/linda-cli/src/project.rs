@@ -772,12 +772,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             source.push_str(&format!(
                 r#"    let actuator = linda::Actuator::new()
-        .with_health_check({health_check})?;
+        .with_health_check({health_check})?
+        .with_info("app.name", env!("CARGO_PKG_NAME"))?
+        .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
     let router = router.merge(actuator.router());
 "#
             ));
         } else if has_actuator {
-            source.push_str("    let router = router.merge(linda::Actuator::new().router());\n");
+            source.push_str(
+                r#"    let actuator = linda::Actuator::new()
+        .with_info("app.name", env!("CARGO_PKG_NAME"))?
+        .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
+    let router = router.merge(actuator.router());
+"#,
+            );
         }
         source.push_str(&format!(
             r#"    let address: std::net::SocketAddr = environment

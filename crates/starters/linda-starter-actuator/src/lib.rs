@@ -2,6 +2,7 @@
 
 mod actuator;
 mod health;
+mod info;
 mod metrics;
 #[cfg(feature = "sqlx")]
 mod sqlx_health;
@@ -16,7 +17,10 @@ pub use actuator::{
 pub use health::{
     ComponentHealth, HealthCheck, HealthError, HealthRegistry, HealthReport, HealthStatus,
 };
-pub use metrics::{MetricError, MetricsRegistry};
+pub use info::{InfoEntry, InfoError, InfoRegistry};
+pub use metrics::{
+    MetricBucket, MetricError, MetricKind, MetricMeasurement, MetricSnapshot, MetricsRegistry,
+};
 #[cfg(feature = "sqlx")]
 pub use sqlx_health::SqliteHealthCheck;
 #[cfg(feature = "postgres")]

@@ -36,5 +36,8 @@
 
 <footer class="site-footer">
   <span>Hecho para quienes siempre mueven la cola.</span>
+  @if (backendLabel(); as backend) {
+    <span class="backend-stats" role="status">{{ backend }}</span>
+  }
   <span class="footer-brand">PETCLINIC <i>×</i> LINDA</span>
 </footer>

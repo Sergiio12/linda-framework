@@ -1,13 +1,15 @@
 use crate::{
-    HealthCheck, HealthRegistry, HealthReport, HealthStatus, MetricError, MetricsRegistry,
+    HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry, MetricError,
+    MetricsRegistry,
 };
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use serde::Serialize;
 use std::error::Error;
 use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
@@ -18,11 +20,12 @@ pub const HTTP_REQUESTS_TOTAL_METRIC: &str = "linda_http_requests_total";
 /// Prometheus histogram name recorded by [`Actuator::instrument_router`].
 pub const HTTP_REQUEST_DURATION_SECONDS_METRIC: &str = "linda_http_request_duration_seconds";
 
-/// Actuator state exposing health and Prometheus-compatible metrics endpoints.
+/// Actuator state exposing health, info, and metrics endpoints.
 #[derive(Clone, Default)]
 pub struct Actuator {
     health: HealthRegistry,
     metrics: MetricsRegistry,
+    info: InfoRegistry,
     expose_health_details: bool,
 }
 
@@ -40,6 +43,21 @@ impl Actuator {
     /// Returns the shared metrics registry.
     pub fn metrics_registry(&self) -> &MetricsRegistry {
         &self.metrics
+    }
+
+    /// Returns the shared `/actuator/info` registry.
+    pub fn info_registry(&self) -> &InfoRegistry {
+        &self.info
+    }
+
+    /// Adds one `/actuator/info` entry and returns this actuator.
+    ///
+    /// Dotted keys create nested objects, so `with_info("app.name", "petclinic")`
+    /// is served as `{"app":{"name":"petclinic"}}`. Conflicting keys are reported
+    /// without changing the registry.
+    pub fn with_info(self, key: &str, value: impl Into<String>) -> Result<Self, InfoError> {
+        self.info.insert(key, value)?;
+        Ok(self)
     }
 
     /// Controls whether `/actuator/health` includes diagnostic error messages.
@@ -67,12 +85,19 @@ impl Actuator {
         Ok(self)
     }
 
-    /// Creates health, liveness, readiness, and Prometheus metrics routes.
+    /// Creates the health, info, and metrics routes.
+    ///
+    /// `/actuator/metrics` and `/actuator/metrics/{name}` serve the JSON shape
+    /// used by Spring Boot, while `/actuator/prometheus` keeps the Prometheus
+    /// text format.
     pub fn router(&self) -> Router {
         Router::new()
             .route("/actuator/health", get(health_endpoint))
             .route("/actuator/health/liveness", get(liveness_endpoint))
             .route("/actuator/health/readiness", get(health_endpoint))
+            .route("/actuator/info", get(info_endpoint))
+            .route("/actuator/metrics", get(metrics_index_endpoint))
+            .route("/actuator/metrics/:name", get(metric_endpoint))
             .route("/actuator/prometheus", get(metrics_endpoint))
             .with_state(self.clone())
     }
@@ -133,6 +158,49 @@ async fn health_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse 
         }
     }
     (status, Json(report))
+}
+
+/// Names response of `/actuator/metrics`.
+#[derive(Debug, Serialize)]
+struct MetricNames {
+    names: Vec<String>,
+}
+
+/// Error body returned for an unknown metric name.
+#[derive(Debug, Serialize)]
+struct UnknownMetric<'a> {
+    error: &'a str,
+    name: &'a str,
+}
+
+async fn info_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    (StatusCode::OK, Json(actuator.info.snapshot()))
+}
+
+async fn metrics_index_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        Json(MetricNames {
+            names: actuator.metrics.names(),
+        }),
+    )
+}
+
+async fn metric_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+) -> Response {
+    match actuator.metrics.metric(&name) {
+        Some(metric) => (StatusCode::OK, Json(metric)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(UnknownMetric {
+                error: "unknown metric",
+                name: &name,
+            }),
+        )
+            .into_response(),
+    }
 }
 
 async fn metrics_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
@@ -345,5 +413,95 @@ mod tests {
         assert!(body.contains("linda_jobs_total 1"));
         assert!(body.contains("# TYPE linda_job_duration_seconds histogram"));
         assert!(body.contains("linda_job_duration_seconds_bucket{le=\"0.25\"} 1"));
+    }
+
+    #[tokio::test]
+    async fn info_endpoint_serves_nested_entries_and_starts_empty() {
+        let empty = Actuator::new();
+        let (status, body) = get_endpoint(&empty, "/actuator/info").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "{}");
+
+        let actuator = Actuator::new()
+            .with_info("app.name", "petclinic")
+            .expect("insert application name")
+            .with_info("app.version", "0.1.0")
+            .expect("insert application version")
+            .with_info("region", "madrid")
+            .expect("insert region");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/info").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"app\":{\"name\":\"petclinic\",\"version\":\"0.1.0\"},\"region\":\"madrid\"}"
+        );
+    }
+
+    #[tokio::test]
+    async fn metrics_endpoint_lists_names_and_serves_spring_style_measurements() {
+        let actuator = Actuator::new()
+            .with_info("app.name", "petclinic")
+            .expect("insert application name");
+        actuator
+            .metrics_registry()
+            .add("linda_jobs_total", 3)
+            .expect("counter");
+        actuator
+            .metrics_registry()
+            .set_gauge("linda_queue_depth", 7.5)
+            .expect("gauge");
+        actuator
+            .metrics_registry()
+            .observe("linda_job_duration_seconds", 0.125)
+            .expect("histogram observation");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/metrics").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"names\":[\"linda_job_duration_seconds\",\"linda_jobs_total\",\"linda_queue_depth\"]}"
+        );
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/metrics/linda_jobs_total").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"name\":\"linda_jobs_total\",\"kind\":\"counter\",\"measurements\":[{\"statistic\":\"COUNT\",\"value\":3.0}]}"
+        );
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/metrics/linda_queue_depth").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"name\":\"linda_queue_depth\",\"kind\":\"gauge\",\"measurements\":[{\"statistic\":\"VALUE\",\"value\":7.5}]}"
+        );
+
+        let (status, body) =
+            get_endpoint(&actuator, "/actuator/metrics/linda_job_duration_seconds").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"name\":\"linda_job_duration_seconds\",\"kind\":\"histogram\",\"measurements\":[{\"statistic\":\"COUNT\",\"value\":1.0},{\"statistic\":\"TOTAL_TIME\",\"value\":0.125},{\"statistic\":\"MAX\",\"value\":0.125}],\"buckets\":[{\"le\":0.005,\"count\":0},{\"le\":0.01,\"count\":0},{\"le\":0.025,\"count\":0},{\"le\":0.05,\"count\":0},{\"le\":0.1,\"count\":0},{\"le\":0.25,\"count\":1},{\"le\":0.5,\"count\":1},{\"le\":1.0,\"count\":1},{\"le\":2.5,\"count\":1},{\"le\":5.0,\"count\":1},{\"le\":10.0,\"count\":1},{\"count\":1}]}"
+        );
+    }
+
+    #[tokio::test]
+    async fn metric_endpoint_reports_unknown_names_without_leaking_the_registry() {
+        let actuator = Actuator::new();
+        actuator
+            .metrics_registry()
+            .increment("linda_jobs_total")
+            .expect("counter");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/metrics/linda_missing").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            body,
+            "{\"error\":\"unknown metric\",\"name\":\"linda_missing\"}"
+        );
+        assert!(!body.contains("linda_jobs_total"));
     }
 }

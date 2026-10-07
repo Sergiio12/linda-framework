@@ -33,11 +33,11 @@ npm test -- --watch=false
 npm run build
 ```
 
-El detalle de componentes y ejecución está en [`examples/petclinic-angular/README.md`](../examples/petclinic-angular/README.md).
+El detalle de componentes y ejecución está en [`examples/petclinic-angular/README.md`](../examples/petclinic-angular/README.md). Los endpoints de Actuator están documentados en [Operación](operacion.md); el ejemplo registra `app.name`/`app.version` con `Actuator::with_info` e instrumenta el router para que el counter de peticiones exista.
 
 ## Funcionalidad del ejemplo
 
-La SPA proporciona listado en orden alfabético, búsqueda por nombre/especie/id, filtro por especie, vista de ficha, alta, edición y borrado con confirmación. Incluye skeleton/loading, estado vacío, reintento de red, un indicador que consulta `/actuator/health` y navegación con deep links. La API de datos es real: no se usa un mock ni almacenamiento del navegador.
+La SPA proporciona listado en orden alfabético, búsqueda por nombre/especie/id, filtro por especie, vista de ficha, alta, edición y borrado con confirmación. Incluye skeleton/loading, estado vacío, reintento de red, un indicador que consulta `/actuator/health`, un footer que muestra la identidad publicada en `/actuator/info` junto al counter `linda_http_requests_total` de `/actuator/metrics/{name}`, y navegación con deep links. La API de datos es real: no se usa un mock ni almacenamiento del navegador.
 
 | Interacción | Request del frontend | Contrato de Petclinic |
 | --- | --- | --- |
@@ -47,6 +47,7 @@ La SPA proporciona listado en orden alfabético, búsqueda por nombre/especie/id
 | Editar | `PUT /api/v1/pets/{id}` | JSON `{ name, species }` → 200 |
 | Eliminar | `DELETE /api/v1/pets/{id}` | 204 |
 | Conexión | `GET /actuator/health` | `UP` / `DOWN` |
+| Identidad y uso (footer) | `GET /actuator/info`, `GET /actuator/metrics/linda_http_requests_total` | `{"app":{"name","version"}}` y `COUNT` del counter |
 
 El formulario verifica campos para orientar al usuario y el backend sigue siendo autoridad: `ValidatedJson` rechaza valores incorrectos con 422 RFC 9457 `application/problem+json`. Angular muestra el `detail`, marca los errores de `errors[]` en el campo y maneja 404, caída de red y fallos inesperados. El frontend nunca reemplaza seguridad/validación del servidor.
 

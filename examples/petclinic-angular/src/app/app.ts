@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiHealthService } from './core/api-health.service';
 
@@ -11,6 +11,15 @@ import { ApiHealthService } from './core/api-health.service';
 })
 export class App {
   readonly apiHealth = inject(ApiHealthService);
+  /** `name version · N peticiones`, empty while the actuator has no data. */
+  readonly backendLabel = computed(() => {
+    const parts: string[] = [];
+    const application = this.apiHealth.applicationLabel();
+    const requests = this.apiHealth.requestCount();
+    if (application) parts.push(application);
+    if (requests !== null) parts.push(`${requests} peticiones`);
+    return parts.join(' · ');
+  });
   private readonly destroyRef = inject(DestroyRef);
 
   constructor() {

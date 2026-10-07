@@ -21,6 +21,19 @@ describe('ApiHealthService', () => {
     vi.useRealTimers();
   });
 
+  /** Answers the info and metrics requests that accompany every health poll. */
+  function flushActuatorDetails(
+    info: object = { app: { name: 'petclinic-rust', version: '0.1.0' } },
+    requestCount: object = {
+      name: 'linda_http_requests_total',
+      kind: 'counter',
+      measurements: [{ statistic: 'COUNT', value: 42.0 }],
+    },
+  ): void {
+    http.expectOne('/actuator/info').flush(info);
+    http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
+  }
+
   it('polls the same-origin health endpoint and reports an online API', async () => {
     vi.useFakeTimers();
     service.startPolling(TestBed.inject(DestroyRef));
@@ -29,8 +42,63 @@ describe('ApiHealthService', () => {
     const request = http.expectOne('/actuator/health');
     expect(request.request.method).toBe('GET');
     request.flush({ status: 'UP' });
+    flushActuatorDetails();
 
     expect(service.state()).toBe('online');
+  });
+
+  it('publishes the application identity and request counter from the actuator', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+
+    expect(service.applicationName()).toBe('petclinic-rust');
+    expect(service.applicationVersion()).toBe('0.1.0');
+    expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
+    expect(service.requestCount()).toBe(42);
+  });
+
+  it('reads the metric count without relying on the statistic order', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails(
+      {},
+      {
+        measurements: [
+          { statistic: 'TOTAL_TIME', value: 0.5 },
+          { statistic: 'COUNT', value: 7.0 },
+        ],
+      },
+    );
+
+    expect(service.requestCount()).toBe(7);
+    expect(service.applicationLabel()).toBeNull();
+  });
+
+  it('keeps the last known details when info or metrics are unavailable', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    http.expectOne('/actuator/info').flush({}, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/metrics/linda_http_requests_total')
+      .flush({ error: 'unknown metric' }, { status: 404, statusText: 'Not Found' });
+
+    expect(service.state()).toBe('online');
+    expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
+    expect(service.requestCount()).toBe(42);
   });
 
   it('marks a degraded response and treats network errors as offline', async () => {
@@ -40,10 +108,12 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/health')
       .flush({}, { status: 503, statusText: 'Service Unavailable' });
+    flushActuatorDetails();
     expect(service.state()).toBe('degraded');
 
     await vi.advanceTimersByTimeAsync(30_000);
     http.expectOne('/actuator/health').error(new ProgressEvent('error'));
+    flushActuatorDetails();
     expect(service.state()).toBe('offline');
   });
 
@@ -54,6 +124,7 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/health')
       .flush({}, { status: 500, statusText: 'Internal Server Error' });
+    flushActuatorDetails();
 
     expect(service.state()).toBe('offline');
     expect(service.state()).not.toBe('checking');
