@@ -138,6 +138,23 @@ struct PetProperties {
 
 Cada campo lee `app.pet.<campo>`, los structs anidados un nivel más, `Vec<T>` espera valores separados por comas y `Option<T>` es opcional. `bool` acepta `true/1/yes/on` y `false/0/no/off`. Los errores son `MissingProperty`, `InvalidValue` y `ExpectedObject` con la clave completa. No requiere ninguna feature: el código generado solo depende de `linda::core`. Detalles y registro como bean en [Configuración](configuracion.md).
 
+## `#[event_listener]`
+
+Convierte una función libre en un listener de eventos y genera su registrador `register_<nombre>`:
+
+```rust
+use linda::event_listener;
+
+#[event_listener]
+fn log_pet_saved(event: &PetSaved) {
+    println!("pet saved: {}", event.name);
+}
+
+let _listeners = [register_log_pet_saved(&context)];
+```
+
+El parámetro debe ser una referencia compartida (`&PetCreated`); el macro rechaza funciones `async`, genéricas, con retorno, con `self` o con más de un argumento. El registrador devuelve un `EventSubscription`: mientras viva, el listener recibe eventos. Semántica de entrega, eventos de ciclo de vida e introspección en [Eventos de aplicación](eventos.md).
+
 ## `#[transactional]`
 
 Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En resumen: método async, `Result<T,E>`, exactamente un argumento `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`, y `E: From<linda::data::sqlx::Error>` (`RepositoryError` ya lo cumple). Crea el binding `transaction` (o el nombre elegido), commitea con éxito y revierte en error. El cuerpo debe utilizar APIs repository `*_in_transaction`. Requiere `data-sqlx`, `data-postgres` o `data-mysql` según el parámetro.

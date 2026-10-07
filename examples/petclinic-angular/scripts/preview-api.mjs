@@ -1,0 +1,309 @@
+// Development fallback API for the Petclinic preview.
+//
+// Mirrors the contract served by `examples/petclinic-rust` (REST CRUD, the Linda
+// actuator endpoints, and OpenAPI) so the Angular app can be explored without a
+// Rust toolchain. `ng serve` proxies `/api`, `/actuator`, and `/openapi.json`
+// here through `proxy.conf.json`.
+//
+// Usage:
+//
+//     npm run preview:api    # this process, listening on 127.0.0.1:8080
+//     npm start              # the Angular dev server on 0.0.0.0:4200
+//
+// Domain events are counted here too, so the footer total in `/actuator/events`
+// moves as you create, update, and delete pets.
+import { createServer } from 'node:http';
+
+const PORT = Number(process.env.PREVIEW_API_PORT || 8080);
+const startedAt = Date.now();
+let requestCount = 0;
+let savedPets = 0;
+let deletedPets = 0;
+
+const pets = [
+  { id: 1, name: 'Aurora', species: 'cat' },
+  { id: 2, name: 'Bruno', species: 'dog' },
+  { id: 3, name: 'Chispa', species: 'rabbit' },
+  { id: 4, name: 'Duque', species: 'dog' },
+];
+let nextId = 5;
+
+function send(response, status, payload, contentType = 'application/json') {
+  const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  response.writeHead(status, {
+    'content-type': contentType,
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+  });
+  response.end(body);
+}
+
+function problem(response, status, title, detail, errors) {
+  send(
+    response,
+    status,
+    {
+      type: 'about:blank',
+      title,
+      status,
+      detail,
+      ...(errors ? { errors } : {}),
+    },
+    'application/problem+json',
+  );
+}
+
+function readJson(request) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    request.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 1_000_000) reject(new Error('payload too large'));
+    });
+    request.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error('invalid JSON'));
+      }
+    });
+  });
+}
+
+function validatePet(payload) {
+  const errors = [];
+  const name = typeof payload?.name === 'string' ? payload.name.trim() : '';
+  const species = typeof payload?.species === 'string' ? payload.species.trim() : '';
+  if (name.length < 2) {
+    errors.push({ field: 'name', message: 'name must contain at least 2 characters' });
+  }
+  if (species.length < 3) {
+    errors.push({ field: 'species', message: 'species must contain at least 3 characters' });
+  }
+  return { errors, pet: { name, species } };
+}
+
+function sortedPets() {
+  return [...pets].sort(
+    (left, right) => left.name.localeCompare(right.name, 'es') || left.id - right.id,
+  );
+}
+
+function uptimeSeconds() {
+  return Math.floor((Date.now() - startedAt) / 1000);
+}
+
+const server = createServer(async (request, response) => {
+  requestCount += 1;
+  const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method ?? 'GET';
+
+  if (path === '/actuator/health') {
+    return send(response, 200, { status: 'UP', components: { uptime: { status: 'UP' } } });
+  }
+  if (path === '/actuator/health/liveness' || path === '/actuator/health/readiness') {
+    return send(response, 200, { status: 'UP', components: {} });
+  }
+  if (path === '/actuator/info') {
+    return send(response, 200, {
+      app: { name: 'petclinic-rust', version: '0.1.0' },
+      spring: {
+        uptime: String(uptimeSeconds()),
+        'start-time': String(startedAt),
+        profiles: 'dev',
+      },
+    });
+  }
+  if (path === '/actuator/beans') {
+    return send(response, 200, {
+      beans: [
+        {
+          name: 'pet_controller',
+          type: 'petclinic_rust::PetController',
+          scope: 'singleton',
+          dependencies: ['pet_service'],
+        },
+        {
+          name: 'pet_repository',
+          type: 'linda::data::RepositoryHandle<petclinic_rust::Pet, i64>',
+          scope: 'singleton',
+          dependencies: [],
+        },
+        {
+          name: 'pet_service',
+          type: 'petclinic_rust::PetService',
+          scope: 'singleton',
+          dependencies: ['pet_repository'],
+        },
+      ],
+    });
+  }
+  if (path === '/actuator/configprops') {
+    return send(response, 200, {
+      prefixes: [
+        {
+          prefix: 'cors',
+          type: 'petclinic_rust::CorsProperties',
+          properties: { 'cors.origins': '' },
+        },
+      ],
+    });
+  }
+  if (path === '/actuator/env') {
+    return send(response, 200, {
+      activeProfiles: ['dev'],
+      propertySources: [
+        {
+          name: 'linda.environment',
+          properties: {
+            'database.url': { value: 'sqlite://petclinic.db?mode=rwc' },
+            'database.password': { value: '****' },
+            'server.address': { value: '0.0.0.0:8080' },
+          },
+        },
+      ],
+    });
+  }
+  if (path === '/actuator/events') {
+    return send(response, 200, {
+      events: [
+        { type: 'petclinic_rust::ApplicationStarted', listeners: 1, publications: 1 },
+        { type: 'petclinic_rust::PetDeleted', listeners: 1, publications: deletedPets },
+        { type: 'petclinic_rust::PetSaved', listeners: 1, publications: savedPets },
+      ],
+    });
+  }
+  if (path === '/actuator/metrics') {
+    return send(response, 200, {
+      names: ['linda_http_request_duration_seconds', 'linda_http_requests_total'],
+    });
+  }
+  if (path === '/actuator/metrics/linda_http_requests_total') {
+    return send(response, 200, {
+      name: 'linda_http_requests_total',
+      kind: 'counter',
+      measurements: [{ statistic: 'COUNT', value: requestCount }],
+    });
+  }
+  if (path === '/actuator/metrics/linda_http_request_duration_seconds') {
+    return send(response, 200, {
+      name: 'linda_http_request_duration_seconds',
+      kind: 'histogram',
+      measurements: [
+        { statistic: 'COUNT', value: requestCount },
+        { statistic: 'TOTAL_TIME', value: Number((uptimeSeconds() + 0.125).toFixed(3)) },
+        { statistic: 'MAX', value: 0.031 },
+      ],
+      buckets: [
+        { le: 0.005, count: 0 },
+        { le: 0.01, count: 1 },
+        { count: requestCount },
+      ],
+    });
+  }
+  if (path.startsWith('/actuator/metrics/')) {
+    const name = path.slice('/actuator/metrics/'.length);
+    return send(response, 404, { error: 'unknown metric', name });
+  }
+  if (path === '/actuator/prometheus') {
+    const body = [
+      '# TYPE linda_http_request_duration_seconds histogram',
+      'linda_http_request_duration_seconds_created 0',
+      'linda_http_request_duration_seconds_sum 0.125',
+      `linda_http_request_duration_seconds_count ${requestCount}`,
+      '# TYPE linda_http_requests_total counter',
+      `linda_http_requests_total ${requestCount}`,
+      '',
+    ].join('\n');
+    return send(response, 200, body, 'text/plain; version=0.0.4; charset=utf-8');
+  }
+  if (path === '/openapi.json') {
+    return send(response, 200, {
+      openapi: '3.0.3',
+      info: { title: 'Petclinic API', version: '0.1.0' },
+      paths: {
+        '/api/v1/pets': { get: {}, post: {} },
+        '/api/v1/pets/{id}': { get: {}, put: {}, patch: {}, delete: {} },
+      },
+    });
+  }
+
+  if (path === '/api/v1/pets' && method === 'GET') {
+    return send(response, 200, sortedPets());
+  }
+  if (path === '/api/v1/pets' && method === 'POST') {
+    try {
+      const payload = await readJson(request);
+      const { errors, pet } = validatePet(payload);
+      if (errors.length > 0) {
+        return problem(
+          response,
+          422,
+          'Unprocessable Content',
+          'the request body failed validation',
+          errors,
+        );
+      }
+      const created = { id: nextId, ...pet };
+      nextId += 1;
+      savedPets += 1;
+      pets.push(created);
+      return send(response, 201, created);
+    } catch {
+      return problem(response, 400, 'Bad Request', 'the request body is not valid JSON');
+    }
+  }
+
+  const petMatch = path.match(/^\/api\/v1\/pets\/(\d+)$/);
+  if (petMatch) {
+    const id = Number(petMatch[1]);
+    const index = pets.findIndex((pet) => pet.id === id);
+    if (method === 'GET') {
+      return index === -1
+        ? problem(response, 404, 'Not Found', `pet ${id} does not exist`)
+        : send(response, 200, pets[index]);
+    }
+    if (method === 'PUT' || method === 'PATCH') {
+      if (index === -1) {
+        return problem(response, 404, 'Not Found', `pet ${id} does not exist`);
+      }
+      try {
+        const payload = await readJson(request);
+        const { errors, pet } = validatePet(payload);
+        if (errors.length > 0) {
+          return problem(
+            response,
+            422,
+            'Unprocessable Content',
+            'the request body failed validation',
+            errors,
+          );
+        }
+        pets[index] = { id, ...pet };
+        savedPets += 1;
+        return send(response, 200, pets[index]);
+      } catch {
+        return problem(response, 400, 'Bad Request', 'the request body is not valid JSON');
+      }
+    }
+    if (method === 'DELETE') {
+      if (index === -1) {
+        return problem(response, 404, 'Not Found', `pet ${id} does not exist`);
+      }
+      pets.splice(index, 1);
+      deletedPets += 1;
+      return send(response, 204, '');
+    }
+  }
+
+  if (path === '/api/v1/pets/admin') {
+    return problem(response, 401, 'Unauthorized', 'veterinarian or admin role required');
+  }
+
+  return problem(response, 404, 'Not Found', `${method} ${path} is not mapped`);
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`Petclinic preview API listening on http://127.0.0.1:${PORT}`);
+});

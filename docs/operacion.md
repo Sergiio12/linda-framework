@@ -12,6 +12,8 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | `/actuator/info` | Árbol JSON con las entradas registradas; `{}` si no hay ninguna. |
 | `/actuator/beans` | `{"beans":[{"name","type","scope","dependencies"}]}` con los beans del contexto adjunto, ordenados por nombre. |
 | `/actuator/configprops` | Prefijos de configuración enlazados con sus valores de entorno; los valores con aspecto de credencial se enmascaran. |
+| `/actuator/env` | `{"activeProfiles":[...],"propertySources":[...]}` con el entorno fusionado como única fuente `linda.environment`; los valores con aspecto de credencial se enmascaran. |
+| `/actuator/events` | `{"events":[{"type","listeners","publications"}]}` con los tipos vistos por el bus del contexto; extensión de Linda. |
 | `/actuator/metrics` | `{"names":[...]}` con las métricas registradas, ordenadas por nombre. |
 | `/actuator/metrics/{name}` | Snapshot JSON de una métrica; 404 con `{"error":"unknown metric","name":"..."}` si no existe. |
 | `/actuator/prometheus` | Texto con formato de exposición Prometheus. |
@@ -86,6 +88,10 @@ let actuator = linda::Actuator::new()
 `MetricsRegistry` es compartido y thread-safe; permite `increment`/`add` para counters, `set_gauge` para gauges finitos, y `observe` para histogramas. Nombres validan caracteres Prometheus. Gauges/observaciones no finitas se rechazan; suma de histograma no puede desbordar a infinito. Los samples derivados de histogramas (`_bucket`, `_sum`, `_count`) se protegen de colisiones.
 
 Histogramas usan buckets acumulativos estándar `0.005`, `0.01`, `0.025`, `0.05`, `0.1`, `0.25`, `0.5`, `1`, `2.5`, `5`, `10` si no se registra uno personalizado antes. `register_histogram` exige límites finitos estrictamente crecientes; una lista vacía solo emite `+Inf`.
+
+`/actuator/env` sirve el entorno del contexto como una sola fuente de propiedades. Linda mantiene un entorno fusionado en lugar de la pila de `PropertySource` de Spring, así que no hay atribución por origen: todas las claves llegan bajo `linda.environment`. Los valores se enmascaran con los mismos marcadores que `/actuator/configprops`, y `activeProfiles` refleja `Environment::active_profiles()`. Sin contexto adjunto responde `{"activeProfiles":[],"propertySources":[]}`.
+
+`/actuator/events` es una **extensión de Linda** (Spring Boot no tiene equivalente): lista cada tipo de evento del bus con listeners vivos y publicaciones acumuladas, en orden alfabético de tipo. Se alimenta de `ApplicationContext::event_bus()` y `EventBus::published_events()`. Ver [Eventos de aplicación](eventos.md).
 
 `/actuator/metrics` y `/actuator/metrics/{name}` sirven el mismo registry en JSON con los nombres de estadísticos de Spring Boot. `MetricsRegistry::names()` devuelve los nombres ordenados, `snapshot()` todas las métricas y `metric(name)` una concreta:
 

@@ -1,6 +1,6 @@
 use crate::{
-    ConfigurationProperties, ConfigurationPropertiesError, DependencyError, DependencyGraph,
-    Environment,
+    ApplicationClosed, ApplicationStarted, ConfigurationProperties, ConfigurationPropertiesError,
+    DependencyError, DependencyGraph, Environment, EventBus, EventSubscription,
 };
 use parking_lot::RwLock;
 use std::any::{type_name, Any, TypeId};
@@ -74,6 +74,7 @@ pub struct ConfigurationPropertiesBinding {
 struct ContextInner {
     environment: Environment,
     registry: RwLock<Registry>,
+    events: EventBus,
 }
 
 /// A cloneable application context containing type-resolved and named singletons.
@@ -106,8 +107,38 @@ impl ApplicationContext {
             inner: Arc::new(ContextInner {
                 environment,
                 registry: RwLock::new(registry),
+                events: EventBus::new(),
             }),
         }
+    }
+
+    /// Returns the event bus shared by every clone of this context.
+    ///
+    /// The bus is independent from the bean registry: it can be used before
+    /// [`ApplicationContext::start`] while still configuring, and it survives the
+    /// transition to `Stopped` until [`ApplicationContext::close`] clears it.
+    pub fn event_bus(&self) -> &EventBus {
+        &self.inner.events
+    }
+
+    /// Subscribes to events of type `E` and returns a handle that unsubscribes on drop.
+    ///
+    /// Handlers run synchronously inside [`ApplicationContext::publish_event`], in
+    /// subscription order, and may subscribe, publish, or read the context.
+    pub fn on_event<E>(&self, handler: impl Fn(&E) + Send + Sync + 'static) -> EventSubscription
+    where
+        E: 'static,
+    {
+        self.inner.events.subscribe(handler)
+    }
+
+    /// Publishes an event to every listener of its exact type.
+    ///
+    /// Returns how many listeners were invoked. The context also publishes
+    /// [`ApplicationStarted`] from [`ApplicationContext::start`] and
+    /// [`ApplicationClosed`] from [`ApplicationContext::close`].
+    pub fn publish_event<E: 'static>(&self, event: E) -> usize {
+        self.inner.events.publish(event)
     }
 
     /// Returns the environment shared by this context.
@@ -430,31 +461,55 @@ impl ApplicationContext {
     /// The returned order lists dependencies before the beans that depend on
     /// them. Calling `start()` on an already running context is idempotent.
     pub fn start(&self) -> Result<Vec<String>, ContextError> {
-        let mut registry = self.inner.registry.write();
-        match registry.phase.unwrap_or(ContextPhase::Stopped) {
-            ContextPhase::Running => return registry.graph.topological_order().map_err(Into::into),
-            ContextPhase::Stopped => return Err(ContextError::ContextStopped),
-            ContextPhase::Configuring => {}
-        }
+        let order = {
+            let mut registry = self.inner.registry.write();
+            match registry.phase.unwrap_or(ContextPhase::Stopped) {
+                ContextPhase::Running => {
+                    return registry.graph.topological_order().map_err(Into::into)
+                }
+                ContextPhase::Stopped => return Err(ContextError::ContextStopped),
+                ContextPhase::Configuring => {}
+            }
 
-        for definition in registry.definitions.values() {
-            for dependency in &definition.dependencies {
-                if !registry.definitions.contains_key(dependency) {
-                    return Err(ContextError::MissingDependency {
-                        bean: definition.name.clone(),
-                        dependency: dependency.clone(),
-                    });
+            for definition in registry.definitions.values() {
+                for dependency in &definition.dependencies {
+                    if !registry.definitions.contains_key(dependency) {
+                        return Err(ContextError::MissingDependency {
+                            bean: definition.name.clone(),
+                            dependency: dependency.clone(),
+                        });
+                    }
                 }
             }
-        }
-        let order = registry.graph.topological_order()?;
-        registry.phase = Some(ContextPhase::Running);
+            let order = registry.graph.topological_order()?;
+            registry.phase = Some(ContextPhase::Running);
+            order
+        };
+        // Publish after releasing the registry lock: handlers are user code and
+        // may freely read the context, resolve beans, or subscribe.
+        self.publish_event(ApplicationStarted::now(
+            self.inner.environment.active_profiles().to_vec(),
+        ));
         Ok(order)
     }
 
-    /// Stops the context. This operation is idempotent.
+    /// Stops the context, publishes [`ApplicationClosed`], and clears the event bus.
+    ///
+    /// This operation is idempotent: only the first call transitions the context
+    /// and publishes the event; later calls do nothing. Starting a stopped context
+    /// is still rejected with [`ContextError::ContextStopped`].
     pub fn close(&self) {
-        self.inner.registry.write().phase = Some(ContextPhase::Stopped);
+        let was_stopped = {
+            let mut registry = self.inner.registry.write();
+            let previous = registry.phase.unwrap_or(ContextPhase::Stopped);
+            registry.phase = Some(ContextPhase::Stopped);
+            previous == ContextPhase::Stopped
+        };
+        if was_stopped {
+            return;
+        }
+        self.publish_event(ApplicationClosed::now());
+        self.inner.events.clear();
     }
 }
 
@@ -746,6 +801,76 @@ mod tests {
             context.start(),
             Err(ContextError::MissingDependency { .. })
         ));
+    }
+
+    #[test]
+    fn start_publishes_application_started_with_the_active_profiles() {
+        let environment = EnvironmentBuilder::new().profile("dev").build();
+        let context = ApplicationContext::new(environment);
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let _subscription = {
+            let seen = Arc::clone(&seen);
+            context.on_event::<ApplicationStarted>(move |event| {
+                seen.lock().expect("seen lock").extend(event.profiles.clone());
+            })
+        };
+
+        context.start().expect("start");
+        context.start().expect("start is idempotent");
+
+        assert_eq!(*seen.lock().expect("seen lock"), vec!["dev".to_owned()]);
+        assert_eq!(context.event_bus().publication_count::<ApplicationStarted>(), 1);
+    }
+
+    #[test]
+    fn close_publishes_application_closed_once_and_clears_listeners() {
+        let context = ApplicationContext::default();
+        let closed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let _subscription = {
+            let closed = Arc::clone(&closed);
+            context.on_event::<ApplicationClosed>(move |_| {
+                closed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            })
+        };
+
+        context.start().expect("start");
+        context.close();
+        context.close();
+
+        assert_eq!(closed.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(context.event_bus().listener_count::<ApplicationClosed>(), 0);
+        // The counter survives the bus cleanup so introspection still reports it.
+        assert_eq!(context.event_bus().publication_count::<ApplicationClosed>(), 1);
+    }
+
+    #[test]
+    fn publishes_typed_events_through_the_context_bus() {
+        #[derive(Debug, PartialEq, Eq)]
+        struct PetRenamed {
+            name: String,
+        }
+
+        let context = ApplicationContext::default();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let subscription = {
+            let seen = Arc::clone(&seen);
+            context.on_event::<PetRenamed>(move |event| {
+                seen.lock().expect("seen lock").push(event.name.clone());
+            })
+        };
+        assert_eq!(context.event_bus().listener_count::<PetRenamed>(), 1);
+
+        let invoked = context.publish_event(PetRenamed {
+            name: "Aurora".to_owned(),
+        });
+        drop(subscription);
+        let ignored = context.publish_event(PetRenamed {
+            name: "Bruno".to_owned(),
+        });
+
+        assert_eq!(invoked, 1);
+        assert_eq!(ignored, 0);
+        assert_eq!(*seen.lock().expect("seen lock"), vec!["Aurora".to_owned()]);
     }
 
     #[test]

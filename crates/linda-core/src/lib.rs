@@ -5,6 +5,7 @@ mod configuration;
 mod context;
 mod dependency;
 mod environment;
+mod event;
 
 pub use configuration::{ConfigurationProperties, ConfigurationPropertiesError};
 pub use context::{
@@ -13,3 +14,7 @@ pub use context::{
 };
 pub use dependency::{DependencyError, DependencyGraph};
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
+pub use event::{
+    ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
+    EventSubscription,
+};

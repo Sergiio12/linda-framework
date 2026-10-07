@@ -145,6 +145,8 @@ impl Actuator {
             .route("/actuator/info", get(info_endpoint))
             .route("/actuator/beans", get(beans_endpoint))
             .route("/actuator/configprops", get(configprops_endpoint))
+            .route("/actuator/env", get(env_endpoint))
+            .route("/actuator/events", get(events_endpoint))
             .route("/actuator/metrics", get(metrics_index_endpoint))
             .route("/actuator/metrics/:name", get(metric_endpoint))
             .route("/actuator/prometheus", get(metrics_endpoint))
@@ -253,6 +255,44 @@ struct ConfigurationPropertiesResponse {
     prefixes: Vec<ConfigurationPropertiesDescription>,
 }
 
+/// One property source in `/actuator/env`.
+#[derive(Debug, Serialize)]
+struct EnvironmentPropertySource {
+    name: String,
+    properties: BTreeMap<String, EnvironmentProperty>,
+}
+
+/// One property in an `/actuator/env` source; the nested `value` object mirrors
+/// the shape Spring Boot serves so existing dashboards keep working.
+#[derive(Debug, Serialize)]
+struct EnvironmentProperty {
+    value: String,
+}
+
+/// Response of `/actuator/env`.
+#[derive(Debug, Serialize)]
+struct EnvironmentResponse {
+    #[serde(rename = "activeProfiles")]
+    active_profiles: Vec<String>,
+    #[serde(rename = "propertySources")]
+    property_sources: Vec<EnvironmentPropertySource>,
+}
+
+/// One event type in `/actuator/events`.
+#[derive(Debug, Serialize)]
+struct EventDescription {
+    #[serde(rename = "type")]
+    type_name: &'static str,
+    listeners: usize,
+    publications: u64,
+}
+
+/// Response of `/actuator/events`.
+#[derive(Debug, Serialize)]
+struct EventsResponse {
+    events: Vec<EventDescription>,
+}
+
 const MASKED_VALUE: &str = "****";
 
 async fn beans_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
@@ -279,6 +319,71 @@ async fn configprops_endpoint(State(actuator): State<Actuator>) -> impl IntoResp
         None => Vec::new(),
     };
     (StatusCode::OK, Json(ConfigurationPropertiesResponse { prefixes }))
+}
+
+/// Serves the merged environment as a single property source.
+///
+/// Linda keeps one immutable merged environment instead of Spring's stack of
+/// property sources, so attribution is not available: every key arrives under the
+/// synthetic source `linda.environment`. Values are masked with the same rules as
+/// `/actuator/configprops`.
+async fn env_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let (active_profiles, property_sources) = match actuator.application_context() {
+        Some(context) => {
+            let environment = context.environment();
+            let properties = environment
+                .properties()
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        key.clone(),
+                        EnvironmentProperty {
+                            value: masked_value(key, value),
+                        },
+                    )
+                })
+                .collect();
+            (
+                environment.active_profiles().to_vec(),
+                vec![EnvironmentPropertySource {
+                    name: "linda.environment".to_owned(),
+                    properties,
+                }],
+            )
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    (
+        StatusCode::OK,
+        Json(EnvironmentResponse {
+            active_profiles,
+            property_sources,
+        }),
+    )
+}
+
+/// Lists every event type the context bus has seen, with live listener counts.
+///
+/// This endpoint is a Linda extension: Spring Boot has no equivalent, and the
+/// numbers come from [`EventBus::published_events`](linda_core::EventBus::published_events).
+/// Without an attached context it serves an empty list.
+async fn events_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let events = actuator
+        .application_context()
+        .map(|context| {
+            context
+                .event_bus()
+                .published_events()
+                .into_iter()
+                .map(|description| EventDescription {
+                    type_name: description.type_name,
+                    listeners: description.listeners,
+                    publications: description.publications,
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    (StatusCode::OK, Json(EventsResponse { events }))
 }
 
 fn bean_description(definition: BeanDefinition) -> BeanDescription {
@@ -802,6 +907,75 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "{\"prefixes\":[]}");
+    }
+
+    #[tokio::test]
+    async fn env_endpoint_serves_the_merged_environment_with_masked_values() {
+        use linda_core::EnvironmentBuilder;
+
+        let environment = EnvironmentBuilder::new()
+            .profile("dev")
+            .property("server.port", "8080")
+            .property("database.password", "s3cret")
+            .build();
+        let context = ApplicationContext::new(environment);
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/env").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"activeProfiles\":[\"dev\"]"));
+        assert!(body.contains("\"name\":\"linda.environment\""));
+        assert!(body.contains("\"server.port\":{\"value\":\"8080\"}"));
+        assert!(body.contains("\"database.password\":{\"value\":\"****\"}"));
+        assert!(!body.contains("s3cret"));
+    }
+
+    #[tokio::test]
+    async fn env_endpoint_is_empty_without_an_application_context() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/env").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "{\"activeProfiles\":[],\"propertySources\":[]}");
+    }
+
+    #[tokio::test]
+    async fn events_endpoint_reports_types_with_listeners_and_publications() {
+        #[derive(Debug)]
+        struct PetCreated;
+
+        #[derive(Debug)]
+        struct PetDeleted;
+
+        let context = ApplicationContext::new(linda_core::Environment::default());
+        let subscription = context.on_event::<PetCreated>(|_| {});
+        let other = context.on_event::<PetCreated>(|_| {});
+        context.publish_event(PetDeleted);
+        context.publish_event(PetCreated);
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/events").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"type\":\"actuator::tests::"));
+        assert!(body.contains(
+            "events_endpoint_reports_types_with_listeners_and_publications::PetCreated"
+        ));
+        assert!(body.contains("\"listeners\":2,\"publications\":1"));
+        assert!(body.contains("\"listeners\":0,\"publications\":1"));
+        drop((subscription, other));
+    }
+
+    #[tokio::test]
+    async fn events_endpoint_is_empty_without_an_application_context() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/events").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "{\"events\":[]}");
     }
 
     #[test]

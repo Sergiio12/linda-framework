@@ -30,7 +30,7 @@ Las dependencias opcionales del starter Actuator sobre datos se habilitan única
 
 | Crate | Responsabilidad interna |
 | --- | --- |
-| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias y entorno inmutable. |
+| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias, entorno inmutable y bus de eventos tipado. |
 | `linda-macros` | Macros de atributos y derive; cada macro produce llamadas Rust explícitas. |
 | `linda-autoconfigure` | `Condition`, condiciones de propiedad/componente y `configure_if` evaluados en runtime. |
 | `linda-autoconfigure-macros` | Gates que conservan o eliminan ítems durante la compilación según variables del proceso de build. |
@@ -75,6 +75,12 @@ Las macros son proc-macros de compilación y preservan el modelo de tipos de Rus
 
 No hay reflexión general, escaneo del classpath ni inyección de campos en runtime. Los constructores y registros generados se pueden inspeccionar con `cargo expand`.
 
+## Eventos y ciclo de vida
+
+`ApplicationContext` comparte un `EventBus` clonable: `on_event::<E>` suscribe handlers por tipo exacto y devuelve un `EventSubscription` que da de baja al soltarse, mientras que `publish_event` invoca los handlers en orden de suscripción y devuelve cuántos se ejecutaron. El bus vive fuera del lock del registro, así que los handlers pueden leer el contexto, resolver beans o suscribirse sin bloquearse.
+
+`start()` publica `ApplicationStarted` (perfiles activos e instante) después de validar el grafo y liberar el lock; `close()` publica `ApplicationClosed` una sola vez y después limpia los handlers, conservando los contadores por tipo. Los contadores alimentan `/actuator/events` a través de `EventBus::published_events()`. Detalles y límites en [Eventos de aplicación](eventos.md).
+
 ## Ciclo de una petición
 
 El flujo típico es:
@@ -105,4 +111,5 @@ Las operaciones que necesitan atomicidad crean una transacción interna; las var
 - `Arc` para compartir beans/adapters thread-safe, `async_trait` para contratos asíncronos.
 - SQLx ofrece pools y repositories JSON `Repository<T, Id>` para SQLite, PostgreSQL y MySQL; el mapping relacional columnado incluido sigue siendo SQLite. No hay ORM ni generación implícita de esquema relacional.
 - No hay contenedor de DI con scopes transitorios/request, hooks de destrucción ni autoescaneo.
+- El bus de eventos es síncrono y en proceso: sin jerarquía de tipos, prioridades, reintentos ni persistencia.
 - El proyecto es `0.1.0`; no debe suponerse compatibilidad binaria/API estable.

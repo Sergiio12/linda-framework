@@ -32,9 +32,16 @@ describe('ApiHealthService', () => {
       kind: 'counter',
       measurements: [{ statistic: 'COUNT', value: 42.0 }],
     },
+    events: object = {
+      events: [
+        { type: 'PetSaved', listeners: 2, publications: 3 },
+        { type: 'PetDeleted', listeners: 1, publications: 1 },
+      ],
+    },
   ): void {
     http.expectOne('/actuator/info').flush(info);
     http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
+    http.expectOne('/actuator/events').flush(events);
   }
 
   it('polls the same-origin health endpoint and reports an online API', async () => {
@@ -64,6 +71,28 @@ describe('ApiHealthService', () => {
     expect(service.requestCount()).toBe(42);
     expect(service.activeProfiles()).toBe('dev,local');
     expect(service.uptimeSeconds()).toBe(125);
+    expect(service.eventCount()).toBe(4);
+  });
+
+  it('sums event publications and treats unusable payloads as zero', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    http.expectOne('/actuator/info').flush({ app: { name: 'petclinic-rust' } });
+    http
+      .expectOne('/actuator/metrics/linda_http_requests_total')
+      .flush({ measurements: [{ statistic: 'COUNT', value: 1 }] });
+    http.expectOne('/actuator/events').flush({
+      events: [
+        { type: 'PetSaved', listeners: 2, publications: 7 },
+        { type: 'PetDeleted' },
+        { listeners: 1 },
+      ],
+    });
+
+    expect(service.eventCount()).toBe(7);
   });
 
   it('ignores a missing spring section and malformed uptime', async () => {
@@ -114,10 +143,14 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/metrics/linda_http_requests_total')
       .flush({ error: 'unknown metric' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/events')
+      .flush({ error: 'no context' }, { status: 404, statusText: 'Not Found' });
 
     expect(service.state()).toBe('online');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
     expect(service.requestCount()).toBe(42);
+    expect(service.eventCount()).toBe(4);
   });
 
   it('marks a degraded response and treats network errors as offline', async () => {

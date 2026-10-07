@@ -6,7 +6,9 @@ use linda::security::CorsPolicy;
 use linda::validation::ValidatedJson;
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
-use linda::{component, configuration_properties, linda_application, rest_controller};
+use linda::{
+    component, configuration_properties, event_listener, linda_application, rest_controller,
+};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::Path as FilePath;
@@ -25,6 +27,40 @@ struct CorsProperties {
 }
 
 static NEXT_PET_ID: AtomicI64 = AtomicI64::new(0);
+
+/// Published after a pet is stored, either created or updated.
+#[derive(Debug, Clone)]
+struct PetSaved {
+    pet: Pet,
+}
+
+/// Published after a pet is removed.
+#[derive(Debug, Clone)]
+struct PetDeleted {
+    id: i64,
+}
+
+/// Announced by the context once the dependency graph has been validated.
+#[event_listener]
+fn log_application_started(event: &linda::core::ApplicationStarted) {
+    println!(
+        "petclinic-rust {} ready with profiles [{}]",
+        env!("CARGO_PKG_VERSION"),
+        event.profiles.join(", ")
+    );
+}
+
+/// Records writes without touching the pet service.
+#[event_listener]
+fn log_pet_saved(event: &PetSaved) {
+    println!("pet saved: {} ({})", event.pet.name, event.pet.species);
+}
+
+/// Reports removals; the identifier is enough because the row is already gone.
+#[event_listener]
+fn log_pet_deleted(event: &PetDeleted) {
+    println!("pet deleted: id={}", event.id);
+}
 
 type PetRepository = RepositoryHandle<Pet, i64>;
 
@@ -103,6 +139,9 @@ struct PetPatch {
 struct PetService {
     #[inject]
     repository: Arc<PetRepository>,
+    /// Bus shared with the application context, used to publish domain events.
+    #[inject]
+    events: Arc<linda::core::EventBus>,
 }
 
 impl PetService {
@@ -120,7 +159,9 @@ impl PetService {
             name: new_pet.name,
             species: new_pet.species,
         };
-        self.repository.save(pet).await
+        let pet = self.repository.save(pet).await?;
+        self.events.publish(PetSaved { pet: pet.clone() });
+        Ok(pet)
     }
 
     async fn replace(
@@ -131,14 +172,16 @@ impl PetService {
         if self.repository.find_by_id(&id).await?.is_none() {
             return Ok(None);
         }
-        self.repository
+        let pet = self
+            .repository
             .save(Pet {
                 id,
                 name: replacement.name,
                 species: replacement.species,
             })
-            .await
-            .map(Some)
+            .await?;
+        self.events.publish(PetSaved { pet: pet.clone() });
+        Ok(Some(pet))
     }
 
     async fn patch(
@@ -155,11 +198,17 @@ impl PetService {
         if let Some(species) = changes.species {
             pet.species = species;
         }
-        self.repository.save(pet).await.map(Some)
+        let pet = self.repository.save(pet).await?;
+        self.events.publish(PetSaved { pet: pet.clone() });
+        Ok(Some(pet))
     }
 
     async fn delete(&self, id: i64) -> Result<bool, linda::data::RepositoryError> {
-        self.repository.delete_by_id(&id).await
+        if !self.repository.delete_by_id(&id).await? {
+            return Ok(false);
+        }
+        self.events.publish(PetDeleted { id });
+        Ok(true)
     }
 }
 
@@ -274,6 +323,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let repository = Arc::new(PetRepository::new(sqlite_repository));
     NEXT_PET_ID.store(seed_pets(&repository).await?, Ordering::Relaxed);
     context.register_named_arc("pet_repository", repository, Vec::new())?;
+    // The bus is also a bean, so `#[inject]` fields can publish domain events.
+    context.register(context.event_bus().clone())?;
+    // Listeners registered before `start()` also observe `ApplicationStarted`.
+    let _domain_listeners = [
+        register_log_application_started(&context),
+        register_log_pet_saved(&context),
+        register_log_pet_deleted(&context),
+    ];
     let service = Arc::new(PetService::from_context(&context)?);
     context.register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])?;
     let controller = Arc::new(PetController::from_context(&context)?);
@@ -320,6 +377,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use linda::{configuration, linda_data_test, transactional};
+
+    #[test]
+    fn logs_pet_saved_events_through_the_context_bus() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+        let context = linda::core::ApplicationContext::new(environment);
+        let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let _subscription = {
+            let seen = Arc::clone(&seen);
+            context.on_event::<PetSaved>(move |event| {
+                seen.lock().expect("seen lock").push(event.pet.name.clone());
+            })
+        };
+        let _registrars = [
+            register_log_application_started(&context),
+            register_log_pet_saved(&context),
+            register_log_pet_deleted(&context),
+        ];
+
+        context.start().expect("start");
+        context.publish_event(PetDeleted { id: 7 });
+        let invoked = context.publish_event(PetSaved {
+            pet: Pet {
+                id: 3,
+                name: "Chispa".to_owned(),
+                species: "rabbit".to_owned(),
+            },
+        });
+
+        assert_eq!(invoked, 2, "the metric subscriber and the logger both listen");
+        assert_eq!(*seen.lock().expect("seen lock"), vec!["Chispa".to_owned()]);
+        let descriptions = context.event_bus().published_events();
+        assert_eq!(descriptions.len(), 3, "started, saved, and deleted");
+        let saved = descriptions
+            .iter()
+            .find(|description| description.type_name.ends_with("PetSaved"))
+            .expect("PetSaved is tracked");
+        assert_eq!(saved.listeners, 2);
+        assert_eq!(saved.publications, 1);
+    }
 
     #[configuration_properties(prefix = "clinic")]
     struct ClinicProperties {

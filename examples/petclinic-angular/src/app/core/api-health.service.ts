@@ -32,13 +32,24 @@ interface MetricSnapshot {
   measurements?: MetricMeasurement[];
 }
 
+/** One entry of the Linda extension `/actuator/events`. */
+interface EventDescription {
+  type?: string;
+  listeners?: number;
+  publications?: number;
+}
+
+interface EventsReport {
+  events?: EventDescription[];
+}
+
 /**
  * Polls the Linda actuator and exposes the REST API status, the application
  * identity, and the backend request counter to the UI.
  *
- * Health failures drive `state`; `/actuator/info` and `/actuator/metrics` are
- * best-effort, so a backend built without those endpoints still reports its
- * status instead of going offline.
+ * Health failures drive `state`; `/actuator/info`, `/actuator/metrics`, and the
+ * Linda extension `/actuator/events` are best-effort, so a backend built without
+ * those endpoints still reports its status instead of going offline.
  */
 @Injectable({ providedIn: 'root' })
 export class ApiHealthService {
@@ -53,6 +64,8 @@ export class ApiHealthService {
   readonly activeProfiles = signal<string | null>(null);
   /** Whole seconds the backend has been running, or `null` when unknown. */
   readonly uptimeSeconds = signal<number | null>(null);
+  /** Publications summed over every event type, or `null` when unknown. */
+  readonly eventCount = signal<number | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -84,11 +97,15 @@ export class ApiHealthService {
                 map((snapshot) => requestCountOf(snapshot)),
                 catchError(() => of(null)),
               ),
+            events: this.http.get<EventsReport>(`${this.actuatorBaseUrl}/actuator/events`).pipe(
+              map((report) => eventCountOf(report)),
+              catchError(() => of(null)),
+            ),
           }),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe(({ health, info, requestCount }) => {
+      .subscribe(({ health, info, requestCount, events }) => {
         this.state.set(health);
         if (info) {
           this.applicationName.set(info.app?.name ?? null);
@@ -100,6 +117,10 @@ export class ApiHealthService {
         }
         if (requestCount !== null) {
           this.requestCount.set(requestCount);
+        }
+        // A backend without the Linda extension keeps the last known total.
+        if (events !== null) {
+          this.eventCount.set(events);
         }
       });
   }
@@ -114,6 +135,13 @@ export class ApiHealthService {
       ),
     );
   }
+}
+
+function eventCountOf(report: EventsReport): number {
+  return (report.events ?? []).reduce(
+    (total, event) => total + (typeof event.publications === 'number' ? event.publications : 0),
+    0,
+  );
 }
 
 function requestCountOf(snapshot: MetricSnapshot): number | null {

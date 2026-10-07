@@ -30,6 +30,15 @@ npm start
 
 Abre <http://localhost:4200>. Angular usa peticiones relativas (`/api/v1`, `/actuator`, `/openapi.json`); `proxy.conf.json` reenvía esas rutas a Linda. El browser nunca conecta directamente a `localhost:8080`.
 
+Sin toolchain de Rust puedes explorar la UI con la API de desarrollo incluida, que implementa el mismo contrato (CRUD, actuator, contadores de eventos y OpenAPI):
+
+```sh
+cd examples/petclinic-angular
+npm ci
+npm run preview:api   # escucha en 127.0.0.1:8080
+npm start             # en otra terminal
+```
+
 ```sh
 npm test -- --watch=false
 npm run build
@@ -50,7 +59,7 @@ npm run build
 
 El cliente muestra los errores `application/problem+json` y aplica los errores de campo de status 422 al formulario. Los controles del navegador mejoran la experiencia; Linda conserva la validación autoritativa.
 
-El footer muestra `app.name`/`app.version`, los perfiles activos (`spring.profiles`) y el uptime (`spring.uptime`, formateado como `2m 05s` o `1d 02h`) de `/actuator/info`, más el counter `linda_http_requests_total` de `/actuator/metrics/{name}`. Ambas llamadas son tolerantes a fallos: si el backend no publica esos endpoints, el indicador de conexión sigue funcionando y el footer oculta lo que no tenga datos. `ApiHealthService` refresca health, info y métricas cada 30 segundos con `forkJoin`; los tests usan `HttpTestingController` para fijar ese contrato.
+El footer muestra `app.name`/`app.version`, los perfiles activos (`spring.profiles`) y el uptime (`spring.uptime`, formateado como `2m 05s` o `1d 02h`) de `/actuator/info`, más el counter `linda_http_requests_total` de `/actuator/metrics/{name}` y el total de publicaciones sumado de `/actuator/events` (`N eventos`). Ambas llamadas son tolerantes a fallos: si el backend no publica esos endpoints, el indicador de conexión sigue funcionando y el footer oculta lo que no tenga datos. `ApiHealthService` refresca health, info y métricas cada 30 segundos con `forkJoin`; los tests usan `HttpTestingController` para fijar ese contrato.
 
 ## Producción
 

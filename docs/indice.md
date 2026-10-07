@@ -7,6 +7,7 @@ Linda es un backend framework Rust modular en versión `0.1.0`. El [README](../R
 - [Instrucciones de instalación, generación y ejecución](../instrucciones.md)
 - [Manual funcional, capacidades y límites](funcionalidades.md)
 - [Configuración, perfiles y variables](configuracion.md)
+- [Eventos de aplicación y ciclo de vida](eventos.md)
 - [CLI, generación y starters](cli.md)
 - [Web, OpenAPI e integración Angular](angular-integration.md)
 

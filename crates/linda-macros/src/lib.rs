@@ -7,6 +7,7 @@
 mod component;
 mod configuration;
 mod configuration_properties;
+mod event_listener;
 mod controller;
 mod repository;
 mod shared;
@@ -166,6 +167,26 @@ pub fn configuration_properties(attributes: TokenStream, item: TokenStream) -> T
 #[proc_macro_attribute]
 pub fn transactional(attributes: TokenStream, item: TokenStream) -> TokenStream {
     transactional::expand(attributes, item)
+}
+
+/// Subscribes a free function to application events.
+///
+/// The function must take exactly one shared reference to the event type, must
+/// not be `async`, generic, or return a value, and the macro keeps it while
+/// adding a `register_<name>` companion that subscribes it to an
+/// `ApplicationContext`:
+///
+/// ```ignore
+/// #[event_listener]
+/// fn on_pet_created(event: &PetCreated) {
+///     println!("created {}", event.name);
+/// }
+///
+/// let _subscription = register_on_pet_created(&context);
+/// ```
+#[proc_macro_attribute]
+pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    event_listener::expand(attributes, item)
 }
 
 /// Declares a comma-separated role policy for routes inside `#[rest_controller]` impls.

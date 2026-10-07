@@ -23,7 +23,7 @@ export function formatUptime(seconds: number): string {
 })
 export class App {
   readonly apiHealth = inject(ApiHealthService);
-  /** `name version · N peticiones · perfiles · uptime`, empty without actuator data. */
+  /** `name version · perfiles · N peticiones · N eventos · uptime`, empty without actuator data. */
   readonly backendLabel = computed(() => {
     const parts: string[] = [];
     const application = this.apiHealth.applicationLabel();
@@ -33,6 +33,8 @@ export class App {
     if (application) parts.push(application);
     if (profiles) parts.push(profiles);
     if (requests !== null) parts.push(`${requests} peticiones`);
+    const events = this.apiHealth.eventCount();
+    if (events !== null) parts.push(`${events} eventos`);
     if (uptime !== null) parts.push(formatUptime(uptime));
     return parts.join(' · ');
   });

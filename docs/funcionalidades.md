@@ -15,7 +15,8 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Acceso a datos detrás de `Repository<T, Id>` y adapters con `RepositoryHandle`.
 - Persistencia SQLite embebida y conectividad SQLx a servidores PostgreSQL/MySQL locales o remotos.
 - Autenticación de bearer JWT, autorización RBAC, hashing Argon2 y helpers OAuth2 PKCE.
-- Endpoints de health, readiness/liveness, métricas Prometheus e introspección de beans y configuración enlazada.
+- Endpoints de health, readiness/liveness, métricas Prometheus e introspección de beans, configuración enlazada, entorno y eventos.
+- Eventos de aplicación tipados: bus compartido en el contexto, eventos de ciclo de vida y macro `#[event_listener]`.
 - Tests HTTP en proceso y mocks de repositorio.
 - Validación de payloads JSON en el límite HTTP con errores estructurados RFC 9457.
 - Clientes web independientes, incluido Angular, a través de contratos HTTP.
@@ -30,7 +31,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 | `data-postgres` | Pool SQLx PostgreSQL, ping, transacciones propias y del llamador, `#[transactional]`, migraciones y `PostgresJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias. |
 | `data-mysql` | Pool SQLx MySQL, ping, transacciones propias y del llamador, `#[transactional]`, migraciones y `MySqlJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias. |
 | `security` | Middleware JWT, RBAC, Argon2, OAuth2 Authorization Code + PKCE y CORS allow-list. | No crea endpoints de registro/login, usuarios, sesiones servidoras ni política completa de refresh tokens. |
-| `actuator` | Health (incluido el indicador `uptime`), liveness/readiness, info con sección `spring`, beans y configprops del contexto, métricas JSON y endpoint Prometheus con `_created`. | No protege endpoints ni instala automáticamente métricas HTTP en un router; configprops explica valores (enmascara credenciales evidentes). |
+| `actuator` | Health (incluido el indicador `uptime`), liveness/readiness, info con sección `spring`, beans, configprops, env y events del contexto, métricas JSON y endpoint Prometheus con `_created`. | No protege endpoints ni instala automáticamente métricas HTTP en un router; env/configprops exponen valores (enmascaran credenciales evidentes). |
 | `actuator-sqlx` | Actuator más SQLite y health check `SELECT 1`. | No incluye PostgreSQL/MySQL. |
 | `actuator-postgres` | Actuator, pool PostgreSQL y health check. | Requiere un servidor PostgreSQL accesible al arrancar. |
 | `actuator-mysql` | Actuator, pool MySQL y health check. | Requiere un servidor MySQL accesible al arrancar. |

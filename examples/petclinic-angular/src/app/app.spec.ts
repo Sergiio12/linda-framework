@@ -9,6 +9,7 @@ const applicationVersion = signal<string | null>('0.1.0');
 const requestCount = signal<number | null>(42);
 const activeProfiles = signal<string | null>('dev');
 const uptimeSeconds = signal<number | null>(125);
+const eventCount = signal<number | null>(3);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -17,6 +18,7 @@ const healthStub = {
   requestCount,
   activeProfiles,
   uptimeSeconds,
+  eventCount,
   applicationLabel: computed(() => {
     const name = applicationName();
     const version = applicationVersion();
@@ -40,6 +42,7 @@ describe('App', () => {
     requestCount.set(42);
     activeProfiles.set('dev');
     uptimeSeconds.set(125);
+    eventCount.set(3);
   });
 
   it('renders the clinic shell and API status', () => {
@@ -59,6 +62,7 @@ describe('App', () => {
     expect(stats).toContain('petclinic-rust 0.1.0');
     expect(stats).toContain('dev');
     expect(stats).toContain('42 peticiones');
+    expect(stats).toContain('3 eventos');
     expect(stats).toContain('2m 05s');
   });
 
@@ -68,6 +72,7 @@ describe('App', () => {
     requestCount.set(null);
     activeProfiles.set(null);
     uptimeSeconds.set(null);
+    eventCount.set(null);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
