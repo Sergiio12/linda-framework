@@ -1,7 +1,19 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, forkJoin, map, Observable, of, switchMap, timer } from 'rxjs';
+import {
+  catchError,
+  finalize,
+  forkJoin,
+  map,
+  merge,
+  Observable,
+  of,
+  Subject,
+  switchMap,
+  tap,
+  timer,
+} from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export type ApiHealthState = 'checking' | 'online' | 'degraded' | 'offline';
@@ -90,6 +102,26 @@ export interface PropertySourceCounts {
   properties: number;
 }
 
+/** `/actuator/refresh`: what a manual configuration reload changed. */
+interface RefreshReport {
+  changedKeys?: string[];
+  profilesChanged?: boolean;
+  rebound?: string[];
+  rebindErrors?: Record<string, string>;
+}
+
+/** Outcome of the last `/actuator/refresh` call made from the UI. */
+export interface ConfigurationRefresh {
+  /** Properties whose winning value changed, ordered by name. */
+  changedKeys: string[];
+  /** Whether the reload changed the active profile list. */
+  profilesChanged: boolean;
+  /** Configuration structs the backend re-bound from the new files. */
+  rebound: string[];
+  /** Configuration structs that could not be re-bound. */
+  failedRebinds: number;
+}
+
 /** `/actuator/loggers`: the root logger drives the level chip in the footer. */
 interface LoggersReport {
   loggers?: Record<string, { configuredLevel?: string | null; effectiveLevel?: string }>;
@@ -131,6 +163,12 @@ export class ApiHealthService {
   readonly conditions = signal<ConditionCounts | null>(null);
   /** Configuration sources and the values they provide; `null` when unknown. */
   readonly propertySources = signal<PropertySourceCounts | null>(null);
+  /** Whether a manual `/actuator/refresh` call is in flight. */
+  readonly refreshing = signal(false);
+  /** Summary of the last successful reload; `null` before the first one. */
+  readonly lastRefresh = signal<ConfigurationRefresh | null>(null);
+  /** Why the last reload failed, or `null` when it did not. */
+  readonly refreshError = signal<string | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -141,12 +179,14 @@ export class ApiHealthService {
   private readonly http = inject(HttpClient);
   private readonly actuatorBaseUrl = environment.actuatorBaseUrl.replace(/\/+$/, '');
   private started = false;
+  /** Triggers an immediate poll after a reload, without waiting for the timer. */
+  private readonly refreshRequests = new Subject<void>();
 
   startPolling(destroyRef: DestroyRef): void {
     if (this.started) return;
     this.started = true;
 
-    timer(0, 30_000)
+    merge(timer(0, 30_000), this.refreshRequests)
       .pipe(
         switchMap(() =>
           forkJoin({
@@ -233,6 +273,33 @@ export class ApiHealthService {
       );
   }
 
+  /**
+   * Reloads the backend configuration through `POST /actuator/refresh`.
+   *
+   * The endpoint re-reads the files the application started with, re-binds its
+   * configuration structs, and reports what changed. A successful call triggers
+   * an immediate poll, so the footer reflects the new configuration without
+   * waiting for the 30 s tick; a failed one (a backend without the endpoint, or a
+   * file that no longer parses) is reported through `refreshError` and leaves the
+   * last known values in place.
+   */
+  refreshConfiguration(): Observable<ConfigurationRefresh | null> {
+    this.refreshing.set(true);
+    this.refreshError.set(null);
+    return this.http.post<RefreshReport>(`${this.actuatorBaseUrl}/actuator/refresh`, {}).pipe(
+      map((report) => configurationRefreshOf(report)),
+      tap((refresh) => {
+        this.lastRefresh.set(refresh);
+        this.refreshRequests.next();
+      }),
+      catchError((error: unknown) => {
+        this.refreshError.set(refreshErrorMessage(error));
+        return of<ConfigurationRefresh | null>(null);
+      }),
+      finalize(() => this.refreshing.set(false)),
+    );
+  }
+
   private healthState(): Observable<ApiHealthState> {
     return this.http.get<HealthReport>(`${this.actuatorBaseUrl}/actuator/health`).pipe(
       map((report): ApiHealthState => (report.status === 'UP' ? 'online' : 'degraded')),
@@ -243,6 +310,31 @@ export class ApiHealthService {
       ),
     );
   }
+}
+
+/** Reads the refresh payload, tolerating a backend that omits optional fields. */
+function configurationRefreshOf(report: RefreshReport): ConfigurationRefresh {
+  const changedKeys = Array.isArray(report.changedKeys) ? report.changedKeys : [];
+  return {
+    changedKeys,
+    profilesChanged: report.profilesChanged === true,
+    rebound: Array.isArray(report.rebound) ? report.rebound : [],
+    failedRebinds: Object.keys(report.rebindErrors ?? {}).length,
+  };
+}
+
+/** Turns a failed reload into a sentence for the footer. */
+function refreshErrorMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 501) {
+      return 'el backend no expone /actuator/refresh';
+    }
+    if (error.status === 0) {
+      return 'sin conexión con el backend';
+    }
+    return `error ${error.status}`;
+  }
+  return 'error inesperado';
 }
 
 function propertySourceCounts(report: EnvironmentReport): PropertySourceCounts | null {

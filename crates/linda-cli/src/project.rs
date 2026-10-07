@@ -524,6 +524,22 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
     }) {
         readme.push_str("El health check de Actuator comprueba la base de datos configurada.\n");
     }
+    // Only a web project serves the actuator, so the reload endpoint is worth
+    // documenting exactly where it is reachable.
+    let serves_actuator = starters.iter().any(|starter| starter.as_str() == "web")
+        && starters.iter().any(|starter| {
+            matches!(
+                starter.as_str(),
+                "actuator" | "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+            )
+        });
+    if serves_actuator {
+        readme.push_str(
+            "\n`POST /actuator/refresh` relee `application.toml` (y los ficheros de \
+             perfil activos) sin reiniciar: devuelve lo que cambió, re-enlaza el struct \
+             de configuración y publica un evento que puedes escuchar para reaccionar.\n",
+        );
+    }
     if starters.iter().any(|starter| starter == "validation") {
         readme.push_str(
             "El starter `validation` habilita `#[derive(linda::Validate)]`, `ValidatedJson` y errores HTTP RFC 9457.\n",
@@ -827,8 +843,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 None => unreachable!("a database health check requires a database starter"),
             };
             source.push_str(&format!(
-                r#"    let actuator = linda::Actuator::new()
+                r#"    // `POST /actuator/refresh` re-reads these sources, so an edited
+    // `application.toml` applies without restarting the process.
+    let configuration_sources = linda::core::ConfigurationSources::new(".")
+        .with_profiles(environment.active_profiles().to_vec());
+    let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
+        .with_configuration_sources(configuration_sources)
         .with_health_check({health_check})?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
@@ -837,8 +858,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ));
         } else if has_actuator {
             source.push_str(
-                r#"    let actuator = linda::Actuator::new()
+                r#"    // `POST /actuator/refresh` re-reads these sources, so an edited
+    // `application.toml` applies without restarting the process.
+    let configuration_sources = linda::core::ConfigurationSources::new(".")
+        .with_profiles(environment.active_profiles().to_vec());
+    let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
+        .with_configuration_sources(configuration_sources)
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
     let router = router.merge(actuator.router());

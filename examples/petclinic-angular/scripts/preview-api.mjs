@@ -19,6 +19,10 @@ const startedAt = Date.now();
 let requestCount = 0;
 let savedPets = 0;
 let deletedPets = 0;
+let refreshCount = 0;
+// Stands in for a value an edited `application-dev.toml` would provide: every
+// reload flips it, so `POST /actuator/refresh` reports a real change.
+let cacheEnabled = false;
 
 const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'];
 // Configured (explicit) levels; `null` means "inherit from the parent logger".
@@ -251,6 +255,7 @@ const server = createServer(async (request, response) => {
           name: 'application-dev.toml',
           properties: {
             'application.profile': { value: 'dev', origin: 'application-dev.toml' },
+            'cache.enabled': { value: String(cacheEnabled), origin: 'application-dev.toml' },
             'logging.level': { value: 'debug', origin: 'application-dev.toml' },
             'server.address': { value: '0.0.0.0:8080', origin: 'application-dev.toml' },
           },
@@ -268,6 +273,34 @@ const server = createServer(async (request, response) => {
           },
         },
       ],
+    });
+  }
+  if (path === '/actuator/refresh') {
+    if (method !== 'POST') {
+      return problem(response, 405, 'Method Not Allowed', 'the refresh endpoint answers POST');
+    }
+    // The Rust service re-reads its configuration files here; the stub flips the
+    // value it reports so the dashboard sees the same payload shape and a change.
+    const previous = String(cacheEnabled);
+    cacheEnabled = !cacheEnabled;
+    refreshCount += 1;
+    return send(response, 200, {
+      refreshed: true,
+      changedKeys: ['cache.enabled'],
+      changes: [
+        {
+          key: 'cache.enabled',
+          kind: 'updated',
+          previous,
+          current: String(cacheEnabled),
+          origin: 'application-dev.toml',
+        },
+      ],
+      profilesChanged: false,
+      previousProfiles: ['dev'],
+      activeProfiles: ['dev'],
+      rebound: ['PetclinicProperties'],
+      rebindErrors: {},
     });
   }
   if (path === '/actuator/events') {
@@ -364,7 +397,11 @@ const server = createServer(async (request, response) => {
   }
   if (path === '/actuator/metrics') {
     return send(response, 200, {
-      names: ['linda_http_request_duration_seconds', 'linda_http_requests_total'],
+      names: [
+        'linda_config_refresh_total',
+        'linda_http_request_duration_seconds',
+        'linda_http_requests_total',
+      ],
     });
   }
   if (path === '/actuator/metrics/linda_http_requests_total') {
@@ -372,6 +409,13 @@ const server = createServer(async (request, response) => {
       name: 'linda_http_requests_total',
       kind: 'counter',
       measurements: [{ statistic: 'COUNT', value: requestCount }],
+    });
+  }
+  if (path === '/actuator/metrics/linda_config_refresh_total') {
+    return send(response, 200, {
+      name: 'linda_config_refresh_total',
+      kind: 'counter',
+      measurements: [{ statistic: 'COUNT', value: refreshCount }],
     });
   }
   if (path === '/actuator/metrics/linda_http_request_duration_seconds') {
@@ -398,6 +442,8 @@ const server = createServer(async (request, response) => {
       `linda_http_request_duration_seconds_count ${requestCount}`,
       '# TYPE linda_http_requests_total counter',
       `linda_http_requests_total ${requestCount}`,
+      '# TYPE linda_config_refresh_total counter',
+      `linda_config_refresh_total ${refreshCount}`,
       '',
     ].join('\n');
     return send(response, 200, body, 'text/plain; version=0.0.4; charset=utf-8');

@@ -1,6 +1,7 @@
 use crate::{
     ApplicationClosed, ApplicationStarted, ConfigurationProperties, ConfigurationPropertiesError,
-    DependencyError, DependencyGraph, Environment, EventBus, EventSubscription, JobScheduler,
+    ConfigurationSources, DependencyError, DependencyGraph, Environment, EventBus,
+    EventSubscription, JobScheduler, RebindReport, RefreshReport,
 };
 use parking_lot::RwLock;
 use std::any::{type_name, Any, TypeId};
@@ -56,8 +57,29 @@ struct Registry {
     named_beans: BTreeMap<String, NamedBean>,
     definitions: BTreeMap<String, BeanDefinition>,
     configuration_properties: BTreeMap<String, ConfigurationPropertiesBinding>,
+    /// One re-binding function per configuration struct, so a refresh can build
+    /// the value again from a new environment without the caller naming the type.
+    rebinders: BTreeMap<&'static str, RebindFn>,
     graph: DependencyGraph,
     phase: Option<ContextPhase>,
+}
+
+/// Builds a configuration struct from an environment snapshot.
+///
+/// Returns the concrete type id next to the type-erased value, because the
+/// registry stores type defaults under [`TypeId`] and the re-binding function is
+/// the only place that still knows the concrete type.
+type RebindFn =
+    fn(&Environment) -> Result<(TypeId, Arc<dyn Any + Send + Sync>), ConfigurationPropertiesError>;
+
+fn rebind_configuration<T>(
+    environment: &Environment,
+) -> Result<(TypeId, Arc<dyn Any + Send + Sync>), ConfigurationPropertiesError>
+where
+    T: ConfigurationProperties + Any + Send + Sync,
+{
+    let value = T::bind(environment)?;
+    Ok((TypeId::of::<T>(), Arc::new(value)))
 }
 
 /// Metadata for a configuration struct bound through the context.
@@ -72,7 +94,9 @@ pub struct ConfigurationPropertiesBinding {
 }
 
 struct ContextInner {
-    environment: Environment,
+    /// Current environment; refreshed in place so running applications can pick
+    /// edited configuration files up through `/actuator/refresh`.
+    environment: RwLock<Arc<Environment>>,
     registry: RwLock<Registry>,
     events: EventBus,
     scheduler: JobScheduler,
@@ -107,7 +131,7 @@ impl ApplicationContext {
         };
         Self {
             inner: Arc::new(ContextInner {
-                environment,
+                environment: RwLock::new(Arc::new(environment)),
                 registry: RwLock::new(registry),
                 events: EventBus::new(),
                 scheduler: JobScheduler::new(),
@@ -165,8 +189,13 @@ impl ApplicationContext {
     }
 
     /// Returns the environment shared by this context.
-    pub fn environment(&self) -> &Environment {
-        &self.inner.environment
+    ///
+    /// The snapshot is read through a lock so
+    /// [`ApplicationContext::refresh_configuration`] can install a new one while
+    /// the application runs; each call returns the environment that is current at
+    /// that moment.
+    pub fn environment(&self) -> Arc<Environment> {
+        self.inner.environment.read().clone()
     }
 
     /// Returns the current lifecycle phase.
@@ -267,7 +296,7 @@ impl ApplicationContext {
 
     /// Reports whether the context environment satisfies any profile expression.
     pub fn matches_profiles(&self, profiles: &[&str]) -> bool {
-        self.inner.environment.matches_any_profile(profiles)
+        self.environment().matches_any_profile(profiles)
     }
 
     /// Records a profile-gated registration on the conditions report.
@@ -279,7 +308,7 @@ impl ApplicationContext {
             name,
             crate::describe_profiles(profiles),
             matched,
-            crate::describe_active_profiles(&self.inner.environment),
+            crate::describe_active_profiles(&self.environment()),
         );
     }
 
@@ -536,7 +565,7 @@ impl ApplicationContext {
     where
         T: ConfigurationProperties + Any + Send + Sync,
     {
-        let value = T::bind(self.environment()).map_err(ContextError::ConfigurationProperties)?;
+        let value = T::bind(&self.environment()).map_err(ContextError::ConfigurationProperties)?;
         let registered = self.register(value)?;
         let type_name = type_name::<T>();
         self.inner.registry.write().configuration_properties.insert(
@@ -547,6 +576,11 @@ impl ApplicationContext {
                 bean_name: type_name.to_owned(),
             },
         );
+        self.inner
+            .registry
+            .write()
+            .rebinders
+            .insert(type_name, rebind_configuration::<T>);
         Ok(registered)
     }
 
@@ -565,6 +599,72 @@ impl ApplicationContext {
             .values()
             .cloned()
             .collect()
+    }
+
+    /// Reloads the configuration from `sources` and installs the result.
+    ///
+    /// This is the runtime half of Linda's configuration story: the environment is
+    /// rebuilt from the files and variables named by `sources`, the winning values
+    /// are compared with the ones in place, every configuration struct registered
+    /// with [`ApplicationContext::register_configuration_properties`] is re-bound
+    /// from the new snapshot, and [`crate::EnvironmentChangeEvent`] is published on
+    /// the context bus. The returned [`ConfigurationRefresh`] describes both the
+    /// property changes and the re-binding outcomes.
+    ///
+    /// The environment in place is left untouched when reloading fails, so a
+    /// malformed file never half-applies, and re-binding a struct that no longer
+    /// validates is reported instead of aborting the refresh.
+    pub fn refresh_configuration(
+        &self,
+        sources: &ConfigurationSources,
+    ) -> Result<ConfigurationRefresh, ContextError> {
+        let current = self.environment();
+        let (environment, report) = sources.reload(&current)?.into_parts();
+        *self.inner.environment.write() = Arc::new(environment);
+        let rebinds = self.rebind_configuration_properties();
+        crate::log_debug!(
+            target: "linda::context",
+            "configuration refreshed: {}",
+            report.summary()
+        );
+        // Published after the swap and the re-bindings, so a listener observes a
+        // context that already serves the new values.
+        self.publish_event(report.event());
+        Ok(ConfigurationRefresh { report, rebinds })
+    }
+
+    /// Re-binds every configuration struct registered through this context.
+    ///
+    /// Called by [`ApplicationContext::refresh_configuration`]. Binding replaces
+    /// the registered instance, so components that already resolved the bean keep
+    /// the values they captured and should resolve it again — or read
+    /// [`ApplicationContext::environment`] — to observe the new configuration.
+    fn rebind_configuration_properties(&self) -> Vec<RebindReport> {
+        let environment = self.environment();
+        let rebinders = {
+            let registry = self.inner.registry.read();
+            registry
+                .rebinders
+                .iter()
+                .map(|(type_name, rebind)| (*type_name, *rebind))
+                .collect::<Vec<_>>()
+        };
+        let mut rebinds = Vec::with_capacity(rebinders.len());
+        for (type_name, rebind) in rebinders {
+            match rebind(&environment) {
+                Ok((type_id, value)) => {
+                    let mut registry = self.inner.registry.write();
+                    registry.beans.insert(type_id, value.clone());
+                    if let Some(bean) = registry.named_beans.get_mut(type_name) {
+                        bean.value = value;
+                    }
+                    drop(registry);
+                    rebinds.push(RebindReport::rebound(type_name));
+                }
+                Err(error) => rebinds.push(RebindReport::failed(type_name, error.to_string())),
+            }
+        }
+        rebinds
     }
 
     /// Validates dependencies and cycles, then freezes bean registration.
@@ -596,7 +696,7 @@ impl ApplicationContext {
         };
         // `scheduling.*` properties decide whether jobs run and how long a
         // graceful shutdown waits; a malformed value fails the startup here.
-        let scheduling = crate::SchedulingProperties::from_environment(&self.inner.environment)?;
+        let scheduling = crate::SchedulingProperties::from_environment(&self.environment())?;
         self.inner
             .scheduler
             .set_drain_timeout(scheduling.drain_timeout);
@@ -623,7 +723,7 @@ impl ApplicationContext {
             order.len()
         );
         self.publish_event(ApplicationStarted::now(
-            self.inner.environment.active_profiles().to_vec(),
+            self.environment().active_profiles().to_vec(),
         ));
         Ok(order)
     }
@@ -683,6 +783,52 @@ where
         })
 }
 
+/// Result of [`ApplicationContext::refresh_configuration`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigurationRefresh {
+    /// Property-level diff between the previous and the new environment.
+    pub report: RefreshReport,
+    /// One entry per configuration struct registered through the context.
+    pub rebinds: Vec<RebindReport>,
+}
+
+impl ConfigurationRefresh {
+    /// Type names re-bound successfully, in registration order.
+    pub fn rebound(&self) -> Vec<&'static str> {
+        self.rebinds
+            .iter()
+            .filter(|rebind| rebind.succeeded())
+            .map(|rebind| rebind.type_name)
+            .collect()
+    }
+
+    /// Type name and error of every struct that could not be re-bound.
+    pub fn failures(&self) -> Vec<(&'static str, &str)> {
+        self.rebinds
+            .iter()
+            .filter_map(|rebind| {
+                rebind
+                    .error
+                    .as_deref()
+                    .map(|error| (rebind.type_name, error))
+            })
+            .collect()
+    }
+
+    /// Whether every configuration struct was re-bound.
+    pub fn is_clean(&self) -> bool {
+        self.rebinds.iter().all(RebindReport::succeeded)
+    }
+
+    /// Serialises the refresh for administration endpoints.
+    ///
+    /// The payload is the [`RefreshReport`] object plus `rebound` and
+    /// `rebindErrors`, which is what `/actuator/refresh` returns.
+    pub fn to_json(&self) -> String {
+        self.report.to_json_with_rebinds(&self.rebinds)
+    }
+}
+
 /// Errors raised while configuring or resolving an application context.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ContextError {
@@ -716,6 +862,8 @@ pub enum ContextError {
     Dependency(#[from] DependencyError),
     #[error("scheduled jobs could not start: {0}")]
     Scheduling(#[from] crate::ScheduleError),
+    #[error("configuration refresh failed: {0}")]
+    Refresh(#[from] crate::EnvironmentError),
 }
 
 #[cfg(test)]

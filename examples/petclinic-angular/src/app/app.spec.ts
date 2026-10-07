@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { computed, signal } from '@angular/core';
+import { of } from 'rxjs';
 import { App, formatUptime } from './app';
 import { ApiHealthService, ApiHealthState } from './core/api-health.service';
 
@@ -22,6 +23,14 @@ const propertySources = signal<{ sources: number; properties: number } | null>({
   sources: 3,
   properties: 8,
 });
+const refreshing = signal(false);
+const lastRefresh = signal<{
+  changedKeys: string[];
+  profilesChanged: boolean;
+  rebound: string[];
+  failedRebinds: number;
+} | null>(null);
+const refreshError = signal<string | null>(null);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -37,6 +46,10 @@ const healthStub = {
   rootLogLevel,
   conditions,
   propertySources,
+  refreshing,
+  lastRefresh,
+  refreshError,
+  refreshConfiguration: vi.fn(() => of(null)),
   applicationLabel: computed(() => {
     const name = applicationName();
     const version = applicationVersion();
@@ -67,6 +80,9 @@ describe('App', () => {
     rootLogLevel.set('INFO');
     conditions.set({ positive: 3, negative: 1 });
     propertySources.set({ sources: 3, properties: 8 });
+    refreshing.set(false);
+    lastRefresh.set(null);
+    refreshError.set(null);
   });
 
   it('renders the clinic shell and API status', () => {
@@ -123,6 +139,71 @@ describe('App', () => {
     )?.textContent;
     expect(stats).not.toContain('ejecuciones');
     expect(stats).toContain('42 peticiones');
+  });
+
+  it('asks the backend to reload the configuration from the footer', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '.refresh-button',
+    );
+    expect(button?.textContent).toContain('Recargar configuración');
+
+    button?.click();
+    fixture.detectChanges();
+
+    expect(healthStub.refreshConfiguration).toHaveBeenCalledTimes(1);
+  });
+
+  it('summarises the last reload next to the reload button', () => {
+    lastRefresh.set({
+      changedKeys: ['cache.enabled', 'server.port'],
+      profilesChanged: true,
+      rebound: ['PetclinicProperties', 'DatabaseProperties'],
+      failedRebinds: 1,
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const status = (fixture.nativeElement as HTMLElement).querySelector(
+      '.refresh-status',
+    )?.textContent;
+
+    expect(status).toContain('Configuración recargada: 2 propiedades');
+    expect(status).toContain('perfiles actualizados');
+    expect(status).toContain('2 re-bindeados');
+    expect(status).toContain('1 sin re-bindear');
+  });
+
+  it('reports a reload without changes and a failed reload', () => {
+    lastRefresh.set({
+      changedKeys: [],
+      profilesChanged: false,
+      rebound: [],
+      failedRebinds: 0,
+    });
+    let fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    let status = (fixture.nativeElement as HTMLElement).querySelector(
+      '.refresh-status',
+    )?.textContent;
+    expect(status).toContain('sin cambios');
+
+    refreshError.set('el backend no expone /actuator/refresh');
+    fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    status = (fixture.nativeElement as HTMLElement).querySelector('.refresh-status')?.textContent;
+    expect(status).toContain('Recarga fallida: el backend no expone /actuator/refresh');
+  });
+
+  it('disables the reload button while a reload is in flight', () => {
+    refreshing.set(true);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      '.refresh-button',
+    );
+    expect(button?.disabled).toBe(true);
+    expect(button?.textContent).toContain('Recargando');
   });
 
   it('formats uptime for minutes, hours, and days', () => {

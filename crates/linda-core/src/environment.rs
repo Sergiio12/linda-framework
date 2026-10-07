@@ -38,6 +38,21 @@ impl Environment {
         )
     }
 
+    /// Loads the same files as [`Environment::from_directory`] from an explicit
+    /// variable list instead of the process environment.
+    ///
+    /// Only `LINDA_*` variables are used, and `LINDA_PROFILE` selects profiles.
+    /// Passing the variables makes a reload reproducible in tests and lets
+    /// [`crate::ConfigurationSources`] rebuild an environment without reading the
+    /// process environment twice.
+    pub fn from_directory_with_variables(
+        directory: impl AsRef<Path>,
+        profiles: impl IntoIterator<Item = impl Into<String>>,
+        variables: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<Self, EnvironmentError> {
+        Self::from_directory_with_environment(directory.as_ref(), profiles, variables)
+    }
+
     fn from_directory_with_environment(
         directory: &Path,
         profiles: impl IntoIterator<Item = impl Into<String>>,

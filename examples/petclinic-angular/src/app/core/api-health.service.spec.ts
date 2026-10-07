@@ -331,6 +331,62 @@ describe('ApiHealthService', () => {
     expect(service.propertySources()).toEqual({ sources: 3, properties: 4 });
   });
 
+  it('posts a refresh and re-polls so the footer sees the reloaded values', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+
+    service.refreshConfiguration().subscribe();
+    expect(service.refreshing()).toBe(true);
+    const refresh = http.expectOne({ method: 'POST', url: '/actuator/refresh' });
+    expect(refresh.request.body).toEqual({});
+    refresh.flush({
+      refreshed: true,
+      changedKeys: ['cache.enabled', 'server.port'],
+      profilesChanged: false,
+      rebound: ['PetclinicProperties'],
+      rebindErrors: { QueueProperties: 'missing configuration property `queue.url`' },
+    });
+
+    expect(service.lastRefresh()).toEqual({
+      changedKeys: ['cache.enabled', 'server.port'],
+      profilesChanged: false,
+      rebound: ['PetclinicProperties'],
+      failedRebinds: 1,
+    });
+    expect(service.refreshError()).toBeNull();
+    expect(service.refreshing()).toBe(false);
+
+    // The reload triggers an immediate poll instead of waiting for the 30 s tick.
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+    expect(service.propertySources()).toEqual({ sources: 3, properties: 4 });
+  });
+
+  it('reports a backend without the refresh endpoint without losing its values', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+
+    service.refreshConfiguration().subscribe();
+    http
+      .expectOne({ method: 'POST', url: '/actuator/refresh' })
+      .flush(
+        { message: 'no configuration sources are attached to the actuator' },
+        { status: 501, statusText: 'Not Implemented' },
+      );
+
+    expect(service.refreshError()).toBe('el backend no expone /actuator/refresh');
+    expect(service.refreshing()).toBe(false);
+    expect(service.lastRefresh()).toBeNull();
+    // The last known configuration survives a failed reload.
+    expect(service.propertySources()).toEqual({ sources: 3, properties: 4 });
+  });
+
   it('marks a degraded response and treats network errors as offline', async () => {
     vi.useFakeTimers();
     service.startPolling(TestBed.inject(DestroyRef));

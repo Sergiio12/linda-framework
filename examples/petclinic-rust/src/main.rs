@@ -523,9 +523,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `start()` spawns the registered jobs on the Tokio runtime.
     context.start()?;
 
+    // `/actuator/refresh` re-reads exactly what startup read: the same directory
+    // and the same profile list, so an edited file can be applied in place.
+    let configuration_sources =
+        linda::core::ConfigurationSources::new(env!("CARGO_MANIFEST_DIR")).with_profiles(["dev"]);
+    // Listeners observe the reload: logging levels edited in a file take effect
+    // without a restart, and the terminal shows what the refresh changed.
+    let event_context = context.clone();
+    context.on_event::<linda::core::EnvironmentChangeEvent>(move |event| {
+        if event.is_empty() {
+            linda::log_info!(target: "petclinic_rust", "configuration refreshed: no changes");
+            return;
+        }
+        for line in event.report().display_lines() {
+            linda::log_info!(target: "petclinic_rust", "configuration {line}");
+        }
+        let environment = event_context.environment();
+        if let Err(error) = linda::core::LogRegistry::global().apply_environment(&environment) {
+            linda::log_warn!(
+                target: "petclinic_rust",
+                "logging levels were not refreshed: {error}"
+            );
+        }
+    });
+
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
+        .with_configuration_sources(configuration_sources)
         .with_health_check(linda::SqliteHealthCheck::new(database))?
         .with_uptime_health_check()?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?

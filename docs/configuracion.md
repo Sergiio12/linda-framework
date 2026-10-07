@@ -28,6 +28,33 @@ let sources = environment.property_sources();   // agrupadas, de mayor a menor p
 
 `property_sources()` devuelve un `PropertySources` con una entrada por fuente, cada una con sus propios valores (también los que quedaron anulados), y `PropertySources::get` devuelve el valor que gana. `collect_property_sources(entries, order)` permite construir la misma vista a mano, y `masked_value(key, value)` aplica el enmascarado de credenciales que usan `/actuator/env` y `/actuator/configprops`. Esta vista es la que sirve `/actuator/env`; ver [Operación](operacion.md).
 
+## Recarga en caliente
+
+Un servicio en marcha puede releer su configuración sin reiniciar. `ConfigurationSources` recuerda *de dónde* salió el entorno —el directorio y la lista de perfiles, con las mismas reglas que `Environment::from_directory`— y `reload(&current)` reconstruye el entorno y lo compara con el que está en uso:
+
+```rust
+let sources = linda::core::ConfigurationSources::new(".")
+    .with_profiles(["dev"]);
+
+let reload = sources.reload(&context.environment())?;
+reload.report.changed_keys();   // ["cache.enabled", "server.port"]
+reload.report.display_lines();  // "~ server.port: 8000 -> 8080 (application-dev.toml)"
+reload.environment;             // el entorno nuevo, listo para instalar
+```
+
+`RefreshReport::between(previous, current)` es la comparación pura: recorre los valores **ganadores** de cada lado y clasifica cada cambio como `added`, `updated` o `removed` en orden alfabético. Un valor que sigue anulado por una fuente de más prioridad no se reporta, y una clave que desaparece conserva el `origin` de la fuente que la aportaba, así que el informe siempre explica de dónde venía. Los valores con aspecto de credencial se enmascaran con `****` en `display_lines`, `display_previous`/`display_current` y `to_json`; `PropertyChange` guarda el valor crudo y lo tapa al salir, y `RefreshReport::has_sensitive_changes()` avisa de que hubo cambios de secretos sin revelarlos.
+
+`ConfigurationSources::with_variables(...)` fija las variables `LINDA_*` en lugar de leer el proceso, lo que hace que una recarga sea reproducible en tests; sin él se leen las del proceso, como en el arranque.
+
+`ApplicationContext::refresh_configuration(&sources)` instala el entorno nuevo y devuelve un `ConfigurationRefresh`:
+
+1. Reconstruye el entorno desde `sources`. Si la lectura falla (un TOML roto, por ejemplo), el error se propaga y **el entorno en uso no se toca**: nunca se aplica a medias.
+2. Sustituye el entorno del contexto; cualquier componente que lea `context.environment()` ve los valores nuevos desde ese momento.
+3. Re-enlaza los structs registrados con `register_configuration_properties::<T>()` desde el entorno nuevo y reemplaza la instancia registrada. Un struct que ya no valida conserva la instancia anterior y aparece en `rebinds` con su error, sin abortar el resto: `refresh.rebound()`, `refresh.failures()` y `refresh.is_clean()` lo resumen. Ojo: quien ya resolvió el bean con `get::<T>()` mantiene el `Arc` antiguo, así que para observar los valores nuevos hay que volver a resolverlo o leer el entorno.
+4. Publica `EnvironmentChangeEvent` en el bus con el informe dentro, para que los listeners reapliquen lo que dependa de la configuración (por ejemplo, `LogRegistry::apply_environment` con los `logging.level.*` nuevos).
+
+`ConfigurationRefresh::to_json()` serializa el informe completo con `rebound` y `rebindErrors`, que es el payload que sirve `POST /actuator/refresh`; ver [Operación](operacion.md).
+
 ## Aplanamiento de TOML
 
 Las tablas se convierten a claves con puntos. Por ejemplo:

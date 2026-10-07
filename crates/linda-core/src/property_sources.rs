@@ -313,7 +313,18 @@ pub fn collect<'a>(
 /// Values reach this function from configuration files, so control characters,
 /// quotes, and backslashes have to be escaped; non-ASCII text is valid JSON and
 /// is written as it comes.
-fn push_json_string(json: &mut String, value: &str) {
+/// Renders `value` as a JSON string literal, escapes included.
+///
+/// Endpoints that build a payload by hand use it instead of interpolating raw
+/// text, so a property value or an error message containing quotes, backslashes,
+/// or control characters cannot break the document.
+pub fn json_string_literal(value: &str) -> String {
+    let mut json = String::with_capacity(value.len() + 2);
+    push_json_string(&mut json, value);
+    json
+}
+
+pub(crate) fn push_json_string(json: &mut String, value: &str) {
     json.push('"');
     for character in value.chars() {
         match character {
@@ -336,8 +347,8 @@ fn push_json_string(json: &mut String, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        collect, is_sensitive, masked_value, push_json_string, PropertyLayers, PropertySources,
-        ENVIRONMENT_SOURCE, MASKED_VALUE, PROGRAMMATIC_SOURCE, UNKNOWN_SOURCE,
+        collect, is_sensitive, json_string_literal, masked_value, push_json_string, PropertyLayers,
+        PropertySources, ENVIRONMENT_SOURCE, MASKED_VALUE, PROGRAMMATIC_SOURCE, UNKNOWN_SOURCE,
     };
 
     /// The order the actuator passes in: variables, then profile files in reverse
@@ -471,6 +482,19 @@ mod tests {
                 + "\"origin\":\"application.toml\"}}}]}"
         );
     }
+
+    /// Endpoints build payloads by hand, so the escaping helper is part of the
+    /// contract they rely on.
+    #[test]
+    fn json_string_literal_quotes_and_escapes() {
+        assert_eq!(json_string_literal("plain"), "\"plain\"");
+        assert_eq!(
+            json_string_literal("say \"hi\"\\now\n"),
+            "\"say \\\"hi\\\"\\\\now\\n\""
+        );
+        assert_eq!(json_string_literal("\u{7}"), "\"\\u0007\"");
+    }
+
     #[test]
     fn later_records_win_and_keep_the_override_chain() {
         let mut layers = PropertyLayers::new();

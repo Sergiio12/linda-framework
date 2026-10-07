@@ -7,11 +7,11 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use linda_core::{
-    masked_value, ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, LogLevel,
-    LogRegistry,
+    json_string_literal, masked_value, ApplicationContext, BeanDefinition,
+    ConfigurationPropertiesBinding, ConfigurationSources, LogLevel, LogRegistry,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -26,6 +26,9 @@ pub const HTTP_REQUESTS_TOTAL_METRIC: &str = "linda_http_requests_total";
 /// Prometheus histogram name recorded by [`Actuator::instrument_router`].
 pub const HTTP_REQUEST_DURATION_SECONDS_METRIC: &str = "linda_http_request_duration_seconds";
 
+/// Prometheus counter incremented by every `/actuator/refresh` call.
+pub const CONFIG_REFRESH_TOTAL_METRIC: &str = "linda_config_refresh_total";
+
 /// Actuator state exposing health, info, metrics, and introspection endpoints.
 #[derive(Clone, Default)]
 pub struct Actuator {
@@ -35,6 +38,8 @@ pub struct Actuator {
     application_context: Option<ApplicationContext>,
     /// Registry backing `/actuator/loggers`; `None` means the global one.
     log_registry: Option<Arc<LogRegistry>>,
+    /// Sources `/actuator/refresh` reloads; `None` disables the endpoint.
+    configuration_sources: Option<ConfigurationSources>,
     active_profiles: Vec<String>,
     expose_health_details: bool,
 }
@@ -69,6 +74,21 @@ impl Actuator {
     pub fn with_application_context(mut self, context: ApplicationContext) -> Self {
         self.application_context = Some(context);
         self
+    }
+
+    /// Attaches the configuration sources `/actuator/refresh` reloads.
+    ///
+    /// Without them the endpoint answers `501 Not Implemented`, the way Spring
+    /// Boot Cloud answers when refresh is disabled, and every other endpoint keeps
+    /// serving the environment the context was created with.
+    pub fn with_configuration_sources(mut self, sources: ConfigurationSources) -> Self {
+        self.configuration_sources = Some(sources);
+        self
+    }
+
+    /// Configuration sources reloaded by `/actuator/refresh`, when attached.
+    pub fn configuration_sources(&self) -> Option<&ConfigurationSources> {
+        self.configuration_sources.as_ref()
     }
 
     /// Uses `registry` for `/actuator/loggers` instead of the global one.
@@ -170,6 +190,7 @@ impl Actuator {
             .route("/actuator/conditions", get(conditions_endpoint))
             .route("/actuator/configprops", get(configprops_endpoint))
             .route("/actuator/env", get(env_endpoint))
+            .route("/actuator/refresh", post(refresh_endpoint))
             .route("/actuator/events", get(events_endpoint))
             .route("/actuator/jobs", get(jobs_endpoint))
             .route("/actuator/loggers", get(loggers_endpoint))
@@ -426,6 +447,53 @@ async fn env_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
         None => "{\"activeProfiles\":[],\"propertySources\":[]}".to_owned(),
     };
     (StatusCode::OK, [(CONTENT_TYPE, "application/json")], body)
+}
+
+/// Reloads the configuration files and reports what changed.
+///
+/// This is Linda's counterpart of Spring Cloud's `/actuator/refresh`: the
+/// environment is rebuilt from the attached [`ConfigurationSources`], the winning
+/// values are compared with the running ones, configuration properties are
+/// re-bound, and [`linda_core::EnvironmentChangeEvent`] reaches the listeners.
+/// The response is the refresh payload of
+/// [`linda_core::ConfigurationRefresh::to_json`] prefixed with `refreshed`.
+///
+/// Without configuration sources the endpoint answers `501 Not Implemented`
+/// instead of pretending a reload happened, and a reload that fails (a malformed
+/// file, for instance) answers `500` leaving the previous environment in place.
+async fn refresh_endpoint(State(actuator): State<Actuator>) -> Response {
+    let (Some(context), Some(sources)) = (
+        actuator.application_context(),
+        actuator.configuration_sources(),
+    ) else {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            [(CONTENT_TYPE, "application/json")],
+            "{\"message\":\"no configuration sources are attached to the actuator\"}",
+        )
+            .into_response();
+    };
+    match context.refresh_configuration(sources) {
+        Ok(refresh) => {
+            // Counting is best effort: a metric name owned by another metric type
+            // must not hide a reload that already happened.
+            let _ = actuator
+                .metrics_registry()
+                .increment(CONFIG_REFRESH_TOTAL_METRIC);
+            let payload = refresh.to_json();
+            let body = format!("{{\"refreshed\":true,{}", &payload[1..]);
+            (StatusCode::OK, [(CONTENT_TYPE, "application/json")], body).into_response()
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(CONTENT_TYPE, "application/json")],
+            format!(
+                "{{\"refreshed\":false,\"error\":{}}}",
+                json_string_literal(&error.to_string())
+            ),
+        )
+            .into_response(),
+    }
 }
 
 /// Lists every event type the context bus has seen, with live listener counts.
@@ -1217,6 +1285,163 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "{\"activeProfiles\":[],\"propertySources\":[]}");
+    }
+
+    /// Refresh is opt-in: without configuration sources the endpoint says so
+    /// instead of pretending the configuration was reloaded.
+    #[tokio::test]
+    async fn refresh_endpoint_answers_not_implemented_without_configuration_sources() {
+        let actuator = Actuator::new();
+
+        let (status, body) =
+            post_endpoint(&actuator, "/actuator/refresh", serde_json::json!({})).await;
+
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        assert!(body.contains("no configuration sources"));
+
+        // A context without sources behaves the same way.
+        let actuator = Actuator::new().with_application_context(ApplicationContext::default());
+        let (status, _) =
+            post_endpoint(&actuator, "/actuator/refresh", serde_json::json!({})).await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    }
+
+    /// The whole point of the endpoint: edited files reach the running
+    /// environment, the report explains the diff, and the reload is counted.
+    #[tokio::test]
+    async fn refresh_endpoint_reloads_files_and_reports_the_diff() {
+        use std::fs;
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let config = directory.path().join("application.toml");
+        fs::write(
+            &config,
+            "server.port = 8000\ndatabase.password = \"s3cret\"\n",
+        )
+        .expect("write base config");
+        let sources = ConfigurationSources::new(directory.path()).with_variables(Vec::new());
+        let environment = sources.load().expect("initial environment");
+        let context = ApplicationContext::new(environment);
+        let actuator = Actuator::new()
+            .with_application_context(context.clone())
+            .with_configuration_sources(sources);
+
+        fs::write(
+            &config,
+            "server.port = 8080\ndatabase.password = \"s3cret\"\n",
+        )
+        .expect("rewrite base config");
+        let (status, body) =
+            post_endpoint(&actuator, "/actuator/refresh", serde_json::json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.starts_with("{\"refreshed\":true,"));
+        assert!(body.contains("\"changedKeys\":[\"server.port\"]"));
+        assert!(body.contains("\"previous\":\"8000\""));
+        assert!(body.contains("\"current\":\"8080\""));
+        assert!(body.contains("\"origin\":\"application.toml\""));
+        assert!(body.contains("\"profilesChanged\":false"));
+        // Secrets never reach the payload, even when the key was re-read.
+        assert!(!body.contains("s3cret"));
+
+        // Later calls read the reloaded environment.
+        assert_eq!(context.environment().get("server.port"), Some("8080"));
+        let (status, environment_body) = get_endpoint(&actuator, "/actuator/env").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(environment_body.contains("\"8080\""));
+
+        let (status, metrics) =
+            get_endpoint(&actuator, "/actuator/metrics/linda_config_refresh_total").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(metrics.contains("\"statistic\":\"COUNT\",\"value\":1.0"));
+    }
+
+    /// Re-binding is what makes a refresh useful for typed configuration: the bean
+    /// registered through the context answers with the values from the new file.
+    #[tokio::test]
+    async fn refresh_endpoint_rebinds_configuration_properties() {
+        use linda_core::{ConfigurationProperties, ConfigurationPropertiesError, Environment};
+        use std::fs;
+
+        struct ServerProperties {
+            port: u16,
+        }
+
+        impl ConfigurationProperties for ServerProperties {
+            const PREFIX: &'static str = "server";
+
+            fn bind_at(
+                environment: &Environment,
+                prefix: &str,
+            ) -> Result<Self, ConfigurationPropertiesError> {
+                let key = Self::property_key(prefix, "port");
+                let value = environment
+                    .get(&key)
+                    .ok_or_else(|| ConfigurationPropertiesError::MissingProperty {
+                        key: key.clone(),
+                    })?
+                    .to_owned();
+                let port = value.parse::<u16>().map_err(|_| {
+                    ConfigurationPropertiesError::InvalidValue {
+                        key,
+                        value,
+                        expected: "u16",
+                    }
+                })?;
+                Ok(Self { port })
+            }
+        }
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let config = directory.path().join("application.toml");
+        fs::write(&config, "server.port = 8000\n").expect("write base config");
+        let sources = ConfigurationSources::new(directory.path()).with_variables(Vec::new());
+        let context = ApplicationContext::new(sources.load().expect("environment"));
+        context
+            .register_configuration_properties::<ServerProperties>()
+            .expect("bind configuration properties");
+        let actuator = Actuator::new()
+            .with_application_context(context.clone())
+            .with_configuration_sources(sources);
+
+        assert_eq!(context.get::<ServerProperties>().expect("bean").port, 8000);
+        fs::write(&config, "server.port = 9090\n").expect("rewrite base config");
+        let (status, body) =
+            post_endpoint(&actuator, "/actuator/refresh", serde_json::json!({})).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"rebound\":[\"actuator::tests::"));
+        assert!(body.contains("ServerProperties\"]"));
+        assert!(body.contains("\"rebindErrors\":{}"));
+        assert_eq!(context.get::<ServerProperties>().expect("bean").port, 9090);
+    }
+
+    /// A file that no longer parses must not disturb the running application.
+    #[tokio::test]
+    async fn refresh_endpoint_keeps_the_environment_when_reloading_fails() {
+        use std::fs;
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let config = directory.path().join("application.toml");
+        fs::write(&config, "server.port = 8000\n").expect("write base config");
+        let sources = ConfigurationSources::new(directory.path()).with_variables(Vec::new());
+        let context = ApplicationContext::new(sources.load().expect("environment"));
+        let actuator = Actuator::new()
+            .with_application_context(context.clone())
+            .with_configuration_sources(sources);
+
+        fs::write(&config, "server.port = [unterminated\n").expect("break base config");
+        let (status, body) =
+            post_endpoint(&actuator, "/actuator/refresh", serde_json::json!({})).await;
+
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(body.starts_with("{\"refreshed\":false,"));
+        assert!(body.contains("\"error\":\""));
+        // The previous value survives, and no refresh was counted.
+        assert_eq!(context.environment().get("server.port"), Some("8000"));
+        let (status, _) =
+            get_endpoint(&actuator, "/actuator/metrics/linda_config_refresh_total").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

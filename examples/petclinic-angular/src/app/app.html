@@ -39,5 +39,18 @@
   @if (backendLabel(); as backend) {
     <span class="backend-stats" role="status">{{ backend }}</span>
   }
+  <span class="footer-actions">
+    @if (refreshLabel(); as refresh) {
+      <span class="refresh-status" role="status">{{ refresh }}</span>
+    }
+    <button
+      type="button"
+      class="button button--light refresh-button"
+      [disabled]="apiHealth.refreshing()"
+      (click)="reloadConfiguration()"
+    >
+      {{ apiHealth.refreshing() ? 'Recargando…' : 'Recargar configuración' }}
+    </button>
+  </span>
   <span class="footer-brand">PETCLINIC <i>×</i> LINDA</span>
 </footer>
