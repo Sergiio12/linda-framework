@@ -116,6 +116,8 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === '/actuator/beans') {
+    // The demo dataset bean is profile-gated on `dev`, which is what the
+    // preview runs, so it appears here like in the Rust example.
     return send(response, 200, {
       beans: [
         {
@@ -123,6 +125,12 @@ const server = createServer(async (request, response) => {
           type: 'petclinic_rust::PetController',
           scope: 'singleton',
           dependencies: ['pet_service'],
+        },
+        {
+          name: 'demo_dataset',
+          type: 'petclinic_rust::DemoDataset',
+          scope: 'singleton',
+          dependencies: [],
         },
         {
           name: 'pet_repository',
