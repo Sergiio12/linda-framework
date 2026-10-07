@@ -14,6 +14,32 @@ cargo linda --version
 cargo linda --help
 ```
 
+### `config`
+
+`cargo linda config` es el homólogo en terminal de `/actuator/env`: usa el mismo `Environment` que la aplicación al arrancar, así que la CLI y el servicio no pueden discrepar sobre qué valor gana.
+
+- `cargo linda config show` lista las fuentes de mayor a menor prioridad con los valores que aporta cada una —también los que quedaron anulados— y enmascara las claves con aspecto de credencial.
+- `cargo linda config show --json` imprime el payload de `/actuator/env` (`activeProfiles` y `propertySources` con `value` y `origin`), útil para scripts y diffs.
+- `cargo linda config get <clave>` imprime el valor ganador con su origen y, si hubo anulaciones, la lista de valores que quedaron por debajo, de menor a mayor prioridad.
+
+`--directory <directorio>` lee otro proyecto y `--profile <perfil>` añade `application-<perfil>.toml` (repetible). Sin `--profile` y sin `LINDA_PROFILE`, la CLI asume `dev`, igual que un proyecto generado; `LINDA_*` sigue sobrescribiendo después. Una clave desconocida o un argumento mal formado terminan con código de salida distinto de cero.
+
+```text
+$ cargo linda config show
+Configuration sources in order of precedence (highest first) for the active profiles [dev]:
+
+linda.environment
+  server.address = 127.0.0.1:9090
+
+application-dev.toml
+  logging.level = debug
+  server.address = 0.0.0.0:8080
+
+application.toml
+  application.name = petclinic-rust
+  database.password = ****
+```
+
 ### `new`
 
 `new` crea un proyecto Rust en el directorio indicado, que no debe existir todavía. Si se omite `--starters`, el starter predeterminado es `web`. Los valores admitidos son:

@@ -1,3 +1,4 @@
+mod config;
 mod dev;
 mod error;
 mod migration;
@@ -19,6 +20,8 @@ USAGE:\n\
   cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr]\n\
   cargo linda run [--no-watch] [--qr] [-- <cargo run arguments>]\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
+  cargo linda config <show|get> [--json] [--directory <dir>] [--profile <name>]\n\
+             Every configuration source and where each value came from\n\
   cargo linda migrate add <name>\n\
   cargo linda migrate run\n\
   cargo linda --version\n";
@@ -47,6 +50,7 @@ async fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         Some("new") => project::create_project_command(&arguments[1..]),
         Some("ui") => ui::run_command(&arguments[1..]).await,
         Some("run") => dev::run_command(&arguments[1..]),
+        Some("config") => config::run_command(&arguments[1..]),
         Some("migrate") => migration::migrate_command(&arguments[1..]),
         Some("--version") | Some("-V") | Some("version") => {
             println!("cargo-linda {}", env!("CARGO_PKG_VERSION"));

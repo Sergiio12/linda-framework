@@ -297,6 +297,21 @@ impl EnvironmentBuilder {
         Ok(self)
     }
 
+    /// Loads TOML already in memory, using `path` as the origin of its values.
+    ///
+    /// The counterpart of [`EnvironmentBuilder::load_file`] for callers that hold
+    /// the document themselves — generated configuration, a bundled default, or a
+    /// test fixture — so a source keeps a readable name without touching the
+    /// filesystem.
+    pub fn load_str(
+        mut self,
+        path: impl Into<PathBuf>,
+        content: &str,
+    ) -> Result<Self, EnvironmentError> {
+        self.load_toml_str(path.into(), content)?;
+        Ok(self)
+    }
+
     fn load_toml_str(&mut self, path: PathBuf, content: &str) -> Result<(), EnvironmentError> {
         let value = content
             .parse::<toml::Value>()
@@ -459,6 +474,34 @@ mod tests {
     }
 
     #[test]
+    /// `load_str` gives in-memory TOML a source name, which is what the CLI and
+    /// the tests use to attribute values without writing files.
+    #[test]
+    fn load_str_keeps_the_given_origin() {
+        let environment = EnvironmentBuilder::new()
+            .load_str("bundled-defaults.toml", "server.port = 8000\n")
+            .expect("valid TOML")
+            .property("feature.debug", "true")
+            .build();
+
+        assert_eq!(environment.get("server.port"), Some("8000"));
+        assert_eq!(
+            environment.origin("server.port"),
+            Some("bundled-defaults.toml")
+        );
+        assert_eq!(
+            environment.origin("feature.debug"),
+            Some("linda.programmatic")
+        );
+        assert_eq!(
+            environment.source_order(),
+            &[
+                "bundled-defaults.toml".to_owned(),
+                "linda.programmatic".to_owned()
+            ]
+        );
+    }
+
     fn preserves_toml_string_contents_when_flattening() {
         let mut builder = EnvironmentBuilder::new();
         builder
