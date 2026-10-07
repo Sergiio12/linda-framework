@@ -460,7 +460,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         application = application.map_router(|router| router.layer(cors.layer()));
     }
+    // Ctrl-C (or SIGTERM) drains HTTP requests first, then the scheduled jobs get
+    // their grace period before the context closes.
     application.serve(address).await?;
+    let report = context.shutdown().await;
+    linda::log_info!(
+        target: "petclinic_rust",
+        "context closed: {} job run(s) drained, {} aborted",
+        report.drained,
+        report.aborted
+    );
     Ok(())
 }
 
@@ -576,12 +585,28 @@ mod tests {
         assert!(fast.executions >= 1, "the fast job ran");
         assert_eq!(fast.failures, 0);
 
-        context.close();
+        // `application.toml` configures a grace period, so shutting the context
+        // down waits for the in-flight run instead of aborting it.
+        let report = context.shutdown().await;
+        assert!(report.is_clean(), "no run was aborted");
         assert!(!context.scheduler().is_running());
         assert_eq!(
             context.scheduler().descriptions()[0].state,
             linda::core::JobState::Stopped
         );
+    }
+
+    #[test]
+    fn reads_scheduling_properties_from_the_application_file() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+
+        let scheduling = linda::core::SchedulingProperties::from_environment(&environment)
+            .expect("scheduling properties");
+
+        assert!(scheduling.enabled, "jobs run by default");
+        assert_eq!(scheduling.drain_timeout, Duration::from_secs(2));
     }
 
     #[test]

@@ -84,9 +84,55 @@ el contador del trabajo; no detienen el planificador.
 | `fixed_rate` | El siguiente ciclo empieza `periodo` después de que arrancara el anterior. Un desbordamiento más corto que el periodo comprime la espera; uno más largo ejecuta de inmediato. |
 | `fixed_delay` | Se espera `periodo` contando desde que la ejecución **termina**, que es la opción segura cuando el trabajo comparte recursos. |
 | Arranque | `start()` lanza todos los trabajos registrados; los registrados después con el planificador en marcha arrancan al vuelo. |
-| Parada | `shutdown()` (o `close()` del contexto) aborta los trabajos y marca su estado como `stopped`; los contadores siguen visibles. |
+| Parada dura | `shutdown()` (o `close()` del contexto) aborta los trabajos y marca su estado como `stopped`; los contadores siguen visibles. |
+| Parada suave | `drain()` / `drain_with_timeout(...)` dejan terminar la ejecución en curso, abortan solo lo que exceda el plazo y devuelven un `ShutdownReport`. |
 | Sin runtime | `start()` devuelve `ScheduleError::NoRuntime` y el contexto permanece en fase `Configuring`, así que puede reintentarse. |
 | Nombres | Únicos y no vacíos: duplicados devuelven `ScheduleError::DuplicateJob`. |
+
+## Configuración desde el entorno
+
+`scheduling.*` ajusta el planificador sin tocar código. El contexto lo lee en `start()`:
+
+```toml
+[scheduling]
+enabled = true
+drain-timeout = "2s"
+```
+
+| Clave | Por defecto | Efecto |
+| --- | --- | --- |
+| `scheduling.enabled` | `true` | Con `false` los trabajos se registran y siguen visibles en `/actuator/jobs` como `scheduled`, pero no arrancan. |
+| `scheduling.drain-timeout` | `0ms` | Plazo que espera un apagado suave a la ejecución en curso antes de abortarla. |
+
+Las duraciones usan la misma sintaxis que `#[scheduled(fixed_rate = "5s")]` (`250ms`,
+`30s`, `2m`, `1h`, `1d` o segundos sueltos) y un valor inválido **falla el arranque**
+con `ScheduleError::InvalidConfiguration` en lugar de ignorarse:
+
+```
+`scheduling.drain-timeout` is invalid: unknown unit `w`; use ms, s, m, h, or d
+```
+
+`SchedulingProperties::from_environment(&environment)` permite leerlos a mano cuando
+no hay contexto.
+
+## Apagado ordenado
+
+`ApplicationContext::shutdown()` es la vía recomendada al final de `main`: drena los
+trabajos y luego cierra el contexto, de modo que `ApplicationClosed` se publica una
+sola vez con el planificador ya en reposo.
+
+```rust
+application.serve(address).await?;      // Ctrl-C drena primero las peticiones HTTP
+let report = context.shutdown().await;  // y después los trabajos en curso
+linda::log_info!("{} drenados, {} abortados", report.drained, report.aborted);
+```
+
+Durante el plazo de gracia los trabajos afectados pasan a `draining` en
+`/actuator/jobs`. `drain_with_timeout` acepta un plazo puntual y `JobScheduler::drain`
+usa el configurado; en ambos casos el resultado distingue las ejecuciones que
+terminaron (`drained`) de las cortadas al vencer el plazo (`aborted`), y
+`report.is_clean()` resume que ninguna se abortó. Un `drain()` con el plazo por defecto
+(`0ms`) equivale a `shutdown()`.
 
 ## Contadores e introspección
 
@@ -112,8 +158,9 @@ limpia con el siguiente éxito). `JobScheduler::descriptions()` los expone y el 
 }
 ```
 
-Sin contexto adjunto el endpoint responde `{"jobs":[]}`. El frontend de Petclinic suma
-las ejecuciones y las muestra como `N ejecuciones` en el footer.
+Sin contexto adjunto el endpoint responde `{"jobs":[]}`. El estado es `scheduled`,
+`running`, `draining` o `stopped`. El frontend de Petclinic suma las ejecuciones y las
+muestra como `N ejecuciones` en el footer.
 
 ## Endurecer un trabajo
 
@@ -132,8 +179,13 @@ las ejecuciones y las muestra como `N ejecuciones` en el footer.
 macro (`heartbeat`, `fixed_rate = "1m"`, `initial_delay = "10s"`) y un trabajo con
 closure que captura el repositorio (`pet_inventory`, `fixed_delay = "30s"`). Ambos
 aparecen en `/actuator/jobs` y en el test del ejemplo, que arranca el contexto, espera
-unas decenas de milisegundos y comprueba que el trabajo rápido se ejecutó y que
-`close()` detuvo el planificador.
+unas decenas de milisegundos y comprueba que el trabajo rápido se ejecutó y que el
+apagado detuvo el planificador.
+
+`application.toml` fija `scheduling.drain-timeout = "2s"`, así que al recibir Ctrl-C la
+aplicación drena primero las peticiones HTTP, después deja terminar la ejecución de
+`heartbeat` o `pet_inventory` que esté en curso y cierra el contexto, informando en el
+log de cuántas ejecuciones se drenaron y cuántas se abortaron.
 
 ## Límites actuales
 
@@ -143,3 +195,5 @@ unas decenas de milisegundos y comprueba que el trabajo rápido se ejecutó y qu
 - Sin persistencia: los trabajos viven en el proceso y se pierden al parar.
 - Sin timeout por ejecución: envuelve el trabajo en `tokio::time::timeout` si lo
   necesitas.
+- El drenaje espera a la ejecución en curso, no a la cola: no hay cola de trabajos ni
+  reintentos de lo abortado.

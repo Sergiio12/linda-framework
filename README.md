@@ -1,6 +1,6 @@
 # Linda Framework
 
-Linda is a modular Rust backend framework inspired by Spring Boot. This repository contains a working starter ecosystem: an IoC container and environment, a typed application-event bus, a background job scheduler, profile-conditional beans, procedural-macro helpers, conditional auto-configuration, an Axum-based web starter, repository abstractions, security primitives, actuator endpoints, test utilities, a project generator, and a Petclinic example.
+Linda is a modular Rust backend framework inspired by Spring Boot. This repository contains a working starter ecosystem: an IoC container and environment, a typed application-event bus, a background job scheduler with graceful draining, profile-conditional beans, runtime-configurable logging, procedural-macro helpers, conditional auto-configuration, an Axum-based web starter, repository abstractions, security primitives, actuator endpoints, test utilities, a project generator, and a Petclinic example.
 
 > **Project status:** Linda is an early-stage framework (0.1.0), not a drop-in Spring replacement. Rust does not permit general runtime field injection or arbitrary compile-time discovery of types. Linda makes registration explicit; `#[component]` provides context-backed constructors for required, optional, and collection `Arc<T>` fields marked `#[inject]`. Conditional proc-macro attributes are build-environment gates, while runtime conditions use `linda-autoconfigure`.
 
@@ -15,7 +15,7 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 | `linda-starter-web` | Axum app builder, typed handlers, route metadata and OpenAPI document endpoint |
 | `linda-starter-data` | Async repository contract, in-memory repository, SQLx pools for SQLite/PostgreSQL/MySQL, JSON repositories for all three engines, and SQLite relational mapping |
 | `linda-starter-security` | HS256 JWT, OAuth2 Authorization Code with PKCE, Argon2 password hashing, role checks and CORS policy |
-| `linda-starter-actuator` | Health and liveness/readiness probes, `/actuator/info`, beans/configprops/env/events/jobs introspection, Spring Boot-style `/actuator/metrics` JSON, Prometheus metrics, HTTP instrumentation, tracing, and optional SQLx health checks for SQLite/PostgreSQL/MySQL |
+| `linda-starter-actuator` | Health and liveness/readiness probes, `/actuator/info`, beans/configprops/env/events/jobs/loggers introspection, Spring Boot-style `/actuator/metrics` JSON, Prometheus metrics, HTTP instrumentation, tracing, and optional SQLx health checks for SQLite/PostgreSQL/MySQL |
 | `linda-starter-test` | In-process web client and test context |
 | `linda-starter-validation` | Request validation and RFC 9457 Problem Details responses |
 | `linda` | Feature-gated facade |
@@ -354,6 +354,12 @@ let _listeners = [register_log_pet_saved(&context)];
 
 See [Application events](docs/eventos.md) for delivery semantics, lifecycle events, and current limits.
 
+### Logging
+
+`linda_core::LogRegistry` holds a default level plus per-target levels resolved hierarchically — names split on `.`, `:`, and `::`, the most specific configured ancestor wins, and `ROOT` is the default. Levels run from `TRACE` to `OFF`, and a record is accepted when it is at least as severe as the configured level.
+
+The `log_trace!`, `log_debug!`, `log_info!`, `log_warn!`, and `log_error!` macros check the level before formatting and write to the global registry, whose sink is stdout unless you install another with `LogRegistry::install_global` or `with_sink`. `apply_environment` maps `logging.level.root` / `logging.level.<target>` properties (and the short `logging.level`) onto the registry, failing the startup on an unknown level instead of ignoring it. `/actuator/loggers` lists them with `configuredLevel` and `effectiveLevel`, and `POST /actuator/loggers/{name}` changes a level at runtime — a `configuredLevel` body sets it and `null` clears it. See [Logging](docs/logging.md).
+
 ### Profile-conditional beans
 
 `Environment::has_profile` accepts `"dev"`, `"!dev"`, and `"default"` (no profile active), with `matches_any_profile` (OR, like Spring's `@Profile`) and `matches_all_profiles` (AND) on top. `#[profile("dev", "!prod")]` keeps the item and appends `PROFILES`, the snake-cased `BEAN_NAME`, and `matches_active_profile(&Environment)`, so it composes with `#[component]`.
@@ -364,7 +370,7 @@ Registration is explicit and profile-aware: `context.register_if_profile`, `regi
 
 `#[scheduled(fixed_rate = "1m", initial_delay = "10s", name = "heartbeat")]` turns an async free function into a background job and generates its `register_<name>` companion; `fixed_delay` waits after each run instead of measuring from its start. Duration literals (`"250ms"`, `"30s"`, `"2m"`, `"1h"`, `"1d"`, or bare seconds) are validated while the macro expands, so a typo fails the build. Jobs are async, take no arguments, and return `()` or `Result<(), E: Display>`; register a closure with `JobScheduler::schedule` when a job needs captured dependencies.
 
-`ApplicationContext::start` spawns the registered jobs on the current Tokio runtime before flipping to `Running` — without a runtime it returns `ContextError::Scheduling` and stays configurable — and `close()` aborts them. Every job counts executions, failures, the last duration, and the last error (cleared by the next success). See [Scheduled tasks](docs/tareas-programadas.md).
+`ApplicationContext::start` spawns the registered jobs on the current Tokio runtime before flipping to `Running` — without a runtime it returns `ContextError::Scheduling` and stays configurable — and `close()` aborts them. `scheduling.enabled = false` keeps jobs registered but stopped, while `scheduling.drain-timeout = "2s"` gives a graceful shutdown room to finish: `context.shutdown().await` stops rescheduling, lets the in-flight run complete, aborts only what outlives the deadline, and reports drained versus aborted runs, the same way the web layer already drains HTTP requests on Ctrl-C. Every job counts executions, failures, the last duration, and the last error (cleared by the next success). See [Scheduled tasks](docs/tareas-programadas.md).
 
 ## Verification
 

@@ -23,5 +23,5 @@ pub use event::{
 pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
 pub use schedule::{
     format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
-    ScheduleError,
+    ScheduleError, SchedulingProperties, ShutdownReport,
 };

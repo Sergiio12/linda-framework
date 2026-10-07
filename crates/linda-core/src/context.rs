@@ -563,9 +563,16 @@ impl ApplicationContext {
             }
             registry.graph.topological_order()?
         };
+        // `scheduling.*` properties decide whether jobs run and how long a
+        // graceful shutdown waits; a malformed value fails the startup here.
+        let scheduling = crate::SchedulingProperties::from_environment(&self.inner.environment)?;
+        self.inner.scheduler.set_drain_timeout(scheduling.drain_timeout);
         // Start jobs before flipping the phase: a missing Tokio runtime leaves
         // the context configurable instead of half-started.
-        if self.inner.scheduler.job_count() > 0 && !self.inner.scheduler.is_running() {
+        if scheduling.enabled
+            && self.inner.scheduler.job_count() > 0
+            && !self.inner.scheduler.is_running()
+        {
             self.inner.scheduler.start()?;
         }
         {
@@ -577,10 +584,36 @@ impl ApplicationContext {
         }
         // Publish after releasing the registry lock: handlers are user code and
         // may freely read the context, resolve beans, or subscribe.
+        crate::log_debug!(
+            target: "linda::context",
+            "application context started with {} bean(s)",
+            order.len()
+        );
         self.publish_event(ApplicationStarted::now(
             self.inner.environment.active_profiles().to_vec(),
         ));
         Ok(order)
+    }
+
+    /// Drains in-flight job runs, then closes the context.
+    ///
+    /// Jobs stop being rescheduled and their running executions get up to
+    /// `scheduling.drain-timeout` (`0ms` by default, which aborts immediately) to
+    /// finish before being aborted; the returned [`crate::ShutdownReport`] tells
+    /// how many runs completed and how many were cut short. [`ApplicationClosed`]
+    /// is then published by [`ApplicationContext::close`] exactly once, so
+    /// listeners observe the context already quiescent.
+    ///
+    /// ```no_run
+    /// # async fn run(context: linda_core::ApplicationContext) {
+    /// let report = context.shutdown().await;
+    /// assert!(report.is_clean());
+    /// # }
+    /// ```
+    pub async fn shutdown(&self) -> crate::ShutdownReport {
+        let report = self.inner.scheduler.drain().await;
+        self.close();
+        report
     }
 
     /// Stops the context, publishes [`ApplicationClosed`], and clears the event bus.
@@ -598,6 +631,7 @@ impl ApplicationContext {
         if was_stopped {
             return;
         }
+        crate::log_debug!(target: "linda::context", "closing the application context");
         self.publish_event(ApplicationClosed::now());
         self.inner.scheduler.shutdown();
         self.inner.events.clear();
@@ -1028,6 +1062,103 @@ mod tests {
         context.close();
         assert!(!context.scheduler().is_running());
         assert_eq!(context.scheduler().descriptions()[0].state, crate::JobState::Stopped);
+    }
+
+    #[tokio::test]
+    async fn disabling_scheduling_keeps_jobs_registered_but_not_running() {
+        let environment = EnvironmentBuilder::new()
+            .property("scheduling.enabled", "false")
+            .build();
+        let context = ApplicationContext::new(environment);
+        context
+            .scheduler()
+            .schedule(
+                "report",
+                crate::JobTiming::FixedRate(std::time::Duration::from_millis(10)),
+                || async { Ok(()) },
+            )
+            .expect("register job");
+
+        context.start().expect("start");
+
+        // `enabled = false` is not an error: the job is registered and visible,
+        // it just never runs.
+        assert!(!context.scheduler().is_running());
+        assert_eq!(
+            context.scheduler().descriptions()[0].state,
+            crate::JobState::Scheduled
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert_eq!(context.scheduler().descriptions()[0].executions, 0);
+
+        let report = context.shutdown().await;
+        assert!(report.is_clean(), "nothing was in flight");
+        assert_eq!(report.drained, 0);
+        assert_eq!(context.phase(), ContextPhase::Stopped);
+    }
+
+    #[tokio::test]
+    async fn shutdown_drains_jobs_within_the_configured_timeout() {
+        let environment = EnvironmentBuilder::new()
+            .property("scheduling.drain-timeout", "1s")
+            .build();
+        let context = ApplicationContext::new(environment);
+        let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        {
+            let finished = Arc::clone(&finished);
+            context
+                .scheduler()
+                .schedule(
+                    "slow",
+                    crate::JobTiming::FixedRate(std::time::Duration::from_secs(30)),
+                    move || {
+                        let finished = Arc::clone(&finished);
+                        async move {
+                            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                            finished.store(true, std::sync::atomic::Ordering::SeqCst);
+                            Ok(())
+                        }
+                    },
+                )
+                .expect("register job");
+        }
+
+        context.start().expect("start");
+        assert_eq!(context.scheduler().drain_timeout(), std::time::Duration::from_secs(1));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+
+        let report = context.shutdown().await;
+
+        assert!(report.is_clean(), "the run finished inside the grace period");
+        assert_eq!(
+            report,
+            crate::ShutdownReport {
+                drained: 1,
+                aborted: 0
+            }
+        );
+        assert!(finished.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(context.phase(), ContextPhase::Stopped);
+        assert_eq!(
+            context.scheduler().descriptions()[0].state,
+            crate::JobState::Stopped
+        );
+    }
+
+    #[test]
+    fn invalid_scheduling_properties_fail_the_startup() {
+        let environment = EnvironmentBuilder::new()
+            .property("scheduling.drain-timeout", "5w")
+            .build();
+        let context = ApplicationContext::new(environment);
+
+        assert!(matches!(
+            context.start(),
+            Err(ContextError::Scheduling(
+                crate::ScheduleError::InvalidConfiguration { key, .. }
+            )) if key == "scheduling.drain-timeout"
+        ));
+        assert_eq!(context.phase(), ContextPhase::Configuring);
     }
 
     #[test]

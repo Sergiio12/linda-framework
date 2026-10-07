@@ -32,12 +32,13 @@
 //! Counters (`executions`, `failures`, `last_error`, `last_duration`) never reset;
 //! `/actuator/jobs` exposes them so operators can see whether work is happening.
 
+use crate::Environment;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
 use std::fmt::Write as FmtWrite;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -80,6 +81,8 @@ pub enum JobState {
     Scheduled,
     /// Spawned and waiting for its next run (or running right now).
     Running,
+    /// A drain is waiting for the current run to finish before stopping the job.
+    Draining,
     /// Aborted by `shutdown`; counters stay available for introspection.
     Stopped,
 }
@@ -90,6 +93,7 @@ impl JobState {
         match self {
             Self::Scheduled => "scheduled",
             Self::Running => "running",
+            Self::Draining => "draining",
             Self::Stopped => "stopped",
         }
     }
@@ -124,7 +128,89 @@ pub enum ScheduleError {
     /// The scheduler needs a Tokio runtime to spawn jobs.
     #[error("starting scheduled jobs requires a running Tokio runtime")]
     NoRuntime,
+    /// A `scheduling.*` property could not be used.
+    #[error("`{key}` is invalid: {reason}")]
+    InvalidConfiguration { key: String, reason: String },
 }
+
+/// Environment-driven scheduler settings, read from `scheduling.*`.
+///
+/// ```toml
+/// [scheduling]
+/// enabled = true
+/// drain-timeout = "5s"
+/// ```
+///
+/// `enabled = false` keeps jobs registered — `/actuator/jobs` still lists them as
+/// `scheduled` — but [`JobScheduler::start`] is not called, so nothing runs. The
+/// drain timeout bounds how long a graceful shutdown waits for in-flight runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SchedulingProperties {
+    /// Whether the context starts the scheduler (`scheduling.enabled`, `true` by default).
+    pub enabled: bool,
+    /// Grace period for in-flight runs (`scheduling.drain-timeout`, `0ms` by default).
+    pub drain_timeout: Duration,
+}
+
+impl Default for SchedulingProperties {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            drain_timeout: Duration::ZERO,
+        }
+    }
+}
+
+impl SchedulingProperties {
+    /// Property that turns the scheduler on or off.
+    pub const ENABLED_KEY: &'static str = "scheduling.enabled";
+    /// Property that bounds a graceful shutdown.
+    pub const DRAIN_TIMEOUT_KEY: &'static str = "scheduling.drain-timeout";
+
+    /// Reads `scheduling.*` from `environment`, keeping the defaults for absent keys.
+    ///
+    /// Durations use the same spelling as `#[scheduled(fixed_rate = "5s")]`, so
+    /// `250ms`, `30s`, `2m`, `1h`, `1d`, and bare seconds all work. A malformed
+    /// value fails the startup instead of being ignored.
+    pub fn from_environment(environment: &Environment) -> Result<Self, ScheduleError> {
+        let mut properties = Self::default();
+        if let Some(spelling) = environment.get(Self::ENABLED_KEY) {
+            properties.enabled = crate::parse_boolean(Self::ENABLED_KEY, spelling).map_err(
+                |error| ScheduleError::InvalidConfiguration {
+                    key: Self::ENABLED_KEY.to_owned(),
+                    reason: error.to_string(),
+                },
+            )?;
+        }
+        if let Some(spelling) = environment.get(Self::DRAIN_TIMEOUT_KEY) {
+            properties.drain_timeout =
+                parse_duration(spelling).map_err(|reason| ScheduleError::InvalidConfiguration {
+                    key: Self::DRAIN_TIMEOUT_KEY.to_owned(),
+                    reason,
+                })?;
+        }
+        Ok(properties)
+    }
+}
+
+/// Outcome of a graceful scheduler shutdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShutdownReport {
+    /// Runs already executing when the drain started that finished in time.
+    pub drained: usize,
+    /// Runs still executing at the deadline, aborted to let the process exit.
+    pub aborted: usize,
+}
+
+impl ShutdownReport {
+    /// Whether every in-flight run finished on its own.
+    pub fn is_clean(self) -> bool {
+        self.aborted == 0
+    }
+}
+
+/// How often a draining scheduler checks whether runs finished.
+const DRAIN_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 struct JobEntry {
     timing: JobTiming,
@@ -161,6 +247,10 @@ impl JobEntry {
 pub struct JobScheduler {
     jobs: Arc<RwLock<BTreeMap<String, JobEntry>>>,
     running: Arc<AtomicBool>,
+    /// Runs executing right now; a drain waits for this to reach zero.
+    in_flight: Arc<AtomicUsize>,
+    /// Drain deadline in milliseconds, applied by `SchedulingProperties`.
+    drain_timeout_millis: Arc<AtomicU64>,
 }
 
 impl std::fmt::Debug for JobScheduler {
@@ -169,6 +259,7 @@ impl std::fmt::Debug for JobScheduler {
             .debug_struct("JobScheduler")
             .field("jobs", &self.job_count())
             .field("running", &self.is_running())
+            .field("drain_timeout", &self.drain_timeout())
             .finish()
     }
 }
@@ -270,10 +361,78 @@ impl JobScheduler {
             if let Some(abort) = entry.abort.take() {
                 abort.abort();
             }
-            if entry.state == JobState::Running {
+            if matches!(entry.state, JobState::Running | JobState::Draining) {
                 entry.state = JobState::Stopped;
             }
         }
+    }
+
+    /// Sets how long [`JobScheduler::drain`] waits for in-flight runs.
+    ///
+    /// The context applies `scheduling.drain-timeout` at `start`, so applications
+    /// usually configure this from the environment instead of calling it.
+    pub fn set_drain_timeout(&self, timeout: Duration) {
+        self.drain_timeout_millis
+            .store(timeout.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    /// Grace period used by [`JobScheduler::drain`].
+    pub fn drain_timeout(&self) -> Duration {
+        Duration::from_millis(self.drain_timeout_millis.load(Ordering::SeqCst))
+    }
+
+    /// Runs currently executing.
+    pub fn in_flight(&self) -> usize {
+        self.in_flight.load(Ordering::SeqCst)
+    }
+
+    /// Stops scheduling, lets running jobs finish, then aborts whatever is left.
+    ///
+    /// Uses the configured [`JobScheduler::drain_timeout`]; it is `0ms` by default,
+    /// which makes this equivalent to [`JobScheduler::shutdown`].
+    pub async fn drain(&self) -> ShutdownReport {
+        self.drain_with_timeout(self.drain_timeout()).await
+    }
+
+    /// [`JobScheduler::drain`] with an explicit deadline.
+    ///
+    /// No new run starts after this call, running jobs are marked
+    /// [`JobState::Draining`], and the report separates runs that finished in time
+    /// from the ones aborted at the deadline. Always leaves the scheduler stopped,
+    /// so `close` / `shutdown` afterwards are safe no-ops.
+    pub async fn drain_with_timeout(&self, timeout: Duration) -> ShutdownReport {
+        self.running.store(false, Ordering::SeqCst);
+        for entry in self.jobs.write().values_mut() {
+            if entry.state == JobState::Running {
+                entry.state = JobState::Draining;
+            }
+        }
+        let pending = self.in_flight();
+        let deadline = Instant::now() + timeout;
+        loop {
+            let in_flight = self.in_flight();
+            if in_flight == 0 {
+                break;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            tokio::time::sleep(remaining.min(DRAIN_POLL_INTERVAL)).await;
+        }
+        let aborted = self.in_flight();
+        self.shutdown();
+        let report = ShutdownReport {
+            drained: pending.saturating_sub(aborted),
+            aborted,
+        };
+        crate::log_debug!(
+            target: "linda::scheduling",
+            "scheduler drained: {} run(s) completed, {} aborted",
+            report.drained,
+            report.aborted
+        );
+        report
     }
 
     /// Cancels one job, aborting it when it is running.
@@ -324,6 +483,7 @@ impl JobScheduler {
         let (timing, initial_delay, handler) = handler;
         let jobs = Arc::clone(&self.jobs);
         let running = Arc::clone(&self.running);
+        let in_flight = Arc::clone(&self.in_flight);
         let job_name = name.to_owned();
         // `spawn` is the only fallible step; it panics only outside a runtime,
         // which `start` already checked with `Handle::try_current`.
@@ -333,7 +493,9 @@ impl JobScheduler {
             }
             while running.load(Ordering::SeqCst) {
                 let started = Instant::now();
+                in_flight.fetch_add(1, Ordering::SeqCst);
                 let result = handler().await;
+                in_flight.fetch_sub(1, Ordering::SeqCst);
                 let elapsed = started.elapsed();
                 {
                     let mut jobs = jobs.write();
@@ -503,6 +665,42 @@ mod tests {
     }
 
     #[test]
+    fn reads_scheduling_properties_and_keeps_defaults() {
+        use crate::EnvironmentBuilder;
+
+        let defaults = SchedulingProperties::from_environment(&EnvironmentBuilder::new().build())
+            .expect("defaults");
+        assert_eq!(defaults, SchedulingProperties::default());
+        assert!(defaults.enabled);
+        assert!(defaults.drain_timeout.is_zero());
+
+        let environment = EnvironmentBuilder::new()
+            .property("scheduling.enabled", "off")
+            .property("scheduling.drain-timeout", "2m")
+            .build();
+        let properties = SchedulingProperties::from_environment(&environment).expect("properties");
+        assert!(!properties.enabled);
+        assert_eq!(properties.drain_timeout, Duration::from_secs(120));
+
+        let bad_duration =
+            EnvironmentBuilder::new().property("scheduling.drain-timeout", "5w").build();
+        assert_eq!(
+            SchedulingProperties::from_environment(&bad_duration),
+            Err(ScheduleError::InvalidConfiguration {
+                key: "scheduling.drain-timeout".to_owned(),
+                reason: "unknown unit `w`; use ms, s, m, h, or d".to_owned(),
+            })
+        );
+
+        let bad_flag = EnvironmentBuilder::new().property("scheduling.enabled", "maybe").build();
+        assert!(matches!(
+            SchedulingProperties::from_environment(&bad_flag),
+            Err(ScheduleError::InvalidConfiguration { key, .. })
+                if key == "scheduling.enabled"
+        ));
+    }
+
+    #[test]
     fn starting_without_a_runtime_fails_and_stays_stopped() {
         let scheduler = JobScheduler::new();
         scheduler
@@ -545,6 +743,112 @@ mod tests {
         let after_shutdown = scheduler.descriptions()[0].executions;
         tokio::time::sleep(TICK * 3).await;
         assert_eq!(scheduler.descriptions()[0].executions, after_shutdown);
+    }
+
+    #[tokio::test]
+    async fn drains_in_flight_runs_before_stopping() {
+        let scheduler = JobScheduler::new();
+        let finished = Arc::new(AtomicBool::new(false));
+        {
+            let finished = Arc::clone(&finished);
+            scheduler
+                .schedule("slow", JobTiming::FixedRate(Duration::from_secs(30)), move || {
+                    let finished = Arc::clone(&finished);
+                    async move {
+                        tokio::time::sleep(Duration::from_millis(60)).await;
+                        finished.store(true, Ordering::SeqCst);
+                        Ok(())
+                    }
+                })
+                .expect("registration");
+        }
+        scheduler.set_drain_timeout(Duration::from_secs(1));
+        assert_eq!(scheduler.drain_timeout(), Duration::from_secs(1));
+        scheduler.start().expect("start");
+
+        tokio::time::sleep(TICK).await;
+        assert_eq!(scheduler.in_flight(), 1, "the first run is already executing");
+
+        let report = scheduler.drain().await;
+        assert_eq!(
+            report,
+            ShutdownReport {
+                drained: 1,
+                aborted: 0
+            }
+        );
+        assert!(report.is_clean());
+        assert!(finished.load(Ordering::SeqCst), "the run was allowed to finish");
+        assert!(!scheduler.is_running());
+        assert_eq!(scheduler.in_flight(), 0);
+        assert_eq!(scheduler.descriptions()[0].state, JobState::Stopped);
+        assert_eq!(scheduler.descriptions()[0].executions, 1);
+    }
+
+    #[tokio::test]
+    async fn aborts_runs_that_outlive_the_drain_timeout() {
+        let scheduler = JobScheduler::new();
+        let finished = Arc::new(AtomicBool::new(false));
+        {
+            let finished = Arc::clone(&finished);
+            scheduler
+                .schedule("stuck", JobTiming::FixedRate(Duration::from_secs(30)), move || {
+                    let finished = Arc::clone(&finished);
+                    async move {
+                        tokio::time::sleep(Duration::from_secs(30)).await;
+                        finished.store(true, Ordering::SeqCst);
+                        Ok(())
+                    }
+                })
+                .expect("registration");
+        }
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK).await;
+
+        let report = scheduler.drain_with_timeout(Duration::from_millis(20)).await;
+
+        assert_eq!(
+            report,
+            ShutdownReport {
+                drained: 0,
+                aborted: 1
+            }
+        );
+        assert!(!report.is_clean());
+        assert!(!finished.load(Ordering::SeqCst), "the run was cut short");
+        assert_eq!(scheduler.descriptions()[0].executions, 0);
+        assert_eq!(scheduler.descriptions()[0].state, JobState::Stopped);
+
+        // A drained scheduler never starts another run.
+        tokio::time::sleep(TICK * 2).await;
+        assert_eq!(scheduler.descriptions()[0].executions, 0);
+        assert_eq!(scheduler.in_flight(), 0);
+    }
+
+    #[tokio::test]
+    async fn marks_jobs_as_draining_while_the_grace_period_runs() {
+        let scheduler = JobScheduler::new();
+        scheduler
+            .schedule("slow", JobTiming::FixedRate(Duration::from_secs(30)), || async {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                Ok(())
+            })
+            .expect("registration");
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK).await;
+
+        let draining = tokio::spawn({
+            let scheduler = scheduler.clone();
+            async move { scheduler.drain_with_timeout(Duration::from_secs(1)).await }
+        });
+        tokio::time::sleep(TICK).await;
+
+        assert_eq!(scheduler.descriptions()[0].state, JobState::Draining);
+        assert!(!scheduler.is_running());
+
+        let report = draining.await.expect("drain task");
+        assert_eq!(report.drained, 1);
+        assert_eq!(scheduler.descriptions()[0].state, JobState::Stopped);
     }
 
     #[tokio::test]

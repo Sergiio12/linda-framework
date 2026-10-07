@@ -848,11 +848,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             r#"    let address: std::net::SocketAddr = environment
         .get_or("server.address", "0.0.0.0:{server_port}")
         .parse()?;
-    linda::log_info!(target: "app", "{} listening on http://{{address}}", application.name);
+    linda::log_info!(target: "app", "{{}} listening on http://{{address}}", application.name);
     linda::WebApplication::from_router(router).serve(address).await?;
-    Ok(())
+{graceful_shutdown}    Ok(())
 }}
+"#,
+            graceful_shutdown = if has_actuator {
+                // Interpolated as a value, so the snippet's own braces stay literal.
+                r#"    let report = context.shutdown().await;
+    linda::log_info!(
+        target: "app",
+        "context closed: {drained} job run(s) drained, {aborted} aborted",
+        drained = report.drained,
+        aborted = report.aborted
+    );
 "#
+            } else {
+                ""
+            }
         ));
     } else if has_actuator {
         // The actuator branch above already created, started, and logged the

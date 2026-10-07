@@ -6,3 +6,7 @@ address = "0.0.0.0:8080"
 
 [database]
 url = "sqlite://petclinic.db?mode=rwc"
+
+[scheduling]
+# Ctrl-C drains HTTP first; jobs then get this long to finish their current run.
+drain-timeout = "2s"

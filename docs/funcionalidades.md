@@ -20,6 +20,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Tareas programadas con `#[scheduled]` o registradas por closure, con contadores y cancelación ligados al ciclo de vida del contexto.
 - Beans condicionales por perfil con `#[profile]` y `register_*_if_profile`, además de condiciones de propiedad y de componente en `linda-autoconfigure`.
 - Logging con niveles por target y herencia jerárquica, configurable por `logging.level.*` y cambiable en runtime desde `/actuator/loggers`.
+- Planificador configurable desde el entorno (`scheduling.enabled`, `scheduling.drain-timeout`) y apagado ordenado con drenaje de las ejecuciones en curso.
 - Tests HTTP en proceso y mocks de repositorio.
 - Validación de payloads JSON en el límite HTTP con errores estructurados RFC 9457.
 - Clientes web independientes, incluido Angular, a través de contratos HTTP.

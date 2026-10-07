@@ -238,6 +238,9 @@ fn scaffolds_a_working_web_application() {
     assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
     assert!(main.contains("linda::log_info!"));
     assert!(!main.contains("println!(\"{} listening on http://"));
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    // Without a context there is nothing to drain.
+    assert!(!main.contains("context.shutdown()"));
     assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
 }
 
@@ -401,6 +404,11 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
     assert!(main.contains("linda::log_info!(target: \"app\""));
     assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
     assert!(!main.contains("println!(\"{} listening on http://"));
     let migration =
         fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
@@ -435,6 +443,11 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
     assert!(main.contains("linda::log_info!(target: \"app\""));
     assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
     assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(main.contains("router.merge(actuator.router())"));
 }
@@ -517,6 +530,11 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
     assert!(main.contains("linda::log_info!(target: \"app\""));
     assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
     assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(main.contains("#[linda::profile(\"dev\")]"));
     assert!(main.contains("register_named_if_profile"));
@@ -569,6 +587,11 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
     assert!(main.contains("linda::log_info!(target: \"app\""));
     assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
     assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
     assert!(migration.contains("id VARBINARY(512) NOT NULL PRIMARY KEY"));

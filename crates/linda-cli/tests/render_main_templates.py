@@ -51,6 +51,19 @@ def render(literal, mapping):
     return body.replace('\x00', '{').replace('\x01', '}')
 
 
+# Snippet the template interpolates after `serve`; only projects that own a
+# context can drain the scheduler, and its braces must survive `format!`.
+GRACEFUL_SHUTDOWN = (
+    '    let report = context.shutdown().await;\n'
+    '    linda::log_info!(\n'
+    '        target: "app",\n'
+    '        "context closed: {drained} job run(s) drained, {aborted} aborted",\n'
+    '        drained = report.drained,\n'
+    '        aborted = report.aborted\n'
+    '    );\n'
+)
+
+
 def build(engine, port=8080):
     """Render one generated main.rs.
 
@@ -58,7 +71,10 @@ def build(engine, port=8080):
     `'NoActuator'` (web without actuator), or `'NonWeb'` (neither web nor
     actuator, the shape of a worker application).
     """
-    mapping = {'server_port': str(port)}
+    mapping = {
+        'server_port': str(port),
+        'graceful_shutdown': GRACEFUL_SHUTDOWN if engine not in ('NoActuator', 'NonWeb') else '',
+    }
     pieces = ['use linda::linda_application;\nuse linda::core::Environment;\n']
     if engine not in (None, 'NoActuator'):
         mapping.update({
@@ -93,6 +109,91 @@ def build(engine, port=8080):
     return '\n'.join(pieces)
 
 
+def _positional_arguments(arguments):
+    """Count arguments that are not `name = value`, ignoring nested commas."""
+    total, depth, current, named = 0, 0, '', False
+    for character in arguments:
+        if character in '([{':
+            depth += 1
+        elif character in ')]}':
+            depth -= 1
+        if character == ',' and depth == 0:
+            if current.strip() and not named:
+                total += 1
+            current, named = '', False
+            continue
+        if character == '=' and depth == 0:
+            named = True
+        current += character
+    if current.strip() and not named:
+        total += 1
+    return total
+
+
+def format_placeholder_problems():
+    """`format!` calls whose positional placeholders cannot match their arguments.
+
+    Rust rejects `format!("{}")`, so a template that stops escaping a placeholder
+    breaks the build of the CLI *and* of every generated project. The rendered-main
+    checks above cannot catch it because `render` leaves unknown placeholders alone.
+    """
+    problems = []
+    # Self-contained calls (`format!("{}...", args)` closed by `)` on the same
+    # line) have their arguments visible next to the literal.
+    single_line = re.compile(
+        r'format!\(\s*"((?:[^"\\]|\\.)*)"((?:\s*,\s*[^()\n]*)*)\)'
+    )
+    for match in single_line.finditer(source):
+        literal, arguments = match.group(1), match.group(2)
+        placeholders = [
+            placeholder
+            for placeholder in re.findall(r'(?<!\{)\{([^}]*)\}(?!\})', literal)
+            if placeholder == ''
+        ]
+        if placeholders and len(placeholders) != _positional_arguments(arguments):
+            problems.append(
+                (source[:match.start()].count('\n') + 1, len(placeholders),
+                 _positional_arguments(arguments))
+            )
+    # Calls whose first argument is a raw string may span several lines.
+    for match in re.finditer(r'format!\s*\(', source):
+        index = match.end()
+        depth, in_raw, cursor = 1, False, index
+        while cursor < len(source) and depth > 0:
+            if in_raw:
+                if source.startswith('"#', cursor):
+                    in_raw = False
+                    cursor += 2
+                    continue
+            elif source.startswith('r#"', cursor):
+                in_raw = True
+                cursor += 3
+                continue
+            elif source[cursor] == '(':
+                depth += 1
+            elif source[cursor] == ')':
+                depth -= 1
+            cursor += 1
+        call = source[index:cursor]
+        if not call.lstrip().startswith('r#"'):
+            continue
+        literal_end = call.index('"#') + 2
+        literal, arguments = call[:literal_end], call[literal_end:]
+        placeholders = re.findall(r'(?<!\{)\{([^}]*)\}(?!\})', literal)
+        positional = [placeholder for placeholder in placeholders if not placeholder.isdigit()]
+        # `{}` and `{0}` are positional; a named argument (`key = value`) is not.
+        positional = [placeholder for placeholder in positional if placeholder == '']
+        if not positional:
+            continue
+        positional_arguments = _positional_arguments(arguments)
+        if len(positional) != positional_arguments:
+            problems.append(
+                (source[:match.start()].count('\n') + 1, len(positional),
+                 positional_arguments)
+            )
+    return problems
+
+
 def syntax_errors(rendered):
     """Parse with tree-sitter when available; return None when it is not."""
     try:
@@ -106,6 +207,14 @@ def syntax_errors(rendered):
 
 def main():
     failures = 0
+    problems = format_placeholder_problems()
+    if problems:
+        failures += len(problems)
+        for line, placeholders, arguments in problems:
+            print(
+                f'project.rs:{line}: {placeholders} positional placeholder(s) '
+                f'but {arguments} positional argument(s)'
+            )
     for engine in ('Postgres', 'MySql', 'Sqlite', None, 'NoActuator', 'NonWeb'):
         rendered = build(engine)
         has_errors = syntax_errors(rendered)
