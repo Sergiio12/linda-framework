@@ -2,6 +2,18 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject } from
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiHealthService } from './core/api-health.service';
 
+/** Formats whole seconds as `1d 02h` / `2h 05m` / `3m 07s` / `42s`. */
+export function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3_600);
+  const minutes = Math.floor((seconds % 3_600) / 60);
+  const remainder = seconds % 60;
+  if (days > 0) return `${days}d ${String(hours).padStart(2, '0')}h`;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, '0')}m`;
+  if (minutes > 0) return `${minutes}m ${String(remainder).padStart(2, '0')}s`;
+  return `${remainder}s`;
+}
+
 @Component({
   selector: 'app-root',
   imports: [RouterLink, RouterLinkActive, RouterOutlet],
@@ -11,13 +23,17 @@ import { ApiHealthService } from './core/api-health.service';
 })
 export class App {
   readonly apiHealth = inject(ApiHealthService);
-  /** `name version · N peticiones`, empty while the actuator has no data. */
+  /** `name version · N peticiones · perfiles · uptime`, empty without actuator data. */
   readonly backendLabel = computed(() => {
     const parts: string[] = [];
     const application = this.apiHealth.applicationLabel();
+    const profiles = this.apiHealth.activeProfiles();
     const requests = this.apiHealth.requestCount();
+    const uptime = this.apiHealth.uptimeSeconds();
     if (application) parts.push(application);
+    if (profiles) parts.push(profiles);
     if (requests !== null) parts.push(`${requests} peticiones`);
+    if (uptime !== null) parts.push(formatUptime(uptime));
     return parts.join(' · ');
   });
   private readonly destroyRef = inject(DestroyRef);

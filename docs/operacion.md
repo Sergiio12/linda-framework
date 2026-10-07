@@ -28,6 +28,8 @@ let router = api_router.merge(actuator.router());
 
 `SqliteHealthCheck` realiza un `SELECT 1` mediante `SqliteDatabase::ping()` y devuelve un detalle genérico si SQLite no responde. Se puede renombrar con `.with_name("catalog")`.
 
+`UptimeHealthCheck` es el indicador integrado de proceso: `Actuator::with_uptime_health_check()` registra el componente `uptime`, que siempre responde `UP` porque un proceso recién arrancado no está enfermo por ser joven. El mismo dato viaja en `/actuator/info` como `spring.uptime`; `format_uptime(Duration)` produce el texto compacto (`1d 02h 03m 04s`, `2m 05s`, `750ms`) que usan logs y frontends. `UptimeHealthCheck::since(Instant)` permite contar desde un arranque anterior al Actuator.
+
 ## Info
 
 `/actuator/info` publica datos estáticos de la aplicación, como `info.*` en Spring Boot. `Actuator::with_info` acepta claves con puntos y crea objetos anidados:
@@ -39,7 +41,7 @@ let actuator = linda::Actuator::new()
 let router = api_router.merge(actuator.router());
 ```
 
-`app.name` se sirve como `{"app":{"name":"..."}}`; `InfoRegistry::insert` recorta cada segmento, rechaza claves con segmentos vacíos (`InfoError::InvalidKey`) y no permite reemplazar un objeto por un valor ni recorrer un valor como objeto (`InfoError::ConflictingKey`). Sin entradas, el endpoint devuelve `{}`. Los proyectos generados por la CLI registran `app.name`/`app.version`, y Petclinic hace lo mismo.
+`/actuator/info` añade siempre una sección `spring` con `uptime` (segundos), `start-time` (epoch en milisegundos, derivado del mismo instante de arranque) y `profiles` (lista separada por comas que se configura con `Actuator::with_active_profiles`). Las entradas de la aplicación tienen prioridad si chocan. `app.name` se sirve como `{"app":{"name":"..."}}`; `InfoRegistry::insert` recorta cada segmento, rechaza claves con segmentos vacíos (`InfoError::InvalidKey`) y no permite reemplazar un objeto por un valor ni recorrer un valor como objeto (`InfoError::ConflictingKey`). Sin entradas, el endpoint devuelve `{}`. Los proyectos generados por la CLI registran `app.name`/`app.version`, y Petclinic hace lo mismo.
 
 ## Beans y configuración
 
@@ -104,7 +106,7 @@ Histogramas usan buckets acumulativos estándar `0.005`, `0.01`, `0.025`, `0.05`
 }
 ```
 
-Los counters exponen `COUNT`, los gauges `VALUE` y los histogramas `COUNT`, `TOTAL_TIME` y `MAX`. `MetricSnapshot` es serializable; los buckets son acumulativos y el último, sin `le`, es el de desbordamiento (`+Inf`), porque JSON no puede expresar ese número. Los nombres desconocidos devuelven 404 sin revelar el resto del registry, y `kind` usa `counter`, `gauge` o `histogram` en minúsculas.
+Los counters exponen `COUNT`, los gauges `VALUE` y los histogramas `COUNT`, `TOTAL_TIME` y `MAX`. En la exposición Prometheus, cada histograma añade además la línea OpenMetrics `<nombre>_created` con los segundos transcurridos desde que se creó, porque un histograma es acumulativo y los colectores estrictos la esperan; los valores enteros se imprimen sin sufijo decimal (`0`, `4`) y el resto con el formato más corto que round-trips (`2.5`). `MetricSnapshot` es serializable; los buckets son acumulativos y el último, sin `le`, es el de desbordamiento (`+Inf`), porque JSON no puede expresar ese número. Los nombres desconocidos devuelven 404 sin revelar el resto del registry, y `kind` usa `counter`, `gauge` o `histogram` en minúsculas.
 
 La ruta Prometheus expone lo registrado en el registry. Para añadir instrumentación básica a peticiones:
 

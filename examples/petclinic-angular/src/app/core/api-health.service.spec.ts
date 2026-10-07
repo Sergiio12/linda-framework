@@ -23,7 +23,10 @@ describe('ApiHealthService', () => {
 
   /** Answers the info and metrics requests that accompany every health poll. */
   function flushActuatorDetails(
-    info: object = { app: { name: 'petclinic-rust', version: '0.1.0' } },
+    info: object = {
+      app: { name: 'petclinic-rust', version: '0.1.0' },
+      spring: { uptime: '125', profiles: 'dev,local' },
+    },
     requestCount: object = {
       name: 'linda_http_requests_total',
       kind: 'counter',
@@ -59,6 +62,21 @@ describe('ApiHealthService', () => {
     expect(service.applicationVersion()).toBe('0.1.0');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
     expect(service.requestCount()).toBe(42);
+    expect(service.activeProfiles()).toBe('dev,local');
+    expect(service.uptimeSeconds()).toBe(125);
+  });
+
+  it('ignores a missing spring section and malformed uptime', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails({ app: { name: 'petclinic-rust' }, spring: { uptime: 'unknown' } });
+
+    expect(service.activeProfiles()).toBeNull();
+    expect(service.uptimeSeconds()).toBeNull();
+    expect(service.applicationLabel()).toBe('petclinic-rust');
   });
 
   it('reads the metric count without relying on the statistic order', async () => {
@@ -79,6 +97,7 @@ describe('ApiHealthService', () => {
 
     expect(service.requestCount()).toBe(7);
     expect(service.applicationLabel()).toBeNull();
+    expect(service.activeProfiles()).toBeNull();
   });
 
   it('keeps the last known details when info or metrics are unavailable', async () => {

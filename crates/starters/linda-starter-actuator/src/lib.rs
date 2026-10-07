@@ -4,6 +4,7 @@ mod actuator;
 mod health;
 mod info;
 mod metrics;
+mod uptime;
 #[cfg(feature = "sqlx")]
 mod sqlx_health;
 #[cfg(feature = "postgres")]
@@ -21,6 +22,7 @@ pub use info::{InfoEntry, InfoError, InfoRegistry};
 pub use metrics::{
     MetricBucket, MetricError, MetricKind, MetricMeasurement, MetricSnapshot, MetricsRegistry,
 };
+pub use uptime::{format_uptime, UptimeHealthCheck};
 #[cfg(feature = "sqlx")]
 pub use sqlx_health::SqliteHealthCheck;
 #[cfg(feature = "postgres")]

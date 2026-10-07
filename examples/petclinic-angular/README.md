@@ -45,12 +45,12 @@ npm run build
 | Editar | `PUT /api/v1/pets/{id}` |
 | Eliminar | `DELETE /api/v1/pets/{id}` |
 | Indicador de conexión | `GET /actuator/health` |
-| Identidad de la app (footer) | `GET /actuator/info` |
+| Identidad, perfiles y uptime (footer) | `GET /actuator/info` (`app.*`, `spring.*`) |
 | Peticiones al backend (footer) | `GET /actuator/metrics/linda_http_requests_total` |
 
 El cliente muestra los errores `application/problem+json` y aplica los errores de campo de status 422 al formulario. Los controles del navegador mejoran la experiencia; Linda conserva la validación autoritativa.
 
-El footer muestra `app.name`/`app.version` de `/actuator/info` y el counter `linda_http_requests_total` de `/actuator/metrics/{name}`. Ambas llamadas son tolerantes a fallos: si el backend no publica esos endpoints, el indicador de conexión sigue funcionando y el footer oculta lo que no tenga datos. `ApiHealthService` refresca health, info y métricas cada 30 segundos con `forkJoin`; los tests usan `HttpTestingController` para fijar ese contrato.
+El footer muestra `app.name`/`app.version`, los perfiles activos (`spring.profiles`) y el uptime (`spring.uptime`, formateado como `2m 05s` o `1d 02h`) de `/actuator/info`, más el counter `linda_http_requests_total` de `/actuator/metrics/{name}`. Ambas llamadas son tolerantes a fallos: si el backend no publica esos endpoints, el indicador de conexión sigue funcionando y el footer oculta lo que no tenga datos. `ApiHealthService` refresca health, info y métricas cada 30 segundos con `forkJoin`; los tests usan `HttpTestingController` para fijar ese contrato.
 
 ## Producción
 

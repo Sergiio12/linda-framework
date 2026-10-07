@@ -29,6 +29,7 @@ pub struct Actuator {
     metrics: MetricsRegistry,
     info: InfoRegistry,
     application_context: Option<ApplicationContext>,
+    active_profiles: Vec<String>,
     expose_health_details: bool,
 }
 
@@ -62,6 +63,32 @@ impl Actuator {
     pub fn with_application_context(mut self, context: ApplicationContext) -> Self {
         self.application_context = Some(context);
         self
+    }
+
+    /// Reports the given profiles as `spring.profiles` in `/actuator/info`.
+    ///
+    /// Values are taken as-is and joined with commas, matching how
+    /// `Environment` stores multi-value properties.
+    pub fn with_active_profiles(
+        mut self,
+        profiles: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.active_profiles = profiles.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Active profiles reported by `/actuator/info`.
+    pub fn active_profiles(&self) -> &[String] {
+        &self.active_profiles
+    }
+
+    /// Registers the built-in uptime health indicator.
+    ///
+    /// The component is named `uptime` and always reports `UP`; its value is
+    /// also published as `spring.uptime` in `/actuator/info`. Calling this twice
+    /// is rejected by [`crate::HealthRegistry`] like any duplicate component.
+    pub fn with_uptime_health_check(self) -> Result<Self, crate::HealthError> {
+        self.with_health_check(crate::UptimeHealthCheck::new())
     }
 
     /// Returns the attached application context, when there is one.
@@ -314,7 +341,10 @@ fn masked_value(key: &str, value: &str) -> String {
 }
 
 async fn info_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
-    (StatusCode::OK, Json(actuator.info.snapshot()))
+    (
+        StatusCode::OK,
+        Json(actuator.info.snapshot_with_spring(&actuator.active_profiles)),
+    )
 }
 
 async fn metrics_index_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
@@ -522,6 +552,17 @@ mod tests {
             .contains(HTTP_REQUESTS_TOTAL_METRIC));
     }
 
+    #[test]
+    fn formats_floats_without_trailing_zeros() {
+        let mut output = String::new();
+        push_float(&mut output, 0.0);
+        output.push(' ');
+        push_float(&mut output, 2.5);
+        output.push(' ');
+        push_float(&mut output, 4.0);
+        assert_eq!(output, "0 2.5 4");
+    }
+
     #[tokio::test]
     async fn prometheus_endpoint_exposes_registered_metrics() {
         let actuator = Actuator::new();
@@ -553,30 +594,66 @@ mod tests {
         assert!(body.contains("linda_jobs_total 1"));
         assert!(body.contains("# TYPE linda_job_duration_seconds histogram"));
         assert!(body.contains("linda_job_duration_seconds_bucket{le=\"0.25\"} 1"));
+        assert!(
+            body.contains("linda_job_duration_seconds_created 0"),
+            "histograms carry an OpenMetrics creation timestamp"
+        );
+        assert!(body.contains("linda_job_duration_seconds_sum 0.125"));
     }
 
     #[tokio::test]
-    async fn info_endpoint_serves_nested_entries_and_starts_empty() {
-        let empty = Actuator::new();
-        let (status, body) = get_endpoint(&empty, "/actuator/info").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, "{}");
-
+    async fn info_endpoint_serves_nested_entries_and_the_spring_section() {
         let actuator = Actuator::new()
             .with_info("app.name", "petclinic")
             .expect("insert application name")
             .with_info("app.version", "0.1.0")
             .expect("insert application version")
             .with_info("region", "madrid")
-            .expect("insert region");
+            .expect("insert region")
+            .with_active_profiles(["dev", "local"]);
 
         let (status, body) = get_endpoint(&actuator, "/actuator/info").await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body,
-            "{\"app\":{\"name\":\"petclinic\",\"version\":\"0.1.0\"},\"region\":\"madrid\"}"
-        );
+        assert!(body.starts_with(
+            "{\"app\":{\"name\":\"petclinic\",\"version\":\"0.1.0\"},\"region\":\"madrid\",\"spring\":{"
+        ));
+        assert!(body.contains("\"profiles\":\"dev,local\""));
+        assert!(body.contains("\"uptime\":\"0\""));
+        let start_time = body
+            .split("\"start-time\":\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("start-time entry");
+        let start_time = start_time.parse::<u64>().expect("numeric start time");
+        assert!(start_time > 1_600_000_000_000, "epoch milliseconds");
+    }
+
+    #[tokio::test]
+    async fn info_endpoint_still_reports_spring_without_user_entries() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/info").await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"spring\":{"));
+        assert!(body.contains("\"profiles\":\"\""));
+    }
+
+    #[tokio::test]
+    async fn registers_the_uptime_health_indicator() {
+        let actuator = Actuator::new()
+            .with_uptime_health_check()
+            .expect("register uptime health check")
+            .with_active_profiles(["prod"]);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/health").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"uptime\":"));
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/info").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"profiles\":\"prod\""));
     }
 
     #[tokio::test]

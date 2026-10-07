@@ -289,8 +289,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
         .with_health_check(linda::SqliteHealthCheck::new(database))?
+        .with_uptime_health_check()?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
-        .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
+        .with_info("app.version", env!("CARGO_PKG_VERSION"))?
+        .with_active_profiles(context.environment().active_profiles().to_vec());
     let router = pets_router.merge(actuator.router());
     let router = actuator.instrument_router(router)?;
 

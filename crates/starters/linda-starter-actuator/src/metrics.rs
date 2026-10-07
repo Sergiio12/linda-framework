@@ -2,6 +2,7 @@ use parking_lot::RwLock;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 use thiserror::Error;
 
 const DEFAULT_HISTOGRAM_BUCKETS: [f64; 11] = [
@@ -27,6 +28,7 @@ struct HistogramValue {
     count: u64,
     sum: f64,
     max: f64,
+    created: Instant,
 }
 
 impl HistogramValue {
@@ -37,6 +39,7 @@ impl HistogramValue {
             count: 0,
             sum: 0.0,
             max: f64::NEG_INFINITY,
+            created: Instant::now(),
         }
     }
 
@@ -338,13 +341,14 @@ impl MetricsRegistry {
                 MetricValue::Gauge(value) => push_scalar_metric(&mut output, name, "gauge", *value),
                 MetricValue::Histogram(histogram) => {
                     push_metric_type(&mut output, name, "histogram");
+                    push_metric_created(&mut output, name, histogram.created.elapsed());
                     for (bound, count) in histogram.bounds.iter().zip(&histogram.bucket_counts) {
                         push_histogram_bucket(&mut output, name, &bound.to_string(), *count);
                     }
                     push_histogram_bucket(&mut output, name, "+Inf", histogram.count);
                     output.push_str(name);
                     output.push_str("_sum ");
-                    output.push_str(&histogram.sum.to_string());
+                    push_float(&mut output, histogram.sum);
                     output.push('\n');
                     output.push_str(name);
                     output.push_str("_count ");
@@ -405,6 +409,28 @@ fn push_scalar_metric(output: &mut String, name: &str, kind: &str, value: impl T
     output.push(' ');
     output.push_str(&value.to_string());
     output.push('\n');
+}
+
+/// Emits the OpenMetrics `_created` line for a histogram.
+///
+/// Prometheus derives rates from counters, but histograms are only cumulative,
+/// so the exposition format adds a creation timestamp in seconds. The value is
+/// rendered as a float to keep the line parseable by strict collectors.
+fn push_metric_created(output: &mut String, name: &str, elapsed: std::time::Duration) {
+    output.push_str(name);
+    output.push_str("_created ");
+    push_float(output, elapsed.as_secs_f64());
+    output.push('\n');
+}
+
+/// Renders a float the way Prometheus expects: integral values without a decimal
+/// suffix, everything else with Rust's shortest round-trip formatting.
+fn push_float(output: &mut String, value: f64) {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        output.push_str(&format!("{value:.0}"));
+    } else {
+        output.push_str(&value.to_string());
+    }
 }
 
 fn push_metric_type(output: &mut String, name: &str, kind: &str) {

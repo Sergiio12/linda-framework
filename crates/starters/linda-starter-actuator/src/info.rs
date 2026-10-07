@@ -2,6 +2,7 @@ use parking_lot::RwLock;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 /// One `/actuator/info` entry: a leaf value or a nested object.
@@ -27,9 +28,21 @@ pub enum InfoError {
 }
 
 /// Thread-safe registry backing `/actuator/info`.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct InfoRegistry {
     entries: Arc<RwLock<BTreeMap<String, InfoEntry>>>,
+    started: Instant,
+    start_time: Option<SystemTime>,
+}
+
+impl Default for InfoRegistry {
+    fn default() -> Self {
+        Self {
+            entries: Arc::default(),
+            started: Instant::now(),
+            start_time: None,
+        }
+    }
 }
 
 impl InfoRegistry {
@@ -59,13 +72,66 @@ impl InfoRegistry {
         self.entries.read().clone()
     }
 
-    /// Reports whether the registry has no entries.
+    /// Reports whether the registry has no user entries.
     ///
-    /// An empty registry serves `{}`, matching a Spring Boot application
-    /// without `info.*` properties.
+    /// The registry still serves the built-in `spring.*` section described by
+    /// [`InfoRegistry::snapshot_with_spring`]; this only reports whether any
+    /// application entry was added.
     pub fn is_empty(&self) -> bool {
         self.entries.read().is_empty()
     }
+
+    /// Returns the instant recorded when the registry was created.
+    pub fn started_at(&self) -> Instant {
+        self.started
+    }
+
+    /// Returns how long the application has been running.
+    pub fn uptime(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    fn start_time(&self) -> SystemTime {
+        self.start_time
+            .unwrap_or_else(|| SystemTime::now() - self.uptime())
+    }
+
+    /// Copies the entry tree with the built-in `spring.*` section merged in.
+    ///
+    /// `spring.uptime` counts whole seconds since the registry was created,
+    /// `spring.start-time` is an epoch timestamp in milliseconds derived from the
+    /// same instant (so both stay consistent within one process), and
+    /// `spring.profiles` lists the active profiles when the caller passes them.
+    /// Application entries always win on conflict.
+    pub fn snapshot_with_spring(&self, active_profiles: &[String]) -> BTreeMap<String, InfoEntry> {
+        let mut snapshot = BTreeMap::new();
+        snapshot.insert(
+            "spring".to_owned(),
+            InfoEntry::Object(BTreeMap::from([
+                (
+                    "uptime".to_owned(),
+                    InfoEntry::Value(self.uptime().as_secs().to_string()),
+                ),
+                (
+                    "start-time".to_owned(),
+                    InfoEntry::Value(system_time_millis(self.start_time()).to_string()),
+                ),
+                (
+                    "profiles".to_owned(),
+                    InfoEntry::Value(active_profiles.join(",")),
+                ),
+            ])),
+        );
+        snapshot.extend(self.snapshot());
+        snapshot
+    }
+}
+
+/// Milliseconds between the Unix epoch and `time`, saturating at zero.
+fn system_time_millis(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn insert_entry(
@@ -176,6 +242,59 @@ mod tests {
             info.snapshot().get("build"),
             Some(&InfoEntry::Value("2026".to_owned()))
         );
+    }
+
+    #[test]
+    fn serves_spring_uptime_start_time_and_profiles() {
+        let info = InfoRegistry::new();
+        info.insert("app.name", "petclinic").expect("insert name");
+
+        let snapshot = info.snapshot_with_spring(&["dev".to_owned(), "local".to_owned()]);
+
+        let spring = match snapshot.get("spring") {
+            Some(InfoEntry::Object(children)) => children,
+            other => panic!("expected a spring object, got {other:?}"),
+        };
+        let uptime = match spring.get("uptime") {
+            Some(InfoEntry::Value(uptime)) => uptime.parse::<u64>().expect("numeric uptime"),
+            other => panic!("expected a numeric uptime, got {other:?}"),
+        };
+        assert!(uptime < 60, "a fresh registry reports less than a minute");
+        let start_time = match spring.get("start-time") {
+            Some(InfoEntry::Value(start_time)) => {
+                start_time.parse::<u64>().expect("numeric start time")
+            }
+            other => panic!("expected a numeric start time, got {other:?}"),
+        };
+        let now = system_time_millis(SystemTime::now());
+        assert!(start_time <= now);
+        assert!(now - start_time < 60_000, "start time must be near now");
+        assert_eq!(
+            spring.get("profiles"),
+            Some(&InfoEntry::Value("dev,local".to_owned()))
+        );
+        assert_eq!(snapshot.get("app"), info.snapshot().get("app"));
+    }
+
+    #[test]
+    fn reports_an_empty_profile_list_without_profiles() {
+        let info = InfoRegistry::new();
+        let snapshot = info.snapshot_with_spring(&[]);
+        let spring = match snapshot.get("spring") {
+            Some(InfoEntry::Object(children)) => children,
+            other => panic!("expected a spring object, got {other:?}"),
+        };
+        assert_eq!(
+            spring.get("profiles"),
+            Some(&InfoEntry::Value(String::new()))
+        );
+    }
+
+    #[test]
+    fn tracks_uptime_from_creation() {
+        let info = InfoRegistry::new();
+        assert!(info.uptime() < Duration::from_secs(1));
+        assert!(info.started_at() <= Instant::now());
     }
 
     #[test]

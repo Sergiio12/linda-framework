@@ -1,18 +1,22 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { computed, signal } from '@angular/core';
-import { App } from './app';
+import { App, formatUptime } from './app';
 import { ApiHealthService, ApiHealthState } from './core/api-health.service';
 
 const applicationName = signal<string | null>('petclinic-rust');
 const applicationVersion = signal<string | null>('0.1.0');
 const requestCount = signal<number | null>(42);
+const activeProfiles = signal<string | null>('dev');
+const uptimeSeconds = signal<number | null>(125);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
   applicationName,
   applicationVersion,
   requestCount,
+  activeProfiles,
+  uptimeSeconds,
   applicationLabel: computed(() => {
     const name = applicationName();
     const version = applicationVersion();
@@ -34,6 +38,8 @@ describe('App', () => {
     applicationName.set('petclinic-rust');
     applicationVersion.set('0.1.0');
     requestCount.set(42);
+    activeProfiles.set('dev');
+    uptimeSeconds.set(125);
   });
 
   it('renders the clinic shell and API status', () => {
@@ -44,21 +50,35 @@ describe('App', () => {
     expect(html.querySelector('.api-indicator')?.textContent).toContain('API conectada');
   });
 
-  it('shows the backend identity and request counter from the actuator', () => {
+  it('shows the backend identity, profiles, request counter, and uptime', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
-    const html = fixture.nativeElement as HTMLElement;
-    expect(html.querySelector('.backend-stats')?.textContent).toContain('petclinic-rust 0.1.0');
-    expect(html.querySelector('.backend-stats')?.textContent).toContain('42 peticiones');
+    const stats = (fixture.nativeElement as HTMLElement).querySelector(
+      '.backend-stats',
+    )?.textContent;
+    expect(stats).toContain('petclinic-rust 0.1.0');
+    expect(stats).toContain('dev');
+    expect(stats).toContain('42 peticiones');
+    expect(stats).toContain('2m 05s');
   });
 
   it('omits the backend statistics until the actuator answers', () => {
     applicationName.set(null);
     applicationVersion.set(null);
     requestCount.set(null);
+    activeProfiles.set(null);
+    uptimeSeconds.set(null);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
     expect(html.querySelector('.backend-stats')).toBeNull();
+  });
+
+  it('formats uptime for minutes, hours, and days', () => {
+    expect(formatUptime(0)).toBe('0s');
+    expect(formatUptime(59)).toBe('59s');
+    expect(formatUptime(125)).toBe('2m 05s');
+    expect(formatUptime(3 * 3600 + 7 * 60)).toBe('3h 07m');
+    expect(formatUptime(86_400 + 2 * 3600)).toBe('1d 02h');
   });
 });

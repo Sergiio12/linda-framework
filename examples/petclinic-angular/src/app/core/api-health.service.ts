@@ -16,6 +16,10 @@ interface InfoReport {
     name?: string;
     version?: string;
   };
+  spring?: {
+    uptime?: string;
+    profiles?: string;
+  };
 }
 
 /** One statistic of a Spring Boot-style `/actuator/metrics/{name}` snapshot. */
@@ -45,6 +49,10 @@ export class ApiHealthService {
   readonly applicationVersion = signal<string | null>(null);
   /** Latest `linda_http_requests_total` counter value, or `null` when unknown. */
   readonly requestCount = signal<number | null>(null);
+  /** Active backend profiles reported as `spring.profiles`, or `null`. */
+  readonly activeProfiles = signal<string | null>(null);
+  /** Whole seconds the backend has been running, or `null` when unknown. */
+  readonly uptimeSeconds = signal<number | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -85,6 +93,10 @@ export class ApiHealthService {
         if (info) {
           this.applicationName.set(info.app?.name ?? null);
           this.applicationVersion.set(info.app?.version ?? null);
+          const profiles = info.spring?.profiles?.trim();
+          this.activeProfiles.set(profiles ? profiles : null);
+          const uptime = Number.parseInt(info.spring?.uptime ?? '', 10);
+          this.uptimeSeconds.set(Number.isFinite(uptime) && uptime >= 0 ? uptime : null);
         }
         if (requestCount !== null) {
           this.requestCount.set(requestCount);
