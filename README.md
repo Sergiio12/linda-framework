@@ -1,6 +1,6 @@
 # Linda Framework
 
-Linda is a modular Rust backend framework inspired by Spring Boot. This repository contains a working starter ecosystem: an IoC container and environment, a typed application-event bus, a background job scheduler, procedural-macro helpers, conditional auto-configuration, an Axum-based web starter, repository abstractions, security primitives, actuator endpoints, test utilities, a project generator, and a Petclinic example.
+Linda is a modular Rust backend framework inspired by Spring Boot. This repository contains a working starter ecosystem: an IoC container and environment, a typed application-event bus, a background job scheduler, profile-conditional beans, procedural-macro helpers, conditional auto-configuration, an Axum-based web starter, repository abstractions, security primitives, actuator endpoints, test utilities, a project generator, and a Petclinic example.
 
 > **Project status:** Linda is an early-stage framework (0.1.0), not a drop-in Spring replacement. Rust does not permit general runtime field injection or arbitrary compile-time discovery of types. Linda makes registration explicit; `#[component]` provides context-backed constructors for required, optional, and collection `Arc<T>` fields marked `#[inject]`. Conditional proc-macro attributes are build-environment gates, while runtime conditions use `linda-autoconfigure`.
 
@@ -353,6 +353,12 @@ let _listeners = [register_log_pet_saved(&context)];
 ```
 
 See [Application events](docs/eventos.md) for delivery semantics, lifecycle events, and current limits.
+
+### Profile-conditional beans
+
+`Environment::has_profile` accepts `"dev"`, `"!dev"`, and `"default"` (no profile active), with `matches_any_profile` (OR, like Spring's `@Profile`) and `matches_all_profiles` (AND) on top. `#[profile("dev", "!prod")]` keeps the item and appends `PROFILES`, the snake-cased `BEAN_NAME`, and `matches_active_profile(&Environment)`, so it composes with `#[component]`.
+
+Registration is explicit and profile-aware: `context.register_if_profile`, `register_named_if_profile`, and `register_named_arc_if_profile` return `Result<Option<Arc<T>>, ContextError>`, where `None` means the profiles did not match. The check runs before the context-phase check, so a skipped bean is never an error, even on a running context. `linda_autoconfigure::ProfileCondition` (`any`, `all`, `not`) plugs the same rules into `configure_if`.
 
 ### Scheduled jobs
 

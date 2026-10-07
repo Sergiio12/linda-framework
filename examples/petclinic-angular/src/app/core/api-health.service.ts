@@ -54,6 +54,11 @@ interface JobsReport {
   jobs?: JobDescription[];
 }
 
+/** `/actuator/beans`: the conditional wiring is visible as a bean count. */
+interface BeansReport {
+  beans?: unknown[];
+}
+
 /**
  * Polls the Linda actuator and exposes the REST API status, the application
  * identity, and the backend request counter to the UI.
@@ -82,6 +87,8 @@ export class ApiHealthService {
   readonly jobCount = signal<number | null>(null);
   /** Runs started across every job, or `null` when unknown. */
   readonly jobExecutions = signal<number | null>(null);
+  /** Beans registered in the backend context; `null` when unknown. */
+  readonly beanCount = signal<number | null>(null);
   /** `name version` label for headers and footers. */
   readonly applicationLabel = computed(() => {
     const name = this.applicationName();
@@ -121,11 +128,15 @@ export class ApiHealthService {
               map((report) => jobSummaryOf(report)),
               catchError(() => of(null)),
             ),
+            beans: this.http.get<BeansReport>(`${this.actuatorBaseUrl}/actuator/beans`).pipe(
+              map((report) => beansOf(report)),
+              catchError(() => of(null)),
+            ),
           }),
         ),
         takeUntilDestroyed(destroyRef),
       )
-      .subscribe(({ health, info, requestCount, events, jobs }) => {
+      .subscribe(({ health, info, requestCount, events, jobs, beans }) => {
         this.state.set(health);
         if (info) {
           this.applicationName.set(info.app?.name ?? null);
@@ -146,6 +157,9 @@ export class ApiHealthService {
           this.jobCount.set(jobs.count);
           this.jobExecutions.set(jobs.executions);
         }
+        if (beans !== null) {
+          this.beanCount.set(beans);
+        }
       });
   }
 
@@ -159,6 +173,10 @@ export class ApiHealthService {
       ),
     );
   }
+}
+
+function beansOf(report: BeansReport): number {
+  return (report.beans ?? []).length;
 }
 
 function jobSummaryOf(report: JobsReport): { count: number; executions: number } {

@@ -6,7 +6,7 @@ pub use linda_core as core;
 pub use linda_core::*;
 pub use linda_macros::{
     bean, component, configuration, configuration_properties, delete, event_listener, get,
-    linda_application, linda_data_test, linda_web_test, patch, post, pre_authorize, put,
+    linda_application, linda_data_test, linda_web_test, patch, post, pre_authorize, profile, put,
     rest_controller, scheduled, transactional, Repository, Validate,
 };
 pub use tokio;

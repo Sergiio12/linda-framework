@@ -658,6 +658,24 @@ impl SqliteRecord<i64> for GeneratedRecord {
 "#,
         );
     }
+    if has_actuator {
+        source.push_str(
+            r#"/// Development-only diagnostics, registered through a profile-gated bean.
+///
+/// `PROFILES` and `BEAN_NAME` come from `#[linda::profile]`; the registration
+/// below is skipped at runtime when the active profiles do not match.
+#[linda::profile("dev")]
+struct DevelopmentDiagnostics;
+
+impl DevelopmentDiagnostics {
+    fn describe(&self) -> String {
+        String::from("development diagnostics enabled")
+    }
+}
+
+"#,
+        );
+    }
     source.push_str(
         r#"#[linda::configuration_properties(prefix = "application")]
 struct ApplicationProperties {
@@ -678,6 +696,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         source.push_str(
             r#"    let context = linda::core::ApplicationContext::new(environment.clone());
     let application = context.register_configuration_properties::<ApplicationProperties>()?;
+    // Profile-gated beans keep development-only wiring out of production: the
+    // registration returns `None` when no declared profile matches.
+    if let Some(diagnostics) = context.register_named_if_profile(
+        DevelopmentDiagnostics::BEAN_NAME,
+        DevelopmentDiagnostics::PROFILES,
+        DevelopmentDiagnostics::new(),
+        Vec::new(),
+    )? {
+        println!("{}", diagnostics.describe());
+    }
     context.start()?;
 "#,
         );

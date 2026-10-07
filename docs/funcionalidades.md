@@ -18,6 +18,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Endpoints de health, readiness/liveness, métricas Prometheus e introspección de beans, configuración enlazada, entorno, eventos y trabajos programados.
 - Eventos de aplicación tipados: bus compartido en el contexto, eventos de ciclo de vida y macro `#[event_listener]`.
 - Tareas programadas con `#[scheduled]` o registradas por closure, con contadores y cancelación ligados al ciclo de vida del contexto.
+- Beans condicionales por perfil con `#[profile]` y `register_*_if_profile`, además de condiciones de propiedad y de componente en `linda-autoconfigure`.
 - Tests HTTP en proceso y mocks de repositorio.
 - Validación de payloads JSON en el límite HTTP con errores estructurados RFC 9457.
 - Clientes web independientes, incluido Angular, a través de contratos HTTP.

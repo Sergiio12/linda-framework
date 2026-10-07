@@ -155,6 +155,29 @@ let _listeners = [register_log_pet_saved(&context)];
 
 El parámetro debe ser una referencia compartida (`&PetCreated`); el macro rechaza funciones `async`, genéricas, con retorno, con `self` o con más de un argumento. El registrador devuelve un `EventSubscription`: mientras viva, el listener recibe eventos. Semántica de entrega, eventos de ciclo de vida e introspección en [Eventos de aplicación](eventos.md).
 
+## `#[profile]`
+
+Marca un ítem como condicional a los perfiles activos y añade un bloque inherente con `PROFILES`, `BEAN_NAME` y `matches_active_profile(&Environment)`:
+
+```rust
+#[profile("dev", "!prod")]
+#[component]
+struct DemoDataset {
+    #[inject]
+    repository: Arc<PetRepository>,
+}
+
+let dataset = Arc::new(DemoDataset::from_context(&context)?);
+context.register_named_arc_if_profile(
+    DemoDataset::BEAN_NAME,
+    DemoDataset::PROFILES,
+    dataset,
+    vec!["pet_repository".to_owned()],
+)?; // `Ok(None)` cuando ningún perfil coincide
+```
+
+Las expresiones son literales de cadena con semántica OR: `"dev"` coincide si está activo, `"!prod"` si no lo está y `"default"` si no hay perfiles activos. El macro rechaza listas vacías, expresiones en blanco, `"!"` suelto, duplicados y tipos genéricos. Para exigir todas las expresiones usa `Environment::matches_all_profiles` o `ProfileCondition::all`. Detalles en [Configuración](configuracion.md#perfiles-y-beans-condicionales).
+
 ## `#[scheduled]`
 
 Marca una función `async` sin argumentos como trabajo de fondo y genera su registrador `register_<nombre>`:

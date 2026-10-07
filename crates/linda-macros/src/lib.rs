@@ -8,6 +8,7 @@ mod component;
 mod configuration;
 mod configuration_properties;
 mod event_listener;
+mod profile;
 mod scheduled;
 mod controller;
 mod repository;
@@ -168,6 +169,34 @@ pub fn configuration_properties(attributes: TokenStream, item: TokenStream) -> T
 #[proc_macro_attribute]
 pub fn transactional(attributes: TokenStream, item: TokenStream) -> TokenStream {
     transactional::expand(attributes, item)
+}
+
+/// Marks an item as conditional on active profiles.
+///
+/// ```ignore
+/// #[profile("dev", "!prod")]
+/// #[component]
+/// struct DevSeeder;
+///
+/// let seeder = DevSeeder::from_context(&context)?;
+/// context.register_named_arc_if_profile(
+///     DevSeeder::BEAN_NAME,
+///     DevSeeder::PROFILES,
+///     std::sync::Arc::new(seeder),
+///     Vec::new(),
+/// )?;
+/// ```
+///
+/// Expressions are string literals evaluated with OR semantics: `"dev"` matches
+/// when that profile is active, `"!prod"` matches when it is not, and
+/// `"default"` matches when no profile is active. The generated inherent impl
+/// carries `PROFILES`, the snake-cased `BEAN_NAME`, and
+/// `matches_active_profile(&Environment)`. Use
+/// `Environment::matches_all_profiles` (or `ProfileCondition::all`) when every
+/// expression must hold.
+#[proc_macro_attribute]
+pub fn profile(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    profile::expand(attributes, item)
 }
 
 /// Subscribes a free function to application events.

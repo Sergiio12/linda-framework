@@ -87,6 +87,10 @@ No hay reflexión general, escaneo del classpath ni inyección de campos en runt
 
 Cada trabajo acumula ejecuciones, fallos, duración y último error, que `/actuator/jobs` publica. El macro `#[scheduled]` valida el literal de duración durante la expansión y emite milisegundos, así que no hay parseo en runtime. Detalles y límites en [Tareas programadas](tareas-programadas.md).
 
+## Perfiles y beans condicionales
+
+`Environment::has_profile` resuelve `"dev"`, `"!dev"` y `"default"`, y las variantes `matches_any_profile` (OR, como `@Profile` de Spring) y `matches_all_profiles` (AND) deciden el registro. `ApplicationContext::register_if_profile`, `register_named_if_profile` y `register_named_arc_if_profile` devuelven `Option<Arc<T>>` y comprueban los perfiles **antes** de la fase del contexto, así que un bean omitido nunca es un error y puede declararse junto a los incondicionales. `#[profile]` no altera el ítem: emite `PROFILES`, `BEAN_NAME` y `matches_active_profile`, de modo que se compone con `#[component]`.
+
 ## Ciclo de una petición
 
 El flujo típico es:

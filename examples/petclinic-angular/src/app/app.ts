@@ -23,7 +23,7 @@ export function formatUptime(seconds: number): string {
 })
 export class App {
   readonly apiHealth = inject(ApiHealthService);
-  /** Identity, profiles, requests, events, job runs, and uptime; empty without actuator data. */
+  /** Identity, profiles, requests, events, job runs, beans, uptime; empty without data. */
   readonly backendLabel = computed(() => {
     const parts: string[] = [];
     const application = this.apiHealth.applicationLabel();
@@ -40,6 +40,8 @@ export class App {
     if (jobs !== null && jobs > 0 && executions !== null) {
       parts.push(`${executions} ejecuciones`);
     }
+    const beans = this.apiHealth.beanCount();
+    if (beans !== null) parts.push(`${beans} beans`);
     if (uptime !== null) parts.push(formatUptime(uptime));
     return parts.join(' · ');
   });

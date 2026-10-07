@@ -138,9 +138,40 @@ level = "info"
 
 Arranca con `LINDA_PROFILE=prod cargo run`. No guardes secretos de producción en TOML versionado; usa variables de entorno o un secret manager externo.
 
+## Perfiles y beans condicionales
+
+Los perfiles activos dejan de ser solo un mecanismo de carga de archivos: también deciden qué beans se registran. `Environment::has_profile` acepta tres formas:
+
+| Expresión | Coincide cuando |
+| --- | --- |
+| `"dev"` | `dev` está activo. La comparación es exacta y distingue mayúsculas. |
+| `"!dev"` | `dev` **no** está activo. |
+| `"default"` | no hay ningún perfil activo, como en Spring Boot. |
+
+`matches_any_profile(&[..])` aplica semántica OR (equivalente a `@Profile({"a","b"})`), `matches_all_profiles(&[..])` exige todas, y una lista vacía no restringe nada.
+
+La macro `#[profile]` marca el ítem y genera `PROFILES`, `BEAN_NAME` (el nombre del tipo en `snake_case`) y `matches_active_profile(&Environment)`:
+
+```rust
+#[linda::profile("dev", "!prod")]
+struct DemoDataset { /* ... */ }
+
+// La comprobación ocurre en el contexto: devuelve `None` si ningún perfil coincide.
+context.register_named_if_profile(
+    DemoDataset::BEAN_NAME,
+    DemoDataset::PROFILES,
+    DemoDataset::new(),
+    Vec::new(),
+)?;
+```
+
+`ApplicationContext` expone `register_if_profile` (bean por tipo), `register_named_if_profile` y `register_named_arc_if_profile` (nombrados, con dependencias y con `Arc` ya construido). Los tres devuelven `Result<Option<Arc<T>>, ContextError>`: `None` significa «no registrado por perfil». La comprobación de perfiles se hace **antes** de la de fase, así que un bean omitido no es un error aunque el contexto ya esté arrancado. `context.matches_profiles(&[..])` permite consultar la misma decisión desde el código.
+
+Combina esto con `#[profile]` sobre un struct que además lleva `#[component]`: el macro conserva el ítem tal cual y añade el bloque inherente, así que `from_context` sigue disponible.
+
 ## Condiciones de autoconfiguración
 
-- Runtime: `PropertyCondition::equals`, `PropertyCondition::present`, `MissingComponentCondition<T>` y `configure_if` operan sobre `ApplicationContext::environment()` y los beans registrados.
+- Runtime: `PropertyCondition::equals`, `PropertyCondition::present`, `MissingComponentCondition<T>`, `ProfileCondition` (`any`, `all`, `not`) y `configure_if` operan sobre `ApplicationContext::environment()` y los beans registrados.
 - Compile time: `#[conditional_on_property(...)]` y `#[conditional_on_missing_component(...)]` consultan el entorno del proceso de compilación. No leen `application.toml` en runtime.
 
 Para un nombre punteado, la macro también busca la forma normalizada `LINDA_` + mayúsculas y separadores por `_`. `having_value` por defecto es `"true"`; `match_if_missing` por defecto es `false`. `LINDA_COMPONENT_<NOMBRE>` con `1`, `true`, `yes` u `on` indica que el componente está presente; alternativamente, `LINDA_COMPONENTS` admite una lista separada por comas. El código debe elegir runtime o compile-time según cuándo tenga que variar la condición.

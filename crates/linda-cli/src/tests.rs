@@ -229,6 +229,10 @@ fn scaffolds_a_working_web_application() {
     // configuration struct directly.
     assert!(main.contains("ApplicationProperties::from_environment(&environment)"));
     assert!(!main.contains("with_application_context"));
+    // Profile-gated beans are registered through a context, so the context-less
+    // template neither declares nor registers them.
+    assert!(!main.contains("register_named_if_profile"));
+    assert!(!main.contains("DevelopmentDiagnostics"));
     assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
 }
 
@@ -376,6 +380,9 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
     assert!(main.contains("register_configuration_properties::<ApplicationProperties>()"));
     assert!(main.contains("with_application_context(context.clone())"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("DevelopmentDiagnostics::PROFILES"));
+    assert!(main.contains("register_named_if_profile"));
     assert!(main.contains("router.merge(actuator.router())"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
@@ -402,6 +409,8 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(main.contains("#[linda::configuration_properties(prefix = \"application\")]"));
     assert!(main.contains("register_configuration_properties::<ApplicationProperties>()"));
     assert!(main.contains("with_application_context(context.clone())"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("register_named_if_profile"));
     assert!(main.contains("linda::Actuator::new()"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
@@ -481,6 +490,8 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
     assert!(main.contains("run_migrations(\"migrations\")"));
     assert!(main.contains("PostgresHealthCheck::new(database.clone())"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("register_named_if_profile"));
     assert!(main.contains("router.merge(actuator.router())"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(application.contains("postgres://linda:linda@localhost:5432/linda"));
@@ -522,6 +533,8 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     assert!(main.contains("delete_all_by_id_in_transaction(&mut transaction"));
     assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
     assert!(main.contains("MySqlHealthCheck::new(database.clone())"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("register_named_if_profile"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
     assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
     assert!(migration.contains("id VARBINARY(512) NOT NULL PRIMARY KEY"));

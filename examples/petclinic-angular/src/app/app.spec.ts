@@ -12,6 +12,7 @@ const uptimeSeconds = signal<number | null>(125);
 const eventCount = signal<number | null>(3);
 const jobCount = signal<number | null>(2);
 const jobExecutions = signal<number | null>(12);
+const beanCount = signal<number | null>(7);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -23,6 +24,7 @@ const healthStub = {
   eventCount,
   jobCount,
   jobExecutions,
+  beanCount,
   applicationLabel: computed(() => {
     const name = applicationName();
     const version = applicationVersion();
@@ -49,6 +51,7 @@ describe('App', () => {
     eventCount.set(3);
     jobCount.set(2);
     jobExecutions.set(12);
+    beanCount.set(7);
   });
 
   it('renders the clinic shell and API status', () => {
@@ -70,6 +73,7 @@ describe('App', () => {
     expect(stats).toContain('42 peticiones');
     expect(stats).toContain('3 eventos');
     expect(stats).toContain('12 ejecuciones');
+    expect(stats).toContain('7 beans');
     expect(stats).toContain('2m 05s');
   });
 
@@ -82,6 +86,7 @@ describe('App', () => {
     eventCount.set(null);
     jobCount.set(null);
     jobExecutions.set(null);
+    beanCount.set(null);
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;

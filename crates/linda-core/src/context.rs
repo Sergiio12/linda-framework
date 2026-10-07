@@ -184,6 +184,74 @@ impl ApplicationContext {
         self.register_bean(name, value, Vec::new(), true)
     }
 
+    /// Registers a type-default singleton only when the active profiles match.
+    ///
+    /// Returns `Ok(None)` without touching the registry when
+    /// [`Environment::matches_any_profile`] is false, so a profile-gated bean can
+    /// be declared next to the always-present ones. Profile matching happens
+    /// before the phase check, which means a skipped registration is not an error
+    /// even on a running context.
+    pub fn register_if_profile<T>(
+        &self,
+        profiles: &[&str],
+        value: T,
+    ) -> Result<Option<Arc<T>>, ContextError>
+    where
+        T: Any + Send + Sync,
+    {
+        if !self.matches_profiles(profiles) {
+            return Ok(None);
+        }
+        self.register(value).map(Some)
+    }
+
+    /// Registers a named singleton with dependencies only when the profiles match.
+    ///
+    /// The named counterpart of [`ApplicationContext::register_if_profile`];
+    /// see it for the matching rules.
+    pub fn register_named_if_profile<T>(
+        &self,
+        name: impl Into<String>,
+        profiles: &[&str],
+        value: T,
+        dependencies: Vec<String>,
+    ) -> Result<Option<Arc<T>>, ContextError>
+    where
+        T: Any + Send + Sync,
+    {
+        if !self.matches_profiles(profiles) {
+            return Ok(None);
+        }
+        self.register_named_arc(name.into(), Arc::new(value), dependencies)
+            .map(Some)
+    }
+
+    /// Registers an existing `Arc` as a named singleton only when the profiles match.
+    ///
+    /// Useful for components built with `from_context`, which already own their
+    /// `Arc` before registration.
+    pub fn register_named_arc_if_profile<T>(
+        &self,
+        name: impl Into<String>,
+        profiles: &[&str],
+        value: Arc<T>,
+        dependencies: Vec<String>,
+    ) -> Result<Option<Arc<T>>, ContextError>
+    where
+        T: Any + Send + Sync,
+    {
+        if !self.matches_profiles(profiles) {
+            return Ok(None);
+        }
+        self.register_named_arc(name.into(), value, dependencies)
+            .map(Some)
+    }
+
+    /// Reports whether the context environment satisfies any profile expression.
+    pub fn matches_profiles(&self, profiles: &[&str]) -> bool {
+        self.inner.environment.matches_any_profile(profiles)
+    }
+
     /// Registers a singleton with an explicit dependency list.
     ///
     /// Each dependency is the name passed to `register_named` (or the Rust type
@@ -866,6 +934,58 @@ mod tests {
         assert_eq!(context.event_bus().listener_count::<ApplicationClosed>(), 0);
         // The counter survives the bus cleanup so introspection still reports it.
         assert_eq!(context.event_bus().publication_count::<ApplicationClosed>(), 1);
+    }
+
+    #[test]
+    fn registers_profile_gated_beans_only_for_matching_profiles() {
+        let environment = EnvironmentBuilder::new().profile("dev").build();
+        let context = ApplicationContext::new(environment);
+
+        let dev = context
+            .register_if_profile(&["dev"], String::from("dev-seeder"))
+            .expect("dev registration");
+        assert_eq!(dev.as_deref(), Some(&String::from("dev-seeder")));
+
+        let production = context
+            .register_named_if_profile::<u8>("prod_metrics", &["prod", "!dev"], 1, Vec::new())
+            .expect("skipped registration is not an error");
+        assert!(production.is_none());
+        assert!(!context.contains::<u8>());
+        assert_eq!(context.definitions().len(), 1);
+
+        // A skipped registration succeeds even after the context is frozen.
+        context.start().expect("start with a registered bean");
+        let after_start = context
+            .register_named_if_profile::<u16>("late", &["prod"], 2, Vec::new())
+            .expect("profile check happens before the phase check");
+        assert!(after_start.is_none());
+        assert!(matches!(
+            context.register_named_if_profile::<u16>("late", &["dev"], 3, Vec::new()),
+            Err(ContextError::ContextFrozen)
+        ));
+    }
+
+    #[test]
+    fn profile_gated_named_arcs_report_the_registered_name() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new().profile("test").build(),
+        );
+        let registered = context
+            .register_named_arc_if_profile(
+                "seeder",
+                &["test"],
+                Arc::new(String::from("seed")),
+                Vec::new(),
+            )
+            .expect("registration");
+        assert!(registered.is_some());
+
+        let skipped = context
+            .register_named_arc_if_profile("other", &[], Arc::new(0_u8), Vec::new())
+            .expect("an empty profile list registers");
+        assert!(skipped.is_some(), "an empty list places no restriction");
+        assert!(context.matches_profiles(&["test", "!prod"]));
+        assert!(!context.matches_profiles(&["prod"]));
     }
 
     #[test]

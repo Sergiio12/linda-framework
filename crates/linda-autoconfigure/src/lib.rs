@@ -60,6 +60,70 @@ impl Condition for PropertyCondition {
     }
 }
 
+/// Matches when the active profiles satisfy the configured expressions.
+///
+/// `any` mirrors Spring's `@Profile({"a", "b"})` (OR), `all` requires every
+/// expression, and `not` is shorthand for a single negated profile. Expressions
+/// follow [`Environment::has_profile`]: `"dev"`, `"!prod"`, or `"default"`.
+#[derive(Debug, Clone)]
+pub struct ProfileCondition {
+    profiles: Vec<String>,
+    match_all: bool,
+}
+
+impl ProfileCondition {
+    /// Matches when **any** expression matches.
+    pub fn any(profiles: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            profiles: profiles.into_iter().map(Into::into).collect(),
+            match_all: false,
+        }
+    }
+
+    /// Matches when **every** expression matches.
+    pub fn all(profiles: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            profiles: profiles.into_iter().map(Into::into).collect(),
+            match_all: true,
+        }
+    }
+
+    /// Matches when `profile` is not active.
+    pub fn not(profile: impl Into<String>) -> Self {
+        Self::any([format!("!{}", profile.into())])
+    }
+
+    /// The configured expressions, in declaration order.
+    pub fn profiles(&self) -> &[String] {
+        &self.profiles
+    }
+
+    /// Whether every expression must hold instead of any of them.
+    pub fn requires_all(&self) -> bool {
+        self.match_all
+    }
+
+    /// Evaluates this condition directly against an environment.
+    pub fn matches_environment(&self, environment: &Environment) -> bool {
+        let expressions = self
+            .profiles
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        if self.match_all {
+            environment.matches_all_profiles(&expressions)
+        } else {
+            environment.matches_any_profile(&expressions)
+        }
+    }
+}
+
+impl Condition for ProfileCondition {
+    fn matches(&self, context: &ApplicationContext) -> bool {
+        self.matches_environment(context.environment())
+    }
+}
+
 /// Matches when a component of type `T` is not yet registered.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MissingComponentCondition<T>(PhantomData<fn() -> T>);
@@ -124,6 +188,44 @@ mod tests {
         assert!(PropertyCondition::equals("absent", "x")
             .match_if_missing(true)
             .matches(&context));
+    }
+
+    #[test]
+    fn profile_condition_supports_or_and_and_semantics() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new().profile("dev").profile("local").build(),
+        );
+
+        assert!(ProfileCondition::any(["dev", "prod"]).matches(&context));
+        assert!(!ProfileCondition::any(["prod", "staging"]).matches(&context));
+        assert!(ProfileCondition::all(["dev", "!prod"]).matches(&context));
+        assert!(!ProfileCondition::all(["dev", "prod"]).matches(&context));
+        assert!(ProfileCondition::not("prod").matches(&context));
+        assert!(!ProfileCondition::not("dev").matches(&context));
+        assert!(ProfileCondition::any(["dev"]).profiles() == ["dev".to_owned()]);
+        assert!(ProfileCondition::all(["dev"]).requires_all());
+        assert!(!ProfileCondition::any(["dev"]).requires_all());
+    }
+
+    #[test]
+    fn profile_condition_gates_configuration() {
+        let context = ApplicationContext::new(EnvironmentBuilder::new().profile("dev").build());
+
+        let applied = configure_if(&ProfileCondition::any(["dev"]), &context, |context| {
+            context.register(String::from("dev bean"))?;
+            Ok(())
+        })
+        .expect("dev configuration");
+        assert!(applied);
+        assert!(context.contains::<String>());
+
+        let skipped = configure_if(&ProfileCondition::not("dev"), &context, |context| {
+            context.register(1_u8)?;
+            Ok(())
+        })
+        .expect("production configuration");
+        assert!(!skipped);
+        assert!(!context.contains::<u8>());
     }
 
     #[test]

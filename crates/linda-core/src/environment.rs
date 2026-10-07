@@ -122,6 +122,48 @@ impl Environment {
         &self.active_profiles
     }
 
+    /// Reports whether one profile expression matches the active profiles.
+    ///
+    /// Three forms are accepted:
+    ///
+    /// - `"dev"` matches when `dev` is active;
+    /// - `"!dev"` negates, matching whenever `dev` is *not* active;
+    /// - `"default"` matches when no profile is active, like Spring Boot.
+    ///
+    /// Matching is exact and case-sensitive, and leading/trailing whitespace is
+    /// ignored. An empty expression never matches.
+    pub fn has_profile(&self, profile: &str) -> bool {
+        let profile = profile.trim();
+        if profile.is_empty() {
+            return false;
+        }
+        if let Some(negated) = profile.strip_prefix('!') {
+            // `!` on an empty name is not a valid negation and never matches.
+            return !negated.trim().is_empty() && !self.has_profile(negated);
+        }
+        if profile == "default" {
+            return self.active_profiles.is_empty();
+        }
+        self.active_profiles.iter().any(|active| active == profile)
+    }
+
+    /// Reports whether **any** expression in `profiles` matches (OR semantics).
+    ///
+    /// This mirrors `@Profile({"a", "b"})` in Spring. An empty list places no
+    /// restriction and matches everything, so a caller can pass the profiles a
+    /// conditional bean declares without special-casing the empty case.
+    pub fn matches_any_profile(&self, profiles: &[&str]) -> bool {
+        profiles.is_empty() || profiles.iter().any(|profile| self.has_profile(profile))
+    }
+
+    /// Reports whether **every** expression in `profiles` matches (AND semantics).
+    ///
+    /// An empty list matches everything, for the same reason as
+    /// [`Environment::matches_any_profile`].
+    pub fn matches_all_profiles(&self, profiles: &[&str]) -> bool {
+        profiles.iter().all(|profile| self.has_profile(profile))
+    }
+
     /// Returns all properties in lexical key order.
     pub fn properties(&self) -> &BTreeMap<String, String> {
         &self.properties
@@ -360,6 +402,41 @@ count = 4
         );
         assert_eq!(environment.get("tags"), Some("one,two"));
         assert_eq!(environment.get("count"), Some("4"));
+    }
+
+    #[test]
+    fn matches_profile_expressions() {
+        let environment = EnvironmentBuilder::new()
+            .profile("dev")
+            .profile("local")
+            .build();
+
+        assert!(environment.has_profile("dev"));
+        assert!(environment.has_profile(" local "));
+        assert!(!environment.has_profile("prod"));
+        assert!(environment.has_profile("!prod"));
+        assert!(!environment.has_profile("!dev"));
+        assert!(!environment.has_profile(""));
+        assert!(!environment.has_profile("!"));
+        assert!(!environment.has_profile("DEV"), "matching is case-sensitive");
+
+        assert!(environment.matches_any_profile(&["prod", "dev"]));
+        assert!(!environment.matches_any_profile(&["prod", "staging"]));
+        assert!(environment.matches_any_profile(&[]), "empty list is no restriction");
+        assert!(environment.matches_all_profiles(&["dev", "!prod"]));
+        assert!(!environment.matches_all_profiles(&["dev", "prod"]));
+        assert!(environment.matches_all_profiles(&[]));
+    }
+
+    #[test]
+    fn the_default_profile_matches_only_without_active_profiles() {
+        let environment = EnvironmentBuilder::new().build();
+        assert!(environment.has_profile("default"));
+        assert!(environment.matches_any_profile(&["default", "dev"]));
+
+        let environment = EnvironmentBuilder::new().profile("dev").build();
+        assert!(!environment.has_profile("default"));
+        assert!(!environment.matches_all_profiles(&["dev", "default"]));
     }
 
     #[test]

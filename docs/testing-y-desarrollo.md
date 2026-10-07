@@ -53,11 +53,19 @@ cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-
 
 ## Integradores y CI
 
+`crates/linda-cli/tests/render_main_templates.py` renderiza las plantillas de `project.rs` en sus cinco variantes (PostgreSQL, MySQL, SQLite, solo actuator y sin actuator), las parsea con tree-sitter cuando está disponible y comprueba que cada `main.contains(...)` de los tests de la CLI se cumple sobre el texto generado. Sirve como sustituto barato de compilar cada proyecto generado:
+
+```sh
+pip install --target /tmp/tsenv tree_sitter tree_sitter_rust
+PYTHONPATH=/tmp/tsenv python3 crates/linda-cli/tests/render_main_templates.py
+```
+
 - `tests/install-smoke.sh` y `tests/install-smoke.ps1` prueban el flujo de los instaladores con toolchains/Cargo simulados: versión mínima, compilador C, llamadas previstas y propagación de errores. No compilan código Rust.
 - El workflow `.github/workflows/ci.yml` instala Rust estable, comprueba formato, workspaces/features, proyectos generados, tests, Clippy y `cargo expand`, compila Petclinic y valida macOS/Windows y MSRV 1.88. Un job independiente de Node ejecuta format-check, tests y build de Petclinic Angular.
 - La sección `spring` de `/actuator/info`, `UptimeHealthCheck` y `format_uptime` están cubiertos en `linda-starter-actuator`, y el frontend formatea el uptime con tests propios.
 - Los endpoints de introspección se cubren en `linda-starter-actuator` con contextos reales: `/actuator/beans` frente a beans nombrados con dependencias, `/actuator/configprops` con prefijos enlazados y enmascarado de credenciales, y ambos sin contexto adjunto.
 - El bus de eventos se cubre en `linda-core`: orden de suscripción, coincidencia exacta de tipos, contadores sin listeners, baja al soltar el `EventSubscription`, reentrada (suscripción y publish dentro de un listener) y clones compartidos. Los eventos de ciclo de vida se prueban con un contexto real: perfiles activos en `ApplicationStarted`, publicación única y limpieza del bus en `ApplicationClosed`.
+- Los perfiles se cubren en `linda-core` (`has_profile` con negación, `default`, mayúsculas y expresiones en blanco; `matches_any_profile`/`matches_all_profiles` y la lista vacía) y en el contexto (registro por tipo y por nombre, `None` sin error, comprobación de perfiles previa a la fase). `linda-autoconfigure` prueba `ProfileCondition::any/all/not` con `configure_if`, Petclinic comprueba que `DemoDataset` se registra en `dev` y se omite en `prod`, y las plantillas de la CLI declaran y registran el bean condicional solo cuando hay contexto.
 - El planificador se cubre en `linda-core` con Tokio real: repetición de `fixed_rate`, espera tras cada ejecución en `fixed_delay`, retraso inicial, conteo de fallos y limpieza del último error con el siguiente éxito, registro de trabajos con el planificador en marcha, cancelación, clones compartidos, duplicados, nombres vacíos y `NoRuntime` sin runtime. La integración con el contexto comprueba que `start()` lanza los trabajos, que `close()` los detiene y que sin runtime el contexto permanece en `Configuring`. `/actuator/jobs` se prueba con y sin contexto, y Petclinic verifica su trabajo generado por macro y su trabajo con closure.
 - `/actuator/env` y `/actuator/events` se prueban con contexto adjunto y sin él, incluido el enmascarado de credenciales en el entorno y los contadores por tipo. Petclinic prueba además que crear/editar/borrar mascotas publica `PetSaved`/`PetDeleted` y que los registradores generados por `#[event_listener]` quedan suscritos, y el frontend suma las publicaciones con tests propios.
 - El enlace tipado de configuración se cubre en `linda-core` (prefijos anidados, errores con clave completa, `parse_boolean` compartido), en los tests de Petclinic (struct anidado, defaults, listas separadas por comas, registro como bean y `cors.origins`) y en los tests de la CLI, que comprueban que cada plantilla generada enlaza `application.name`.

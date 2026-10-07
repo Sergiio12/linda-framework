@@ -7,13 +7,46 @@ use linda::validation::ValidatedJson;
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
 use linda::{
-    component, configuration_properties, event_listener, linda_application, rest_controller,
-    scheduled,
+    component, configuration_properties, event_listener, linda_application, profile,
+    rest_controller, scheduled,
 };
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::Path as FilePath;
 use std::time::Duration;
+
+/// Reports the demo dataset used while developing, never in production.
+///
+/// `#[profile("dev", "!prod")]` keeps the bean out of production builds even
+/// though the registration code below always runs: the context skips it when
+/// none of the expressions match.
+#[profile("dev", "!prod")]
+struct DemoDataset {
+    pets: Vec<Pet>,
+}
+
+impl DemoDataset {
+    fn new() -> Self {
+        Self {
+            pets: vec![
+                Pet {
+                    id: 1,
+                    name: "Milo".to_owned(),
+                    species: "cat".to_owned(),
+                },
+                Pet {
+                    id: 2,
+                    name: "Luna".to_owned(),
+                    species: "dog".to_owned(),
+                },
+            ],
+        }
+    }
+
+    fn summary(&self) -> String {
+        format!("{} demo pets available", self.pets.len())
+    }
+}
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
@@ -371,6 +404,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
     )?;
+    // Profile-gated bean: registered on `dev`/`!prod`, skipped anywhere else.
+    let demo_dataset = context
+        .register_named_if_profile(
+            DemoDataset::BEAN_NAME,
+            DemoDataset::PROFILES,
+            DemoDataset::new(),
+            Vec::new(),
+        )?;
+    if let Some(dataset) = &demo_dataset {
+        println!("{}", dataset.summary());
+    }
+    println!(
+        "active profiles: {}",
+        context.environment().active_profiles().join(", ")
+    );
     let cors_properties = context.register_configuration_properties::<CorsProperties>()?;
     // `start()` spawns the registered jobs on the Tokio runtime.
     context.start()?;
@@ -410,6 +458,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use linda::{configuration, linda_data_test, transactional};
+
+    #[test]
+    fn registers_the_demo_dataset_only_under_matching_profiles() {
+        // The declaration itself is checked at compile time: the macro exposes
+        // both the expressions and the registrable bean name.
+        assert_eq!(DemoDataset::PROFILES, &["dev", "!prod"]);
+        assert_eq!(DemoDataset::BEAN_NAME, "demo_dataset");
+
+        let development = linda::core::ApplicationContext::new(
+            linda::core::EnvironmentBuilder::new().profile("dev").build(),
+        );
+        assert!(DemoDataset::matches_active_profile(development.environment()));
+        let registered = development
+            .register_named_if_profile(
+                DemoDataset::BEAN_NAME,
+                DemoDataset::PROFILES,
+                DemoDataset::new(),
+                Vec::new(),
+            )
+            .expect("registration");
+        assert!(registered.is_some());
+        assert_eq!(development.definitions().len(), 1);
+        assert_eq!(
+            registered.expect("registered dataset").summary(),
+            "2 demo pets available"
+        );
+
+        let production = linda::core::ApplicationContext::new(
+            linda::core::EnvironmentBuilder::new().profile("prod").build(),
+        );
+        assert!(!DemoDataset::matches_active_profile(production.environment()));
+        let skipped = production
+            .register_named_if_profile(
+                DemoDataset::BEAN_NAME,
+                DemoDataset::PROFILES,
+                DemoDataset::new(),
+                Vec::new(),
+            )
+            .expect("a skipped registration is not an error");
+        assert!(skipped.is_none());
+        assert!(production.definitions().is_empty());
+    }
 
     #[linda::linda_data_test]
     async fn registers_and_runs_scheduled_jobs_with_the_context() {
