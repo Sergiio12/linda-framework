@@ -20,8 +20,8 @@ USAGE:\n\
   cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr]\n\
   cargo linda run [--no-watch] [--qr] [-- <cargo run arguments>]\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
-  cargo linda config <show|get> [--json] [--directory <dir>] [--profile <name>]\n\
-             Every configuration source and where each value came from\n\
+  cargo linda config <show|get|set|unset|diff> [options]\n\
+             Sources, one value, an edit, or what differs from another project\n\
   cargo linda migrate add <name>\n\
   cargo linda migrate run\n\
   cargo linda --version\n";

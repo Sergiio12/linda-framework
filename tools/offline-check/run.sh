@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Compiles `crates/linda-cli/src/config.rs` against the stand-in core and runs
+# its tests, which needs nothing but a `rustc` with the standard library — no
+# crates.io, no cargo. `RUSTC` selects the compiler; the compiler's own `lib`
+# directory must be on `LD_LIBRARY_PATH` when it ships shared libraries (the npm
+# `@rustbin` packages do).
+#
+#   RUSTC=/path/to/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
+#
+# The real workspace (`cargo test -p linda-cli`) stays the source of truth; this
+# is the fallback for sandboxes without network access.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+out=${OUT:-/tmp/linda-offline-check}
+RUSTC=${RUSTC:-rustc}
+mkdir -p "$out"
+
+"$RUSTC" --edition 2021 --crate-type lib --crate-name linda_core \
+    "$here/linda_core_shim.rs" -o "$out/liblinda_core_shim.rlib"
+"$RUSTC" --edition 2021 --test "$here/config_tests.rs" \
+    --extern "linda_core=$out/liblinda_core_shim.rlib" -o "$out/config_tests"
+"$out/config_tests" "$@"

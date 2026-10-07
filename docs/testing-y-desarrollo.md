@@ -1,5 +1,7 @@
 # Testing y desarrollo del workspace
 
+`tools/offline-check/run.sh` compila el módulo `config` de `linda-cli` contra un `linda_core` de relleno y ejecuta sus tests con un `rustc` suelto, sin cargo ni crates.io: es la red de seguridad para entornos sin red, mientras `cargo test -p linda-cli` sigue siendo la comprobación de verdad.
+
 ## Tests disponibles
 
 Los crates llevan pruebas unitarias y de integración junto a sus módulos. El workspace incluye pruebas de `ApplicationContext`, perfiles, grafo de dependencias, expansión de macros, rutas, validación, seguridad, SQLx/SQLite, drivers SQLx PostgreSQL/MySQL, Actuator, CLI y `cargo-linda` watcher. Petclinic Rust incorpora tests de controllers/macros, validación de solicitudes y transacciones; Petclinic Angular prueba el cliente HTTP REST, manejo RFC 9457, health check, filtrado del listado, validación/alta del formulario y shell.

@@ -21,6 +21,11 @@ cargo linda --help
 - `cargo linda config show` lista las fuentes de mayor a menor prioridad con los valores que aporta cada una —también los que quedaron anulados— y enmascara las claves con aspecto de credencial.
 - `cargo linda config show --json` imprime el payload de `/actuator/env` (`activeProfiles` y `propertySources` con `value` y `origin`), útil para scripts y diffs.
 - `cargo linda config get <clave>` imprime el valor ganador con su origen y, si hubo anulaciones, la lista de valores que quedaron por debajo, de menor a mayor prioridad.
+- `cargo linda config set <clave> <valor>` escribe el valor en el archivo que debe poseerlo (ver más abajo) sin tocar el resto del archivo: comentarios, líneas en blanco y claves vecinas quedan como estaban. Los enteros y los booleanos se escriben tal cual, el resto entre comillas —así `server.address = "0.0.0.0:8080"` no rompe el TOML—, y `--raw` respeta lo que ya venga en TOML (`--raw '["https://app.example.com"]'`). Al terminar recarga con el mismo lector que la aplicación y muestra el valor ganador; si otra fuente (`LINDA_*`, otro archivo) lo tapa, lo dice en vez de dar el cambio por hecho. `--dry-run` imprime el archivo resultante sin escribirlo.
+- `cargo linda config unset <clave>` elimina la clave y, si la tabla se queda sin ninguna, también su cabecera. Si la clave no está en ese archivo, lo reporta en vez de fingir que la quitó.
+- `cargo linda config diff [<directorio>]` compara dos entornos: `-` lo que solo está a la izquierda, `+` lo que solo está a la derecha y `~` lo que cambia de valor, con el origen de cada uno, en orden alfabético. Sin argumento compara el mismo proyecto bajo otro perfil (`--against-profile <perfil>`, repetible); con un directorio compara dos proyectos bajo los mismos perfiles. Los valores salen enmascarados, y `--json` devuelve el informe (`added`, `removed`, `changed`, `unchanged`) para scripts. Hace falta una segunda parte: sin directorio ni `--against-profile` la orden no compara nada y se rechaza.
+
+`config set` escribe `application.toml`, o `application-<perfil>.toml` con un único `--profile`: un valor que solo aplica a un perfil vive en su archivo, y más de un perfil exigiría escribir varios archivos a la vez, así que se rechaza. Si la clave existe en el archivo, se reemplaza en su línea (conservando el comentario final); si no, se añade a la tabla que la posee y, cuando esa tabla no existe, se escribe con la clave punteada antes de la primera cabecera, que es el único sitio donde sigue siendo una clave de nivel superior. Un valor que pisaría una tabla (`server` cuando existe `[server]`) o una clave ya definida más profundo se rechaza con un mensaje en lugar de producir un archivo inválido.
 
 `--directory <directorio>` lee otro proyecto y `--profile <perfil>` añade `application-<perfil>.toml` (repetible). Sin `--profile` y sin `LINDA_PROFILE`, la CLI asume `dev`, igual que un proyecto generado; `LINDA_*` sigue sobrescribiendo después. Una clave desconocida o un argumento mal formado terminan con código de salida distinto de cero.
 
@@ -38,6 +43,19 @@ application-dev.toml
 application.toml
   application.name = petclinic-rust
   database.password = ****
+
+$ cargo linda config set server.port 9090 --profile prod
+updated application-prod.toml
+server.port = 9090 (application-prod.toml)
+
+$ cargo linda config diff ../petclinic-other
+Comparing . [dev] with ../petclinic-other [dev]:
+
+- logging.level = debug (application-dev.toml)
++ cache.ttl-seconds = 60 (application.toml)
+~ server.port: 8080 (application-dev.toml) -> 9090 (application-dev.toml)
+
+1 added, 1 removed, 1 changed, 4 unchanged
 ```
 
 ### `new`
