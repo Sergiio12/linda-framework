@@ -153,9 +153,12 @@
         El símbolo lo dibuja el servidor Linda y lo sirve <code>/actuator/qr</code>: el mismo que
         imprime <code>cargo linda run --qr</code>, listo para un móvil en la misma red.
       </p>
-      <a class="qr-link" [href]="qrImage()" target="_blank" rel="noreferrer">
-        Abrir el SVG en una pestaña
-      </a>
+      <span class="qr-links">
+        <a class="qr-link" [href]="qrImage()" target="_blank" rel="noreferrer">
+          Abrir el SVG en una pestaña
+        </a>
+        <a class="qr-link" [href]="qrPngImage()" target="_blank" rel="noreferrer"> Abrir el PNG </a>
+      </span>
     </div>
     <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeQr()">
       ×

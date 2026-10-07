@@ -123,6 +123,11 @@ describe('App', () => {
     expect(image.getAttribute('src')).toBe('/actuator/qr?t=1');
     expect(healthStub.loadQrCode).toHaveBeenCalled();
     expect(toggle.textContent).toContain('Ocultar QR');
+    // The same symbol is offered as a raster image for printing.
+    const links = Array.from(html.querySelectorAll('.qr-link')).map((link) =>
+      link.getAttribute('href'),
+    );
+    expect(links).toEqual(['/actuator/qr?t=1', '/actuator/qr?format=png&t=1']);
   });
 
   it('labels the symbol with the address the backend reports and refetches on reopen', () => {

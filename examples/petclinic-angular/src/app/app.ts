@@ -105,6 +105,10 @@ export class App {
   readonly qrImage = computed(
     () => `${this.apiHealth.actuatorBaseUrl}/actuator/qr?t=${this.qrReload()}`,
   );
+  /** Raster rendering of the same symbol, for printing or a design tool. */
+  readonly qrPngImage = computed(
+    () => `${this.apiHealth.actuatorBaseUrl}/actuator/qr?format=png&t=${this.qrReload()}`,
+  );
 
   /**
    * Shows or hides the panel, asking the backend for the symbol when it opens.

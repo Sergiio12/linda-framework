@@ -790,36 +790,46 @@ async fn metrics_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse
     )
 }
 
-/// Query string of `/actuator/qr`: `format=json` asks for the document and the
-/// address it encodes instead of the image alone.
+/// Query string of `/actuator/qr`: `format` picks the rendering — `svg` (the
+/// default), `png` for a raster image, or `json` for the document plus the
+/// address it encodes.
 #[derive(Debug, Deserialize)]
 struct QrQuery {
     #[serde(default)]
     format: Option<String>,
 }
 
-/// Draws the URL of [`Actuator::qr_target`] as an SVG document.
+/// Draws the URL of [`Actuator::qr_target`] as an image.
 ///
-/// The response is an image by default, so a dashboard can point an `<img>` at
-/// it and a browser shows it without any client-side encoder; `format=json`, or
-/// an `Accept: application/json` header, returns the same document next to the
-/// address it encodes, which is what a caption or an offline copy needs. A
-/// missing target is a `404` — there is nothing to draw — while an unencodable
-/// URL is the only `500`, because it means the address is too long for the
-/// supported versions.
+/// The response is an SVG by default, so a dashboard can point an `<img>` at it
+/// and a browser shows it without any client-side encoder. `format=png` serves
+/// the raster rendering instead — what an API client, a beacon, or a print
+/// pipeline wants — and `format=json`, or an `Accept: application/json` header,
+/// returns the SVG next to the address it encodes, which is what a caption or an
+/// offline copy needs. An explicit `format` wins over the `Accept` header, and an
+/// unknown one falls back to the SVG. A missing target is a `404` — there is
+/// nothing to draw — while an unencodable URL is the only `500`, because it means
+/// the address is too long for the supported versions.
 async fn qr_endpoint(
     State(actuator): State<Actuator>,
     Query(query): Query<QrQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let wants_json = query
+    let format = query
         .format
         .as_deref()
-        .is_some_and(|format| format.eq_ignore_ascii_case("json"))
-        || headers
+        .map(|format| format.to_ascii_lowercase());
+    // An explicit `format` decides on its own; the header only speaks when the
+    // query string is silent.
+    let wants_json = match format.as_deref() {
+        Some("json") => true,
+        Some(_) => false,
+        None => headers
             .get(ACCEPT)
             .and_then(|value| value.to_str().ok())
-            .is_some_and(|accept| accept.contains("application/json"));
+            .is_some_and(|accept| accept.contains("application/json")),
+    };
+    let wants_png = format.as_deref() == Some("png");
     let Some(url) = actuator.qr_target() else {
         return (
             StatusCode::NOT_FOUND,
@@ -831,7 +841,14 @@ async fn qr_endpoint(
     match encode_qr(&url) {
         Ok(code) => {
             let svg = code.to_svg_with_title(8, false, &url);
-            if wants_json {
+            if wants_png {
+                (
+                    StatusCode::OK,
+                    [(CONTENT_TYPE, "image/png"), (CACHE_CONTROL, "no-store")],
+                    code.to_png(8, false),
+                )
+                    .into_response()
+            } else if wants_json {
                 (
                     StatusCode::OK,
                     [(CONTENT_TYPE, "application/json")],
@@ -1420,6 +1437,69 @@ mod tests {
         // The escaped document travels with the address, so a client can inline it.
         assert!(body.contains("\"svg\":\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\""));
         assert!(body.contains("<title>http://192.168.1.20:8080</title>"));
+    }
+
+    #[tokio::test]
+    async fn qr_endpoint_serves_a_png_when_asked() {
+        let actuator = Actuator::new().with_qr_url("http://192.168.1.20:8080");
+
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri("/actuator/qr?format=png")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).expect("content type"),
+            "image/png"
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(CACHE_CONTROL)
+                .expect("cache control"),
+            "no-store"
+        );
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        // Signature, then IHDR: the header of a well-formed PNG.
+        assert_eq!(
+            &body[..8],
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]
+        );
+        assert_eq!(&body[12..16], b"IHDR");
+        assert!(body.len() > 100, "a raster of a QR code is not empty");
+    }
+
+    #[tokio::test]
+    async fn qr_endpoint_lets_the_query_string_win_over_the_accept_header() {
+        let actuator = Actuator::new().with_qr_url("http://192.168.1.20:8080");
+
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri("/actuator/qr?format=png")
+                    .header("accept", "application/json")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).expect("content type"),
+            "image/png"
+        );
     }
 
     #[tokio::test]

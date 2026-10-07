@@ -309,6 +309,53 @@ impl QrCode {
         )
     }
 
+    /// Renders the symbol as a PNG image.
+    ///
+    /// The document is 1-bit greyscale — the smallest form a QR code can take —
+    /// and it is written with stored deflate blocks, so it needs no compressor
+    /// and no dependency. `module_pixels` is the side of one module in pixels
+    /// (at least one) and `inverted` swaps the colours for dark backgrounds,
+    /// exactly like [`QrCode::to_svg`]. This is what `/actuator/qr?format=png`
+    /// serves, for clients that want a raster image.
+    pub fn to_png(&self, module_pixels: usize, inverted: bool) -> Vec<u8> {
+        let module_pixels = module_pixels.max(1);
+        let side = self.rendered_width() * module_pixels;
+        let bytes_per_row = side.div_ceil(8);
+        let mut raw = Vec::with_capacity((bytes_per_row + 1) * side);
+        for y in 0..side {
+            // Filter type 0: no prediction, which keeps the reader trivial.
+            raw.push(0);
+            let mut row = vec![0u8; bytes_per_row];
+            for x in 0..side {
+                let module_x = x / module_pixels;
+                let module_y = y / module_pixels;
+                let dark = module_x >= QUIET_ZONE
+                    && module_y >= QUIET_ZONE
+                    && module_x < QUIET_ZONE + self.size
+                    && module_y < QUIET_ZONE + self.size
+                    && self.is_dark(module_x - QUIET_ZONE, module_y - QUIET_ZONE);
+                // An 8-bit greyscale sample with one bit set is white, so a
+                // dark module clears its bit unless the colours are swapped.
+                let light = if inverted { dark } else { !dark };
+                if light {
+                    row[x / 8] |= 1 << (7 - (x % 8));
+                }
+            }
+            raw.extend_from_slice(&row);
+        }
+        let mut png = Vec::with_capacity(raw.len() + 128);
+        png.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+        let mut header = Vec::with_capacity(13);
+        header.extend_from_slice(&(side as u32).to_be_bytes());
+        header.extend_from_slice(&(side as u32).to_be_bytes());
+        // Bit depth 1, colour type 0 (greyscale), deflate, no filter, no interlace.
+        header.extend_from_slice(&[1, 0, 0, 0, 0]);
+        push_png_chunk(&mut png, b"IHDR", &header);
+        push_png_chunk(&mut png, b"IDAT", &zlib_stored(&raw));
+        push_png_chunk(&mut png, b"IEND", &[]);
+        png
+    }
+
     /// Module state treating the quiet zone as light; `y == size` is the padding row.
     fn dark_or_quiet(&self, x: isize, y: isize) -> bool {
         let size = self.size as isize;
@@ -499,6 +546,71 @@ impl Default for QrRequest {
             error_correction: ErrorCorrection::Medium,
         }
     }
+}
+
+/// Appends one PNG chunk: length, type, data, and the CRC over type and data.
+fn push_png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let mut crc_input = Vec::with_capacity(4 + data.len());
+    crc_input.extend_from_slice(kind);
+    crc_input.extend_from_slice(data);
+    out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
+}
+
+/// Wraps `data` in a zlib stream made of stored deflate blocks.
+///
+/// Stored blocks carry their bytes verbatim, so the "compression" is a framing
+/// of at most 65535 bytes per block plus the two checksums — which is all a QR
+/// image needs, and it keeps the encoder free of dependencies.
+fn zlib_stored(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + data.len() / 0xffff * 5 + 16);
+    // Deflate, 32 KiB window: the only header a stored stream can use.
+    out.extend_from_slice(&[0x78, 0x01]);
+    let mut blocks = data.chunks(0xffff).peekable();
+    if blocks.peek().is_none() {
+        // An empty stream still needs a final, empty block.
+        out.extend_from_slice(&[1, 0, 0, 0xff, 0xff]);
+    }
+    while let Some(block) = blocks.next() {
+        let final_block = blocks.peek().is_none();
+        out.push(u8::from(final_block));
+        let length = block.len() as u16;
+        out.extend_from_slice(&length.to_le_bytes());
+        out.extend_from_slice(&(!length).to_le_bytes());
+        out.extend_from_slice(block);
+    }
+    out.extend_from_slice(&adler32(data).to_be_bytes());
+    out
+}
+
+/// CRC-32 as PNG defines it: the IEEE polynomial, reflected, seeded with ones.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            let carry = crc & 1 == 1;
+            crc >>= 1;
+            if carry {
+                crc ^= 0xedb8_8320;
+            }
+        }
+    }
+    !crc
+}
+
+/// Adler-32, the checksum an uncompressed zlib stream ends with.
+fn adler32(data: &[u8]) -> u32 {
+    const MODULUS: u32 = 65_521;
+    let mut low = 1u32;
+    let mut high = 0u32;
+    for byte in data {
+        low = (low + u32::from(*byte)) % MODULUS;
+        high = (high + low) % MODULUS;
+    }
+    (high << 16) | low
 }
 
 /// Escapes the characters XML reserves in text nodes.
@@ -1568,6 +1680,179 @@ mod tests {
         assert!(panel.ends_with("http://192.168.1.20:8080\n"));
         let code = encode(url).expect("encode");
         assert_eq!(panel.lines().count(), 1 + code.rendered_lines() + 1);
+    }
+
+    /// CRC-32 written again in the test: the file is checked, not trusted.
+    fn test_crc32(data: &[u8]) -> u32 {
+        let mut crc = 0xffff_ffffu32;
+        for byte in data {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                let carry = crc & 1 == 1;
+                crc >>= 1;
+                if carry {
+                    crc ^= 0xedb8_8320;
+                }
+            }
+        }
+        !crc
+    }
+
+    /// Adler-32 written again in the test.
+    fn test_adler32(data: &[u8]) -> u32 {
+        let mut low = 1u32;
+        let mut high = 0u32;
+        for byte in data {
+            low = (low + u32::from(*byte)) % 65_521;
+            high = (high + low) % 65_521;
+        }
+        (high << 16) | low
+    }
+
+    /// Walks the chunks of a PNG, checking every length and CRC.
+    fn png_chunks(png: &[u8]) -> Vec<(String, Vec<u8>)> {
+        assert_eq!(
+            &png[..8],
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a],
+            "PNG signature"
+        );
+        let mut chunks = Vec::new();
+        let mut offset = 8;
+        while offset < png.len() {
+            let length = u32::from_be_bytes(png[offset..offset + 4].try_into().expect("length"));
+            let kind = std::str::from_utf8(&png[offset + 4..offset + 8])
+                .expect("chunk type")
+                .to_owned();
+            let data = png[offset + 8..offset + 8 + length as usize].to_vec();
+            let stored = u32::from_be_bytes(
+                png[offset + 8 + length as usize..offset + 12 + length as usize]
+                    .try_into()
+                    .expect("crc"),
+            );
+            assert_eq!(
+                stored,
+                test_crc32(&png[offset + 4..offset + 8 + length as usize]),
+                "{kind}"
+            );
+            chunks.push((kind, data));
+            offset += 12 + length as usize;
+        }
+        chunks
+    }
+
+    /// Reads a stored zlib stream back into the raw scanlines it frames.
+    fn inflate_stored(zlib: &[u8]) -> Vec<u8> {
+        assert_eq!(&zlib[..2], &[0x78, 0x01], "zlib header");
+        let mut raw = Vec::new();
+        let mut offset = 2;
+        loop {
+            let header = zlib[offset];
+            assert_eq!(header & 0b110, 0, "only stored blocks are written");
+            let length =
+                u16::from_le_bytes(zlib[offset + 1..offset + 3].try_into().expect("len")) as usize;
+            let complement =
+                u16::from_le_bytes(zlib[offset + 3..offset + 5].try_into().expect("nlen"));
+            assert_eq!(complement, !(length as u16), "NLEN complements LEN");
+            raw.extend_from_slice(&zlib[offset + 5..offset + 5 + length]);
+            offset += 5 + length;
+            if header & 1 == 1 {
+                break;
+            }
+        }
+        let checksum = u32::from_be_bytes(zlib[offset..offset + 4].try_into().expect("adler"));
+        assert_eq!(checksum, test_adler32(&raw), "adler-32");
+        raw
+    }
+
+    /// Rebuilds the pixel matrix from a PNG this module wrote.
+    fn png_pixels(png: &[u8]) -> (usize, usize, Vec<bool>) {
+        let chunks = png_chunks(png);
+        let header = &chunks[0].1;
+        assert_eq!(chunks[0].0, "IHDR");
+        let width = u32::from_be_bytes(header[..4].try_into().expect("width")) as usize;
+        let height = u32::from_be_bytes(header[4..8].try_into().expect("height")) as usize;
+        assert_eq!(header[8], 1, "bit depth");
+        assert_eq!(header[9], 0, "greyscale");
+        assert_eq!(
+            &header[10..],
+            &[0, 0, 0],
+            "deflate, no filter, no interlace"
+        );
+        let mut compressed = Vec::new();
+        for (kind, data) in &chunks[1..] {
+            match kind.as_str() {
+                "IDAT" => compressed.extend_from_slice(data),
+                "IEND" => assert!(data.is_empty(), "IEND carries no data"),
+                other => panic!("unexpected chunk {other}"),
+            }
+        }
+        let raw = inflate_stored(&compressed);
+        let bytes_per_row = width.div_ceil(8);
+        assert_eq!(raw.len(), (bytes_per_row + 1) * height, "scanline count");
+        let mut pixels = Vec::with_capacity(width * height);
+        for row in raw.chunks(bytes_per_row + 1) {
+            assert_eq!(row[0], 0, "filter type");
+            for x in 0..width {
+                let byte = row[1 + x / 8];
+                pixels.push(byte & (1 << (7 - (x % 8))) != 0);
+            }
+        }
+        (width, height, pixels)
+    }
+
+    #[test]
+    fn the_png_round_trips_to_the_module_matrix() {
+        let code = encode("http://192.168.1.20:8080").expect("encode");
+        let png = code.to_png(3, false);
+        let (width, height, pixels) = png_pixels(&png);
+
+        let side = code.rendered_width() * 3;
+        assert_eq!((width, height), (side, side));
+        let pixel = |x: usize, y: usize| pixels[y * width + x];
+        // Top-left quiet zone is light, and every module keeps its colour.
+        assert!(
+            pixel(0, 0) && pixel(side - 1, side - 1),
+            "quiet zone is white"
+        );
+        // A 1-bit image is white where the bit is set, so a dark module is 0.
+        for y in 0..code.size {
+            for x in 0..code.size {
+                let want_white = !code.is_dark(x, y);
+                assert_eq!(
+                    pixel((x + QUIET_ZONE) * 3, (y + QUIET_ZONE) * 3),
+                    want_white,
+                    "module ({x}, {y})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_inverted_png_swaps_the_colours() {
+        let code = encode("http://192.168.1.20:8080").expect("encode");
+        let png = code.to_png(1, true);
+        let (width, _, pixels) = png_pixels(&png);
+
+        // The quiet zone is black now and a known dark module is white.
+        assert!(!pixels[0], "quiet zone is black when inverted");
+        assert_eq!(
+            pixels[(QUIET_ZONE + 0) * width + QUIET_ZONE],
+            code.is_dark(0, 0),
+            "a dark module is white when inverted"
+        );
+    }
+
+    #[test]
+    fn the_png_scales_with_the_module_size() {
+        let code = encode("petclinic").expect("encode");
+        for module_pixels in [1, 2, 10] {
+            let png = code.to_png(module_pixels, false);
+            let (width, _, _) = png_pixels(&png);
+            assert_eq!(width, code.rendered_width() * module_pixels);
+        }
+        // A zero module size would be an invalid image, so it is read as one.
+        let (width, _, _) = png_pixels(&code.to_png(0, false));
+        assert_eq!(width, code.rendered_width());
     }
 
     #[test]
