@@ -86,6 +86,7 @@ mod tests {
     use super::*;
     use crate::EnvironmentBuilder;
 
+    #[derive(Debug)]
     struct ServerProperties {
         address: String,
         port: u16,

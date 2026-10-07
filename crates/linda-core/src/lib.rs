@@ -5,6 +5,7 @@ mod conditions;
 mod configuration;
 mod context;
 mod dependency;
+mod duration;
 mod environment;
 mod event;
 mod logging;
@@ -13,14 +14,16 @@ mod refresh;
 mod schedule;
 
 pub use conditions::{
-    describe_active_profiles, describe_profiles, ConditionEntry, ConditionsReport,
+    describe_active_profiles, describe_profiles, observe_active_profiles, ConditionEntry,
+    ConditionsReport,
 };
-pub use configuration::{ConfigurationProperties, ConfigurationPropertiesError};
+pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPropertiesError};
 pub use context::{
     ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding,
-    ConfigurationRefresh, ContextError, ContextPhase,
+    ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
 };
 pub use dependency::{DependencyError, DependencyGraph};
+pub use duration::{format_duration, parse_duration};
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
@@ -28,14 +31,15 @@ pub use event::{
 };
 pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
 pub use property_sources::{
-    collect as collect_property_sources, is_sensitive, masked_value, PropertyLayers,
-    PropertySource, PropertySources, PropertyValue, MASKED_VALUE,
+    collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
+    PropertyLayers, PropertySource, PropertySources, PropertyValue, MASKED_VALUE,
 };
 pub use refresh::{
-    ConfigurationSources, EnvironmentChangeEvent, PropertyChange, PropertyChangeKind, RebindReport,
-    RefreshReport, Reload,
+    ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,
+    FileStamp, PropertyChange, PropertyChangeKind, RebindReport, RefreshError, RefreshOutcome,
+    RefreshProperties, RefreshReport, Reload, SourceStamp, WatchedRefresh,
 };
 pub use schedule::{
-    format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
-    ScheduleError, SchedulingProperties, ShutdownReport,
+    JobDescription, JobFuture, JobScheduler, JobState, JobTiming, ScheduleError,
+    SchedulingProperties, ShutdownReport,
 };

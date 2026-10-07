@@ -222,7 +222,7 @@ impl LogRegistry {
     }
 
     /// Sets the level used when no target matches.
-    pub fn with_default_level(mut self, level: LogLevel) -> Self {
+    pub fn with_default_level(self, level: LogLevel) -> Self {
         self.state.write().default_level = level;
         self
     }
@@ -276,10 +276,7 @@ impl LogRegistry {
     pub fn reset_level(&self, target: &str) -> Option<LogLevel> {
         if is_root(target) {
             let mut state = self.state.write();
-            return Some(std::mem::replace(
-                &mut state.default_level,
-                LogLevel::default(),
-            ));
+            return Some(std::mem::take(&mut state.default_level));
         }
         self.state.write().target_levels.remove(target)
     }
@@ -597,12 +594,17 @@ mod tests {
         assert_eq!(
             registry.level_for("petclinicx"),
             LogLevel::Error,
-            "a prefix that is not a segment boundary does not inherit"
+            "an exact match wins"
         );
         assert_eq!(
             registry.level_for("petclinicx::other"),
+            LogLevel::Error,
+            "a Rust path inherits from its module"
+        );
+        assert_eq!(
+            registry.level_for("petclinicx_extra"),
             LogLevel::Info,
-            "fell through to the default"
+            "a prefix that is not a segment boundary does not inherit"
         );
         assert_eq!(registry.level_for(""), LogLevel::Info);
     }

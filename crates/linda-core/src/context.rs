@@ -1,13 +1,17 @@
 use crate::{
     ApplicationClosed, ApplicationStarted, ConfigurationProperties, ConfigurationPropertiesError,
-    ConfigurationSources, DependencyError, DependencyGraph, Environment, EventBus,
-    EventSubscription, JobScheduler, RebindReport, RefreshReport,
+    ConfigurationSources, ConfigurationWatcher, DependencyError, DependencyGraph, Environment,
+    EventBus, EventSubscription, JobScheduler, JobTiming, RebindReport, RefreshProperties,
+    RefreshReport, Reload, WatchedRefresh,
 };
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use std::any::{type_name, Any, TypeId};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use thiserror::Error;
+
+/// Job name used by [`ApplicationContext::watch_configuration`].
+pub const CONFIGURATION_WATCH_JOB: &str = "linda.configuration-watch";
 
 /// Lifecycle phase of an application context.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,7 +312,7 @@ impl ApplicationContext {
             name,
             crate::describe_profiles(profiles),
             matched,
-            crate::describe_active_profiles(&self.environment()),
+            crate::observe_active_profiles(&self.environment()),
         );
     }
 
@@ -618,8 +622,20 @@ impl ApplicationContext {
         &self,
         sources: &ConfigurationSources,
     ) -> Result<ConfigurationRefresh, ContextError> {
-        let current = self.environment();
-        let (environment, report) = sources.reload(&current)?.into_parts();
+        let reload = sources.reload(&self.environment())?;
+        Ok(self.apply_reload(reload))
+    }
+
+    /// Installs a [`Reload`] produced elsewhere, such as by a
+    /// [`ConfigurationWatcher`].
+    ///
+    /// The environment replaces the running one, configuration structs are
+    /// re-bound, and [`crate::EnvironmentChangeEvent`] is published — the same
+    /// steps [`ApplicationContext::refresh_configuration`] performs after reading
+    /// the sources, exposed so a caller that already holds a reload does not read
+    /// the files twice.
+    pub fn apply_reload(&self, reload: Reload) -> ConfigurationRefresh {
+        let (environment, report) = reload.into_parts();
         *self.inner.environment.write() = Arc::new(environment);
         let rebinds = self.rebind_configuration_properties();
         crate::log_debug!(
@@ -630,7 +646,67 @@ impl ApplicationContext {
         // Published after the swap and the re-bindings, so a listener observes a
         // context that already serves the new values.
         self.publish_event(report.event());
-        Ok(ConfigurationRefresh { report, rebinds })
+        ConfigurationRefresh { report, rebinds }
+    }
+
+    /// Starts watching `sources` and reloading when their files change.
+    ///
+    /// The poll period comes from `configuration.refresh-interval` (see
+    /// [`RefreshProperties`]), so the feature is opt-in from configuration and can
+    /// be turned back off with `0` in a profile file. When an interval is set the
+    /// job [`CONFIGURATION_WATCH_JOB`] is registered on the context scheduler, so
+    /// it starts with [`ApplicationContext::start`], appears in `/actuator/jobs`
+    /// like any other job, and stops with the context.
+    ///
+    /// A poll that finds the same signature does nothing at all. A poll that finds
+    /// moved files always re-reads them, but only swaps the environment — and only
+    /// publishes [`crate::EnvironmentChangeEvent`] — when a winning value actually
+    /// changed, so a re-formatted file is not reported as a configuration change.
+    /// A reload that fails is warned about and retried on the next tick.
+    ///
+    /// Returns the registered timing, or `None` when no interval is configured.
+    pub fn watch_configuration(
+        &self,
+        sources: ConfigurationSources,
+    ) -> Result<Option<JobTiming>, ContextError> {
+        let properties = RefreshProperties::from_environment(&self.environment())?;
+        let Some(interval) = properties.interval else {
+            return Ok(None);
+        };
+        let watcher = Arc::new(Mutex::new(ConfigurationWatcher::new(sources)?));
+        let timing = JobTiming::FixedDelay(interval);
+        let context = self.clone();
+        self.inner
+            .scheduler
+            .schedule(CONFIGURATION_WATCH_JOB, timing, move || {
+                let context = context.clone();
+                let watcher = watcher.clone();
+                async move {
+                    let action = watcher
+                        .lock()
+                        .tick(&context.environment())
+                        .map_err(|error| error.to_string())?;
+                    match action {
+                        WatchedRefresh::Idle => {}
+                        // The files moved but no winning value did: installing the
+                        // same configuration would only wake listeners.
+                        WatchedRefresh::NoEffectiveChange => crate::log_debug!(
+                            target: "linda::context",
+                            "configuration watch found no effective change"
+                        ),
+                        WatchedRefresh::Reload(reload) => {
+                            let summary = reload.report.summary();
+                            context.apply_reload(reload);
+                            crate::log_info!(
+                                target: "linda::context",
+                                "configuration reloaded by watch: {summary}"
+                            );
+                        }
+                    }
+                    Ok(())
+                }
+            })?;
+        Ok(Some(timing))
     }
 
     /// Re-binds every configuration struct registered through this context.
@@ -830,7 +906,11 @@ impl ConfigurationRefresh {
 }
 
 /// Errors raised while configuring or resolving an application context.
-#[derive(Debug, Error, PartialEq, Eq)]
+///
+/// The enum is not `PartialEq`: a configuration refresh can fail because a file
+/// could not be read, and `std::io::Error` is not comparable. Tests match on the
+/// variant with `matches!` instead.
+#[derive(Debug, Error)]
 pub enum ContextError {
     #[error("a bean of type `{type_name}` is already registered")]
     DuplicateType { type_name: &'static str },
@@ -864,6 +944,8 @@ pub enum ContextError {
     Scheduling(#[from] crate::ScheduleError),
     #[error("configuration refresh failed: {0}")]
     Refresh(#[from] crate::EnvironmentError),
+    #[error("automatic configuration reload could not be configured: {0}")]
+    RefreshConfiguration(#[from] crate::RefreshError),
 }
 
 #[cfg(test)]
@@ -871,6 +953,7 @@ mod tests {
     use super::*;
     use crate::EnvironmentBuilder;
 
+    #[derive(Debug)]
     struct GreetingProperties {
         message: String,
     }
@@ -1425,5 +1508,129 @@ mod tests {
             context.register(()),
             Err(ContextError::ContextStopped)
         ));
+    }
+
+    /// Interval used by the watch tests: short enough to run several ticks.
+    const WATCH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
+
+    /// Creates a unique temporary directory, without a dev-dependency on
+    /// `tempfile`, following the tests of the refresh engine.
+    fn temporary_directory(label: &str) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static DIRECTORY_COUNTER: AtomicU32 = AtomicU32::new(0);
+        let counter = DIRECTORY_COUNTER.fetch_add(1, Ordering::SeqCst);
+        let directory = std::env::temp_dir().join(format!(
+            "linda-context-{label}-{}-{counter}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create temporary directory");
+        directory
+    }
+
+    fn write_config(directory: &std::path::Path, contents: &str) {
+        std::fs::write(directory.join("application.toml"), contents)
+            .expect("write configuration file");
+    }
+
+    #[test]
+    fn watch_configuration_registers_the_job_it_was_asked_for() {
+        let directory = temporary_directory("watch");
+        write_config(
+            &directory,
+            "configuration.refresh-interval = \"2s\"\nserver.port = 8000\n",
+        );
+        let environment = Environment::from_directory(&directory, ["dev"]).expect("load");
+        let context = ApplicationContext::new(environment);
+        let sources = ConfigurationSources::new(directory.clone()).with_profiles(["dev"]);
+
+        let timing = context
+            .watch_configuration(sources)
+            .expect("register the watch");
+
+        let expected = JobTiming::FixedDelay(std::time::Duration::from_secs(2));
+        assert_eq!(timing, Some(expected));
+        let descriptions = context.scheduler().descriptions();
+        assert_eq!(descriptions.len(), 1);
+        assert_eq!(descriptions[0].name, CONFIGURATION_WATCH_JOB);
+        assert_eq!(descriptions[0].timing, expected);
+        // Registered, not started: the context starts it like any other job.
+        assert_eq!(descriptions[0].state, crate::JobState::Scheduled);
+    }
+
+    #[test]
+    fn watch_configuration_is_off_without_an_interval() {
+        let context = ApplicationContext::default();
+
+        assert_eq!(
+            context
+                .watch_configuration(ConfigurationSources::new("."))
+                .expect("no interval is not an error"),
+            None
+        );
+        assert!(context.scheduler().descriptions().is_empty());
+    }
+
+    #[test]
+    fn watch_configuration_rejects_an_unusable_interval() {
+        let environment = EnvironmentBuilder::new()
+            .property("configuration.refresh-interval", "soon")
+            .build();
+        let context = ApplicationContext::new(environment);
+
+        let error = context
+            .watch_configuration(ConfigurationSources::new("."))
+            .expect_err("reject `soon`");
+
+        assert!(matches!(error, ContextError::RefreshConfiguration(_)));
+    }
+
+    #[tokio::test]
+    async fn the_watch_reloads_an_edited_file_by_itself() {
+        let directory = temporary_directory("reload");
+        write_config(
+            &directory,
+            "configuration.refresh-interval = \"20ms\"\nserver.port = 8000\n",
+        );
+        let environment = Environment::from_directory(&directory, ["dev"]).expect("load");
+        let context = ApplicationContext::new(environment);
+        let sources = ConfigurationSources::new(directory.clone()).with_profiles(["dev"]);
+        assert_eq!(
+            context
+                .watch_configuration(sources)
+                .expect("register the watch"),
+            Some(JobTiming::FixedDelay(WATCH_INTERVAL))
+        );
+
+        // A standard mutex on purpose: the listener only needs a counter and the
+        // `expect` on a poisoned lock keeps the assertion readable.
+        let reloads = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&reloads);
+        let subscription = context.on_event::<crate::EnvironmentChangeEvent>(move |event| {
+            seen.lock()
+                .expect("seen lock")
+                .extend(event.report().changed_keys().into_iter().map(str::to_owned));
+        });
+
+        context.start().expect("start");
+        // Same byte length as the previous value, so only the checksum notices.
+        write_config(
+            &directory,
+            "configuration.refresh-interval = \"20ms\"\nserver.port = 9000\n",
+        );
+        tokio::time::sleep(WATCH_INTERVAL * 8).await;
+
+        assert_eq!(context.environment().get("server.port"), Some("9000"));
+        assert_eq!(
+            *reloads.lock().expect("seen lock"),
+            vec!["server.port".to_owned()]
+        );
+        let descriptions = context.scheduler().descriptions();
+        assert!(descriptions
+            .iter()
+            .any(|job| job.name == CONFIGURATION_WATCH_JOB && job.executions >= 1));
+
+        context.close();
+        drop(subscription);
     }
 }

@@ -473,7 +473,6 @@ mod tests {
         assert!(environment.active_profiles().contains(&String::from("dev")));
     }
 
-    #[test]
     /// `load_str` gives in-memory TOML a source name, which is what the CLI and
     /// the tests use to attribute values without writing files.
     #[test]
@@ -502,6 +501,8 @@ mod tests {
         );
     }
 
+    /// Flattening keeps quotes and backslashes of the original TOML string.
+    #[test]
     fn preserves_toml_string_contents_when_flattening() {
         let mut builder = EnvironmentBuilder::new();
         builder

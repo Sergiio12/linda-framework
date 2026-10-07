@@ -243,8 +243,13 @@ fn scaffolds_a_working_web_application() {
     assert!(main.contains("linda::log_info!"));
     assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
-    // Without a context there is nothing to drain.
+    // Without a context there is nothing to drain, and nothing watches the
+    // configuration either: the dev profile stays without an interval.
     assert!(!main.contains("context.shutdown()"));
+    assert!(!main.contains("watch_configuration"));
+    let application_dev =
+        fs::read_to_string(project_path.join("application-dev.toml")).expect("development config");
+    assert!(!application_dev.contains("configuration.refresh-interval"));
     assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
 }
 
@@ -403,6 +408,13 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("router.merge(actuator.router())"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The interval in `application-dev.toml` is wired by `watch_configuration`,
+    // so the watch is a job like any other and stops with the context.
+    let application_dev =
+        fs::read_to_string(project_path.join("application-dev.toml")).expect("development config");
+    assert!(application_dev.contains("configuration.refresh-interval = \"5s\""));
+    assert!(main.contains("context.watch_configuration(configuration_sources.clone())"));
+    assert!(main.contains("configuration watch enabled"));
     // The generated app configures the registry from `logging.level.*` and logs
     // through it (the diagnostics bean included) instead of using println!.
     assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
@@ -442,6 +454,13 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(main.contains("linda::Actuator::new()"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The interval in `application-dev.toml` is wired by `watch_configuration`,
+    // so the watch is a job like any other and stops with the context.
+    let application_dev =
+        fs::read_to_string(project_path.join("application-dev.toml")).expect("development config");
+    assert!(application_dev.contains("configuration.refresh-interval = \"5s\""));
+    assert!(main.contains("context.watch_configuration(configuration_sources.clone())"));
+    assert!(main.contains("configuration watch enabled"));
     // The generated app configures the registry from `logging.level.*` and logs
     // through it (the diagnostics bean included) instead of using println!.
     assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));

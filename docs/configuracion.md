@@ -55,6 +55,33 @@ reload.environment;             // el entorno nuevo, listo para instalar
 
 `ConfigurationRefresh::to_json()` serializa el informe completo con `rebound` y `rebindErrors`, que es el payload que sirve `POST /actuator/refresh`; ver [Operación](operacion.md).
 
+## Recarga automática
+
+`POST /actuator/refresh` recarga cuando alguien lo pide; `configuration.refresh-interval` deja que el propio servicio vigile sus archivos. Se declara con la misma sintaxis de duración que `scheduling.drain-timeout`:
+
+```toml
+configuration.refresh-interval = "5s"
+```
+
+`ApplicationContext::watch_configuration(&sources)` registra entonces el job `linda.configuration-watch` como `JobTiming::FixedDelay`, así que aparece en `/actuator/jobs` y se detiene con `close()` como cualquier otro:
+
+```rust
+let sources = linda::core::ConfigurationSources::new(".").with_profiles(["dev"]);
+match context.watch_configuration(&sources)? {
+    Some(timing) => println!("revisando la configuración cada {:?}", timing.period()),
+    None => println!("configuration.refresh-interval está desactivado"),
+}
+```
+
+Reglas:
+
+- `0` o `0ms` —y la clave ausente— apagan la vigilancia: `watch_configuration` devuelve `Ok(None)` y no registra nada. Un valor que no es una duración (`"soon"`) devuelve `RefreshError::InvalidConfiguration` con la clave y el motivo en vez de arrancar a ciegas.
+- Cada tick compara una **firma** de los archivos que leería una recarga: `application.toml` y `application-<perfil>.toml` de los perfiles efectivos, es decir los declarados por `with_profiles`/`LINDA_PROFILE` (deduplicados). `ConfigurationSources::effective_profiles()` los expone y `ConfigurationSources::signature()` calcula la firma.
+- La firma guarda por fichero longitud, mtime y un checksum FNV-1a, así que una edición que deja el mismo tamaño dentro del mismo tick también se detecta. Un `FileStamp` ausente (`None`) marca un archivo que no está; un fichero que no se puede leer devuelve `EnvironmentError::Io` y **no** actualiza la firma, de modo que el tick siguiente lo reintenta.
+- `ConfigurationWatcher::poll()` devuelve el resultado crudo (`RefreshOutcome::Unchanged` cuando la firma es idéntica, `RefreshOutcome::Reloaded` con el `Reload` en la mano), y `polls()`/`reloads()` cuentan los ciclos, que es lo que usan los tests para verificar la cadencia sin dormir. Instalar un entorno que resultó idéntico no se considera recarga.
+- `ConfigurationWatcher::tick()` separa los tres casos de un job: `WatchedRefresh::Idle` (nada que hacer), `WatchedRefresh::NoEffectiveChange` (la firma cambió pero el entorno no, solo un `log_debug`) y `WatchedRefresh::Reload` (el entorno cambió de verdad). Un cambio solo de comentarios cuenta como recarga con informe vacío, para no contradecir al chequeo de la firma.
+- Cuando hay recarga, el job instala el entorno nuevo y re-enlaza los `#[configuration_properties]` exactamente igual que `refresh_configuration` —mismo orden, mismo informe— y lo resume en un `log_info`: `configuration reloaded by watch: {informe}`.
+
 ## Aplanamiento de TOML
 
 Las tablas se convierten a claves con puntos. Por ejemplo:

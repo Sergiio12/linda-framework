@@ -9,6 +9,14 @@
 //! publishes so listeners can react, mirroring Spring Cloud's
 //! `EnvironmentChangeEvent`.
 //!
+//! Reloading can also be automatic: [`ConfigurationWatcher`] polls the sources and
+//! compares a [`ConfigurationSignature`] — size, modification time, and a content
+//! checksum per file — so it only rebuilds the environment when a file really
+//! changed, which is what `configuration.refresh-interval` (see
+//! [`RefreshProperties`]) turns on for a running context. The checksum is what
+//! makes detection exact: a same-size edit written within the timestamp
+//! granularity of the filesystem still moves the signature.
+//!
 //! Reports never leak secrets: keys that [`crate::is_sensitive`] recognises are
 //! rendered as [`crate::MASKED_VALUE`] by [`PropertyChange::display_previous`],
 //! [`PropertyChange::display_current`], [`PropertyChange::to_json`], and
@@ -27,6 +35,8 @@
 use crate::property_sources::{is_sensitive, masked_value, push_json_string};
 use crate::Environment;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+use thiserror::Error;
 
 /// Records where an application reads its configuration from.
 ///
@@ -91,6 +101,75 @@ impl ConfigurationSources {
         self.variables.is_none()
     }
 
+    /// Every profile that a load reads: the declared ones plus `LINDA_PROFILE`.
+    ///
+    /// `LINDA_PROFILE` may itself be overridden by the variable set, so the list
+    /// reflects what [`ConfigurationSources::load`] will read — which is also what
+    /// [`ConfigurationSources::signature`] watches.
+    pub fn effective_profiles(&self) -> Vec<String> {
+        let mut profiles = self.profiles.clone();
+        let profile_list = match &self.variables {
+            Some(variables) => variables
+                .iter()
+                .find(|(name, _)| name == "LINDA_PROFILE")
+                .map(|(_, value)| value.clone()),
+            None => std::env::var("LINDA_PROFILE").ok(),
+        };
+        if let Some(profile_list) = profile_list {
+            for profile in profile_list
+                .split(',')
+                .map(str::trim)
+                .filter(|profile| !profile.is_empty())
+            {
+                if !profiles.iter().any(|known| known == profile) {
+                    profiles.push(profile.to_owned());
+                }
+            }
+        }
+        profiles
+    }
+
+    /// Captures a cheap fingerprint of every file a reload would read.
+    ///
+    /// The signature records the length and modification time of
+    /// `application.toml` and one `application-<profile>.toml` per effective
+    /// profile, with `None` for absent files. Comparing it before reloading lets a
+    /// watcher skip the work when nothing moved, and it never fails for a missing
+    /// file — only for metadata that cannot be read at all, which a reload would
+    /// fail on too.
+    pub fn signature(&self) -> Result<ConfigurationSignature, crate::EnvironmentError> {
+        let mut entries = Vec::new();
+        let mut paths = vec![self.directory.join("application.toml")];
+        for profile in self.effective_profiles() {
+            paths.push(self.directory.join(format!("application-{profile}.toml")));
+        }
+        for path in paths {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| path.to_string_lossy().into_owned());
+            let stamp = match std::fs::read(&path) {
+                Ok(contents) => Some(FileStamp {
+                    length: contents.len() as u64,
+                    modified: std::fs::metadata(&path)
+                        .ok()
+                        .and_then(|metadata| metadata.modified().ok()),
+                    checksum: checksum(&contents),
+                }),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(source) => {
+                    return Err(crate::EnvironmentError::Io {
+                        path: path.clone(),
+                        source,
+                    })
+                }
+            };
+            entries.push(SourceStamp { name, stamp });
+        }
+        Ok(ConfigurationSignature { entries })
+    }
+
     /// Builds an environment from the configuration files and variables.
     pub fn load(&self) -> Result<Environment, crate::EnvironmentError> {
         let variables = match &self.variables {
@@ -133,6 +212,284 @@ impl Reload {
     pub fn into_parts(self) -> (Environment, RefreshReport) {
         (self.environment, self.report)
     }
+}
+
+/// FNV-1a hash of `contents`, used by [`FileStamp`] to detect same-size edits.
+fn checksum(contents: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in contents {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
+/// Length, modification time, and content checksum of one configuration file.
+///
+/// The checksum is an FNV-1a hash of the bytes, cheap enough to compute on every
+/// poll and exact enough to catch an edit that keeps the size and lands in the
+/// same timestamp tick — the one case a metadata-only fingerprint misses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStamp {
+    /// Size in bytes.
+    pub length: u64,
+    /// Last modification time, when the platform reports one.
+    pub modified: Option<SystemTime>,
+    /// FNV-1a hash of the file contents.
+    pub checksum: u64,
+}
+
+/// Stamp of one source: the file name and its [`FileStamp`], `None` when absent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceStamp {
+    /// File name, such as `application-dev.toml`.
+    pub name: String,
+    /// Current stamp, or `None` when the file does not exist.
+    pub stamp: Option<FileStamp>,
+}
+
+/// Fingerprint of every file a reload would read.
+///
+/// Two signatures compare equal when the same files exist with the same size,
+/// modification time, and content, so an unchanged project is skipped without
+/// parsing any TOML and a rewritten file is never missed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigurationSignature {
+    entries: Vec<SourceStamp>,
+}
+
+impl ConfigurationSignature {
+    /// One entry per candidate file, in load order.
+    pub fn entries(&self) -> &[SourceStamp] {
+        &self.entries
+    }
+
+    /// Files that currently exist, with their stamps.
+    pub fn files(&self) -> Vec<(&str, FileStamp)> {
+        self.entries
+            .iter()
+            .filter_map(|entry| entry.stamp.map(|stamp| (entry.name.as_str(), stamp)))
+            .collect()
+    }
+
+    /// Whether every candidate file is absent.
+    pub fn is_empty(&self) -> bool {
+        self.entries.iter().all(|entry| entry.stamp.is_none())
+    }
+}
+
+/// What one [`ConfigurationWatcher::poll`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefreshOutcome {
+    /// The files look exactly as they did on the previous successful poll.
+    Unchanged,
+    /// The files moved, so the configuration was read again.
+    ///
+    /// The report may be empty — a comment or whitespace change does not alter any
+    /// winning value — and the caller decides whether installing the environment
+    /// is worth it. A watcher driven by a scheduled job skips the swap in that
+    /// case, so listeners are not woken for an edit that changed nothing.
+    Reloaded(Reload),
+}
+
+impl RefreshOutcome {
+    /// Whether the sources moved since the previous poll.
+    pub fn is_reloaded(&self) -> bool {
+        matches!(self, Self::Reloaded(_))
+    }
+
+    /// The reload, when there was one.
+    pub fn reload(&self) -> Option<&Reload> {
+        match self {
+            Self::Unchanged => None,
+            Self::Reloaded(reload) => Some(reload),
+        }
+    }
+}
+
+/// What a watcher-driven job should do after one poll.
+///
+/// [`ConfigurationWatcher::tick`] classifies a poll into these three cases so the
+/// job that runs on a timer only has to install what is worth installing: a poll
+/// with no changes, a file that moved without changing any winning value, and a
+/// real reload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchedRefresh {
+    /// The files look exactly as they did on the previous poll.
+    Idle,
+    /// The files moved, but no winning value changed: nothing to install.
+    NoEffectiveChange,
+    /// The configuration changed and should be installed.
+    Reload(Reload),
+}
+
+impl WatchedRefresh {
+    /// Whether the caller should install the environment and publish the event.
+    pub fn should_install(&self) -> bool {
+        matches!(self, Self::Reload(_))
+    }
+
+    /// The reload to install, when there is one.
+    pub fn reload(&self) -> Option<&Reload> {
+        match self {
+            Self::Idle | Self::NoEffectiveChange => None,
+            Self::Reload(reload) => Some(reload),
+        }
+    }
+}
+
+/// Polls [`ConfigurationSources`] and reloads only when the files moved.
+///
+/// ```no_run
+/// use std::time::Duration;
+/// use linda_core::{ConfigurationSources, ConfigurationWatcher};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// let sources = ConfigurationSources::new(".").with_profiles(["dev"]);
+/// let mut watcher = ConfigurationWatcher::new(sources)?;
+/// // Later, from a scheduled job:
+/// if let Some(reload) = watcher.poll(&environment)?.reload() {
+///     println!("{}", reload.report.summary());
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone)]
+pub struct ConfigurationWatcher {
+    sources: ConfigurationSources,
+    signature: ConfigurationSignature,
+    polls: u64,
+    reloads: u64,
+}
+
+impl ConfigurationWatcher {
+    /// Creates a watcher primed with the current signature of `sources`.
+    ///
+    /// Priming means the first [`ConfigurationWatcher::poll`] only reports a
+    /// change when the files moved after the watcher was created, so an
+    /// application does not reload the configuration it just loaded.
+    pub fn new(sources: ConfigurationSources) -> Result<Self, crate::EnvironmentError> {
+        let signature = sources.signature()?;
+        Ok(Self {
+            sources,
+            signature,
+            polls: 0,
+            reloads: 0,
+        })
+    }
+
+    /// The sources this watcher reads.
+    pub fn sources(&self) -> &ConfigurationSources {
+        &self.sources
+    }
+
+    /// Signature captured by the previous successful poll.
+    pub fn signature(&self) -> &ConfigurationSignature {
+        &self.signature
+    }
+
+    /// How many times [`ConfigurationWatcher::poll`] ran.
+    pub fn polls(&self) -> u64 {
+        self.polls
+    }
+
+    /// How many polls found changed files and reloaded successfully.
+    pub fn reloads(&self) -> u64 {
+        self.reloads
+    }
+
+    /// Reloads only when the files changed, and compares against `current`.
+    ///
+    /// A failed reload (a malformed file, an unreadable directory) returns the
+    /// error and keeps the previous signature, so the next poll retries instead of
+    /// silently skipping the change.
+    pub fn poll(
+        &mut self,
+        current: &Environment,
+    ) -> Result<RefreshOutcome, crate::EnvironmentError> {
+        self.polls += 1;
+        let signature = self.sources.signature()?;
+        if signature == self.signature {
+            return Ok(RefreshOutcome::Unchanged);
+        }
+        let reload = self.sources.reload(current)?;
+        self.signature = self.sources.signature()?;
+        self.reloads += 1;
+        Ok(RefreshOutcome::Reloaded(reload))
+    }
+
+    /// Polls and classifies in one step, which is what a scheduled job does.
+    ///
+    /// The difference from [`ConfigurationWatcher::poll`] is the third case: a file
+    /// that moved without changing any winning value — a comment, a re-ordered
+    /// table — becomes [`WatchedRefresh::NoEffectiveChange`] instead of a reload
+    /// with an empty report, so the job never wakes listeners for an edit that
+    /// changed nothing.
+    pub fn tick(
+        &mut self,
+        current: &Environment,
+    ) -> Result<WatchedRefresh, crate::EnvironmentError> {
+        Ok(match self.poll(current)? {
+            RefreshOutcome::Unchanged => WatchedRefresh::Idle,
+            RefreshOutcome::Reloaded(reload) => {
+                if reload.report.is_empty() {
+                    WatchedRefresh::NoEffectiveChange
+                } else {
+                    WatchedRefresh::Reload(reload)
+                }
+            }
+        })
+    }
+}
+
+/// `configuration.*` properties that drive automatic reloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RefreshProperties {
+    /// How often the sources are polled; `None` keeps automatic reload off.
+    pub interval: Option<Duration>,
+}
+
+impl RefreshProperties {
+    /// Property that turns automatic reload on and sets its period.
+    pub const INTERVAL_KEY: &'static str = "configuration.refresh-interval";
+
+    /// Reads `configuration.*` from `environment`, keeping the defaults for absent
+    /// keys.
+    ///
+    /// `configuration.refresh-interval` takes the same spellings as the scheduler
+    /// (`250ms`, `30s`, `2m`, …). `0` disables automatic reload explicitly, and a
+    /// malformed value fails the startup instead of being ignored.
+    pub fn from_environment(environment: &Environment) -> Result<Self, RefreshError> {
+        let Some(spelling) = environment.get(Self::INTERVAL_KEY) else {
+            return Ok(Self::default());
+        };
+        let interval = crate::parse_duration(spelling).map_err(|reason| {
+            RefreshError::InvalidConfiguration {
+                key: Self::INTERVAL_KEY.to_owned(),
+                reason,
+            }
+        })?;
+        Ok(Self {
+            interval: (interval > Duration::ZERO).then_some(interval),
+        })
+    }
+
+    /// Whether automatic reload is on.
+    pub fn is_enabled(&self) -> bool {
+        self.interval.is_some()
+    }
+}
+
+/// Errors raised while configuring automatic configuration reload.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum RefreshError {
+    #[error("invalid configuration property `{key}`: {reason}")]
+    InvalidConfiguration {
+        /// Property that carries the malformed value.
+        key: String,
+        /// Why the value was rejected.
+        reason: String,
+    },
 }
 
 /// How a property changed between two environments.
@@ -890,6 +1247,256 @@ mod tests {
         let empty = RefreshReport::new().event();
         assert!(empty.is_empty());
         assert_eq!(empty.changed_keys(), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn properties_parse_the_interval_and_can_disable_it() {
+        let environment = EnvironmentBuilder::new().build();
+        let properties = RefreshProperties::from_environment(&environment).expect("default");
+        assert_eq!(properties.interval, None);
+        assert!(!properties.is_enabled());
+
+        let environment = EnvironmentBuilder::new()
+            .property(RefreshProperties::INTERVAL_KEY, "5s")
+            .build();
+        let properties = RefreshProperties::from_environment(&environment).expect("interval");
+        assert_eq!(properties.interval, Some(Duration::from_secs(5)));
+        assert!(properties.is_enabled());
+
+        // `0` is the explicit "off" spelling, so a project can disable the feature
+        // per profile without deleting the key.
+        let environment = EnvironmentBuilder::new()
+            .property(RefreshProperties::INTERVAL_KEY, "0ms")
+            .build();
+        assert_eq!(
+            RefreshProperties::from_environment(&environment)
+                .expect("disabled")
+                .interval,
+            None
+        );
+
+        let environment = EnvironmentBuilder::new()
+            .property(RefreshProperties::INTERVAL_KEY, "soon")
+            .build();
+        let error = RefreshProperties::from_environment(&environment).expect_err("invalid");
+        assert_eq!(
+            error,
+            RefreshError::InvalidConfiguration {
+                key: RefreshProperties::INTERVAL_KEY.to_owned(),
+                reason: "`soon` is missing a numeric value".to_owned(),
+            }
+        );
+    }
+
+    #[test]
+    fn effective_profiles_merge_the_declared_list_with_linda_profile() {
+        let sources = ConfigurationSources::new(".")
+            .with_profiles(["dev"])
+            .with_variables([("LINDA_PROFILE".to_owned(), "local,prod".to_owned())]);
+        assert_eq!(
+            sources.effective_profiles(),
+            vec!["dev".to_owned(), "local".to_owned(), "prod".to_owned()]
+        );
+
+        // A profile declared twice is watched once.
+        let sources = ConfigurationSources::new(".")
+            .with_profiles(["dev"])
+            .with_variables([("LINDA_PROFILE".to_owned(), "dev".to_owned())]);
+        assert_eq!(sources.effective_profiles(), vec!["dev".to_owned()]);
+    }
+
+    #[test]
+    fn the_signature_tracks_the_files_a_reload_reads() {
+        let directory = temporary_directory("signature");
+        let sources = ConfigurationSources::new(&directory)
+            .with_profiles(["dev"])
+            .with_variables(Vec::new());
+
+        let missing = sources.signature().expect("signature");
+        assert!(missing.is_empty());
+        assert_eq!(
+            missing
+                .entries()
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["application.toml", "application-dev.toml"]
+        );
+        assert!(missing.files().is_empty());
+
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        let base = sources.signature().expect("signature");
+        assert_ne!(base, missing, "a new file must change the signature");
+        assert_eq!(base.files().len(), 1);
+        assert_eq!(base.files()[0].0, "application.toml");
+        assert_eq!(
+            base.files()[0].1.length,
+            "server.port = 8000\n".len() as u64
+        );
+
+        // Same content, same length, and no modification: the signature is stable.
+        assert_eq!(sources.signature().expect("signature"), base);
+
+        // A different length is always detected, whatever the clock resolution is.
+        write_file(
+            &directory,
+            "application-dev.toml",
+            "logging.level = \"debug\"\n",
+        );
+        let with_profile = sources.signature().expect("signature");
+        assert_ne!(with_profile, base);
+        assert_eq!(with_profile.files().len(), 2);
+
+        // Same size, same second: only the checksum notices, which is why the
+        // stamp carries one.
+        let before = sources.signature().expect("signature");
+        write_file(&directory, "application.toml", "server.port = 9090\n");
+        let after = sources.signature().expect("signature");
+        assert_eq!(
+            after.files()[0].1.length,
+            before.files()[0].1.length,
+            "the edit keeps the file size"
+        );
+        assert_ne!(after, before, "a same-size edit must move the signature");
+        assert_ne!(after.files()[0].1.checksum, before.files()[0].1.checksum);
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn a_watcher_reports_the_first_run_as_unchanged() {
+        let directory = temporary_directory("watch-first");
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        let sources = ConfigurationSources::new(&directory).with_variables(Vec::new());
+        let environment = sources.load().expect("load");
+        let mut watcher = ConfigurationWatcher::new(sources).expect("watcher");
+
+        let outcome = watcher.poll(&environment).expect("poll");
+
+        assert_eq!(outcome, RefreshOutcome::Unchanged);
+        assert!(!outcome.is_reloaded());
+        assert!(outcome.reload().is_none());
+        assert_eq!(watcher.polls(), 1);
+        assert_eq!(watcher.reloads(), 0);
+        assert_eq!(watcher.sources().directory(), directory.as_path());
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn a_watcher_reloads_only_after_the_files_moved() {
+        let directory = temporary_directory("watch-change");
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        let sources = ConfigurationSources::new(&directory).with_variables(Vec::new());
+        let environment = sources.load().expect("load");
+        let mut watcher = ConfigurationWatcher::new(sources).expect("watcher");
+        assert!(!watcher
+            .poll(&environment)
+            .expect("first poll")
+            .is_reloaded());
+
+        write_file(&directory, "application.toml", "server.port = 9090\n");
+        let outcome = watcher.poll(&environment).expect("second poll");
+
+        let reload = outcome.reload().expect("a reload");
+        assert_eq!(reload.report.changed_keys(), vec!["server.port"]);
+        assert_eq!(reload.environment.get("server.port"), Some("9090"));
+        assert_eq!(watcher.reloads(), 1);
+
+        // The same files polled again are unchanged, and the value the caller still
+        // holds is the one the report was computed against.
+        assert!(!watcher
+            .poll(&environment)
+            .expect("third poll")
+            .is_reloaded());
+        assert_eq!(environment.get("server.port"), Some("8000"));
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn a_comment_only_edit_counts_as_a_reload_without_changes() {
+        let directory = temporary_directory("watch-comment");
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        let sources = ConfigurationSources::new(&directory).with_variables(Vec::new());
+        let environment = sources.load().expect("load");
+        let mut watcher = ConfigurationWatcher::new(sources).expect("watcher");
+
+        // Same values, one more comment: the file moved, so the watcher reads it
+        // again, and the empty report is what tells the caller to skip the swap.
+        write_file(
+            &directory,
+            "application.toml",
+            "# explained\nserver.port = 8000\n",
+        );
+        let reload = watcher.poll(&environment).expect("poll").reload().cloned();
+
+        let reload = reload.expect("a reload");
+        assert!(reload.report.is_empty());
+        assert_eq!(reload.environment.get("server.port"), Some("8000"));
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn tick_classifies_idle_touched_and_reloaded() {
+        let directory = temporary_directory("watch-tick");
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        let sources = ConfigurationSources::new(&directory).with_variables(Vec::new());
+        let environment = sources.load().expect("load");
+        let mut watcher = ConfigurationWatcher::new(sources).expect("watcher");
+
+        let idle = watcher.tick(&environment).expect("tick");
+        assert_eq!(idle, WatchedRefresh::Idle);
+        assert!(!idle.should_install());
+        assert!(idle.reload().is_none());
+
+        // A comment moves the file but not the configuration.
+        write_file(
+            &directory,
+            "application.toml",
+            "# noted\nserver.port = 8000\n",
+        );
+        let touched = watcher.tick(&environment).expect("tick");
+        assert_eq!(touched, WatchedRefresh::NoEffectiveChange);
+        assert!(!touched.should_install());
+
+        // A real edit asks for the environment to be installed.
+        write_file(&directory, "application.toml", "server.port = 8080\n");
+        let reloaded = watcher.tick(&environment).expect("tick");
+        assert!(reloaded.should_install());
+        let reload = reloaded.reload().expect("a reload");
+        assert_eq!(reload.report.changed_keys(), vec!["server.port"]);
+        assert_eq!(reload.environment.get("server.port"), Some("8080"));
+        assert_eq!(watcher.polls(), 3);
+        assert_eq!(watcher.reloads(), 2, "both moved polls read the files");
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn a_failed_reload_retries_on_the_next_poll() {
+        let directory = temporary_directory("watch-retry");
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        let sources = ConfigurationSources::new(&directory).with_variables(Vec::new());
+        let environment = sources.load().expect("load");
+        let mut watcher = ConfigurationWatcher::new(sources).expect("watcher");
+
+        write_file(&directory, "application.toml", "server.port = [broken\n");
+        assert!(watcher.poll(&environment).is_err());
+        assert_eq!(watcher.reloads(), 0, "a failed load is not a reload");
+        assert_eq!(watcher.polls(), 1);
+
+        // The signature was not updated, so the fixed file is still seen as a change.
+        write_file(&directory, "application.toml", "server.port = 8080\n");
+        let reload = watcher.poll(&environment).expect("poll").reload().cloned();
+        assert_eq!(
+            reload.expect("a reload").report.changed_keys(),
+            vec!["server.port"]
+        );
+        assert_eq!(watcher.reloads(), 1);
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
     }
 
     #[test]

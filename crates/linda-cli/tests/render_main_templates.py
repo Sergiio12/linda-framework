@@ -91,6 +91,9 @@ def build(engine, port=8080):
         pieces.append(find('DevelopmentDiagnostics', exclude='register_named_if_profile'))
     else:
         pieces.append(find('from_environment', exclude='register_configuration_properties'))
+    if engine not in ('NoActuator', 'NonWeb'):
+        # Actuator projects wire the scheduled configuration reload.
+        pieces.append(find('watch_configuration'))
     if engine == 'NonWeb':
         # The plain non-web path is the literal that creates its own context (the
         # actuator path would have created one already) and logs readiness.

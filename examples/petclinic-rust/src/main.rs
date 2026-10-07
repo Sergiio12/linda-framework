@@ -527,6 +527,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // and the same profile list, so an edited file can be applied in place.
     let configuration_sources =
         linda::core::ConfigurationSources::new(env!("CARGO_MANIFEST_DIR")).with_profiles(["dev"]);
+    // `configuration.refresh-interval` in `application-dev.toml` reviews the same
+    // files on its own, so an edited file applies without pressing the endpoint.
+    if let Some(timing) = context.watch_configuration(configuration_sources.clone())? {
+        linda::log_info!(
+            target: "petclinic_rust",
+            "configuration watch every {:?}",
+            timing.period()
+        );
+    }
     // Listeners observe the reload: logging levels edited in a file take effect
     // without a restart, and the terminal shows what the refresh changed.
     let event_context = context.clone();

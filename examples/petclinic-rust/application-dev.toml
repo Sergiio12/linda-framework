@@ -1,3 +1,5 @@
+configuration.refresh-interval = "5s"
+
 [application]
 profile = "dev"
 

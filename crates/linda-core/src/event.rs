@@ -400,19 +400,27 @@ mod tests {
     fn listeners_may_subscribe_and_publish_during_a_publish() {
         let bus = EventBus::new();
         let seen = Arc::new(Mutex::new(Vec::new()));
+        // Dropping a subscription unsubscribes, so the listener subscribed while
+        // another publication is running has to be kept alive somewhere.
+        let nested: Arc<Mutex<Vec<EventSubscription>>> = Arc::new(Mutex::new(Vec::new()));
         let chained = {
             let seen = Arc::clone(&seen);
-            let bus = bus.clone();
+            let nested = Arc::clone(&nested);
+            // The listener owns its own handle: the outer `bus` keeps being used
+            // by the assertions below, and a closure cannot move a value that the
+            // `subscribe` call itself borrows.
+            let listener_bus = bus.clone();
             bus.subscribe::<PetCreated>(move |event| {
                 seen.lock().expect("seen lock").push(event.name.clone());
                 let seen = Arc::clone(&seen);
-                bus.subscribe::<PetCreated>(move |nested| {
+                let subscription = listener_bus.subscribe::<PetCreated>(move |nested| {
                     seen.lock()
                         .expect("seen lock")
                         .push(format!("nested:{}", nested.name));
                 });
+                nested.lock().expect("nested lock").push(subscription);
                 // Publishing reentrantly must not deadlock either.
-                assert_eq!(bus.publish(PetDeleted), 0);
+                assert_eq!(listener_bus.publish(PetDeleted), 0);
             })
         };
 

@@ -438,10 +438,20 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
         ));
     }
     fs::write(destination.join("application.toml"), application_config)?;
-    fs::write(
-        destination.join("application-dev.toml"),
-        "[application]\nprofile = \"dev\"\n\n[logging]\nlevel = \"debug\"\n",
-    )?;
+    // Actuator projects call `context.watch_configuration`, so the dev profile can
+    // turn the scheduled reload on: the interval lives next to the files it reads.
+    let watcher_starter = starters.iter().any(|starter| {
+        matches!(
+            starter.as_str(),
+            "actuator" | "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+        )
+    });
+    let mut dev_config = String::new();
+    if watcher_starter {
+        dev_config.push_str("configuration.refresh-interval = \"5s\"\n\n");
+    }
+    dev_config.push_str("[application]\nprofile = \"dev\"\n\n[logging]\nlevel = \"debug\"\n");
+    fs::write(destination.join("application-dev.toml"), dev_config)?;
     fs::write(
         destination.join(".gitignore"),
         "/target\n.env\n*.db\n*.db-*\n",
@@ -847,6 +857,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `application.toml` applies without restarting the process.
     let configuration_sources = linda::core::ConfigurationSources::new(".")
         .with_profiles(environment.active_profiles().to_vec());
+    // `configuration.refresh-interval` in `application-dev.toml` makes the context
+    // review these files on its own: the watch is a job, so `/actuator/jobs` lists
+    // it and `context.shutdown()` stops it.
+    let watch = context.watch_configuration(configuration_sources.clone())?;
+    if watch.is_some() {
+        linda::log_info!(target: "app", "configuration watch enabled");
+    }
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
         .with_configuration_sources(configuration_sources)
@@ -862,6 +879,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `application.toml` applies without restarting the process.
     let configuration_sources = linda::core::ConfigurationSources::new(".")
         .with_profiles(environment.active_profiles().to_vec());
+    // `configuration.refresh-interval` in `application-dev.toml` makes the context
+    // review these files on its own: the watch is a job, so `/actuator/jobs` lists
+    // it and `context.shutdown()` stops it.
+    let watch = context.watch_configuration(configuration_sources.clone())?;
+    if watch.is_some() {
+        linda::log_info!(target: "app", "configuration watch enabled");
+    }
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
         .with_configuration_sources(configuration_sources)

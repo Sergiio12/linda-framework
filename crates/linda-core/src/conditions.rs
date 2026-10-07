@@ -150,6 +150,18 @@ pub fn describe_profiles(profiles: &[&str]) -> String {
     format!("profile any([{expressions}])")
 }
 
+/// Renders the observation that accompanies a profile condition, e.g.
+/// `active profiles are [dev, local]`.
+///
+/// Single source of the wording, so `/actuator/conditions` explains a profile
+/// gate the same way whichever path recorded it.
+pub fn observe_active_profiles(environment: &crate::Environment) -> String {
+    format!(
+        "active profiles are {}",
+        describe_active_profiles(environment)
+    )
+}
+
 /// Renders the active profiles for diagnostics, e.g. `[dev, local]`.
 pub fn describe_active_profiles(environment: &crate::Environment) -> String {
     let profiles = environment.active_profiles();

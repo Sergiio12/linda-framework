@@ -72,11 +72,6 @@ fn profile_requirement(profiles: &[String]) -> String {
     linda_core::describe_profiles(&expressions)
 }
 
-/// Renders the active profiles for diagnostics, e.g. `[dev, local]`.
-fn active_profiles(context: &ApplicationContext) -> String {
-    linda_core::describe_active_profiles(context.environment())
-}
-
 /// Matches a property against an exact value.
 #[derive(Debug, Clone)]
 pub struct PropertyCondition {
@@ -217,7 +212,7 @@ impl Condition for ProfileCondition {
     }
 
     fn observation(&self, context: &ApplicationContext) -> Option<String> {
-        Some(format!("active profiles are {}", active_profiles(context)))
+        Some(linda_core::observe_active_profiles(context.environment()))
     }
 }
 
