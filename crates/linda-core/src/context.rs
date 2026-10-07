@@ -1,4 +1,7 @@
-use crate::{DependencyError, DependencyGraph, Environment};
+use crate::{
+    ConfigurationProperties, ConfigurationPropertiesError, DependencyError, DependencyGraph,
+    Environment,
+};
 use parking_lot::RwLock;
 use std::any::{type_name, Any, TypeId};
 use std::collections::{BTreeMap, HashMap};
@@ -369,6 +372,20 @@ impl ApplicationContext {
             .collect()
     }
 
+    /// Binds typed configuration properties and registers them as a bean.
+    ///
+    /// This is the Rust counterpart of enabling `@ConfigurationProperties` in
+    /// Spring Boot: the struct declares its prefix and fields, and the context
+    /// binds it from its own [`Environment`] before registering the value under
+    /// its concrete type. Binding failures keep the context unchanged.
+    pub fn register_configuration_properties<T>(&self) -> Result<Arc<T>, ContextError>
+    where
+        T: ConfigurationProperties + Any + Send + Sync,
+    {
+        let value = T::bind(self.environment()).map_err(ContextError::ConfigurationProperties)?;
+        self.register(value)
+    }
+
     /// Validates dependencies and cycles, then freezes bean registration.
     ///
     /// The returned order lists dependencies before the beans that depend on
@@ -442,12 +459,71 @@ pub enum ContextError {
     #[error("bean `{bean}` depends on unregistered bean `{dependency}`")]
     MissingDependency { bean: String, dependency: String },
     #[error(transparent)]
+    ConfigurationProperties(#[from] ConfigurationPropertiesError),
+    #[error(transparent)]
     Dependency(#[from] DependencyError),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EnvironmentBuilder;
+
+    struct GreetingProperties {
+        message: String,
+    }
+
+    impl ConfigurationProperties for GreetingProperties {
+        const PREFIX: &'static str = "greeting";
+
+        fn bind_at(
+            environment: &Environment,
+            prefix: &str,
+        ) -> Result<Self, ConfigurationPropertiesError> {
+            let key = Self::property_key(prefix, "message");
+            let message = environment
+                .get(&key)
+                .ok_or(ConfigurationPropertiesError::MissingProperty { key })?;
+            Ok(Self {
+                message: message.to_owned(),
+            })
+        }
+    }
+
+    #[test]
+    fn registers_bound_configuration_properties_as_a_bean() {
+        let environment = EnvironmentBuilder::new()
+            .property("greeting.message", "hello linda")
+            .build();
+        let context = ApplicationContext::new(environment);
+
+        let registered = context
+            .register_configuration_properties::<GreetingProperties>()
+            .expect("bind greeting properties");
+        let resolved = context
+            .get::<GreetingProperties>()
+            .expect("resolve greeting properties");
+
+        assert_eq!(registered.message, "hello linda");
+        assert_eq!(resolved.message, "hello linda");
+    }
+
+    #[test]
+    fn reports_binding_failures_without_registering_a_bean() {
+        let context = ApplicationContext::default();
+
+        let error = context
+            .register_configuration_properties::<GreetingProperties>()
+            .expect_err("reject a missing property");
+
+        assert!(matches!(
+            error,
+            ContextError::ConfigurationProperties(ConfigurationPropertiesError::MissingProperty {
+                key
+            }) if key == "greeting.message"
+        ));
+        assert!(context.get_optional::<GreetingProperties>().is_none());
+    }
 
     #[test]
     fn registers_and_resolves_singletons() {

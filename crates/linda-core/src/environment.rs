@@ -101,13 +101,12 @@ impl Environment {
     }
 
     /// Parses a property as a boolean, returning `None` when absent or invalid.
+    ///
+    /// `true`/`1`/`yes`/`on` and `false`/`0`/`no`/`off` are accepted without
+    /// case sensitivity. Generated `bool` bindings use the same spellings.
     pub fn get_bool(&self, key: &str) -> Option<bool> {
         self.get(key)
-            .and_then(|value| match value.trim().to_ascii_lowercase().as_str() {
-                "true" | "1" | "yes" | "on" => Some(true),
-                "false" | "0" | "no" | "off" => Some(false),
-                _ => None,
-            })
+            .and_then(|value| crate::parse_boolean(key, value).ok())
     }
 
     /// Parses a property using its `FromStr` implementation.
@@ -126,6 +125,21 @@ impl Environment {
     /// Returns all properties in lexical key order.
     pub fn properties(&self) -> &BTreeMap<String, String> {
         &self.properties
+    }
+
+    /// Reports whether `prefix` owns nested keys.
+    ///
+    /// A nested key is a property that starts with `prefix` followed by a dot,
+    /// which is how a flattened TOML table such as `[server.tls]` appears in the
+    /// environment. An empty prefix matches any property. Trailing dots in
+    /// `prefix` are ignored.
+    pub fn contains_prefix(&self, prefix: &str) -> bool {
+        let prefix = prefix.trim().trim_end_matches('.');
+        if prefix.is_empty() {
+            return !self.properties.is_empty();
+        }
+        let needle = format!("{prefix}.");
+        self.properties.keys().any(|key| key.starts_with(&needle))
     }
 }
 
@@ -419,6 +433,23 @@ count = 4
             environment.active_profiles(),
             &["dev".to_owned(), "prod".to_owned()]
         );
+    }
+
+    #[test]
+    fn detects_nested_prefixes() {
+        let environment = EnvironmentBuilder::new()
+            .property("server.address", "0.0.0.0:8080")
+            .property("server.tls.enabled", "true")
+            .property("serverless", "false")
+            .build();
+
+        assert!(environment.contains_prefix("server"));
+        assert!(environment.contains_prefix("server.tls"));
+        assert!(environment.contains_prefix(" server.tls. "));
+        assert!(!environment.contains_prefix("service"));
+        assert!(!environment.contains_prefix("server.address"));
+        assert!(environment.contains_prefix(""));
+        assert!(!Environment::new().contains_prefix(""));
     }
 
     #[test]

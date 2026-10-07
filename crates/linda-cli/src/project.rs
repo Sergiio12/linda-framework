@@ -659,7 +659,12 @@ impl SqliteRecord<i64> for GeneratedRecord {
         );
     }
     source.push_str(
-        r#"#[linda_application]
+        r#"#[linda::configuration_properties(prefix = "application")]
+struct ApplicationProperties {
+    name: String,
+}
+
+#[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let profiles = if std::env::var_os("LINDA_PROFILE").is_some() {
         Vec::new()
@@ -667,6 +672,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         vec![String::from("dev")]
     };
     let environment = Environment::from_directory(".", profiles)?;
+    let application = ApplicationProperties::from_environment(&environment)?;
 "#,
     );
     if has_in_memory_data {
@@ -791,6 +797,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             r#"    let address: std::net::SocketAddr = environment
         .get_or("server.address", "0.0.0.0:{server_port}")
         .parse()?;
+    println!("{} listening on http://{{address}}", application.name);
     linda::WebApplication::from_router(router).serve(address).await?;
     Ok(())
 }}
@@ -800,7 +807,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         source.push_str(
             r#"    let context = linda::core::ApplicationContext::new(environment);
     context.start()?;
-    println!("Linda application context started");
+    println!("{} application context started", application.name);
     Ok(())
 }
 "#,

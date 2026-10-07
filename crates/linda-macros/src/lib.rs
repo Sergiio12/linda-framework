@@ -6,6 +6,7 @@
 
 mod component;
 mod configuration;
+mod configuration_properties;
 mod controller;
 mod repository;
 mod shared;
@@ -125,6 +126,25 @@ pub fn bean(_attributes: TokenStream, _item: TokenStream) -> TokenStream {
     )
     .to_compile_error()
     .into()
+}
+
+/// Binds externalized configuration into a struct with named fields.
+///
+/// `#[configuration_properties(prefix = "app.pet")]` implements
+/// `linda::core::ConfigurationProperties` and adds a `from_environment`
+/// constructor, so `app.pet.name` binds to `name`, nested structs consume
+/// `app.pet.<field>.<child>`, `Vec<T>` fields read comma-separated values, and
+/// `Option<T>` fields are optional. `String`, `bool`, integer, and float fields
+/// parse through `FromStr`; `bool` accepts Linda's relaxed spellings.
+///
+/// Field options are `#[property(name = "segment")]` to rename one property and
+/// `#[property(default = "value")]` to supply a literal default for a required
+/// field. Binding reports `MissingProperty`, `InvalidValue`, or `ExpectedObject`
+/// with the fully qualified key, and the generated code only depends on
+/// `linda::core`, so no feature flag is required.
+#[proc_macro_attribute]
+pub fn configuration_properties(attributes: TokenStream, item: TokenStream) -> TokenStream {
+    configuration_properties::expand(attributes, item)
 }
 
 /// Wraps an async method in an explicit database transaction.

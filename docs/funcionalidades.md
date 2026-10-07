@@ -11,6 +11,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - APIs HTTP JSON usando Axum, extractores y handlers/controller impls.
 - Servicios organizados como componentes con dependencias explícitas.
 - Configuraciones que registran factories como beans con dependencias nombradas.
+- Configuración tipada con `#[configuration_properties]`: prefijos anidados, `Option`, listas separadas por comas y errores con la clave completa.
 - Acceso a datos detrás de `Repository<T, Id>` y adapters con `RepositoryHandle`.
 - Persistencia SQLite embebida y conectividad SQLx a servidores PostgreSQL/MySQL locales o remotos.
 - Autenticación de bearer JWT, autorización RBAC, hashing Argon2 y helpers OAuth2 PKCE.

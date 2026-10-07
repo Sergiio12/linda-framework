@@ -5,9 +5,9 @@ pub use linda_autoconfigure_macros::{conditional_on_missing_component, condition
 pub use linda_core as core;
 pub use linda_core::*;
 pub use linda_macros::{
-    bean, component, configuration, delete, get, linda_application, linda_data_test,
-    linda_web_test, patch, post, pre_authorize, put, rest_controller, transactional, Repository,
-    Validate,
+    bean, component, configuration, configuration_properties, delete, get, linda_application,
+    linda_data_test, linda_web_test, patch, post, pre_authorize, put, rest_controller,
+    transactional, Repository, Validate,
 };
 pub use tokio;
 

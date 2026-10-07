@@ -9,7 +9,7 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 | Crate | Purpose |
 | --- | --- |
 | `linda-core` | `ApplicationContext`, singleton beans, dependency graph, profiles and TOML environment |
-| `linda-macros` | Application, component, configuration, controller, route and test attributes |
+| `linda-macros` | Application, component, configuration, configuration-properties binding, controller, route and test attributes |
 | `linda-autoconfigure` | Runtime property / missing-bean conditions |
 | `linda-autoconfigure-macros` | Compile-time property / component-presence gates |
 | `linda-starter-web` | Axum app builder, typed handlers, route metadata and OpenAPI document endpoint |
@@ -312,6 +312,26 @@ use linda::autoconfigure::{Condition, PropertyCondition};
 let condition = PropertyCondition::equals("feature.cache", "true");
 assert!(condition.matches(&context));
 ```
+
+### Typed configuration binding
+
+`#[configuration_properties(prefix = "clinic")]` implements `linda::core::ConfigurationProperties` and adds `from_environment`, so flattened properties become typed fields: `clinic.name` binds to `name`, nested structs consume `clinic.contact.email`, `Vec<T>` reads comma-separated values, `Option<T>` is optional, and `#[property(name = "...")]` / `#[property(default = "...")]` rename a segment or supply a literal default. `bool` fields accept `true/1/yes/on` and `false/0/no/off`. Binding reports `MissingProperty`, `InvalidValue`, or `ExpectedObject` with the fully qualified key, and `ApplicationContext::register_configuration_properties::<T>()` binds against the context environment and registers the value as a bean:
+
+```rust
+#[configuration_properties(prefix = "pet")]
+struct PetProperties {
+    name: String,
+    #[property(default = "10")]
+    capacity: u32,
+    tags: Vec<String>,
+}
+```
+
+```rust
+let properties = context.register_configuration_properties::<PetProperties>()?;
+```
+
+The Petclinic example binds `cors.origins` this way. See [configuration](docs/configuracion.md) for the full type and option rules.
 
 `#[conditional_on_property(name = "LINDA_CACHE_ENABLED", having_value = "true")]` and `#[conditional_on_missing_component(name = "CACHE")]` are compile-time gates. They consult build-process environment variables; they do not parse application TOML. The macros reject duplicate or unknown options and invalid literal types at compile time. `having_value` defaults to `"true"`, and `match_if_missing` defaults to `false`. Use runtime conditions for application-profile configuration.
 

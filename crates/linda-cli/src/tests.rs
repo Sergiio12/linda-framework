@@ -370,6 +370,7 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
     assert!(main.contains("run_migrations(\"migrations\")"));
     assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
     assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
+    assert!(main.contains("ApplicationProperties::from_environment(&environment)"));
     assert!(main.contains("router.merge(actuator.router())"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
@@ -393,6 +394,8 @@ fn scaffolds_plain_actuator_without_a_database() {
 
     assert!(manifest.contains("features = [\"actuator\"]"));
     assert!(!main.contains("Database"));
+    assert!(main.contains("#[linda::configuration_properties(prefix = \"application\")]"));
+    assert!(main.contains("ApplicationProperties::from_environment(&environment)"));
     assert!(main.contains("linda::Actuator::new()"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));

@@ -68,6 +68,7 @@ Las macros son proc-macros de compilación y preservan el modelo de tipos de Rus
 - `#[rest_controller]` aplicado a un `impl` genera los handlers Axum y el método que registra rutas.
 - `#[derive(linda::Repository)]` genera `Entity<Id>` a partir del campo identificador.
 - `#[derive(linda::Validate)]` implementa reglas de campo; `ValidatedJson` ejecuta la validación en el límite HTTP.
+- `#[configuration_properties]` enlaza claves con puntos en un struct y expone `bind`/`from_environment`; el binding es explícito y no hay reflexión ni esquema global.
 - `#[transactional]` envuelve el cuerpo de un método en una transacción SQLite, PostgreSQL o MySQL explícita.
 - `#[linda_application]` añade Tokio a una función `async fn main` cuando corresponde.
 - `#[linda_web_test]` / `#[linda_data_test]` convierten funciones async en tests Tokio.

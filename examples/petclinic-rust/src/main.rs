@@ -6,12 +6,23 @@ use linda::security::CorsPolicy;
 use linda::validation::ValidatedJson;
 use linda::web::extract::Path;
 use linda::web::{Json, Router, StatusCode};
-use linda::{component, linda_application, rest_controller};
+use linda::{component, configuration_properties, linda_application, rest_controller};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::path::Path as FilePath;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
+
+/// Frontend origins accepted by CORS, bound from `cors.origins`.
+///
+/// The environment flattens `cors.origins = ["https://app.example.com"]` into a
+/// comma-separated value, so an empty or absent property yields an empty list and
+/// CORS stays disabled.
+#[configuration_properties(prefix = "cors")]
+struct CorsProperties {
+    #[property(default = "")]
+    origins: Vec<String>,
+}
 
 static NEXT_PET_ID: AtomicI64 = AtomicI64::new(0);
 
@@ -286,14 +297,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .get_or("server.address", "0.0.0.0:8080")
         .parse()?;
     println!("Petclinic listening on http://{address}");
-    let cors_origins = context
-        .environment()
-        .get_or("cors.origins", "")
-        .split(',')
-        .map(str::trim)
-        .filter(|origin| !origin.is_empty())
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
+    let cors_origins = CorsProperties::from_environment(context.environment())
+        .expect("bind CORS configuration")
+        .origins;
     let mut application = linda::WebApplication::from_router(router)
         .with_route_descriptions(PetController::linda_route_descriptions())
         .with_openapi();
@@ -312,6 +318,121 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use linda::{configuration, linda_data_test, transactional};
+
+    #[configuration_properties(prefix = "clinic")]
+    struct ClinicProperties {
+        name: String,
+        #[property(default = "5")]
+        capacity: u32,
+        #[property(name = "max-age-days")]
+        max_age_days: Option<u16>,
+        open: bool,
+        species: Vec<String>,
+        #[property(default = "")]
+        aliases: Vec<String>,
+        contact: Option<ContactProperties>,
+    }
+
+    #[configuration_properties(prefix = "")]
+    struct ContactProperties {
+        email: String,
+    }
+
+    #[test]
+    fn binds_nested_configuration_properties_from_an_environment() {
+        let environment = linda::core::EnvironmentBuilder::new()
+            .property("clinic.name", "petclinic")
+            .property("clinic.open", "yes")
+            .property("clinic.species", "cat, dog")
+            .property("clinic.contact.email", "clinic@example.com")
+            .build();
+
+        let properties = ClinicProperties::from_environment(&environment).expect("bind clinic");
+
+        assert_eq!(properties.name, "petclinic");
+        assert_eq!(properties.capacity, 5);
+        assert_eq!(properties.max_age_days, None);
+        assert!(properties.open);
+        assert_eq!(properties.species, vec!["cat".to_owned(), "dog".to_owned()]);
+        assert!(properties.aliases.is_empty());
+        assert_eq!(
+            properties
+                .contact
+                .as_ref()
+                .map(|contact| contact.email.as_str()),
+            Some("clinic@example.com")
+        );
+    }
+
+    #[test]
+    fn reports_configuration_property_errors_with_full_keys() {
+        let environment = linda::core::EnvironmentBuilder::new()
+            .property("clinic.name", "petclinic")
+            .property("clinic.open", "maybe")
+            .property("clinic.species", "cat")
+            .build();
+
+        let error = ClinicProperties::from_environment(&environment)
+            .expect_err("reject a malformed boolean");
+
+        assert_eq!(
+            error.to_string(),
+            "configuration property `clinic.open` must be `bool` but was `maybe`"
+        );
+
+        let empty = linda::core::EnvironmentBuilder::new()
+            .property("clinic.open", "true")
+            .property("clinic.species", "cat")
+            .build();
+        assert_eq!(
+            ClinicProperties::from_environment(&empty)
+                .expect_err("reject a missing name")
+                .to_string(),
+            "missing configuration property `clinic.name`"
+        );
+    }
+
+    #[test]
+    fn registers_bound_properties_as_context_beans() {
+        let environment = linda::core::EnvironmentBuilder::new()
+            .property("clinic.name", "petclinic")
+            .property("clinic.open", "true")
+            .property("clinic.species", "cat")
+            .build();
+        let context = linda::core::ApplicationContext::new(environment);
+
+        let registered = context
+            .register_configuration_properties::<ClinicProperties>()
+            .expect("register clinic properties");
+        let resolved = context
+            .get::<ClinicProperties>()
+            .expect("resolve clinic properties");
+
+        assert_eq!(registered.name, "petclinic");
+        assert_eq!(resolved.name, "petclinic");
+    }
+
+    #[test]
+    fn binds_cors_origins_from_comma_separated_values() {
+        let disabled = linda::core::EnvironmentBuilder::new().build();
+        assert!(CorsProperties::from_environment(&disabled)
+            .expect("bind empty CORS")
+            .origins
+            .is_empty());
+
+        let configured = linda::core::EnvironmentBuilder::new()
+            .property("cors.origins", "https://app.example.com, https://admin.example.com")
+            .build();
+        assert_eq!(
+            CorsProperties::from_environment(&configured)
+                .expect("bind CORS origins")
+                .origins,
+            vec![
+                "https://app.example.com".to_owned(),
+                "https://admin.example.com".to_owned()
+            ]
+        );
+    }
 
     struct SyncTestConfiguration;
 

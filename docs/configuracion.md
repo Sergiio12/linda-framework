@@ -54,7 +54,60 @@ La CLI de generación deja `application-dev.toml` con un perfil de desarrollo; e
 - `get_parse<T: FromStr>(key)`: parsea el tipo o devuelve `None` si falta/no parsea.
 - `properties()` y `active_profiles()` como vistas de solo lectura.
 
-No hay un esquema global que valide todas las claves desconocidas ni conversión tipada automática al construir `Environment`; cada módulo debe parsear las propiedades que usa y reportar errores.
+No hay un esquema global que valide todas las claves desconocidas, y `Environment` no convierte valores al construirse: cada módulo decide qué propiedades usa. Para ese enlace tipado, Linda ofrece `#[configuration_properties]`.
+
+## Enlace tipado con `#[configuration_properties]`
+
+El atributo genera la implementación de `linda::core::ConfigurationProperties` y un constructor `from_environment`, el equivalente a `@ConfigurationProperties` de Spring Boot:
+
+```rust
+use linda::configuration_properties;
+
+#[configuration_properties(prefix = "clinic")]
+struct ClinicProperties {
+    name: String,
+    #[property(default = "5")]
+    capacity: u32,
+    #[property(name = "max-age-days")]
+    max_age_days: Option<u16>,
+    open: bool,
+    species: Vec<String>,
+    #[property(default = "")]
+    aliases: Vec<String>,
+    contact: Option<ContactProperties>,
+}
+
+#[configuration_properties(prefix = "")]
+struct ContactProperties {
+    email: String,
+}
+```
+
+Reglas de enlace:
+
+- Cada campo se lee como `<prefijo>.<campo>`. Un campo struct anida un nivel más: `clinic.contact.email`. El prefijo del struct anidado se ignora al usarse como campo; define `prefix = ""` para que también funcione enlazado por separado.
+- `String`, `bool`, números enteros y flotantes parsean con `FromStr`. Los `bool` aceptan las mismas variantes que `Environment::get_bool` (`true/1/yes/on` y `false/0/no/off`, sin distinguir mayúsculas).
+- `Vec<T>` lee valores separados por comas y descarta segmentos vacíos, coherente con cómo el TOML aplana arrays (`species = ["cat", "dog"]` → `cat,dog`).
+- `Option<T>` es opcional: ausente produce `None` (y para structs anidados, ningún hijo con ese prefijo). `Option` no admite `default`.
+- `#[property(default = "...")]` da un valor literal por defecto a un campo requerido (y `""` produce una lista vacía en `Vec<T>`). `#[property(name = "otro-segmento")]` renombra un segmento; no se permiten puntos.
+- Los tipos envueltos (`Arc<T>`, `Box<T>`, …) y los structs genéricos se rechazan en compilación, igual que `Vec` de structs, `Option<Option<T>>` y `#[property]` sobre un struct anidado.
+
+Los errores llevan la clave completa y distinguen ausencia, valor inválido y expectativa de tabla:
+
+```text
+missing configuration property `clinic.name`
+configuration property `clinic.open` must be `bool` but was `maybe`
+configuration property `clinic.contact` must be a table, not a single value
+```
+
+Para publicar el struct como bean, `ApplicationContext::register_configuration_properties::<T>()` enlaza contra el `Environment` del contexto y registra el valor por tipo, sin dejar el contexto a medias si el enlace falla:
+
+```rust
+let properties = context.register_configuration_properties::<ClinicProperties>()?;
+assert_eq!(properties.name, "petclinic");
+```
+
+El ejemplo Petclinic usa este atributo para leer `cors.origins` (property multivalor) y sus tests cubren enlace anidado, valores por defecto, errores y registro como bean.
 
 ## Ejemplo para servicio
 

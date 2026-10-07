@@ -121,6 +121,23 @@ Genera únicamente `Entity<Id>::id()`, no un backend de persistencia. En structs
 
 Con la feature `validation` habilitada, el derive implementa el trait `linda::validation::Validate` a partir de `#[validate(required)]`, `email`, `length(min = N, max = N)` y `range(min = N, max = N)`. Úsalo con `linda::validation::ValidatedJson<T>` para rechazar JSON inválido antes de entrar al handler. Las constraints soportadas por tipo, errores Problem Details, límites y ejemplos están en [Validación de solicitudes](validacion.md).
 
+## `#[configuration_properties]`
+
+Enlaza propiedades externalizadas en un struct con campos nombrados y genera `ConfigurationProperties` más `from_environment`:
+
+```rust
+#[configuration_properties(prefix = "app.pet")]
+struct PetProperties {
+    name: String,
+    #[property(default = "10")]
+    capacity: u32,
+    tags: Vec<String>,
+    owner: Option<OwnerProperties>,
+}
+```
+
+Cada campo lee `app.pet.<campo>`, los structs anidados un nivel más, `Vec<T>` espera valores separados por comas y `Option<T>` es opcional. `bool` acepta `true/1/yes/on` y `false/0/no/off`. Los errores son `MissingProperty`, `InvalidValue` y `ExpectedObject` con la clave completa. No requiere ninguna feature: el código generado solo depende de `linda::core`. Detalles y registro como bean en [Configuración](configuracion.md).
+
 ## `#[transactional]`
 
 Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En resumen: método async, `Result<T,E>`, exactamente un argumento `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`, y `E: From<linda::data::sqlx::Error>` (`RepositoryError` ya lo cumple). Crea el binding `transaction` (o el nombre elegido), commitea con éxito y revierte en error. El cuerpo debe utilizar APIs repository `*_in_transaction`. Requiere `data-sqlx`, `data-postgres` o `data-mysql` según el parámetro.
