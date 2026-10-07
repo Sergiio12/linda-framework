@@ -8,6 +8,9 @@
 // Usage:
 //
 //     npm run preview:api    # this process, listening on 127.0.0.1:8080
+//
+// `PREVIEW_API_HOST=0.0.0.0` exposes it on every interface, which is what a
+// sandbox or container preview needs; `PREVIEW_API_PORT` changes the port.
 //     npm start              # the Angular dev server on 0.0.0.0:4200
 //
 // Domain events are counted here too, so the footer total in `/actuator/events`
@@ -15,6 +18,7 @@
 import { createServer } from 'node:http';
 
 const PORT = Number(process.env.PREVIEW_API_PORT || 8080);
+const HOST = process.env.PREVIEW_API_HOST || '127.0.0.1';
 const startedAt = Date.now();
 let requestCount = 0;
 let savedPets = 0;
@@ -534,6 +538,6 @@ const server = createServer(async (request, response) => {
   return problem(response, 404, 'Not Found', `${method} ${path} is not mapped`);
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Petclinic preview API listening on http://127.0.0.1:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Petclinic preview API listening on http://${HOST}:${PORT}`);
 });

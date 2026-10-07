@@ -9,7 +9,7 @@ use super::project::{
     scaffold_project_with_options, toml_string, validate_project_metadata, validate_project_name,
     validate_rust_edition, validate_server_port,
 };
-use super::qr::{ErrorCorrection, QrRequest};
+use linda_core::qr::{ErrorCorrection, QrRequest};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;

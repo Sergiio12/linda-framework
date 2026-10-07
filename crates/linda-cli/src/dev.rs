@@ -1,5 +1,6 @@
 use crate::error::input_error;
-use crate::qr::{self, ErrorCorrection, QrRequest};
+use crate::qr::print_panel;
+use linda_core::qr::{ErrorCorrection, QrRequest};
 use std::collections::hash_map::DefaultHasher;
 use std::error::Error;
 use std::ffi::OsStr;
@@ -199,7 +200,7 @@ fn forward_output(stdout: ChildStdout, qr: QrRequest) {
             if !printed {
                 if let Some(url) = logged_url(text) {
                     printed = true;
-                    qr::print_panel(&url, qr);
+                    print_panel(&url, qr);
                 }
             }
         }

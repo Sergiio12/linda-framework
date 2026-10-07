@@ -1,4 +1,4 @@
-use crate::qr::{self, ErrorCorrection, QrRequest};
+use crate::qr::print_panel;
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Json};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
@@ -6,6 +6,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
+use linda_core::qr::{ErrorCorrection, QrRequest};
 use serde::{Deserialize, Serialize};
 use std::error::Error;
 use std::fs::{self, File};
@@ -83,7 +84,7 @@ pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Erro
         eprintln!("Warning: UI is exposed beyond loopback; avoid untrusted networks.");
     }
     if qr.enabled {
-        qr::print_panel(&format!("http://{display_host}:{port}"), qr);
+        print_panel(&format!("http://{display_host}:{port}"), qr);
     }
     println!("Press Ctrl-C to stop.");
 

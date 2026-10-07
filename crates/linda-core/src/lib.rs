@@ -10,6 +10,8 @@ mod environment;
 mod event;
 mod logging;
 mod property_sources;
+/// QR codes for development URLs (encoder, terminal and SVG renderers).
+pub mod qr;
 mod refresh;
 mod schedule;
 
