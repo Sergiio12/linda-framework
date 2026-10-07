@@ -977,6 +977,9 @@ cargo run</pre>
           '',
           '[dependencies]',
           `linda = { ${lindaSource}, default-features = false, features = [${features}] }`,
+          ...(databaseStarter && databaseBackendForStarter(databaseStarter) !== 'sqlite'
+            ? ['serde = { version = "1", features = ["derive"] }']
+            : []),
         ].join('\n');
         applicationPreview.textContent = [
           '[application]',

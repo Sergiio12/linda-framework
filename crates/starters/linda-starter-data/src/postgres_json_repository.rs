@@ -1,0 +1,486 @@
+use crate::sqlx_json_repository::{
+    canonical_id, deserialize_json, entity_id, is_valid_table_name, map_repository_error,
+    map_sqlx_error, serialize_json, SqlxJsonRepositoryError,
+};
+use crate::{Entity, Page, PageRequest, PostgresDatabase, Repository, RepositoryError};
+use async_trait::async_trait;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use std::marker::PhantomData;
+
+/// A SQLx repository that stores serialized entities in PostgreSQL text payloads.
+///
+/// The repository creates its table on construction. IDs are stored as stable,
+/// case-sensitive text keys (up to 512 UTF-8 bytes); payloads are JSON text.
+/// `find_all` orders IDs using PostgreSQL's deterministic `C` collation. This
+/// document-style adapter complements direct SQL through [`PostgresDatabase::pool`].
+pub struct PostgresJsonRepository<T, Id> {
+    database: PostgresDatabase,
+    table_name: String,
+    entity: PhantomData<fn() -> (T, Id)>,
+}
+
+impl<T, Id> Clone for PostgresJsonRepository<T, Id> {
+    fn clone(&self) -> Self {
+        Self {
+            database: self.database.clone(),
+            table_name: self.table_name.clone(),
+            entity: PhantomData,
+        }
+    }
+}
+
+impl<T, Id> PostgresJsonRepository<T, Id> {
+    /// Creates the JSON table if necessary and returns a repository for it.
+    ///
+    /// Table names must be ASCII identifiers no longer than PostgreSQL's
+    /// 63-byte identifier limit. The reserved `pg_` prefix is rejected.
+    pub async fn new(
+        database: PostgresDatabase,
+        table_name: impl Into<String>,
+    ) -> Result<Self, SqlxJsonRepositoryError> {
+        let table_name = table_name.into();
+        if !is_valid_table_name(&table_name, 63, Some("pg_")) {
+            return Err(SqlxJsonRepositoryError::InvalidTableName(table_name));
+        }
+        let statement = format!(
+            "CREATE TABLE IF NOT EXISTS \"{table_name}\" (\
+                \"id\" VARCHAR(512) COLLATE \"C\" NOT NULL PRIMARY KEY, \
+                \"payload\" TEXT NOT NULL\
+            )"
+        );
+        database.execute(&statement).await?;
+        Ok(Self {
+            database,
+            table_name,
+            entity: PhantomData,
+        })
+    }
+
+    /// Returns the validated PostgreSQL table name.
+    pub fn table_name(&self) -> &str {
+        &self.table_name
+    }
+}
+
+impl<T, Id> PostgresJsonRepository<T, Id>
+where
+    T: Entity<Id> + Serialize + DeserializeOwned + Send + Sync + 'static,
+    Id: ToString + Send + Sync + 'static,
+{
+    fn select_by_id_statement(&self) -> String {
+        format!(
+            "SELECT \"payload\" FROM \"{}\" WHERE \"id\" = $1",
+            self.table_name
+        )
+    }
+
+    fn select_all_statement(&self) -> String {
+        format!(
+            "SELECT \"payload\" FROM \"{}\" ORDER BY \"id\"",
+            self.table_name
+        )
+    }
+
+    fn select_count_statement(&self) -> String {
+        format!("SELECT COUNT(*) FROM \"{}\"", self.table_name)
+    }
+
+    fn select_page_statement(&self) -> String {
+        format!(
+            "SELECT \"payload\" FROM \"{}\" ORDER BY \"id\" LIMIT $1 OFFSET $2",
+            self.table_name
+        )
+    }
+
+    fn exists_by_id_statement(&self) -> String {
+        format!(
+            "SELECT \"id\" FROM \"{}\" WHERE \"id\" = $1",
+            self.table_name
+        )
+    }
+
+    fn upsert_statement(&self) -> String {
+        format!(
+            "INSERT INTO \"{}\" (\"id\", \"payload\") VALUES ($1, $2) \
+             ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = EXCLUDED.\"payload\"",
+            self.table_name
+        )
+    }
+
+    fn delete_by_id_statement(&self) -> String {
+        format!(
+            "DELETE FROM \"{}\" WHERE \"id\" = $1",
+            self.table_name
+        )
+    }
+
+    fn delete_all_statement(&self) -> String {
+        format!("DELETE FROM \"{}\"", self.table_name)
+    }
+
+    fn count_to_usize(count: i64) -> Result<usize, RepositoryError> {
+        usize::try_from(count).map_err(|_| {
+            map_repository_error(
+                "PostgreSQL",
+                "count",
+                "row count is outside the supported range",
+            )
+        })
+    }
+
+    fn rows_affected_to_usize(rows_affected: u64) -> Result<usize, RepositoryError> {
+        usize::try_from(rows_affected).map_err(|_| {
+            map_repository_error(
+                "PostgreSQL",
+                "delete",
+                "affected-row count is outside the supported range",
+            )
+        })
+    }
+}
+
+#[async_trait]
+impl<T, Id> Repository<T, Id> for PostgresJsonRepository<T, Id>
+where
+    T: Entity<Id> + Serialize + DeserializeOwned + Send + Sync + 'static,
+    Id: ToString + Send + Sync + 'static,
+{
+    async fn find_by_id(&self, id: &Id) -> Result<Option<T>, RepositoryError> {
+        let id = canonical_id(id, "PostgreSQL")?;
+        let payload = sqlx::query_scalar::<_, String>(&self.select_by_id_statement())
+            .bind(id)
+            .fetch_optional(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "query", error))?;
+        payload
+            .map(|payload| deserialize_json(&payload, "PostgreSQL"))
+            .transpose()
+    }
+
+    async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let id = canonical_id(id, "PostgreSQL")?;
+        let found = sqlx::query_scalar::<_, String>(&self.exists_by_id_statement())
+            .bind(id)
+            .fetch_optional(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "existence query", error))?;
+        Ok(found.is_some())
+    }
+
+    async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {
+        let payloads = sqlx::query_scalar::<_, String>(&self.select_all_statement())
+            .fetch_all(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "query", error))?;
+        payloads
+            .iter()
+            .map(|payload| deserialize_json(payload, "PostgreSQL"))
+            .collect()
+    }
+
+    async fn count(&self) -> Result<usize, RepositoryError> {
+        let count = sqlx::query_scalar::<_, i64>(&self.select_count_statement())
+            .fetch_one(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "count", error))?;
+        Self::count_to_usize(count)
+    }
+
+    async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
+        let limit = i64::try_from(request.limit()).map_err(|_| {
+            map_repository_error(
+                "PostgreSQL",
+                "pagination",
+                "page limit is outside the supported range",
+            )
+        })?;
+        let offset = i64::try_from(request.offset()).map_err(|_| {
+            map_repository_error(
+                "PostgreSQL",
+                "pagination",
+                "page offset is outside the supported range",
+            )
+        })?;
+        let total = self.count().await?;
+        let payloads = sqlx::query_scalar::<_, String>(&self.select_page_statement())
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "pagination", error))?;
+        let items = payloads
+            .iter()
+            .map(|payload| deserialize_json(payload, "PostgreSQL"))
+            .collect::<Result<Vec<T>, _>>()?;
+        Ok(Page {
+            items,
+            total,
+            offset: request.offset(),
+            limit: request.limit(),
+        })
+    }
+
+    async fn save(&self, entity: T) -> Result<T, RepositoryError> {
+        let id = entity_id(&entity, "PostgreSQL")?;
+        let payload = serialize_json(&entity, "PostgreSQL")?;
+        sqlx::query(&self.upsert_statement())
+            .bind(id)
+            .bind(payload)
+            .execute(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "upsert", error))?;
+        Ok(entity)
+    }
+
+    async fn save_all(&self, entities: Vec<T>) -> Result<Vec<T>, RepositoryError> {
+        if entities.is_empty() {
+            return Ok(entities);
+        }
+        let mut transaction = self
+            .database
+            .begin()
+            .await
+            .map_err(|error| map_repository_error("PostgreSQL", "begin transaction", error))?;
+        let statement = self.upsert_statement();
+        for entity in &entities {
+            let id = entity_id(entity, "PostgreSQL")?;
+            let payload = serialize_json(entity, "PostgreSQL")?;
+            sqlx::query(&statement)
+                .bind(id)
+                .bind(payload)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| map_sqlx_error("PostgreSQL", "batch upsert", error))?;
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "commit transaction", error))?;
+        Ok(entities)
+    }
+
+    async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
+        let id = canonical_id(id, "PostgreSQL")?;
+        let result = sqlx::query(&self.delete_by_id_statement())
+            .bind(id)
+            .execute(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "delete", error))?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    async fn delete_all(&self) -> Result<usize, RepositoryError>
+    where
+        T: Entity<Id> + 'async_trait,
+        Id: 'async_trait,
+    {
+        let result = sqlx::query(&self.delete_all_statement())
+            .execute(self.database.pool())
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "delete all", error))?;
+        Self::rows_affected_to_usize(result.rows_affected())
+    }
+
+    async fn delete_all_by_id(&self, ids: Vec<Id>) -> Result<usize, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut transaction = self
+            .database
+            .begin()
+            .await
+            .map_err(|error| map_repository_error("PostgreSQL", "begin transaction", error))?;
+        let statement = self.delete_by_id_statement();
+        let mut deleted = 0_usize;
+        for id in &ids {
+            let id = canonical_id(id, "PostgreSQL")?;
+            let result = sqlx::query(&statement)
+                .bind(id)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|error| map_sqlx_error("PostgreSQL", "batch delete", error))?;
+            let affected = Self::rows_affected_to_usize(result.rows_affected())?;
+            deleted = deleted.checked_add(affected).ok_or_else(|| {
+                map_repository_error(
+                    "PostgreSQL",
+                    "batch delete",
+                    "affected-row count overflow",
+                )
+            })?;
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(|error| map_sqlx_error("PostgreSQL", "commit transaction", error))?;
+        Ok(deleted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PostgresJsonRepository;
+    use crate::{Entity, PageRequest, PostgresDatabase, Repository};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    struct Record {
+        id: String,
+        label: String,
+    }
+
+    impl Entity<String> for Record {
+        fn id(&self) -> String {
+            self.id.clone()
+        }
+    }
+
+    fn unique_table_name() -> String {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        format!(
+            "linda_json_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock after Unix epoch")
+                .as_nanos()
+        )
+    }
+
+    #[tokio::test]
+    async fn postgresql_json_repository_implements_repository_operations() {
+        let Ok(database_url) = std::env::var("LINDA_TEST_POSTGRES_URL") else {
+            return;
+        };
+        let database = PostgresDatabase::connect(&database_url, 3)
+            .await
+            .expect("connect to PostgreSQL test service");
+        let table_name = unique_table_name();
+        let repository = PostgresJsonRepository::<Record, String>::new(
+            database.clone(),
+            table_name.clone(),
+        )
+        .await
+        .expect("create PostgreSQL JSON repository");
+        let alpha = Record {
+            id: "alpha".to_owned(),
+            label: "first".to_owned(),
+        };
+        let beta = Record {
+            id: "beta".to_owned(),
+            label: "second".to_owned(),
+        };
+        let updated_alpha = Record {
+            id: "alpha".to_owned(),
+            label: "updated".to_owned(),
+        };
+
+        assert_eq!(repository.table_name(), table_name.as_str());
+        assert!(repository
+            .find_by_id(&alpha.id)
+            .await
+            .expect("find missing entity")
+            .is_none());
+        repository
+            .save(alpha.clone())
+            .await
+            .expect("insert entity");
+        repository
+            .save(updated_alpha.clone())
+            .await
+            .expect("upsert entity");
+        repository.save(beta).await.expect("insert beta");
+        let uppercase_alpha = Record {
+            id: "Alpha".to_owned(),
+            label: "case-sensitive".to_owned(),
+        };
+        repository
+            .save(uppercase_alpha.clone())
+            .await
+            .expect("insert case-sensitive key");
+        assert_eq!(
+            repository
+                .find_by_id(&uppercase_alpha.id)
+                .await
+                .expect("find case-sensitive key"),
+            Some(uppercase_alpha)
+        );
+        assert_eq!(
+            repository
+                .find_by_id(&alpha.id)
+                .await
+                .expect("find updated entity"),
+            Some(updated_alpha)
+        );
+        assert_eq!(repository.count().await.expect("count entities"), 3);
+        assert_eq!(
+            repository
+                .exists_all_by_id(vec![alpha.id.clone(), "missing".to_owned()])
+                .await
+                .expect("check identifiers"),
+            vec![true, false]
+        );
+
+        let failed_batch = repository
+            .save_all(vec![
+                Record {
+                    id: "must_rollback".to_owned(),
+                    label: "temporary".to_owned(),
+                },
+                Record {
+                    id: "x".repeat(513),
+                    label: "oversized key".to_owned(),
+                },
+            ])
+            .await;
+        assert!(failed_batch.is_err());
+        assert_eq!(repository.count().await.expect("count after rollback"), 3);
+
+        let batch = vec![
+            Record {
+                id: "gamma".to_owned(),
+                label: "third".to_owned(),
+            },
+            Record {
+                id: "delta".to_owned(),
+                label: "fourth".to_owned(),
+            },
+        ];
+        repository
+            .save_all(batch)
+            .await
+            .expect("atomically save a batch");
+        let page = repository
+            .find_page(PageRequest::new(1, 2).expect("valid page request"))
+            .await
+            .expect("fetch page");
+        assert_eq!(page.total, 5);
+        assert_eq!(
+            page.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            vec!["alpha", "beta"]
+        );
+        let failed_delete = repository
+            .delete_all_by_id(vec![alpha.id.clone(), "x".repeat(513)])
+            .await;
+        assert!(failed_delete.is_err());
+        assert_eq!(repository.count().await.expect("count after rollback"), 5);
+        assert_eq!(
+            repository
+                .delete_all_by_id(vec![alpha.id.clone(), "missing".to_owned(), alpha.id])
+                .await
+                .expect("delete selected records"),
+            1
+        );
+        assert_eq!(repository.delete_all().await.expect("clear table"), 4);
+        assert_eq!(repository.count().await.expect("count empty table"), 0);
+        assert!(repository
+            .find_by_id(&"x".repeat(513))
+            .await
+            .is_err());
+        drop(repository);
+        database
+            .execute(&format!("DROP TABLE IF EXISTS \"{table_name}\""))
+            .await
+            .expect("drop PostgreSQL test table");
+    }
+}

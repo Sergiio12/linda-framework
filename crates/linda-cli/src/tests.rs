@@ -432,6 +432,7 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     .expect("scaffold PostgreSQL app");
 
     let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let _: toml::Table = toml::from_str(&manifest).expect("valid PostgreSQL manifest");
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
     let application = fs::read_to_string(project_path.join("application.toml"))
         .expect("application configuration");
@@ -442,17 +443,20 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
 
     assert!(manifest.contains("features = [\"actuator-postgres\"]"));
+    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
     assert!(main.contains("PostgresDatabase::connect"));
+    assert!(main.contains("PostgresJsonRepository::<GeneratedRecord, i64>"));
+    assert!(main.contains("repository.find_all().await"));
     assert!(main.contains("run_migrations(\"migrations\")"));
     assert!(main.contains("PostgresHealthCheck::new(database.clone())"));
     assert!(main.contains("router.merge(actuator.router())"));
     assert!(application.contains("postgres://linda:linda@localhost:5432/linda"));
-    assert!(migration.contains("id BIGINT PRIMARY KEY"));
+    assert!(migration.contains("id VARCHAR(512) COLLATE \"C\" NOT NULL PRIMARY KEY"));
     assert!(compose.contains("image: postgres:17-alpine"));
     assert!(compose.contains("pg_isready"));
-    assert!(fs::read_to_string(project_path.join("README.md"))
-        .expect("README")
-        .contains("LINDA_DATABASE_URL"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains("LINDA_DATABASE_URL"));
+    assert!(readme.contains("PostgresJsonRepository"));
 }
 
 #[test]
@@ -467,6 +471,7 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     .expect("scaffold MySQL app");
 
     let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let _: toml::Table = toml::from_str(&manifest).expect("valid MySQL manifest");
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
     let application = fs::read_to_string(project_path.join("application.toml"))
         .expect("application configuration");
@@ -477,12 +482,18 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
 
     assert!(manifest.contains("features = [\"data-mysql\", \"actuator-mysql\"]"));
+    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
     assert!(main.contains("MySqlDatabase::connect"));
+    assert!(main.contains("MySqlJsonRepository::<GeneratedRecord, i64>"));
+    assert!(main.contains("repository.find_all().await"));
     assert!(main.contains("MySqlHealthCheck::new(database.clone())"));
     assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
-    assert!(migration.contains("id BIGINT PRIMARY KEY"));
+    assert!(migration.contains("id VARBINARY(512) NOT NULL PRIMARY KEY"));
     assert!(compose.contains("image: mysql:8.4"));
     assert!(compose.contains("mysqladmin ping"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains("LINDA_DATABASE_URL"));
+    assert!(readme.contains("MySqlJsonRepository"));
 }
 
 #[test]

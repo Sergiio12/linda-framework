@@ -229,6 +229,7 @@ jobs:
           }
           run_logged workspace-clippy cargo clippy --workspace --all-targets -- -D warnings
           run_logged sqlx-clippy cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
+          run_logged external-database-clippy cargo clippy -p linda-starter-data --features postgres,mysql --all-targets -- -D warnings
           run_logged actuator-sqlx-clippy cargo clippy -p linda-starter-actuator --features sqlx --all-targets -- -D warnings
 
       - name: Inspect generated macro expansion

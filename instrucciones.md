@@ -143,7 +143,7 @@ LINDA_DATABASE_URL='postgres://usuario:clave@db.example:5432/inventario' cargo r
 LINDA_DATABASE_URL='mysql://usuario:clave@db.example:3306/inventario' cargo run
 ```
 
-Usa `actuator-mysql` para generar health check MySQL; `data-mysql` permite solo pool y migraciones. PostgreSQL/MySQL exponen el pool mediante `PostgresDatabase::pool()` y `MySqlDatabase::pool()`, con SQL directo desde `linda::data::sqlx`. Los `Repository<T, Id>` SQLx incluidos siguen siendo SQLite-only.
+Usa `actuator-mysql` para generar health check MySQL; `data-mysql` expone pool, migraciones y `MySqlJsonRepository<T, Id>`. PostgreSQL/MySQL ofrecen `PostgresJsonRepository<T, Id>`/`MySqlJsonRepository<T, Id>` para documentos JSON y pools directos mediante `PostgresDatabase::pool()` y `MySqlDatabase::pool()`. Para esquemas relacionales, usa `linda::data::sqlx` y migraciones propias; el adapter SQLx column-mapped integrado sigue siendo SQLite-only.
 
 Crear una migración:
 

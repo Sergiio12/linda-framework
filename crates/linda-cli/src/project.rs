@@ -52,8 +52,11 @@ impl DatabaseBackend {
             Self::Sqlite => {
                 "CREATE TABLE generated_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL);\n"
             }
-            Self::Postgres | Self::MySql => {
-                "CREATE TABLE generated_records (id BIGINT PRIMARY KEY, payload TEXT NOT NULL);\n"
+            Self::Postgres => {
+                "CREATE TABLE generated_records (id VARCHAR(512) COLLATE \"C\" NOT NULL PRIMARY KEY, payload TEXT NOT NULL);\n"
+            }
+            Self::MySql => {
+                "CREATE TABLE generated_records (id VARBINARY(512) NOT NULL PRIMARY KEY, payload LONGTEXT NOT NULL) ENGINE=InnoDB;\n"
             }
         }
     }
@@ -380,6 +383,14 @@ pub(super) fn scaffold_project_with_options(
         .collect::<Vec<_>>()
         .join(", ");
     let database_backend = selected_database_backend(starters);
+    let database_serde_dependency = if matches!(
+        database_backend,
+        Some(DatabaseBackend::Postgres) | Some(DatabaseBackend::MySql)
+    ) {
+        "serde = { version = \"1\", features = [\"derive\"] }\n"
+    } else {
+        ""
+    };
     let local_linda_path = local_linda_package_path();
     let linda_source = linda_dependency_source_for(local_linda_path.as_deref());
     let description_line = if description.is_empty() {
@@ -395,7 +406,7 @@ edition = "{edition}"
 {description_line}
 [dependencies]
 linda = {{ {linda_source}, default-features = false, features = [{feature_list}] }}
-
+{database_serde_dependency}
 [workspace]
 "#
     );
@@ -475,14 +486,14 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
             DatabaseBackend::Postgres => concat!(
                 "\nSQLx se conecta a PostgreSQL usando `database.url` de ",
                 "`application.toml`; `LINDA_DATABASE_URL` permite apuntar a una ",
-                "instancia externa. La aplicación ejecuta las migraciones y el pool ",
-                "queda disponible mediante `PostgresDatabase::pool()`.\n",
+                "instancia externa. La aplicación ejecuta las migraciones y guarda/lee ",
+                "el ejemplo con `PostgresJsonRepository`.\n",
             ),
             DatabaseBackend::MySql => concat!(
                 "\nSQLx se conecta a MySQL usando `database.url` de ",
                 "`application.toml`; `LINDA_DATABASE_URL` permite apuntar a una ",
-                "instancia externa. La aplicación ejecuta las migraciones y el pool ",
-                "queda disponible mediante `MySqlDatabase::pool()`.\n",
+                "instancia externa. La aplicación ejecuta las migraciones y guarda/lee ",
+                "el ejemplo con `MySqlJsonRepository`.\n",
             ),
         };
         readme.push_str(database_readme);
@@ -536,6 +547,10 @@ async fn generated_route_is_accessible_in_process() -> Result<(), Box<dyn std::e
 fn project_main(starters: &[String], server_port: u16) -> String {
     let database_backend = selected_database_backend(starters);
     let has_sqlite_data = database_backend == Some(DatabaseBackend::Sqlite);
+    let has_json_database = matches!(
+        database_backend,
+        Some(DatabaseBackend::Postgres) | Some(DatabaseBackend::MySql)
+    );
     let has_database_health_check = starters.iter().any(|starter| {
         matches!(
             starter.as_str(),
@@ -558,6 +573,19 @@ fn project_main(starters: &[String], server_port: u16) -> String {
             r#"use linda::data::{InMemoryRepository, Repository};
 
 #[derive(Clone, linda::Repository)]
+struct GeneratedRecord {
+    id: i64,
+    value: String,
+}
+
+"#,
+        );
+    }
+    if has_json_database {
+        source.push_str(
+            r#"use linda::data::Repository;
+
+#[derive(Clone, linda::Repository, serde::Serialize, serde::Deserialize)]
 struct GeneratedRecord {
     id: i64,
     value: String,
@@ -651,6 +679,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database = linda::data::PostgresDatabase::connect(&database_url, 10).await?;
     database.run_migrations("migrations").await?;
     database.ping().await?;
+    let repository = linda::data::PostgresJsonRepository::<GeneratedRecord, i64>::new(
+        database.clone(),
+        "generated_records",
+    )
+    .await?;
+    repository
+        .save(GeneratedRecord {
+            id: 1,
+            value: "generated starter record".to_owned(),
+        })
+        .await?;
+    let _records = repository.find_all().await?;
 "#,
         ),
         Some(DatabaseBackend::MySql) => source.push_str(
@@ -661,6 +701,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let database = linda::data::MySqlDatabase::connect(&database_url, 10).await?;
     database.run_migrations("migrations").await?;
     database.ping().await?;
+    let repository = linda::data::MySqlJsonRepository::<GeneratedRecord, i64>::new(
+        database.clone(),
+        "generated_records",
+    )
+    .await?;
+    repository
+        .save(GeneratedRecord {
+            id: 1,
+            value: "generated starter record".to_owned(),
+        })
+        .await?;
+    let _records = repository.find_all().await?;
 "#,
         ),
         None => {}

@@ -35,7 +35,7 @@ Las dependencias opcionales del starter Actuator sobre datos se habilitan única
 | `linda-autoconfigure` | `Condition`, condiciones de propiedad/componente y `configure_if` evaluados en runtime. |
 | `linda-autoconfigure-macros` | Gates que conservan o eliminan ítems durante la compilación según variables del proceso de build. |
 | `linda-starter-web` | Builder Axum, metadatos de rutas, OpenAPI y serving con graceful shutdown. |
-| `linda-starter-data` | Trait `Repository`, adapter en memoria, repositorios SQLx/SQLite y pools SQLx opcionales para SQLite, PostgreSQL y MySQL. |
+| `linda-starter-data` | Trait `Repository`, adapter en memoria, repositories JSON SQLx para SQLite/PostgreSQL/MySQL, mapping relacional SQLite y pools opcionales por motor. |
 | `linda-starter-security` | Middleware y primitives de identidad, autorización, hashing y CORS. |
 | `linda-starter-actuator` | Registro de health checks, métricas y middleware HTTP de métricas. |
 | `linda-starter-test` | Cliente HTTP en proceso, `TestContext`, assertions y `MockRepository`. |
@@ -102,6 +102,6 @@ Las operaciones que necesitan atomicidad crean una transacción interna; las var
 - Registro explícito para que wiring, dependencias y errores sean visibles.
 - Características Cargo para no forzar los módulos de datos, seguridad o Actuator.
 - `Arc` para compartir beans/adapters thread-safe, `async_trait` para contratos asíncronos.
-- SQLx ofrece conectividad con SQLite, PostgreSQL y MySQL; los repositorios `Repository<T, Id>` relacionales incluidos siguen siendo SQLite. No hay ORM ni generación implícita de esquema.
+- SQLx ofrece pools y repositories JSON `Repository<T, Id>` para SQLite, PostgreSQL y MySQL; el mapping relacional columnado incluido sigue siendo SQLite. No hay ORM ni generación implícita de esquema relacional.
 - No hay contenedor de DI con scopes transitorios/request, hooks de destrucción ni autoescaneo.
 - El proyecto es `0.1.0`; no debe suponerse compatibilidad binaria/API estable.

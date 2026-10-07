@@ -9,8 +9,8 @@ rust-version.workspace = true
 default = []
 sqlx = ["sqlite"]
 sqlite = ["dep:serde", "dep:serde_json", "dep:sqlx", "sqlx/sqlite"]
-postgres = ["dep:sqlx", "sqlx/postgres"]
-mysql = ["dep:sqlx", "sqlx/mysql"]
+postgres = ["dep:serde", "dep:serde_json", "dep:sqlx", "sqlx/postgres"]
+mysql = ["dep:serde", "dep:serde_json", "dep:sqlx", "sqlx/mysql"]
 
 [dependencies]
 async-trait.workspace = true
