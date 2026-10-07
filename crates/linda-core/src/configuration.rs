@@ -100,12 +100,11 @@ mod tests {
         ) -> Result<Self, ConfigurationPropertiesError> {
             let address_key = Self::property_key(prefix, "address");
             let port_key = Self::property_key(prefix, "port");
-            let address =
-                environment
-                    .get(&address_key)
-                    .ok_or_else(|| ConfigurationPropertiesError::MissingProperty {
-                        key: address_key.clone(),
-                    })?;
+            let address = environment.get(&address_key).ok_or_else(|| {
+                ConfigurationPropertiesError::MissingProperty {
+                    key: address_key.clone(),
+                }
+            })?;
             let port = environment
                 .get(&port_key)
                 .ok_or_else(|| ConfigurationPropertiesError::MissingProperty {

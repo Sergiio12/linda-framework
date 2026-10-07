@@ -69,8 +69,7 @@ where
     T: LengthValue,
 {
     fn validation_length(&self) -> Option<usize> {
-        self.as_ref()
-            .and_then(|value| value.validation_length())
+        self.as_ref().and_then(|value| value.validation_length())
     }
 }
 
@@ -128,9 +127,9 @@ fn email_has_basic_shape(value: &str) -> bool {
     if !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
         return false;
     }
-    domain.split('.').all(|label| {
-        !label.is_empty() && !label.starts_with('-') && !label.ends_with('-')
-    })
+    domain
+        .split('.')
+        .all(|label| !label.is_empty() && !label.starts_with('-') && !label.ends_with('-'))
 }
 
 /// Trait implemented by types deriving field-level constraints.

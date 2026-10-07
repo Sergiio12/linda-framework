@@ -334,13 +334,19 @@ mod tests {
         let first = {
             let order = Arc::clone(&order);
             bus.subscribe::<PetCreated>(move |event| {
-                order.lock().expect("order lock").push(format!("first:{}", event.name));
+                order
+                    .lock()
+                    .expect("order lock")
+                    .push(format!("first:{}", event.name));
             })
         };
         let second = {
             let order = Arc::clone(&order);
             bus.subscribe::<PetCreated>(move |event| {
-                order.lock().expect("order lock").push(format!("second:{}", event.name));
+                order
+                    .lock()
+                    .expect("order lock")
+                    .push(format!("second:{}", event.name));
             })
         };
         let ignored = bus.subscribe::<PetDeleted>(|_| {
@@ -401,7 +407,9 @@ mod tests {
                 seen.lock().expect("seen lock").push(event.name.clone());
                 let seen = Arc::clone(&seen);
                 bus.subscribe::<PetCreated>(move |nested| {
-                    seen.lock().expect("seen lock").push(format!("nested:{}", nested.name));
+                    seen.lock()
+                        .expect("seen lock")
+                        .push(format!("nested:{}", nested.name));
                 });
                 // Publishing reentrantly must not deadlock either.
                 assert_eq!(bus.publish(PetDeleted), 0);

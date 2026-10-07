@@ -85,12 +85,10 @@ mod postgres {
             .await
             .expect("connect to PostgreSQL test service");
         let table_name = unique_table_name("linda_tx_postgres");
-        let repository = PostgresJsonRepository::<Record, String>::new(
-            database.clone(),
-            table_name.clone(),
-        )
-        .await
-        .expect("create PostgreSQL JSON repository");
+        let repository =
+            PostgresJsonRepository::<Record, String>::new(database.clone(), table_name.clone())
+                .await
+                .expect("create PostgreSQL JSON repository");
         let records = Records {
             repository: repository.clone(),
         };
@@ -110,7 +108,10 @@ mod postgres {
                 .expect("commit a transactional batch"),
             vec![alpha.clone()]
         );
-        assert_eq!(repository.count().await.expect("count committed records"), 1);
+        assert_eq!(
+            repository.count().await.expect("count committed records"),
+            1
+        );
 
         assert!(matches!(
             records
@@ -141,10 +142,7 @@ mod postgres {
                 .expect("replace the transactional batch"),
             vec![alpha.clone(), beta]
         );
-        assert_eq!(
-            repository.count().await.expect("count replaced records"),
-            2
-        );
+        assert_eq!(repository.count().await.expect("count replaced records"), 2);
 
         assert_eq!(repository.delete_all().await.expect("clear records"), 2);
         drop(repository);
@@ -224,12 +222,10 @@ mod mysql {
             .await
             .expect("connect to MySQL test service");
         let table_name = unique_table_name("linda_tx_mysql");
-        let repository = MySqlJsonRepository::<Record, String>::new(
-            database.clone(),
-            table_name.clone(),
-        )
-        .await
-        .expect("create MySQL JSON repository");
+        let repository =
+            MySqlJsonRepository::<Record, String>::new(database.clone(), table_name.clone())
+                .await
+                .expect("create MySQL JSON repository");
         let records = Records {
             repository: repository.clone(),
         };
@@ -249,7 +245,10 @@ mod mysql {
                 .expect("commit a transactional batch"),
             vec![alpha.clone()]
         );
-        assert_eq!(repository.count().await.expect("count committed records"), 1);
+        assert_eq!(
+            repository.count().await.expect("count committed records"),
+            1
+        );
 
         assert!(matches!(
             records
@@ -280,10 +279,7 @@ mod mysql {
                 .expect("replace the transactional batch"),
             vec![alpha.clone(), beta]
         );
-        assert_eq!(
-            repository.count().await.expect("count replaced records"),
-            2
-        );
+        assert_eq!(repository.count().await.expect("count replaced records"), 2);
 
         assert_eq!(repository.delete_all().await.expect("clear records"), 2);
         drop(repository);

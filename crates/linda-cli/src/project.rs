@@ -220,7 +220,9 @@ pub(super) fn validate_project_metadata(
     description: &str,
 ) -> Result<(), Box<dyn Error>> {
     if version.len() > 32 {
-        return Err(input_error("project version must be 32 characters or fewer"));
+        return Err(input_error(
+            "project version must be 32 characters or fewer",
+        ));
     }
     let version_parts = version.split('.').collect::<Vec<_>>();
     let valid_version = version_parts.len() == 3
@@ -235,10 +237,14 @@ pub(super) fn validate_project_metadata(
         ));
     }
     if description.chars().count() > 200 {
-        return Err(input_error("project description must be 200 characters or fewer"));
+        return Err(input_error(
+            "project description must be 200 characters or fewer",
+        ));
     }
     if description.chars().any(|character| character.is_control()) {
-        return Err(input_error("project description must be a single line of text"));
+        return Err(input_error(
+            "project description must be a single line of text",
+        ));
     }
     Ok(())
 }
@@ -345,18 +351,14 @@ pub(super) fn scaffold_project_with_options(
     edition: &str,
     server_port: u16,
 ) -> io::Result<()> {
-    validate_project_metadata(version, description).map_err(|error| {
-        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
-    })?;
-    validate_rust_edition(edition).map_err(|error| {
-        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
-    })?;
-    validate_database_starters(starters).map_err(|error| {
-        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
-    })?;
-    validate_server_port(server_port).map_err(|error| {
-        io::Error::new(io::ErrorKind::InvalidInput, error.to_string())
-    })?;
+    validate_project_metadata(version, description)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+    validate_rust_edition(edition)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+    validate_database_starters(starters)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
+    validate_server_port(server_port)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
     if destination.as_os_str().is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -411,7 +413,10 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
 "#
     );
     fs::write(destination.join("Cargo.toml"), cargo_toml)?;
-    fs::write(destination.join("src/main.rs"), project_main(starters, server_port))?;
+    fs::write(
+        destination.join("src/main.rs"),
+        project_main(starters, server_port),
+    )?;
     if let Some(backend) = database_backend {
         let migrations = destination.join("migrations");
         fs::create_dir(&migrations)?;
@@ -573,8 +578,8 @@ fn project_main(starters: &[String], server_port: u16) -> String {
         || starters
             .iter()
             .any(|starter| matches!(starter.as_str(), "web" | "validation" | "test"));
-    let has_in_memory_data = starters.iter().any(|starter| starter == "data")
-        && database_backend.is_none();
+    let has_in_memory_data =
+        starters.iter().any(|starter| starter == "data") && database_backend.is_none();
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
     if has_in_memory_data {
         source.push_str(
@@ -814,15 +819,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         if has_database_health_check {
             let health_check = match database_backend {
-                Some(DatabaseBackend::Sqlite) => {
-                    "linda::SqliteHealthCheck::new(database.clone())"
-                }
+                Some(DatabaseBackend::Sqlite) => "linda::SqliteHealthCheck::new(database.clone())",
                 Some(DatabaseBackend::Postgres) => {
                     "linda::PostgresHealthCheck::new(database.clone())"
                 }
-                Some(DatabaseBackend::MySql) => {
-                    "linda::MySqlHealthCheck::new(database.clone())"
-                }
+                Some(DatabaseBackend::MySql) => "linda::MySqlHealthCheck::new(database.clone())",
                 None => unreachable!("a database health check requires a database starter"),
             };
             source.push_str(&format!(

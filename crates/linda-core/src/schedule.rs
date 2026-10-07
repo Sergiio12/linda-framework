@@ -175,12 +175,13 @@ impl SchedulingProperties {
     pub fn from_environment(environment: &Environment) -> Result<Self, ScheduleError> {
         let mut properties = Self::default();
         if let Some(spelling) = environment.get(Self::ENABLED_KEY) {
-            properties.enabled = crate::parse_boolean(Self::ENABLED_KEY, spelling).map_err(
-                |error| ScheduleError::InvalidConfiguration {
-                    key: Self::ENABLED_KEY.to_owned(),
-                    reason: error.to_string(),
-                },
-            )?;
+            properties.enabled =
+                crate::parse_boolean(Self::ENABLED_KEY, spelling).map_err(|error| {
+                    ScheduleError::InvalidConfiguration {
+                        key: Self::ENABLED_KEY.to_owned(),
+                        reason: error.to_string(),
+                    }
+                })?;
         }
         if let Some(spelling) = environment.get(Self::DRAIN_TIMEOUT_KEY) {
             properties.drain_timeout =
@@ -478,7 +479,11 @@ impl JobScheduler {
                 return Ok(());
             }
             entry.state = JobState::Running;
-            (entry.timing, entry.initial_delay, Arc::clone(&entry.handler))
+            (
+                entry.timing,
+                entry.initial_delay,
+                Arc::clone(&entry.handler),
+            )
         };
         let (timing, initial_delay, handler) = handler;
         let jobs = Arc::clone(&self.jobs);
@@ -566,11 +571,7 @@ pub fn parse_duration(text: &str) -> Result<Duration, String> {
         "m" => value * 60_000.0,
         "h" => value * 3_600_000.0,
         "d" => value * 86_400_000.0,
-        other => {
-            return Err(format!(
-                "unknown unit `{other}`; use ms, s, m, h, or d"
-            ))
-        }
+        other => return Err(format!("unknown unit `{other}`; use ms, s, m, h, or d")),
     };
     Ok(Duration::from_millis(millis.round() as u64))
 }
@@ -682,8 +683,9 @@ mod tests {
         assert!(!properties.enabled);
         assert_eq!(properties.drain_timeout, Duration::from_secs(120));
 
-        let bad_duration =
-            EnvironmentBuilder::new().property("scheduling.drain-timeout", "5w").build();
+        let bad_duration = EnvironmentBuilder::new()
+            .property("scheduling.drain-timeout", "5w")
+            .build();
         assert_eq!(
             SchedulingProperties::from_environment(&bad_duration),
             Err(ScheduleError::InvalidConfiguration {
@@ -692,7 +694,9 @@ mod tests {
             })
         );
 
-        let bad_flag = EnvironmentBuilder::new().property("scheduling.enabled", "maybe").build();
+        let bad_flag = EnvironmentBuilder::new()
+            .property("scheduling.enabled", "maybe")
+            .build();
         assert!(matches!(
             SchedulingProperties::from_environment(&bad_flag),
             Err(ScheduleError::InvalidConfiguration { key, .. })
@@ -752,14 +756,18 @@ mod tests {
         {
             let finished = Arc::clone(&finished);
             scheduler
-                .schedule("slow", JobTiming::FixedRate(Duration::from_secs(30)), move || {
-                    let finished = Arc::clone(&finished);
-                    async move {
-                        tokio::time::sleep(Duration::from_millis(60)).await;
-                        finished.store(true, Ordering::SeqCst);
-                        Ok(())
-                    }
-                })
+                .schedule(
+                    "slow",
+                    JobTiming::FixedRate(Duration::from_secs(30)),
+                    move || {
+                        let finished = Arc::clone(&finished);
+                        async move {
+                            tokio::time::sleep(Duration::from_millis(60)).await;
+                            finished.store(true, Ordering::SeqCst);
+                            Ok(())
+                        }
+                    },
+                )
                 .expect("registration");
         }
         scheduler.set_drain_timeout(Duration::from_secs(1));
@@ -767,7 +775,11 @@ mod tests {
         scheduler.start().expect("start");
 
         tokio::time::sleep(TICK).await;
-        assert_eq!(scheduler.in_flight(), 1, "the first run is already executing");
+        assert_eq!(
+            scheduler.in_flight(),
+            1,
+            "the first run is already executing"
+        );
 
         let report = scheduler.drain().await;
         assert_eq!(
@@ -778,7 +790,10 @@ mod tests {
             }
         );
         assert!(report.is_clean());
-        assert!(finished.load(Ordering::SeqCst), "the run was allowed to finish");
+        assert!(
+            finished.load(Ordering::SeqCst),
+            "the run was allowed to finish"
+        );
         assert!(!scheduler.is_running());
         assert_eq!(scheduler.in_flight(), 0);
         assert_eq!(scheduler.descriptions()[0].state, JobState::Stopped);
@@ -792,20 +807,26 @@ mod tests {
         {
             let finished = Arc::clone(&finished);
             scheduler
-                .schedule("stuck", JobTiming::FixedRate(Duration::from_secs(30)), move || {
-                    let finished = Arc::clone(&finished);
-                    async move {
-                        tokio::time::sleep(Duration::from_secs(30)).await;
-                        finished.store(true, Ordering::SeqCst);
-                        Ok(())
-                    }
-                })
+                .schedule(
+                    "stuck",
+                    JobTiming::FixedRate(Duration::from_secs(30)),
+                    move || {
+                        let finished = Arc::clone(&finished);
+                        async move {
+                            tokio::time::sleep(Duration::from_secs(30)).await;
+                            finished.store(true, Ordering::SeqCst);
+                            Ok(())
+                        }
+                    },
+                )
                 .expect("registration");
         }
         scheduler.start().expect("start");
         tokio::time::sleep(TICK).await;
 
-        let report = scheduler.drain_with_timeout(Duration::from_millis(20)).await;
+        let report = scheduler
+            .drain_with_timeout(Duration::from_millis(20))
+            .await;
 
         assert_eq!(
             report,
@@ -829,10 +850,14 @@ mod tests {
     async fn marks_jobs_as_draining_while_the_grace_period_runs() {
         let scheduler = JobScheduler::new();
         scheduler
-            .schedule("slow", JobTiming::FixedRate(Duration::from_secs(30)), || async {
-                tokio::time::sleep(Duration::from_millis(60)).await;
-                Ok(())
-            })
+            .schedule(
+                "slow",
+                JobTiming::FixedRate(Duration::from_secs(30)),
+                || async {
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    Ok(())
+                },
+            )
             .expect("registration");
         scheduler.start().expect("start");
         tokio::time::sleep(TICK).await;
@@ -881,12 +906,9 @@ mod tests {
     async fn initial_delay_postpones_the_first_run() {
         let scheduler = JobScheduler::new();
         scheduler
-            .schedule_with_initial_delay(
-                "later",
-                JobTiming::FixedRate(TICK),
-                TICK * 5,
-                || async { Ok(()) },
-            )
+            .schedule_with_initial_delay("later", JobTiming::FixedRate(TICK), TICK * 5, || async {
+                Ok(())
+            })
             .expect("registration");
 
         scheduler.start().expect("start");
@@ -925,7 +947,10 @@ mod tests {
         let description = &scheduler.descriptions()[0];
         assert!(description.executions >= 2);
         assert_eq!(description.failures, 1);
-        assert_eq!(description.last_error, None, "a later success clears the error");
+        assert_eq!(
+            description.last_error, None,
+            "a later success clears the error"
+        );
     }
 
     #[tokio::test]

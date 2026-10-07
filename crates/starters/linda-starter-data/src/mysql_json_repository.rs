@@ -72,17 +72,11 @@ where
     Id: ToString + Send + Sync + 'static,
 {
     fn select_by_id_statement(&self) -> String {
-        format!(
-            "SELECT `payload` FROM `{}` WHERE `id` = ?",
-            self.table_name
-        )
+        format!("SELECT `payload` FROM `{}` WHERE `id` = ?", self.table_name)
     }
 
     fn select_all_statement(&self) -> String {
-        format!(
-            "SELECT `payload` FROM `{}` ORDER BY `id`",
-            self.table_name
-        )
+        format!("SELECT `payload` FROM `{}` ORDER BY `id`", self.table_name)
     }
 
     fn select_count_statement(&self) -> String {
@@ -140,10 +134,7 @@ where
         Ok(payloads)
     }
 
-    async fn fetch_existing_ids(
-        &self,
-        ids: &[String],
-    ) -> Result<HashSet<String>, RepositoryError> {
+    async fn fetch_existing_ids(&self, ids: &[String]) -> Result<HashSet<String>, RepositoryError> {
         let mut existing = HashSet::with_capacity(ids.len());
         for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
             let statement = self.select_ids_by_ids_statement(batch.len());
@@ -200,11 +191,7 @@ where
 
     fn count_to_usize(count: u64) -> Result<usize, RepositoryError> {
         usize::try_from(count).map_err(|_| {
-            map_repository_error(
-                "MySQL",
-                "count",
-                "row count is outside the supported range",
-            )
+            map_repository_error("MySQL", "count", "row count is outside the supported range")
         })
     }
 
@@ -808,12 +795,10 @@ mod tests {
             .await
             .expect("connect to MySQL test service");
         let table_name = unique_table_name();
-        let repository = MySqlJsonRepository::<Record, String>::new(
-            database.clone(),
-            table_name.clone(),
-        )
-        .await
-        .expect("create MySQL JSON repository");
+        let repository =
+            MySqlJsonRepository::<Record, String>::new(database.clone(), table_name.clone())
+                .await
+                .expect("create MySQL JSON repository");
         let alpha = Record {
             id: "alpha".to_owned(),
             label: "first".to_owned(),
@@ -833,10 +818,7 @@ mod tests {
             .await
             .expect("find missing entity")
             .is_none());
-        repository
-            .save(alpha.clone())
-            .await
-            .expect("insert entity");
+        repository.save(alpha.clone()).await.expect("insert entity");
         repository
             .save(updated_alpha.clone())
             .await
@@ -970,7 +952,10 @@ mod tests {
             .expect("fetch page");
         assert_eq!(page.total, 5);
         assert_eq!(
-            page.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            page.items
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["alpha", "beta"]
         );
         let failed_delete = repository
@@ -1130,7 +1115,10 @@ mod tests {
             .expect("page inside the transaction");
         assert_eq!(page.total, 2);
         assert_eq!(
-            page.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            page.items
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["beta"]
         );
         assert!(repository

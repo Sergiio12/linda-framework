@@ -139,10 +139,7 @@ where
         Ok(payloads)
     }
 
-    async fn fetch_existing_ids(
-        &self,
-        ids: &[String],
-    ) -> Result<HashSet<String>, RepositoryError> {
+    async fn fetch_existing_ids(&self, ids: &[String]) -> Result<HashSet<String>, RepositoryError> {
         let mut existing = HashSet::with_capacity(ids.len());
         for batch in ids.chunks(SQLX_JSON_ID_BATCH_SIZE) {
             let statement = self.select_ids_by_ids_statement(batch.len());
@@ -177,10 +174,7 @@ where
     }
 
     fn delete_by_id_statement(&self) -> String {
-        format!(
-            "DELETE FROM \"{}\" WHERE \"id\" = $1",
-            self.table_name
-        )
+        format!("DELETE FROM \"{}\" WHERE \"id\" = $1", self.table_name)
     }
 
     fn delete_by_ids_statement(&self, count: usize) -> String {
@@ -545,11 +539,7 @@ where
                 .map_err(|error| map_sqlx_error("PostgreSQL", "batch delete", error))?;
             let affected = Self::rows_affected_to_usize(result.rows_affected())?;
             deleted = deleted.checked_add(affected).ok_or_else(|| {
-                map_repository_error(
-                    "PostgreSQL",
-                    "batch delete",
-                    "affected-row count overflow",
-                )
+                map_repository_error("PostgreSQL", "batch delete", "affected-row count overflow")
             })?;
         }
         Ok(deleted)
@@ -800,12 +790,10 @@ mod tests {
             .await
             .expect("connect to PostgreSQL test service");
         let table_name = unique_table_name();
-        let repository = PostgresJsonRepository::<Record, String>::new(
-            database.clone(),
-            table_name.clone(),
-        )
-        .await
-        .expect("create PostgreSQL JSON repository");
+        let repository =
+            PostgresJsonRepository::<Record, String>::new(database.clone(), table_name.clone())
+                .await
+                .expect("create PostgreSQL JSON repository");
         let alpha = Record {
             id: "alpha".to_owned(),
             label: "first".to_owned(),
@@ -825,10 +813,7 @@ mod tests {
             .await
             .expect("find missing entity")
             .is_none());
-        repository
-            .save(alpha.clone())
-            .await
-            .expect("insert entity");
+        repository.save(alpha.clone()).await.expect("insert entity");
         repository
             .save(updated_alpha.clone())
             .await
@@ -962,7 +947,10 @@ mod tests {
             .expect("fetch page");
         assert_eq!(page.total, 5);
         assert_eq!(
-            page.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            page.items
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["alpha", "beta"]
         );
         let failed_delete = repository
@@ -979,10 +967,7 @@ mod tests {
         );
         assert_eq!(repository.delete_all().await.expect("clear table"), 4);
         assert_eq!(repository.count().await.expect("count empty table"), 0);
-        assert!(repository
-            .find_by_id(&"x".repeat(513))
-            .await
-            .is_err());
+        assert!(repository.find_by_id(&"x".repeat(513)).await.is_err());
 
         let mut spanning = (0..SQLX_JSON_ID_BATCH_SIZE)
             .map(|index| Record {
@@ -1041,12 +1026,10 @@ mod tests {
             .await
             .expect("connect to PostgreSQL test service");
         let table_name = unique_table_name();
-        let repository = PostgresJsonRepository::<Record, String>::new(
-            database.clone(),
-            table_name.clone(),
-        )
-        .await
-        .expect("create PostgreSQL JSON repository");
+        let repository =
+            PostgresJsonRepository::<Record, String>::new(database.clone(), table_name.clone())
+                .await
+                .expect("create PostgreSQL JSON repository");
         let alpha = Record {
             id: "alpha".to_owned(),
             label: "first".to_owned(),
@@ -1127,7 +1110,10 @@ mod tests {
             .expect("page inside the transaction");
         assert_eq!(page.total, 2);
         assert_eq!(
-            page.items.iter().map(|record| record.id.as_str()).collect::<Vec<_>>(),
+            page.items
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["beta"]
         );
         assert!(repository

@@ -77,7 +77,10 @@ mod tests {
             .await
             .expect("connect to PostgreSQL test service");
         database.ping().await.expect("ping PostgreSQL");
-        let transaction = database.begin().await.expect("begin PostgreSQL transaction");
+        let transaction = database
+            .begin()
+            .await
+            .expect("begin PostgreSQL transaction");
         transaction
             .rollback()
             .await
@@ -85,7 +88,9 @@ mod tests {
 
         let migrations = tempfile::tempdir().expect("temporary PostgreSQL migrations");
         std::fs::write(
-            migrations.path().join("1_create_linda_connectivity_probe.sql"),
+            migrations
+                .path()
+                .join("1_create_linda_connectivity_probe.sql"),
             "CREATE TABLE IF NOT EXISTS linda_connectivity_probe (id BIGINT PRIMARY KEY);",
         )
         .expect("write PostgreSQL migration");

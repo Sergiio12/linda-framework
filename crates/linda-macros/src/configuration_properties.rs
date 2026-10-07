@@ -84,7 +84,9 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
             if field_name.to_string().starts_with(RESERVED_PREFIX) {
                 return syn::Error::new_spanned(
                     &field_name,
-                    format!("configuration property fields must not start with `{RESERVED_PREFIX}`"),
+                    format!(
+                        "configuration property fields must not start with `{RESERVED_PREFIX}`"
+                    ),
                 )
                 .to_compile_error()
                 .into();
@@ -403,10 +405,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<PropertiesOptions> {
             ));
         }
         if prefix.is_some() {
-            return Err(syn::Error::new_spanned(
-                &entry,
-                "duplicate `prefix` option",
-            ));
+            return Err(syn::Error::new_spanned(&entry, "duplicate `prefix` option"));
         }
         let Expr::Lit(ExprLit {
             lit: Lit::Str(value),
@@ -501,7 +500,10 @@ fn parse_field_options(attributes: &[Attribute]) -> syn::Result<FieldOptions> {
                 name = Some(LitStr::new(&trimmed, value.span()));
             } else if name_value.path.is_ident("default") {
                 if default.is_some() {
-                    return Err(syn::Error::new_spanned(&entry, "duplicate `default` option"));
+                    return Err(syn::Error::new_spanned(
+                        &entry,
+                        "duplicate `default` option",
+                    ));
                 }
                 default = Some(value);
             } else {

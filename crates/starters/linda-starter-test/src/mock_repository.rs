@@ -166,9 +166,7 @@ where
     async fn exists_any_by_id(&self, ids: Vec<Id>) -> Result<bool, RepositoryError> {
         let mut state = self.state.write();
         state.begin_call(RepositoryOperation::ExistsAnyById)?;
-        Ok(ids
-            .into_iter()
-            .any(|id| state.entities.contains_key(&id)))
+        Ok(ids.into_iter().any(|id| state.entities.contains_key(&id)))
     }
 
     async fn find_all(&self) -> Result<Vec<T>, RepositoryError> {

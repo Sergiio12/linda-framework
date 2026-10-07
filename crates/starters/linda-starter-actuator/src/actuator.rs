@@ -2,9 +2,6 @@ use crate::{
     HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry, MetricError,
     MetricsRegistry,
 };
-use linda_core::{
-    ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, LogLevel, LogRegistry,
-};
 use axum::extract::{Path, Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
@@ -12,6 +9,9 @@ use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use linda_core::{
+    ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, LogLevel, LogRegistry,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -425,7 +425,10 @@ async fn configprops_endpoint(State(actuator): State<Actuator>) -> impl IntoResp
             .collect::<Vec<_>>(),
         None => Vec::new(),
     };
-    (StatusCode::OK, Json(ConfigurationPropertiesResponse { prefixes }))
+    (
+        StatusCode::OK,
+        Json(ConfigurationPropertiesResponse { prefixes }),
+    )
 }
 
 /// Serves the merged environment as a single property source.
@@ -650,7 +653,9 @@ fn job_description(job: linda_core::JobDescription) -> JobDescription {
         state: job.state.as_str(),
         executions: job.executions,
         failures: job.failures,
-        last_duration_millis: job.last_duration.map(|duration| duration.as_millis() as u64),
+        last_duration_millis: job
+            .last_duration
+            .map(|duration| duration.as_millis() as u64),
         last_error: job.last_error,
     }
 }
@@ -717,7 +722,11 @@ fn masked_value(key: &str, value: &str) -> String {
 async fn info_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
     (
         StatusCode::OK,
-        Json(actuator.info.snapshot_with_spring(&actuator.active_profiles)),
+        Json(
+            actuator
+                .info
+                .snapshot_with_spring(&actuator.active_profiles),
+        ),
     )
 }
 
@@ -730,10 +739,7 @@ async fn metrics_index_endpoint(State(actuator): State<Actuator>) -> impl IntoRe
     )
 }
 
-async fn metric_endpoint(
-    State(actuator): State<Actuator>,
-    Path(name): Path<String>,
-) -> Response {
+async fn metric_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>) -> Response {
     match actuator.metrics.metric(&name) {
         Some(metric) => (StatusCode::OK, Json(metric)).into_response(),
         None => (
@@ -1140,7 +1146,9 @@ mod tests {
 
     #[tokio::test]
     async fn configprops_endpoint_lists_bound_prefixes_and_masks_credentials() {
-        use linda_core::{ConfigurationProperties, ConfigurationPropertiesError, EnvironmentBuilder};
+        use linda_core::{
+            ConfigurationProperties, ConfigurationPropertiesError, EnvironmentBuilder,
+        };
 
         struct DatabaseProperties;
 
@@ -1257,9 +1265,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("\"type\":\"actuator::tests::"));
-        assert!(body.contains(
-            "events_endpoint_reports_types_with_listeners_and_publications::PetCreated"
-        ));
+        assert!(body
+            .contains("events_endpoint_reports_types_with_listeners_and_publications::PetCreated"));
         assert!(body.contains("\"listeners\":2,\"publications\":1"));
         assert!(body.contains("\"listeners\":0,\"publications\":1"));
         drop((subscription, other));
@@ -1502,7 +1509,10 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NO_CONTENT);
-        assert_eq!(actuator.log_registry().default_level(), linda_core::LogLevel::Info);
+        assert_eq!(
+            actuator.log_registry().default_level(),
+            linda_core::LogLevel::Info
+        );
     }
 
     #[tokio::test]
@@ -1524,12 +1534,8 @@ mod tests {
         assert_eq!(actuator.log_registry().configured_level("app"), None);
 
         // A body without the field is treated like `null`: it clears the level.
-        let (status, _) = post_endpoint(
-            &actuator,
-            "/actuator/loggers/app",
-            serde_json::json!({}),
-        )
-        .await;
+        let (status, _) =
+            post_endpoint(&actuator, "/actuator/loggers/app", serde_json::json!({})).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
 
         // A body that is valid JSON but not an object is rejected outright.
@@ -1549,7 +1555,10 @@ mod tests {
         assert_eq!(masked_value("auth.refresh-Token", "abc"), MASKED_VALUE);
         assert_eq!(masked_value("cloud.credentials", "abc"), MASKED_VALUE);
         assert_eq!(masked_value("cloud.private-key", "abc"), MASKED_VALUE);
-        assert_eq!(masked_value("server.address", "0.0.0.0:8080"), "0.0.0.0:8080");
+        assert_eq!(
+            masked_value("server.address", "0.0.0.0:8080"),
+            "0.0.0.0:8080"
+        );
         assert_eq!(masked_value("keyring.name", "demo"), "demo");
     }
 

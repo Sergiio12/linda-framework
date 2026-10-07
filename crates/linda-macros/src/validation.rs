@@ -85,8 +85,8 @@ fn parse_field_rules(attributes: &[Attribute]) -> syn::Result<Vec<Rule>> {
                 "validation constraints use #[validate(...)]",
             ));
         };
-        let entries = Punctuated::<Meta, Token![,]>::parse_terminated
-            .parse2(list.tokens.clone())?;
+        let entries =
+            Punctuated::<Meta, Token![,]>::parse_terminated.parse2(list.tokens.clone())?;
         for meta in entries {
             let rule = match &meta {
                 Meta::Path(path) if path.is_ident("required") => Rule::Required,

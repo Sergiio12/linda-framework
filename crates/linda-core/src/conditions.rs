@@ -169,8 +169,18 @@ mod tests {
         let report = ConditionsReport::new();
         assert!(report.is_empty());
 
-        report.record("audit-trail", "property `audit.enabled` equals `true`", true, "");
-        report.record("cache", "profile any([\"dev\"])", false, "active profiles are [prod]");
+        report.record(
+            "audit-trail",
+            "property `audit.enabled` equals `true`",
+            true,
+            "",
+        );
+        report.record(
+            "cache",
+            "profile any([\"dev\"])",
+            false,
+            "active profiles are [prod]",
+        );
 
         assert_eq!(report.len(), 2);
         let entries = report.entries();
@@ -189,8 +199,14 @@ mod tests {
 
         let positive = report.positive_matches();
         let negative = report.negative_matches();
-        assert_eq!(positive.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["a", "c"]);
-        assert_eq!(negative.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert_eq!(
+            positive.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["a", "c"]
+        );
+        assert_eq!(
+            negative.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
         assert_eq!(positive.len() + negative.len(), report.len());
     }
 
@@ -215,7 +231,10 @@ mod tests {
 
         let none = crate::Environment::default();
         assert_eq!(describe_active_profiles(&none), "no active profile");
-        let dev = crate::EnvironmentBuilder::new().profile("dev").profile("local").build();
+        let dev = crate::EnvironmentBuilder::new()
+            .profile("dev")
+            .profile("local")
+            .build();
         assert_eq!(describe_active_profiles(&dev), "[dev, local]");
     }
 

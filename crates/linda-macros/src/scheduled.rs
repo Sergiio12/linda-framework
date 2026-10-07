@@ -147,7 +147,10 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
                     ..
                 }) => name = Some(literal.clone()),
                 other => {
-                    return Err(syn::Error::new_spanned(other, "`name` expects a string literal"))
+                    return Err(syn::Error::new_spanned(
+                        other,
+                        "`name` expects a string literal",
+                    ))
                 }
             }
         } else {

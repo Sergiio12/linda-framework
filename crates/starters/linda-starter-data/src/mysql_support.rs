@@ -85,7 +85,9 @@ mod tests {
 
         let migrations = tempfile::tempdir().expect("temporary MySQL migrations");
         std::fs::write(
-            migrations.path().join("1_create_linda_connectivity_probe.sql"),
+            migrations
+                .path()
+                .join("1_create_linda_connectivity_probe.sql"),
             "CREATE TABLE IF NOT EXISTS linda_connectivity_probe (id BIGINT PRIMARY KEY);",
         )
         .expect("write MySQL migration");

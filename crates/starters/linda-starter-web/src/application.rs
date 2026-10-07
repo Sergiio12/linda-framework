@@ -517,8 +517,7 @@ mod tests {
             .map_router(|router| router.layer(cors));
 
         assert_eq!(application.routes()[0].path, "/api/v1/health");
-        assert!(application
-            .openapi_document()["paths"]
+        assert!(application.openapi_document()["paths"]
             .get("/api/v1/health")
             .is_some());
 

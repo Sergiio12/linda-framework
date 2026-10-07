@@ -7,11 +7,11 @@
 mod component;
 mod configuration;
 mod configuration_properties;
+mod controller;
 mod event_listener;
 mod profile;
-mod scheduled;
-mod controller;
 mod repository;
+mod scheduled;
 mod shared;
 mod testing;
 mod transactional;

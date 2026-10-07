@@ -1139,7 +1139,10 @@ mod tests {
             SQLITE_ID_BATCH_SIZE + 1
         );
         assert_eq!(
-            repository.count().await.expect("count after chunked deletes"),
+            repository
+                .count()
+                .await
+                .expect("count after chunked deletes"),
             0
         );
     }

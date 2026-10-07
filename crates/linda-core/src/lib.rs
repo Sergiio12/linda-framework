@@ -1,15 +1,18 @@
 //! Core primitives for Linda: a type-keyed singleton container, application
 //! lifecycle, dependency validation, and layered configuration.
 
+mod conditions;
 mod configuration;
 mod context;
 mod dependency;
 mod environment;
 mod event;
 mod logging;
-mod conditions;
 mod schedule;
 
+pub use conditions::{
+    describe_active_profiles, describe_profiles, ConditionEntry, ConditionsReport,
+};
 pub use configuration::{ConfigurationProperties, ConfigurationPropertiesError};
 pub use context::{
     ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding, ContextError,
@@ -22,9 +25,6 @@ pub use event::{
     EventSubscription,
 };
 pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
-pub use conditions::{
-    describe_active_profiles, describe_profiles, ConditionEntry, ConditionsReport,
-};
 pub use schedule::{
     format_duration, parse_duration, JobDescription, JobFuture, JobScheduler, JobState, JobTiming,
     ScheduleError, SchedulingProperties, ShutdownReport,

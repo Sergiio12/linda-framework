@@ -505,13 +505,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     // Profile-gated bean: registered on `dev`/`!prod`, skipped anywhere else.
-    let demo_dataset = context
-        .register_named_if_profile(
-            DemoDataset::BEAN_NAME,
-            DemoDataset::PROFILES,
-            DemoDataset::new(),
-            Vec::new(),
-        )?;
+    let demo_dataset = context.register_named_if_profile(
+        DemoDataset::BEAN_NAME,
+        DemoDataset::PROFILES,
+        DemoDataset::new(),
+        Vec::new(),
+    )?;
     if let Some(dataset) = &demo_dataset {
         linda::log_info!(target: "petclinic_rust", "{}", dataset.summary());
     }
@@ -605,9 +604,13 @@ mod tests {
         assert_eq!(DemoDataset::BEAN_NAME, "demo_dataset");
 
         let development = linda::core::ApplicationContext::new(
-            linda::core::EnvironmentBuilder::new().profile("dev").build(),
+            linda::core::EnvironmentBuilder::new()
+                .profile("dev")
+                .build(),
         );
-        assert!(DemoDataset::matches_active_profile(development.environment()));
+        assert!(DemoDataset::matches_active_profile(
+            development.environment()
+        ));
         let registered = development
             .register_named_if_profile(
                 DemoDataset::BEAN_NAME,
@@ -624,9 +627,13 @@ mod tests {
         );
 
         let production = linda::core::ApplicationContext::new(
-            linda::core::EnvironmentBuilder::new().profile("prod").build(),
+            linda::core::EnvironmentBuilder::new()
+                .profile("prod")
+                .build(),
         );
-        assert!(!DemoDataset::matches_active_profile(production.environment()));
+        assert!(!DemoDataset::matches_active_profile(
+            production.environment()
+        ));
         let skipped = production
             .register_named_if_profile(
                 DemoDataset::BEAN_NAME,
@@ -698,12 +705,16 @@ mod tests {
             .expect("auto-configuration");
 
         assert!(applied, "every condition holds in dev");
-        assert!(context.get_optional_named::<AuditTrail>("audit_trail").is_some());
+        assert!(context
+            .get_optional_named::<AuditTrail>("audit_trail")
+            .is_some());
 
         let entries = context.conditions().entries();
         assert_eq!(entries.len(), 2, "one entry per declared condition");
         assert!(entries.iter().all(|entry| entry.matched));
-        assert!(entries.iter().all(|entry| entry.name == "petclinic.audit-trail"));
+        assert!(entries
+            .iter()
+            .all(|entry| entry.name == "petclinic.audit-trail"));
         assert_eq!(entries[0].condition, "profile any([\"dev\"])");
         assert_eq!(entries[0].message, "active profiles are [dev]");
         assert!(entries[1].condition.starts_with("missing component"));
@@ -734,7 +745,9 @@ mod tests {
 
         // Under `prod` the same registration is skipped and explained.
         let production = linda::core::ApplicationContext::new(
-            linda::core::EnvironmentBuilder::new().profile("prod").build(),
+            linda::core::EnvironmentBuilder::new()
+                .profile("prod")
+                .build(),
         );
         assert!(production
             .register_named_if_profile(
@@ -758,8 +771,10 @@ mod tests {
             linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
                 .expect("environment");
         let context = linda::core::ApplicationContext::new(environment);
-        assert!(linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)
-            .expect("auto-configuration"));
+        assert!(
+            linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)
+                .expect("auto-configuration")
+        );
         let audit_trail = context
             .get_optional_named::<AuditTrail>("audit_trail")
             .expect("the bean is registered");
@@ -791,7 +806,9 @@ mod tests {
             .expect("auto-configuration");
 
         assert!(!applied, "the dev profile is required");
-        assert!(context.get_optional_named::<AuditTrail>("audit_trail").is_none());
+        assert!(context
+            .get_optional_named::<AuditTrail>("audit_trail")
+            .is_none());
 
         let negative = context.conditions().negative_matches();
         assert_eq!(negative.len(), 1);
@@ -844,7 +861,10 @@ mod tests {
             },
         });
 
-        assert_eq!(invoked, 2, "the metric subscriber and the logger both listen");
+        assert_eq!(
+            invoked, 2,
+            "the metric subscriber and the logger both listen"
+        );
         assert_eq!(*seen.lock().expect("seen lock"), vec!["Chispa".to_owned()]);
         let descriptions = context.event_bus().published_events();
         assert_eq!(descriptions.len(), 3, "started, saved, and deleted");
@@ -958,7 +978,10 @@ mod tests {
             .is_empty());
 
         let configured = linda::core::EnvironmentBuilder::new()
-            .property("cors.origins", "https://app.example.com, https://admin.example.com")
+            .property(
+                "cors.origins",
+                "https://app.example.com, https://admin.example.com",
+            )
             .build();
         assert_eq!(
             CorsProperties::from_environment(&configured)
@@ -1396,7 +1419,10 @@ mod tests {
         let repository = context
             .get_named::<PetRepository>("pet_repository")
             .expect("resolve test repository");
-        assert_eq!(repository.count().await.expect("count before valid insert"), 0);
+        assert_eq!(
+            repository.count().await.expect("count before valid insert"),
+            0
+        );
 
         let created_response = client
             .post_json(

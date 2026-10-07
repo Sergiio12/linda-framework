@@ -716,7 +716,13 @@ mod tests {
         assert_eq!(repository.delete_all().await.expect("delete all"), 3);
         assert_eq!(repository.delete_calls.read().as_slice(), &[7, 8, 9]);
         assert!(repository.entries.read().is_empty());
-        assert_eq!(repository.delete_all().await.expect("delete empty repository"), 0);
+        assert_eq!(
+            repository
+                .delete_all()
+                .await
+                .expect("delete empty repository"),
+            0
+        );
         assert_eq!(repository.delete_calls.read().as_slice(), &[7, 8, 9]);
 
         let failing_repository = RecordingRepository {
@@ -734,7 +740,9 @@ mod tests {
         }
         assert_eq!(
             failing_repository.delete_all().await,
-            Err(RepositoryError::Storage("planned delete failure".to_owned()))
+            Err(RepositoryError::Storage(
+                "planned delete failure".to_owned()
+            ))
         );
         assert_eq!(failing_repository.delete_calls.read().as_slice(), &[7, 8]);
         assert!(!failing_repository.entries.read().contains_key(&7));
@@ -1103,10 +1111,19 @@ mod tests {
             1
         );
         assert_eq!(
-            cloned.delete_all().await.expect("delete all through handle"),
+            cloned
+                .delete_all()
+                .await
+                .expect("delete all through handle"),
             1
         );
-        assert_eq!(cloned.delete_all().await.expect("delete empty through handle"), 0);
+        assert_eq!(
+            cloned
+                .delete_all()
+                .await
+                .expect("delete empty through handle"),
+            0
+        );
         assert_eq!(repository.find_by_id(&11).await.expect("deleted"), None);
     }
 }

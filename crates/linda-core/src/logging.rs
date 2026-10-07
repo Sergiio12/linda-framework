@@ -774,7 +774,10 @@ mod tests {
 
         assert_eq!(
             sink.messages(),
-            vec!["DEBUG debug accepted".to_owned(), "INFO info accepted".to_owned()]
+            vec![
+                "DEBUG debug accepted".to_owned(),
+                "INFO info accepted".to_owned()
+            ]
         );
     }
 }

@@ -59,18 +59,18 @@ mod tests {
         let errors = signup.validate();
 
         assert_eq!(errors.len(), 4);
-        assert!(errors.iter().any(|error| {
-            error.field == "username" && error.code == "min_length"
-        }));
+        assert!(errors
+            .iter()
+            .any(|error| { error.field == "username" && error.code == "min_length" }));
         assert!(errors
             .iter()
             .any(|error| error.field == "email" && error.code == "email"));
-        assert!(errors.iter().any(|error| {
-            error.field == "age" && error.code == "min"
-        }));
-        assert!(errors.iter().any(|error| {
-            error.field == "display_name" && error.code == "max_length"
-        }));
+        assert!(errors
+            .iter()
+            .any(|error| { error.field == "age" && error.code == "min" }));
+        assert!(errors
+            .iter()
+            .any(|error| { error.field == "display_name" && error.code == "max_length" }));
         assert!(!serde_json::to_string(&errors)
             .expect("serialize validation errors")
             .contains("not-an-email"));
@@ -109,7 +109,10 @@ mod tests {
         }
         .validate();
         assert_eq!(absent.len(), 1);
-        assert_eq!(absent.iter().next().expect("required error").code, "required");
+        assert_eq!(
+            absent.iter().next().expect("required error").code,
+            "required"
+        );
 
         let present = OptionalFields {
             nickname: Some("Ada".to_owned()),
@@ -141,7 +144,10 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
-            response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()),
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
             Some("application/problem+json")
         );
         let body = response
@@ -153,7 +159,9 @@ mod tests {
         let problem: serde_json::Value = serde_json::from_slice(&body).expect("problem JSON");
         assert_eq!(problem["status"], 422);
         assert_eq!(problem["type"], "about:blank");
-        assert!(problem["errors"].as_array().is_some_and(|errors| !errors.is_empty()));
+        assert!(problem["errors"]
+            .as_array()
+            .is_some_and(|errors| !errors.is_empty()));
         assert!(!problem.to_string().contains("not-an-email"));
     }
 
@@ -177,7 +185,10 @@ mod tests {
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(
-            response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok()),
+            response
+                .headers()
+                .get(CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
             Some("application/problem+json")
         );
     }

@@ -17,8 +17,7 @@ struct TransactionalOptions {
 /// generated wrapper is engine-independent.
 const DATABASE_TYPES: [&str; 3] = ["SqliteDatabase", "PostgresDatabase", "MySqlDatabase"];
 
-const DATABASE_PARAMETER_HELP: &str =
-    "`&SqliteDatabase`, `&PostgresDatabase`, or `&MySqlDatabase`";
+const DATABASE_PARAMETER_HELP: &str = "`&SqliteDatabase`, `&PostgresDatabase`, or `&MySqlDatabase`";
 
 pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream {
     let options = match parse_options(attributes) {
@@ -85,7 +84,9 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         [] => {
             errors.push(syn::Error::new_spanned(
                 &method.sig,
-                format!("#[transactional] requires exactly one {DATABASE_PARAMETER_HELP} parameter"),
+                format!(
+                    "#[transactional] requires exactly one {DATABASE_PARAMETER_HELP} parameter"
+                ),
             ));
             None
         }

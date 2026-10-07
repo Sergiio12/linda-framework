@@ -116,7 +116,10 @@ mod tests {
         assert_eq!(format_uptime(Duration::from_millis(750)), "750ms");
         assert_eq!(format_uptime(Duration::from_secs(5)), "00m 05s");
         assert_eq!(format_uptime(Duration::from_secs(125)), "02m 05s");
-        assert_eq!(format_uptime(Duration::from_secs(3 * 3_600 + 4)), "03h 00m 04s");
+        assert_eq!(
+            format_uptime(Duration::from_secs(3 * 3_600 + 4)),
+            "03h 00m 04s"
+        );
         assert_eq!(
             format_uptime(Duration::from_secs(86_400 + 2 * 3_600 + 3 * 60 + 4)),
             "1d 02h 03m 04s"

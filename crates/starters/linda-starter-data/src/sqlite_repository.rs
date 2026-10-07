@@ -1061,7 +1061,13 @@ mod tests {
                 .expect("delete IDs across chunks"),
             SQLITE_ID_BATCH_SIZE + 1
         );
-        assert_eq!(repository.count().await.expect("count after chunked deletes"), 0);
+        assert_eq!(
+            repository
+                .count()
+                .await
+                .expect("count after chunked deletes"),
+            0
+        );
     }
 
     #[tokio::test]

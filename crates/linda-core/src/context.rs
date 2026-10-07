@@ -597,7 +597,9 @@ impl ApplicationContext {
         // `scheduling.*` properties decide whether jobs run and how long a
         // graceful shutdown waits; a malformed value fails the startup here.
         let scheduling = crate::SchedulingProperties::from_environment(&self.inner.environment)?;
-        self.inner.scheduler.set_drain_timeout(scheduling.drain_timeout);
+        self.inner
+            .scheduler
+            .set_drain_timeout(scheduling.drain_timeout);
         // Start jobs before flipping the phase: a missing Tokio runtime leaves
         // the context configurable instead of half-started.
         if scheduling.enabled
@@ -969,7 +971,9 @@ mod tests {
         let _subscription = {
             let seen = Arc::clone(&seen);
             context.on_event::<ApplicationStarted>(move |event| {
-                seen.lock().expect("seen lock").extend(event.profiles.clone());
+                seen.lock()
+                    .expect("seen lock")
+                    .extend(event.profiles.clone());
             })
         };
 
@@ -977,7 +981,12 @@ mod tests {
         context.start().expect("start is idempotent");
 
         assert_eq!(*seen.lock().expect("seen lock"), vec!["dev".to_owned()]);
-        assert_eq!(context.event_bus().publication_count::<ApplicationStarted>(), 1);
+        assert_eq!(
+            context
+                .event_bus()
+                .publication_count::<ApplicationStarted>(),
+            1
+        );
     }
 
     #[test]
@@ -998,7 +1007,10 @@ mod tests {
         assert_eq!(closed.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(context.event_bus().listener_count::<ApplicationClosed>(), 0);
         // The counter survives the bus cleanup so introspection still reports it.
-        assert_eq!(context.event_bus().publication_count::<ApplicationClosed>(), 1);
+        assert_eq!(
+            context.event_bus().publication_count::<ApplicationClosed>(),
+            1
+        );
     }
 
     #[test]
@@ -1032,9 +1044,7 @@ mod tests {
 
     #[test]
     fn profile_gated_named_arcs_report_the_registered_name() {
-        let context = ApplicationContext::new(
-            EnvironmentBuilder::new().profile("test").build(),
-        );
+        let context = ApplicationContext::new(EnvironmentBuilder::new().profile("test").build());
         let registered = context
             .register_named_arc_if_profile(
                 "seeder",
@@ -1118,7 +1128,10 @@ mod tests {
 
         context.close();
         assert!(!context.scheduler().is_running());
-        assert_eq!(context.scheduler().descriptions()[0].state, crate::JobState::Stopped);
+        assert_eq!(
+            context.scheduler().descriptions()[0].state,
+            crate::JobState::Stopped
+        );
     }
 
     #[tokio::test]
@@ -1181,12 +1194,18 @@ mod tests {
         }
 
         context.start().expect("start");
-        assert_eq!(context.scheduler().drain_timeout(), std::time::Duration::from_secs(1));
+        assert_eq!(
+            context.scheduler().drain_timeout(),
+            std::time::Duration::from_secs(1)
+        );
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 
         let report = context.shutdown().await;
 
-        assert!(report.is_clean(), "the run finished inside the grace period");
+        assert!(
+            report.is_clean(),
+            "the run finished inside the grace period"
+        );
         assert_eq!(
             report,
             crate::ShutdownReport {

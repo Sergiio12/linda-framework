@@ -103,10 +103,7 @@ pub(crate) fn canonical_id<Id: ToString>(
     Ok(id)
 }
 
-pub(crate) fn entity_id<T, Id>(
-    entity: &T,
-    database: &str,
-) -> Result<String, RepositoryError>
+pub(crate) fn entity_id<T, Id>(entity: &T, database: &str) -> Result<String, RepositoryError>
 where
     T: Entity<Id>,
     Id: ToString,
@@ -166,9 +163,17 @@ mod tests {
     fn validates_engine_safe_table_names() {
         assert!(is_valid_table_name("customer_records", 63, Some("pg_")));
         assert!(!is_valid_table_name("9records", 63, Some("pg_")));
-        assert!(!is_valid_table_name("records; DROP TABLE users", 63, Some("pg_")));
+        assert!(!is_valid_table_name(
+            "records; DROP TABLE users",
+            63,
+            Some("pg_")
+        ));
         assert!(!is_valid_table_name("pg_shadow", 63, Some("pg_")));
-        assert!(!is_valid_table_name("a".repeat(64).as_str(), 63, Some("pg_")));
+        assert!(!is_valid_table_name(
+            "a".repeat(64).as_str(),
+            63,
+            Some("pg_")
+        ));
         assert!(is_valid_table_name("records", 64, None));
     }
 

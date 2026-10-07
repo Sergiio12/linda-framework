@@ -191,11 +191,7 @@ impl ProfileCondition {
 
     /// Evaluates this condition directly against an environment.
     pub fn matches_environment(&self, environment: &Environment) -> bool {
-        let expressions = self
-            .profiles
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
+        let expressions = self.profiles.iter().map(String::as_str).collect::<Vec<_>>();
         if self.match_all {
             environment.matches_all_profiles(&expressions)
         } else {
@@ -421,12 +417,9 @@ where
     let message = condition
         .observation(context)
         .unwrap_or_else(|| condition.description());
-    context.conditions().record(
-        name.into(),
-        condition.description(),
-        matched,
-        message,
-    );
+    context
+        .conditions()
+        .record(name.into(), condition.description(), matched, message);
     if matched {
         configure(context)?;
     }
@@ -473,7 +466,10 @@ mod tests {
     #[test]
     fn profile_condition_supports_or_and_and_semantics() {
         let context = ApplicationContext::new(
-            EnvironmentBuilder::new().profile("dev").profile("local").build(),
+            EnvironmentBuilder::new()
+                .profile("dev")
+                .profile("local")
+                .build(),
         );
 
         assert!(ProfileCondition::any(["dev", "prod"]).matches(&context));
@@ -516,7 +512,10 @@ mod tests {
         let context = ApplicationContext::new(environment);
 
         let property = PropertyCondition::equals("cache.enabled", "true");
-        assert_eq!(property.description(), "property `cache.enabled` equals `true`");
+        assert_eq!(
+            property.description(),
+            "property `cache.enabled` equals `true`"
+        );
         assert_eq!(
             property.observation(&context).as_deref(),
             Some("property `cache.enabled` is `false`")
@@ -524,14 +523,16 @@ mod tests {
 
         let present = PropertyCondition::present("cache.enabled");
         assert_eq!(present.description(), "property `cache.enabled` is set");
-        let missing = PropertyCondition::present("cache.absent")
-            .match_if_missing(true);
+        let missing = PropertyCondition::present("cache.absent").match_if_missing(true);
         assert_eq!(
             missing.observation(&context).as_deref(),
             Some("property `cache.absent` is not set, which matches")
         );
 
-        let environment = EnvironmentBuilder::new().profile("dev").profile("local").build();
+        let environment = EnvironmentBuilder::new()
+            .profile("dev")
+            .profile("local")
+            .build();
         let context = ApplicationContext::new(environment);
         let profile = ProfileCondition::all(["dev", "!prod"]);
         assert_eq!(profile.description(), "profile all([\"dev\", \"!prod\"])");
@@ -545,14 +546,17 @@ mod tests {
             Some("active profiles are [dev, local]")
         );
         assert_eq!(
-            ProfileCondition::any(["dev"]).observation(&ApplicationContext::default())
+            ProfileCondition::any(["dev"])
+                .observation(&ApplicationContext::default())
                 .as_deref(),
             Some("active profiles are no active profile")
         );
 
         let context = ApplicationContext::default();
         let missing_component = MissingComponentCondition::<u8>::new();
-        assert!(missing_component.description().starts_with("missing component `u8`"));
+        assert!(missing_component
+            .description()
+            .starts_with("missing component `u8`"));
         assert!(missing_component
             .observation(&context)
             .expect("observation")
@@ -622,8 +626,7 @@ mod tests {
         // The evaluation is recorded even when the configuration itself fails.
         let error = configure_if_named(
             "petclinic.broken",
-            &PropertyCondition::equals("cache.enabled", "true")
-                .match_if_missing(true),
+            &PropertyCondition::equals("cache.enabled", "true").match_if_missing(true),
             &context,
             |_| Err(linda_core::ContextError::ContextFrozen),
         )
@@ -648,7 +651,10 @@ mod tests {
     #[test]
     fn apply_runs_configurations_whose_conditions_all_hold() {
         let context = ApplicationContext::new(
-            EnvironmentBuilder::new().profile("dev").property("cache.enabled", "true").build(),
+            EnvironmentBuilder::new()
+                .profile("dev")
+                .property("cache.enabled", "true")
+                .build(),
         );
 
         // Two conditions, one of which does not hold: nothing is configured.
@@ -712,8 +718,13 @@ mod tests {
         let entries = context.conditions().entries();
         assert_eq!(entries.len(), 4);
         assert!(entries[2].matched && entries[3].matched);
-        assert_eq!(entries[2].condition, "property `cache.enabled` equals `true`");
-        assert!(entries[3].condition.starts_with("missing component `alloc::string::String`"));
+        assert_eq!(
+            entries[2].condition,
+            "property `cache.enabled` equals `true`"
+        );
+        assert!(entries[3]
+            .condition
+            .starts_with("missing component `alloc::string::String`"));
 
         // An unconditional configuration always applies and is recorded as such.
         struct Web;
@@ -732,7 +743,12 @@ mod tests {
         }
 
         assert!(apply(&Web, &context).expect("web configuration"));
-        let entry = context.conditions().entries().last().cloned().expect("entry");
+        let entry = context
+            .conditions()
+            .entries()
+            .last()
+            .cloned()
+            .expect("entry");
         assert_eq!(entry.name, "linda.web");
         assert_eq!(entry.report(), "no condition; always applied");
     }

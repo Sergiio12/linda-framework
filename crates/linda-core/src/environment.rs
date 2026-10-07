@@ -418,11 +418,17 @@ count = 4
         assert!(!environment.has_profile("!dev"));
         assert!(!environment.has_profile(""));
         assert!(!environment.has_profile("!"));
-        assert!(!environment.has_profile("DEV"), "matching is case-sensitive");
+        assert!(
+            !environment.has_profile("DEV"),
+            "matching is case-sensitive"
+        );
 
         assert!(environment.matches_any_profile(&["prod", "dev"]));
         assert!(!environment.matches_any_profile(&["prod", "staging"]));
-        assert!(environment.matches_any_profile(&[]), "empty list is no restriction");
+        assert!(
+            environment.matches_any_profile(&[]),
+            "empty list is no restriction"
+        );
         assert!(environment.matches_all_profiles(&["dev", "!prod"]));
         assert!(!environment.matches_all_profiles(&["dev", "prod"]));
         assert!(environment.matches_all_profiles(&[]));

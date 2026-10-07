@@ -261,13 +261,17 @@ impl UiError {
 impl IntoResponse for UiError {
     fn into_response(self) -> Response {
         let status = self.status;
-        (status, Json(ErrorPayload { message: self.message })).into_response()
+        (
+            status,
+            Json(ErrorPayload {
+                message: self.message,
+            }),
+        )
+            .into_response()
     }
 }
 
-async fn generate_project(
-    Json(request): Json<CreateProjectRequest>,
-) -> Result<Response, UiError> {
+async fn generate_project(Json(request): Json<CreateProjectRequest>) -> Result<Response, UiError> {
     let name = request.name.trim().to_owned();
     let version = request.version.trim().to_owned();
     let edition = request.edition;
@@ -433,16 +437,14 @@ mod tests {
 
     #[test]
     fn archive_generation_rejects_path_traversal_names() {
-        assert!(
-            create_project_archive(
-                "../outside",
-                "0.1.0",
-                "",
-                "2024",
-                8080,
-                &["web".to_owned()],
-            )
-            .is_err()
-        );
+        assert!(create_project_archive(
+            "../outside",
+            "0.1.0",
+            "",
+            "2024",
+            8080,
+            &["web".to_owned()],
+        )
+        .is_err());
     }
 }

@@ -572,7 +572,8 @@ mod tests {
         let metrics = MetricsRegistry::new();
         metrics.add("linda_jobs_total", 3).expect("counter");
         metrics.set_gauge("linda_queue_depth", 7.5).expect("gauge");
-        metrics.register_histogram("linda_job_duration_seconds", [0.1, 1.0])
+        metrics
+            .register_histogram("linda_job_duration_seconds", [0.1, 1.0])
             .expect("register custom buckets");
         for observation in [0.05, 0.5, 2.0] {
             metrics
@@ -590,7 +591,9 @@ mod tests {
             ]
         );
 
-        let counter = metrics.metric("linda_jobs_total").expect("counter snapshot");
+        let counter = metrics
+            .metric("linda_jobs_total")
+            .expect("counter snapshot");
         assert_eq!(counter.kind, MetricKind::Counter);
         assert_eq!(counter.measurements.len(), 1);
         assert_eq!(counter.measurements[0].statistic, "COUNT");
@@ -602,7 +605,9 @@ mod tests {
         assert_eq!(gauge.measurements[0].statistic, "VALUE");
         assert_eq!(gauge.measurements[0].value, 7.5);
 
-        let histogram = metrics.metric("linda_job_duration_seconds").expect("histogram snapshot");
+        let histogram = metrics
+            .metric("linda_job_duration_seconds")
+            .expect("histogram snapshot");
         assert_eq!(histogram.kind, MetricKind::Histogram);
         let statistics = histogram
             .measurements
@@ -627,10 +632,7 @@ mod tests {
                 MetricBucket { le: None, count: 3 },
             ]
         );
-        assert_eq!(
-            metrics.snapshot(),
-            vec![histogram, counter, gauge]
-        );
+        assert_eq!(metrics.snapshot(), vec![histogram, counter, gauge]);
         assert!(metrics.metric("linda_missing").is_none());
     }
 

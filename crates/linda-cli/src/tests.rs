@@ -59,9 +59,11 @@ fn parses_starters_and_deduplicates_them() {
         vec![String::from("actuator-sqlx")]
     );
     assert_eq!(
-        parse_starters("data-postgres,actuator-postgres")
-            .expect("PostgreSQL starters"),
-        vec![String::from("data-postgres"), String::from("actuator-postgres")]
+        parse_starters("data-postgres,actuator-postgres").expect("PostgreSQL starters"),
+        vec![
+            String::from("data-postgres"),
+            String::from("actuator-postgres")
+        ]
     );
     assert_eq!(
         parse_starters("data-mysql").expect("MySQL starter"),
@@ -512,10 +514,9 @@ fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
     let application = fs::read_to_string(project_path.join("application.toml"))
         .expect("application configuration");
-    let migration = fs::read_to_string(
-        project_path.join("migrations/1_create_generated_records.sql"),
-    )
-    .expect("generated PostgreSQL migration");
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated PostgreSQL migration");
     let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
 
     assert!(manifest.contains("features = [\"actuator-postgres\"]"));
@@ -567,10 +568,9 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
     let application = fs::read_to_string(project_path.join("application.toml"))
         .expect("application configuration");
-    let migration = fs::read_to_string(
-        project_path.join("migrations/1_create_generated_records.sql"),
-    )
-    .expect("generated MySQL migration");
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated MySQL migration");
     let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
 
     assert!(manifest.contains("features = [\"data-mysql\", \"actuator-mysql\"]"));
@@ -608,12 +608,8 @@ fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
 fn validation_starter_enables_http_and_documents_validation_apis() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let project_path = directory.path().join("validated-app");
-    scaffold_project(
-        "validated-app",
-        &project_path,
-        &["validation".to_owned()],
-    )
-    .expect("scaffold validation app");
+    scaffold_project("validated-app", &project_path, &["validation".to_owned()])
+        .expect("scaffold validation app");
 
     let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
     let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
@@ -692,7 +688,9 @@ fn run_arguments_reject_a_missing_or_unknown_error_correction_level() {
 
     let arguments = ["--ec"].map(str::to_string);
     let error = parse_arguments(&arguments).expect_err("missing level");
-    assert!(error.to_string().contains("requires an error-correction level"));
+    assert!(error
+        .to_string()
+        .contains("requires an error-correction level"));
 }
 
 #[test]
