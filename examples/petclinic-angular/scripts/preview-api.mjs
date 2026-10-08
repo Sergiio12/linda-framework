@@ -38,6 +38,7 @@ let cacheEnabled = false;
 // The listing cache of the Rust example, so `/actuator/caches` reports movement:
 // reads hit it, writes drop it, and the next read fills it again.
 let listingCached = false;
+let cacheClears = 0;
 let cacheHits = 0;
 let cacheMisses = 0;
 
@@ -292,7 +293,7 @@ const server = createServer(async (request, response) => {
             evictions: 0,
             expirations: 0,
             removals: deletedPets,
-            clears: 0,
+            clears: cacheClears,
             requests: cacheHits + cacheMisses,
             hitRatio: cacheHits + cacheMisses === 0 ? null : cacheHits / (cacheHits + cacheMisses),
           },
@@ -305,9 +306,10 @@ const server = createServer(async (request, response) => {
     if (name !== 'pets') {
       return problem(response, 404, 'Not Found', `cache \`${name}\` does not exist`);
     }
+    // `Cache::clear` drops the entries and counts the call; the hit counters
+    // belong to the cache's whole life and are not reset by emptying it.
     listingCached = false;
-    cacheHits = 0;
-    cacheMisses = 0;
+    cacheClears += 1;
     return send(response, 204, '');
   }
   if (path === '/actuator/configprops') {
