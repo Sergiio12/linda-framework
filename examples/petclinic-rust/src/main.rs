@@ -459,8 +459,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .run_migrations(FilePath::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
         .await?;
 
-    // `logging.level.*` properties configure the shared registry, which is also
-    // what `/actuator/loggers` reads and writes at runtime.
+    // `logging.level.*` reaches the shared registry here first, so the lines the
+    // startup itself writes already respect the configured levels; the standard
+    // auto-configuration applies the same properties again — idempotent — and
+    // registers the registry as a bean for `/actuator/loggers` and for injection.
     linda::core::LogRegistry::global().apply_environment(&environment)?;
     let context = linda::core::ApplicationContext::new(environment);
     let sqlite_repository = SqliteRepository::<Pet, i64>::new(database.clone())?;
@@ -488,14 +490,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         register_log_pet_saved(&context),
         register_log_pet_deleted(&context),
     ];
-    // Caching is wired by the auto-configuration: it binds the `[cache]` table
-    // (so `/actuator/configprops` shows it and `/actuator/refresh` re-binds it),
-    // registers a manager built from it unless the application brought one of its
-    // own, and schedules the sweep when the table asks for an interval. Both
-    // decisions are explained in `/actuator/conditions` under `linda.cache`, and
+    // The standard auto-configurations, in one call: the caches from `[cache]` —
+    // binding the table for `/actuator/configprops` and `/actuator/refresh`,
+    // registering the manager unless the application brought one of its own, and
+    // scheduling the sweep when the table asks for an interval — and the logging
+    // registry from `logging.level.*`. Each decision lands in
+    // `/actuator/conditions` under `linda.cache` and `linda.logging`, and
     // `enabled = false` turns every cache into one that stores nothing without
     // touching this wiring — the name and type keep showing in `/actuator/caches`.
-    linda::autoconfigure::apply(&linda::autoconfigure::CacheAutoConfiguration, &context)?;
+    linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
     // The manager is resolved by type; the bean name belongs to the
     // auto-configuration, which is why the dependency below names it from there.
     let caches = context.get::<linda::core::CacheManager>()?;

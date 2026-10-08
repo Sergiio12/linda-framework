@@ -80,6 +80,10 @@ Se aceptan `logging.level` (nivel por defecto), `logging.level.root` y
 configuración; una clave sin target (`logging.level.`) falla con
 `LoggingError::MissingTarget`.
 
+## La autoconfiguración
+
+`LoggingAutoConfiguration` (en `linda-autoconfigure`) aplica `logging.level.*` al registro global y lo registra como bean, siempre que no haya ya un `LogRegistry` en el contexto: un registro propio —con un sink, por ejemplo— sigue ganando. La decisión se explica en `/actuator/conditions` bajo `linda.logging`, y un nivel desconocido falla el arranque con la clave en el mensaje. Si el arranque escribe líneas antes de llegar ahí, llama a `LogRegistry::global().apply_environment(&environment)` primero: es idempotente.
+
 ## Sinks
 
 ```rust

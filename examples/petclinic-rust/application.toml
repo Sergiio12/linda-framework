@@ -19,8 +19,11 @@ sweep-interval = "1m"
 [cache.names.pets]
 # The listing is the one cache whose lifetime matters: it is cheap to rebuild
 # and goes stale the moment someone else edits a pet, so it gets 5 s instead of
-# the 30 s everyone else inherits.
+# the 30 s everyone else inherits. `sync` makes a cold listing compute once even
+# when several requests miss it at the same instant — the others wait for that
+# one query and count a hit.
 ttl = "5s"
+sync = true
 
 [scheduling]
 # Ctrl-C drains HTTP first; jobs then get this long to finish their current run.

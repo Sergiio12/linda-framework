@@ -946,6 +946,8 @@ pub enum ContextError {
     Refresh(#[from] crate::EnvironmentError),
     #[error("automatic configuration reload could not be configured: {0}")]
     RefreshConfiguration(#[from] crate::RefreshError),
+    #[error("logging could not be configured: {0}")]
+    Logging(#[from] crate::LoggingError),
 }
 
 #[cfg(test)]

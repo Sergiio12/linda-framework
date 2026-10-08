@@ -28,6 +28,7 @@
 
 use linda_core::{
     ApplicationContext, CacheManager, CacheProperties, ConditionEntry, Environment, JobTiming,
+    LogRegistry,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -525,10 +526,110 @@ impl AutoConfiguration for CacheAutoConfiguration {
     }
 }
 
+/// Applies `logging.level.*` and registers the registry the macros write through.
+///
+/// Linda's counterpart of Spring Boot's logging auto-configuration. It applies only
+/// when no [`LogRegistry`] is in the context, so an application that installs its
+/// own registry — one with a sink, say — keeps it; otherwise the global registry is
+/// configured from the environment (which is what `/actuator/loggers` reads and
+/// writes at runtime) and registered as a bean, so one registry serves the macros,
+/// the actuator, and anything that injects it.
+///
+/// An unknown level fails the startup with the key, like every other binding, and
+/// the failure is explained in `/actuator/conditions`.
+///
+/// ```no_run
+/// # use linda_autoconfigure::{apply, LoggingAutoConfiguration};
+/// # use linda_core::{ApplicationContext, EnvironmentBuilder, LogRegistry};
+/// # fn configure(context: &ApplicationContext) -> Result<(), Box<dyn std::error::Error>> {
+/// apply(&LoggingAutoConfiguration, context)?;
+/// let registry = context.get::<LogRegistry>()?;
+/// # let _ = registry;
+/// # Ok(())
+/// # }
+/// # let context = ApplicationContext::new(EnvironmentBuilder::new().build());
+/// # configure(&context).expect("configuration");
+/// ```
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LoggingAutoConfiguration;
+
+impl AutoConfiguration for LoggingAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.logging"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(MissingComponentCondition::<LogRegistry>::new())]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        // The global registry is the one the macros write through, so the
+        // properties are applied to it and that same instance is registered as a
+        // bean: levels seen by `log_info!` and by `/actuator/loggers` cannot drift.
+        let registry = LogRegistry::global();
+        registry.apply_environment(&context.environment())?;
+        context.register_arc(registry)?;
+        Ok(())
+    }
+}
+
+/// The auto-configurations a Linda application gets by default.
+///
+/// The set grows as the framework grows; today it is [`CacheAutoConfiguration`]
+/// and [`LoggingAutoConfiguration`], in the order an application should apply
+/// them. Both respect what the application registered itself, so applying the
+/// standard set never overwrites explicit wiring.
+///
+/// ```no_run
+/// # use linda_autoconfigure::{apply_all, standard};
+/// # use linda_core::{ApplicationContext, EnvironmentBuilder};
+/// # fn configure(context: &ApplicationContext) -> Result<(), Box<dyn std::error::Error>> {
+/// let applied = apply_all(&standard(), context)?;
+/// assert_eq!(applied, vec![true, true]);
+/// # Ok(())
+/// # }
+/// # let context = ApplicationContext::new(EnvironmentBuilder::new().build());
+/// # configure(&context).expect("configuration");
+/// ```
+pub fn standard() -> Vec<Box<dyn AutoConfiguration>> {
+    vec![
+        Box::new(CacheAutoConfiguration),
+        Box::new(LoggingAutoConfiguration),
+    ]
+}
+
+/// Applies every configuration in order, stopping at the first failure.
+///
+/// Returns whether each one applied, in the same order. A failure leaves the
+/// report written and the earlier configurations applied: the context is left
+/// exactly as it was when the error was raised, which is how a startup failure
+/// stays diagnosable.
+pub fn apply_all(
+    configurations: &[Box<dyn AutoConfiguration>],
+    context: &ApplicationContext,
+) -> Result<Vec<bool>, linda_core::ContextError> {
+    let mut applied = Vec::with_capacity(configurations.len());
+    for configuration in configurations {
+        applied.push(apply(configuration.as_ref(), context)?);
+    }
+    Ok(applied)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use linda_core::{CacheOptions, EnvironmentBuilder};
+    use linda_core::{CacheOptions, EnvironmentBuilder, LogLevel};
+
+    /// `LogRegistry::global` is process-wide, so the tests that configure it take
+    /// turns instead of racing each other: this is test-only state, which is why
+    /// the production path never needs it.
+    static GLOBAL_LOGGING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn global_logging() -> std::sync::MutexGuard<'static, ()> {
+        GLOBAL_LOGGING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     #[test]
     fn property_condition_matches_and_honors_missing_behavior() {
@@ -832,6 +933,148 @@ mod tests {
             .expect("entry");
         assert_eq!(entry.name, "linda.web");
         assert_eq!(entry.report(), "no condition; always applied");
+    }
+
+    #[test]
+    fn logging_auto_configuration_registers_the_global_registry() {
+        let _global = global_logging();
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("logging.level", "debug")
+                .property("logging.level.petclinic_rust::pets", "off")
+                .build(),
+        );
+
+        assert!(apply(&LoggingAutoConfiguration, &context).expect("logging configuration"));
+
+        // One registry: the bean is the global one the macros write through, and
+        // it carries the levels from the environment.
+        let registry = context.get::<LogRegistry>().expect("registry");
+        assert!(Arc::ptr_eq(&registry, &LogRegistry::global()));
+        assert_eq!(registry.default_level(), LogLevel::Debug);
+        assert_eq!(
+            registry.configured_level("petclinic_rust::pets"),
+            Some(LogLevel::Off)
+        );
+        // Hierarchy still applies on top of what the properties configured.
+        assert_eq!(
+            registry.level_for("petclinic_rust::pets::repo"),
+            LogLevel::Off
+        );
+        let entry = context
+            .conditions()
+            .entries()
+            .into_iter()
+            .find(|entry| entry.name == "linda.logging")
+            .expect("condition entry");
+        assert!(entry.matched);
+
+        // The global registry outlives the test: put it back where it was.
+        registry.reset_level("ROOT");
+        registry.reset_level("petclinic_rust::pets");
+    }
+
+    #[test]
+    fn a_registry_the_application_registered_wins() {
+        let context = ApplicationContext::default();
+        let own = Arc::new(LogRegistry::new());
+        own.set_default_level(LogLevel::Warn);
+        context
+            .register_named_arc("my_log_registry", Arc::clone(&own), Vec::new())
+            .expect("register registry");
+
+        assert!(!apply(&LoggingAutoConfiguration, &context).expect("logging configuration"));
+
+        let registry = context.get::<LogRegistry>().expect("registry");
+        assert!(Arc::ptr_eq(&registry, &own));
+        // Nothing touched the global registry on the application's behalf.
+        let entry = context
+            .conditions()
+            .entries()
+            .into_iter()
+            .find(|entry| entry.name == "linda.logging")
+            .expect("condition entry");
+        assert!(!entry.matched);
+    }
+
+    #[test]
+    fn an_unknown_level_fails_the_logging_configuration_with_its_key() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("logging.level.petclinic_rust", "verbose")
+                .build(),
+        );
+
+        let error = apply(&LoggingAutoConfiguration, &context).expect_err("unknown level");
+
+        match error {
+            linda_core::ContextError::Logging(error) => {
+                assert!(
+                    error.to_string().contains("logging.level.petclinic_rust"),
+                    "{error}"
+                );
+            }
+            other => panic!("expected a logging failure, got {other}"),
+        }
+        // The condition was recorded before the failure, as always.
+        assert!(context
+            .conditions()
+            .entries()
+            .iter()
+            .any(|entry| entry.name == "linda.logging"));
+        assert!(!context.contains::<LogRegistry>());
+    }
+
+    #[test]
+    fn the_standard_set_applies_in_order_and_respects_what_is_registered() {
+        let _global = global_logging();
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("cache.default-ttl", "30s")
+                .property("logging.level", "warn")
+                .build(),
+        );
+
+        let applied = apply_all(&standard(), &context).expect("standard set");
+
+        assert_eq!(applied, vec![true, true]);
+        assert!(context.contains::<CacheManager>());
+        assert!(context.contains::<LogRegistry>());
+        assert!(context.contains::<CacheProperties>());
+        // Order is the declaration order, and it is visible in the report.
+        let names = context
+            .conditions()
+            .entries()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect::<Vec<_>>();
+        assert_eq!(names, vec!["linda.cache", "linda.logging"]);
+
+        LogRegistry::global().reset_level("ROOT");
+    }
+
+    #[test]
+    fn applying_the_standard_set_twice_changes_nothing() {
+        let _global = global_logging();
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("cache.default-ttl", "30s")
+                .build(),
+        );
+
+        assert_eq!(
+            apply_all(&standard(), &context).expect("first"),
+            vec![true, true]
+        );
+        // Both configurations are registered by their own first run, so the
+        // second run is a no-op instead of a duplicate-bean error.
+        assert_eq!(
+            apply_all(&standard(), &context).expect("second"),
+            vec![false, false]
+        );
+        assert_eq!(context.scheduler().descriptions().len(), 0);
+
+        LogRegistry::global().reset_level("ROOT");
     }
 
     #[test]

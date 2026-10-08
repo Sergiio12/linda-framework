@@ -77,10 +77,18 @@ const conditionEvaluations = [
     matched: true,
   },
   {
+    // The standard auto-configurations apply on a context that brought neither
+    // bean: the caches come from `[cache]` and the loggers from `logging.level.*`.
     name: 'linda.cache',
-    condition: 'property `cache.enabled` equals `true`',
-    message: 'property `cache.enabled` is not set',
-    matched: false,
+    condition: 'missing component `linda_core::cache::CacheManager`',
+    message: 'component `linda_core::cache::CacheManager` is not registered',
+    matched: true,
+  },
+  {
+    name: 'linda.logging',
+    condition: 'missing component `linda_core::logging::LogRegistry`',
+    message: 'component `linda_core::logging::LogRegistry` is not registered',
+    matched: true,
   },
 ];
 
@@ -321,6 +329,7 @@ const server = createServer(async (request, response) => {
           properties: {
             'cache.default-ttl': '30s',
             'cache.max-entries': '32',
+            'cache.names.pets.sync': 'true',
             'cache.names.pets.ttl': '5s',
             'cache.sweep-interval': '1m',
           },
@@ -364,6 +373,7 @@ const server = createServer(async (request, response) => {
             'application.name': { value: 'petclinic-rust', origin: 'application.toml' },
             'cache.default-ttl': { value: '30s', origin: 'application.toml' },
             'cache.max-entries': { value: '32', origin: 'application.toml' },
+            'cache.names.pets.sync': { value: 'true', origin: 'application.toml' },
             'cache.names.pets.ttl': { value: '5s', origin: 'application.toml' },
             'cache.sweep-interval': { value: '1m', origin: 'application.toml' },
             'database.url': { value: 'sqlite://petclinic.db?mode=rwc', origin: 'application.toml' },
@@ -454,8 +464,10 @@ const server = createServer(async (request, response) => {
   // Loggers mirror the Rust registry: `ROOT` is the default level, the dotted
   // target inherits from the module prefix, and POST changes either in place.
   if (path === '/actuator/conditions') {
-    // The audit trail is gated on `dev` plus a missing component, and the web
-    // defaults are unconditional, mirroring what the Rust example reports.
+    // The audit trail is gated on `dev` plus a missing component, and the
+    // standard auto-configurations (cache and logging) apply because the
+    // application registered neither bean, mirroring what the Rust example
+    // reports.
     return send(response, 200, {
       contexts: {
         application: {

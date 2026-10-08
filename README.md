@@ -397,7 +397,9 @@ Registration is explicit and profile-aware: `context.register_if_profile`, `regi
 
 `CacheProperties` reads the `[cache]` table — `enabled`, `default-ttl`, `max-entries`, `sweep-interval` — and a `[cache.names.<name>]` table overrides `ttl` and `max-entries` for one cache while inheriting the rest. `enabled = false` builds caches that store nothing while still listing their name and type, which turns caching off without touching call sites, and it wins over a per-name capacity. Registering the struct puts the prefix in `/actuator/configprops` and re-binds it on refresh.
 
-`linda_autoconfigure::CacheAutoConfiguration` does all of that in one line: it applies only when no `CacheManager` is in the context, binds the table, registers the manager, and — when `sweep-interval` is set — schedules `linda.cache-sweep`, a job that calls `purge_expired` so keys nobody looks up stop holding memory. A manager or a job the application registered itself keeps its own place. See [Caching](docs/cache.md) and [Autoconfiguration](docs/autoconfiguracion.md).
+`sync = true` — globally or per name — makes concurrent misses of one key compute once: the first caller computes, the others wait for that same key, and then count a hit instead of repeating a cold query. Keys do not block each other, and a key's gate disappears as soon as nobody waits on it.
+
+`linda_autoconfigure::CacheAutoConfiguration` does the wiring in one line: it applies only when no `CacheManager` is in the context, binds the table, registers the manager, and — when `sweep-interval` is set — schedules `linda.cache-sweep`, a job that calls `purge_expired` so keys nobody looks up stop holding memory. A manager or a job the application registered itself keeps its own place. `LoggingAutoConfiguration` does the same for logging: it applies `logging.level.*` to the global registry and registers it as a bean, unless the application installed one. `standard()` collects both and `apply_all` applies them, explaining each decision in `/actuator/conditions`. See [Caching](docs/cache.md) and [Autoconfiguration](docs/autoconfiguracion.md).
 
 ## Verification
 

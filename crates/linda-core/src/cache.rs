@@ -47,6 +47,10 @@ use std::time::{Duration, Instant};
 pub struct CacheOptions {
     ttl: Option<Duration>,
     max_entries: Option<usize>,
+    /// `Some(true)` makes misses compute one at a time per key. `None` and
+    /// `Some(false)` are the same thing at runtime; the option is spelled as an
+    /// `Option` so a per-name table can inherit the global setting.
+    sync: Option<bool>,
 }
 
 impl CacheOptions {
@@ -71,6 +75,18 @@ impl CacheOptions {
         self
     }
 
+    /// Makes misses of the same key compute one at a time.
+    ///
+    /// Without it a burst of callers that all miss computes the value once per
+    /// caller — the cache never hands back a wrong value, but a cold key under
+    /// load is computed as many times as it is asked for. With it the first
+    /// caller computes while the others wait for that same key, and then find the
+    /// fresh entry and count a hit. Spring's `@Cacheable(sync = true)`.
+    pub fn with_sync(mut self, sync: bool) -> Self {
+        self.sync = Some(sync);
+        self
+    }
+
     /// Time an entry stays fresh, when one was set.
     pub fn ttl(&self) -> Option<Duration> {
         self.ttl
@@ -79,6 +95,11 @@ impl CacheOptions {
     /// Entry count the cache keeps, when a limit was set.
     pub fn max_entries(&self) -> Option<usize> {
         self.max_entries
+    }
+
+    /// Whether concurrent misses of one key wait for a single computation.
+    pub fn sync(&self) -> bool {
+        self.sync.unwrap_or(false)
     }
 
     /// Whether an entry stored at `stored_at` is stale by `now`.
@@ -176,6 +197,10 @@ pub struct Cache<V> {
     name: String,
     options: CacheOptions,
     entries: Mutex<HashMap<String, Entry<V>>>,
+    /// One mutex per key currently being computed, used only when `sync` is on.
+    /// Entries are removed as soon as nobody waits on them, so the map does not
+    /// grow with the key space.
+    gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Monotonic counter stamping each use, so the coldest entry is findable.
     sequence: AtomicU64,
     counters: Counters,
@@ -206,6 +231,7 @@ where
             name: name.into(),
             options,
             entries: Mutex::new(HashMap::new()),
+            gates: Mutex::new(HashMap::new()),
             sequence: AtomicU64::new(0),
             counters: Counters::default(),
         }
@@ -254,12 +280,58 @@ where
     /// is nothing fresh to return.
     pub fn get_or_insert_with(&self, key: impl Into<String>, compute: impl FnOnce() -> V) -> V {
         let key = key.into();
-        if let Some(value) = self.get(&key) {
+        if !self.options.sync() {
+            return self.get_or_compute(&key, compute);
+        }
+        // `sync` mode: hold this key's gate across the miss, so the waiters wake
+        // up to a fresh entry and count a hit instead of computing it again.
+        let gate = self.key_gate(&key);
+        let value = {
+            let _guard = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Re-checked inside the gate: the previous holder may have filled it.
+            self.get_or_compute(&key, compute)
+        };
+        drop(gate);
+        self.release_gate(&key);
+        value
+    }
+
+    /// One lookup, then one computation on a miss; the ungated body of
+    /// [`Cache::get_or_insert_with`].
+    fn get_or_compute(&self, key: &str, compute: impl FnOnce() -> V) -> V {
+        if let Some(value) = self.get(key) {
             return value;
         }
         let value = compute();
-        self.put(key, value.clone());
+        self.put(key.to_owned(), value.clone());
         value
+    }
+
+    /// The mutex guarding one key's computation, created on first use.
+    fn key_gate(&self, key: &str) -> Arc<Mutex<()>> {
+        let mut gates = self
+            .gates
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Arc::clone(gates.entry(key.to_owned()).or_default())
+    }
+
+    /// Drops a key's gate once nobody is computing or waiting on it.
+    ///
+    /// Called after the caller's own clone is gone, so a strong count of one
+    /// means only the map still holds it: no waiter can miss the gate it was
+    /// about to lock, and the map shrinks back as the keys stop being computed.
+    fn release_gate(&self, key: &str) {
+        let mut gates = self
+            .gates
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if gates
+            .get(key)
+            .is_some_and(|gate| Arc::strong_count(gate) == 1)
+        {
+            gates.remove(key);
+        }
     }
 
     /// Stores `value` under `key`, replacing what was there.
@@ -545,6 +617,7 @@ fn merge_cache_options(default: CacheOptions, named: CacheOptions) -> CacheOptio
             Some(0) => Some(0),
             default_max => named.max_entries().or(default_max),
         },
+        sync: named.sync.or(default.sync),
     }
 }
 
@@ -591,6 +664,7 @@ pub struct CacheProperties {
     enabled: bool,
     ttl: Option<Duration>,
     max_entries: Option<usize>,
+    sync: Option<bool>,
     sweep_interval: Option<Duration>,
     names: BTreeMap<String, CacheOptions>,
 }
@@ -601,6 +675,7 @@ impl Default for CacheProperties {
             enabled: true,
             ttl: None,
             max_entries: None,
+            sync: None,
             sweep_interval: None,
             names: BTreeMap::new(),
         }
@@ -616,6 +691,8 @@ impl CacheProperties {
     pub const MAX_ENTRIES_KEY: &'static str = "cache.max-entries";
     /// Property suggesting how often an application sweeps expired entries.
     pub const SWEEP_INTERVAL_KEY: &'static str = "cache.sweep-interval";
+    /// Property that makes concurrent misses of one key compute once.
+    pub const SYNC_KEY: &'static str = "cache.sync";
     /// Prefix of the per-cache overrides, `cache.names.<name>.<field>`.
     pub const NAMES_PREFIX: &'static str = "cache.names";
 
@@ -655,6 +732,16 @@ impl CacheProperties {
                 }
             })?);
         }
+        if let Some(spelling) = environment.get(Self::SYNC_KEY) {
+            properties.sync =
+                Some(crate::parse_boolean(Self::SYNC_KEY, spelling).map_err(|_| {
+                    CacheError::InvalidConfiguration {
+                        key: Self::SYNC_KEY.to_owned(),
+                        value: spelling.to_owned(),
+                        expected: "bool",
+                    }
+                })?);
+        }
         if let Some(spelling) = environment.get(Self::SWEEP_INTERVAL_KEY) {
             properties.sweep_interval = Some(crate::parse_duration(spelling).map_err(|_| {
                 CacheError::InvalidConfiguration {
@@ -678,7 +765,7 @@ impl CacheProperties {
                 return Err(CacheError::InvalidConfiguration {
                     key: key.clone(),
                     value: spelling.clone(),
-                    expected: "a cache name followed by `ttl` or `max-entries`",
+                    expected: "a cache name followed by `ttl`, `max-entries`, or `sync`",
                 });
             };
             let options = properties.names.entry(name.to_owned()).or_default();
@@ -701,11 +788,20 @@ impl CacheProperties {
                         }
                     })?)
                 }
+                "sync" => {
+                    options.sync = Some(crate::parse_boolean(key, spelling).map_err(|_| {
+                        CacheError::InvalidConfiguration {
+                            key: key.clone(),
+                            value: spelling.clone(),
+                            expected: "bool",
+                        }
+                    })?)
+                }
                 _ => {
                     return Err(CacheError::InvalidConfiguration {
                         key: key.clone(),
                         value: spelling.clone(),
-                        expected: "`ttl` or `max-entries`",
+                        expected: "`ttl`, `max-entries`, or `sync`",
                     })
                 }
             }
@@ -741,13 +837,20 @@ impl CacheProperties {
             CacheOptions {
                 ttl: self.ttl,
                 max_entries: self.max_entries,
+                sync: self.sync,
             }
         } else {
             CacheOptions {
                 ttl: self.ttl,
                 max_entries: Some(0),
+                sync: self.sync,
             }
         }
+    }
+
+    /// Whether concurrent misses of one key wait for a single computation.
+    pub fn sync(&self) -> bool {
+        self.sync.unwrap_or(false)
     }
 
     /// The overrides declared per cache name, in name order.
@@ -1513,7 +1616,7 @@ mod tests {
         match &error {
             CacheError::InvalidConfiguration { key, expected, .. } => {
                 assert_eq!(key, "cache.names.pets.tll");
-                assert_eq!(*expected, "`ttl` or `max-entries`");
+                assert_eq!(*expected, "`ttl`, `max-entries`, or `sync`");
             }
             other => panic!("expected an unknown field, got {other}"),
         }
@@ -1553,6 +1656,146 @@ mod tests {
             properties.options_for("catalog.pets").ttl(),
             Some(Duration::from_secs(5))
         );
+    }
+
+    #[test]
+    fn sync_makes_concurrent_misses_of_one_key_compute_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Barrier;
+
+        let cache = Arc::new(Cache::<String>::new(
+            "pets",
+            CacheOptions::new().with_sync(true),
+        ));
+        let computations = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(Barrier::new(8));
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let cache = Arc::clone(&cache);
+            let computations = Arc::clone(&computations);
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                // Every thread misses at the same moment: that is the burst.
+                barrier.wait();
+                cache.get_or_insert_with("all", || {
+                    computations.fetch_add(1, Ordering::SeqCst);
+                    "luna, michi".to_owned()
+                })
+            }));
+        }
+        for handle in handles {
+            assert_eq!(handle.join().expect("thread"), "luna, michi");
+        }
+
+        // One computation, seven waiters that found the fresh entry.
+        assert_eq!(computations.load(Ordering::SeqCst), 1);
+        let statistics = cache.statistics();
+        assert_eq!(statistics.misses, 1);
+        assert_eq!(statistics.hits, 7);
+        assert_eq!(statistics.puts, 1);
+        // The gate map shrinks back to nothing once nobody is waiting.
+        assert!(cache.gates.lock().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn without_sync_a_concurrent_burst_computes_once_per_caller() {
+        use std::sync::Barrier;
+
+        let cache = Arc::new(Cache::<String>::new("pets", CacheOptions::new()));
+        // The burst happens *inside* the computation: every thread has already
+        // missed by the time the first one stores, which is the situation
+        // `sync` exists for. (With `sync` on, only one thread would compute and
+        // the barrier would never release — that is the point.)
+        let computing = Arc::new(Barrier::new(4));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let cache = Arc::clone(&cache);
+            let computing = Arc::clone(&computing);
+            handles.push(std::thread::spawn(move || {
+                cache.get_or_insert_with("all", || {
+                    computing.wait();
+                    "luna".to_owned()
+                })
+            }));
+        }
+        for handle in handles {
+            assert_eq!(handle.join().expect("thread"), "luna");
+        }
+
+        // The default contract: a value is never wrong, only computed more than
+        // once — which is what `sync` exists to avoid.
+        assert_eq!(cache.statistics().puts, 4);
+        assert_eq!(cache.statistics().hits, 0);
+        assert!(cache.gates.lock().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn sync_waits_only_for_its_own_key() {
+        use std::sync::mpsc;
+
+        let cache = Arc::new(Cache::<u32>::new(
+            "pets",
+            CacheOptions::new().with_sync(true),
+        ));
+        let (release, blocked) = mpsc::channel::<()>();
+        let (started, running) = mpsc::channel::<()>();
+        let holder = {
+            let cache = Arc::clone(&cache);
+            std::thread::spawn(move || {
+                cache.get_or_insert_with("slow", || {
+                    // Announces the gate is held, then keeps holding it until the
+                    // test lets it go.
+                    started.send(()).expect("started");
+                    blocked.recv().expect("release");
+                    1_u32
+                });
+            })
+        };
+        running.recv().expect("the holder is computing");
+        assert_eq!(cache.gates.lock().expect("gates").len(), 1);
+        // Another key does not wait for `slow`: its gate is its own.
+        let other = cache.get_or_insert_with("fast", || 2_u32);
+        assert_eq!(other, 2);
+        assert_eq!(cache.gates.lock().expect("gates").len(), 1);
+        release.send(()).expect("release the gate");
+        holder.join().expect("holder");
+        assert_eq!(cache.get("slow"), Some(1));
+        // The holder cleans its own gate up on the way out.
+        assert!(cache.gates.lock().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn the_sync_setting_comes_from_the_table() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::SYNC_KEY, "on")
+            .property("cache.names.pets.sync", "off")
+            .property("cache.names.reports.ttl", "10s")
+            .build();
+
+        let properties = CacheProperties::from_environment(&environment).expect("bound");
+
+        assert!(properties.sync());
+        assert!(properties.options().sync());
+        // A name can opt out, or inherit, and the rest of its table still applies.
+        assert!(!properties.options_for("pets").sync());
+        assert!(properties.options_for("reports").sync());
+        assert_eq!(
+            properties.options_for("reports").ttl(),
+            Some(Duration::from_secs(10))
+        );
+        assert!(properties.options_for("other").sync());
+
+        let invalid = EnvironmentBuilder::new()
+            .property("cache.names.pets.sync", "perhaps")
+            .build();
+        let error = CacheProperties::from_environment(&invalid).expect_err("bad sync");
+        match &error {
+            CacheError::InvalidConfiguration { key, expected, .. } => {
+                assert_eq!(key, "cache.names.pets.sync");
+                assert_eq!(*expected, "bool");
+            }
+            other => panic!("expected a bad boolean, got {other}"),
+        }
     }
 
     #[test]

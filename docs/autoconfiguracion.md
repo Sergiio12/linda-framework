@@ -94,13 +94,28 @@ auto-configuración sin condiciones siempre se aplica y se anota como
 | Auto-configuración | Se aplica cuando | Qué registra |
 | --- | --- | --- |
 | `CacheAutoConfiguration` | No hay ningún `CacheManager` en el contexto. | Enlaza `CacheProperties` (la tabla `[cache]`), registra el gestor bajo `cache_manager` y, si `cache.sweep-interval` está puesto, programa `linda.cache-sweep` llamando a `CacheManager::purge_expired`. |
+| `LoggingAutoConfiguration` | No hay ningún `LogRegistry` en el contexto. | Aplica `logging.level.*` al registro global —el mismo que usan las macros y `/actuator/loggers`— y registra esa instancia como bean, así que quien la inyecte ve exactamente los mismos niveles. |
 
 ```rust
-use linda::autoconfigure::{apply, CacheAutoConfiguration};
+use linda::autoconfigure::{apply, CacheAutoConfiguration, LoggingAutoConfiguration};
 
 apply(&CacheAutoConfiguration, &context)?;
+apply(&LoggingAutoConfiguration, &context)?;
 let caches = context.get::<linda::core::CacheManager>()?;   // cache_manager
+let loggers = context.get::<linda::core::LogRegistry>()?;   // el registro global
 ```
+
+### El conjunto estándar
+
+`standard()` devuelve las dos en orden, y `apply_all` las aplica devolviendo qué se aplicó:
+
+```rust
+use linda::autoconfigure::{apply_all, standard};
+
+let applied = apply_all(&standard(), &context)?;   // vec![true, true] con un contexto limpio
+```
+
+`apply_all` se detiene en el primer fallo, dejando el informe escrito y lo anterior aplicado; aplicar el conjunto dos veces devuelve `vec![false, false]`, porque la segunda vez ya existen los beans y la condición «falta el componente» no se cumple. Esa es la propiedad que hace seguro tenerlo en el arranque: nada se sobrescribe.
 
 Tres decisiones la hacen predecible: la condición es «falta el componente», así que **un gestor propio gana** y nada se sobrescribe; un trabajo ya programado con el nombre `linda.cache-sweep` conserva su cadencia; y las overrides `[cache.names.<nombre>]` viajan con el gestor, de modo que la tabla y lo que el gestor crea no pueden divergir. Si el enlace de la tabla falla —`cache.default-ttl = "luego"`—, `apply` devuelve el error con la clave, y la entrada del informe ya está escrita. `CacheAutoConfiguration::MANAGER_BEAN_NAME` y `SWEEP_JOB_NAME` son las constantes con los dos nombres, para no repetirlos como literales.
 
@@ -153,7 +168,7 @@ informe completo.
         ]
       },
       "negativeMatches": {
-        "linda.cache": [
+        "demo.cache": [
           { "condition": "property `cache.enabled` equals `true`",
             "message": "property `cache.enabled` is not set" }
         ],

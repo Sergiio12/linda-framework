@@ -19,7 +19,7 @@ mod context_shims;
 pub use context_shims::{
     describe_active_profiles, describe_profiles, observe_active_profiles, ApplicationContext,
     ConditionEntry, ConditionsReport, ContextError, JobDescription, JobScheduler, JobState,
-    JobTiming, ScheduleError,
+    JobTiming, LogLevel, LogRegistry, LoggingError, ScheduleError,
 };
 pub use environment_shims::{
     parse_boolean, parse_duration, ConfigurationProperties, ConfigurationPropertiesError,

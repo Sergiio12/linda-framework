@@ -35,6 +35,22 @@ let listing = pets.get_or_insert_with("all", || load_pets());
 
 `Cache::statistics()` cuenta `hits`, `misses`, `puts`, `evictions`, `expirations`, `removals` y `clears`, con `requests()` y `hit_ratio()` como resumen. Los contadores viven detrás de `AtomicU64`, así que leerlos no bloquea una consulta, y sobreviven a `clear()`.
 
+## Fallos simultáneos y vuelo único
+
+Un acierto siempre devuelve el valor guardado, y un fallo calcula: `get_or_insert_with` no bloquea nada por defecto, así que N llamadas a la vez sobre una clave fría computan N veces. Eso es correcto —nunca se sirve un valor equivocado— pero una consulta cara se paga N veces justo cuando el sistema está más cargado.
+
+`sync = true` (global o por nombre) cambia solo eso: el primero que falla computa mientras los demás esperan **a esa misma clave**, y al entrar encuentran la entrada fresca y cuentan un acierto. Claves distintas no se estorban —cada clave tiene su puerta— y la puerta se retira en cuanto nadie la espera, así que el mapa interno no crece con el espacio de claves. El caso típico es el listado del ejemplo: `[cache.names.pets] sync = true` convierte el arranque en frío con varias peticiones a la vez en una sola consulta.
+
+```toml
+[cache]
+sync = true            # todas las cachés
+
+[cache.names.pets]
+sync = false           # menos esta
+```
+
+La contabilidad sigue siendo exacta: el primero cuenta `misses` y `puts`, cada espera cuenta un `hits`.
+
 ## El gestor
 
 `CacheManager` crea las cachés bajo demanda, como el `CacheManager` de Spring, y guarda las reglas de la casa en `with_default_options`: la aplicación las fija una vez y cualquier módulo pide `cache::<T>("nombre")` donde lo necesite.
@@ -44,7 +60,7 @@ let listing = pets.get_or_insert_with("all", || load_pets());
 - `names()`, `len()`, `descriptions()` listan lo registrado; `descriptions()` es lo que publica `/actuator/caches`, ordenado por nombre, con el tipo del valor, el tamaño, el TTL, la capacidad y los contadores.
 - `clear(name)`, `clear_all()`, `remove(name)` y `purge_expired()` actúan sobre el conjunto.
 
-Una caché es `Send + Sync`: se comparte entre hilos y tareas. Varias tareas pidiendo la misma clave a la vez pueden computarla más de una vez —no hay bloqueo por clave—, así que la computación debe ser idempotente, como en cualquier caché de este estilo.
+Una caché es `Send + Sync`: se comparte entre hilos y tareas. Sin `sync`, varias tareas pidiendo la misma clave a la vez pueden computarla más de una vez —no hay bloqueo por clave—, así que la computación debe ser idempotente; con `sync` el fallo se serializa por clave, que es lo que evita repetir una consulta cara en un pico (ver «Fallos simultáneos y vuelo único»).
 
 ## Configuración: la tabla `[cache]`
 
@@ -66,9 +82,11 @@ ttl = "5s"
 | `cache.enabled` | `false` convierte cada caché creada desde estas propiedades en una que **no guarda nada** (`max_entries = 0`): desactiva el caché sin tocar las llamadas ni la forma del gestor, y `/actuator/caches` sigue listando el nombre y el tipo con las entradas a cero. |
 | `cache.default-ttl` | TTL con el que nacen las cachés nuevas; acepta las duraciones de siempre (`250ms`, `30s`, `2m`, `1h`, `1d` o segundos sueltos). |
 | `cache.max-entries` | Capacidad de las cachés nuevas. |
+| `cache.sync` | `true` hace que los fallos simultáneos de una misma clave calculen **una sola vez**: el primero computa, los demás esperan a esa clave y luego cuentan un acierto. Es el `sync = true` de Spring. |
 | `cache.sweep-interval` | Sugerencia de cada cuánto barrer lo caducado: la usa quien puede tener un temporizador, que en el caso automático es la autoconfiguración. |
 | `cache.names.<nombre>.ttl` | TTL solo para esa caché; hereda la capacidad global. |
 | `cache.names.<nombre>.max-entries` | Capacidad solo para esa caché; hereda el TTL global. |
+| `cache.names.<nombre>.sync` | Vuelo único solo para esa caché; hereda el ajuste global. |
 
 Un valor mal formado **falla el arranque** en vez de ignorarse (`cache property `cache.default-ttl` must be a duration like `30s` but was `later``), porque una caché con una vida inesperada es peor que una que no arranca. Una clave desconocida bajo `cache.names.` también falla: `cache.names.pets.tll` sería una override silenciosamente inexistente.
 
@@ -102,7 +120,7 @@ let pets = caches.cache::<Vec<Pet>>("pets")?;        // 5 s por `[cache.names.pe
 
 `CacheAutoConfiguration` (en `linda-autoconfigure`) aplica solo si no hay ya un `CacheManager`, enlaza `CacheProperties` —que es lo que hace que la tabla salga en `/actuator/configprops` y se re-enlace en `/actuator/refresh`—, registra el gestor bajo `cache_manager` y, cuando `sweep-interval` está puesto, programa `linda.cache-sweep` llamando a `CacheManager::purge_expired`. Un gestor propio, o un trabajo con ese nombre, desactivan la parte correspondiente: lo explícito gana. La decisión aparece en `/actuator/conditions` bajo `linda.cache`.
 
-El servicio cachea el listado y lo invalida en cada escritura:
+El servicio cachea el listado (con `sync` por su tabla) y lo invalida en cada escritura:
 
 ```rust
 async fn all(&self) -> Result<Vec<Pet>, RepositoryError> {
