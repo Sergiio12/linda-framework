@@ -263,6 +263,12 @@ jobs:
       - name: Check frontend formatting
         run: npm run format:check
 
+      - name: Check endpoint table parity with the framework
+        run: npm run check:endpoints
+
+      - name: Check the preview API answers its table
+        run: npm run check:stub
+
       - name: Test Angular API integration
         run: npm test -- --watch=false
 

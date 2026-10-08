@@ -10,7 +10,9 @@
 //     npm run preview:api    # this process, listening on 127.0.0.1:8080
 //
 // `PREVIEW_API_HOST=0.0.0.0` exposes it on every interface, which is what a
-// sandbox or container preview needs; `PREVIEW_API_PORT` changes the port.
+// sandbox or container preview needs; `PREVIEW_API_PORT` changes the port, and `0`
+// asks the system for a free one (the line below reports the port it got, which is
+// what `npm run check:stub` reads to test every declared route).
 //     npm start              # the Angular dev server on 0.0.0.0:4200
 //
 // Domain events are counted here too, so the footer total in `/actuator/events`
@@ -345,7 +347,11 @@ function uptimeSeconds() {
  */
 const jobControls = {
   heartbeat: { paused: false, triggered: 0, running: 0 },
-  pet_inventory: { paused: false, triggered: 0, running: 0 },
+  // Parked at boot, like the Rust example: `[scheduling.jobs.pet_inventory]`
+  // sets `paused = true`, so the deployment starts with the job listed, counted,
+  // and quiet until an operator resumes it. The row is the one the panel shows
+  // with the `paused` state and the Ejecutar/Pausar controls around it.
+  pet_inventory: { paused: true, triggered: 0, running: 0 },
   'linda.cache-sweep': { paused: false, triggered: 0, running: 0 },
   morning_round: { paused: false, triggered: 0, running: 0 },
 };
@@ -435,6 +441,8 @@ function jobsPayload() {
       nextRun: null,
       nextRunMillis: null,
       initialDelayMillis: 5000,
+      // The parked state comes from the controls below, which is where an
+      // operator's `pause`/`resume` lands too.
       state: 'running',
       executions: savedPets + deletedPets,
       failures: 0,
@@ -985,6 +993,20 @@ const server = createServer(async (request, response) => {
   if (path === '/actuator/jobs' && method === 'GET') {
     return send(response, 200, { jobs: jobsPayload() });
   }
+  // Reading one job answers the same row the board lists, because both come from
+  // the same snapshot: a detail view cannot disagree with the table it was opened
+  // from, and an unknown name is the same `404` the control routes give.
+  if (path.startsWith('/actuator/jobs/') && method === 'GET') {
+    const rest = path.slice('/actuator/jobs/'.length);
+    if (!rest.includes('/')) {
+      const name = decodeURIComponent(rest);
+      const job = jobsPayload().find((candidate) => candidate.name === name);
+      if (job === undefined) {
+        return send(response, 404, { error: `no job named \`${name}\` is registered` });
+      }
+      return send(response, 200, job);
+    }
+  }
   // The control routes mirror `JobScheduler::{run_now, pause, resume}`: the answer
   // is the job as it stands after the action, so the dashboard reads the state from
   // the payload instead of guessing it — `run` on a parked job leaves it parked.
@@ -1389,5 +1411,8 @@ recordStartupStep('http', microsSince(httpStarted), {
   endpoints: String(actuatorEndpoints.length),
 });
 server.listen(PORT, HOST, () => {
-  console.log(`Petclinic preview API listening on http://${HOST}:${PORT}`);
+  // The bound port, not the requested one: `PREVIEW_API_PORT=0` asks the system for
+  // a free port, and a caller has to be able to read back which one it got.
+  const { port } = server.address();
+  console.log(`Petclinic preview API listening on http://${HOST}:${port}`);
 });

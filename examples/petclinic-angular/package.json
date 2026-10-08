@@ -15,7 +15,8 @@
     "test": "ng test",
     "format": "prettier --write \"src/**/*.{ts,html,scss}\" \"*.json\"",
     "format:check": "prettier --check \"src/**/*.{ts,html,scss}\" \"*.json\"",
-    "check:endpoints": "node scripts/check-endpoint-parity.mjs"
+    "check:endpoints": "node scripts/check-endpoint-parity.mjs",
+    "check:stub": "node scripts/check-preview-api.mjs"
   },
   "dependencies": {
     "@angular/common": "^22.2.1",
