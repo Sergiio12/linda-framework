@@ -51,13 +51,26 @@ pub mod task {
 
 /// Timers; there is no clock behind them.
 pub mod time {
-    pub use crate::Sleep;
+    pub use crate::{Elapsed, Sleep, Timeout};
 
     /// A future that would resolve after `duration`; never polled here.
     pub fn sleep(duration: std::time::Duration) -> Sleep {
         Sleep {
             _duration: duration,
         }
+    }
+
+    /// Wraps `future` so it would fail after `duration`; never polled here.
+    ///
+    /// The signature mirrors the real crate so a job that sets a per-attempt
+    /// timeout compiles, and its `Output` is the same `Result<_, Elapsed>` the
+    /// scheduler matches on — a shim that resolved to the inner output would not
+    /// compile the same code.
+    pub fn timeout<F>(_duration: std::time::Duration, future: F) -> Timeout<F>
+    where
+        F: crate::Future,
+    {
+        Timeout { _future: future }
     }
 }
 
@@ -99,6 +112,34 @@ impl<T> Future for JoinHandle<T> {
         panic!("the offline tokio shim never joins a task")
     }
 }
+
+/// The future [`time::timeout`] returns; never polled here.
+pub struct Timeout<F> {
+    _future: F,
+}
+
+impl<F> Future for Timeout<F>
+where
+    F: Future,
+{
+    type Output = Result<F::Output, Elapsed>;
+
+    fn poll(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Self::Output> {
+        panic!("the offline tokio shim never polls a timeout")
+    }
+}
+
+/// Why a run did not finish inside its limit; never constructed here.
+#[derive(Debug, Clone)]
+pub struct Elapsed;
+
+impl std::fmt::Display for Elapsed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("the offline tokio shim never polls a timeout")
+    }
+}
+
+impl std::error::Error for Elapsed {}
 
 /// Why a joined task ended without a value; never constructed here.
 #[derive(Debug, Clone)]

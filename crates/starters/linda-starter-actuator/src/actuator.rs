@@ -447,7 +447,17 @@ impl Actuator {
             router = router.route(&settings.path_of("/events"), get(events_endpoint));
         }
         if settings.is_exposed("jobs") {
-            router = router.route(&settings.path_of("/jobs"), get(jobs_endpoint));
+            router = router
+                .route(&settings.path_of("/jobs"), get(jobs_endpoint))
+                .route(&settings.path_of("/jobs/:name/run"), post(run_job_endpoint))
+                .route(
+                    &settings.path_of("/jobs/:name/pause"),
+                    post(pause_job_endpoint),
+                )
+                .route(
+                    &settings.path_of("/jobs/:name/resume"),
+                    post(resume_job_endpoint),
+                );
         }
         if settings.is_exposed("loggers") {
             router = router
@@ -879,6 +889,9 @@ struct JobDescription {
     /// either way, so the offset is what says which wall clock matches the
     /// fields — without it, `0 30 8 * * MON-FRI` is ambiguous.
     zone: Option<String>,
+    /// How long one attempt may take, in milliseconds; `null` means no limit.
+    #[serde(rename = "timeoutMillis")]
+    timeout_millis: Option<u64>,
     /// Attempts one cycle is allowed; `1` means a failing run is not tried again.
     #[serde(rename = "maxAttempts")]
     max_attempts: u32,
@@ -896,7 +909,7 @@ struct JobDescription {
     next_run_millis: Option<u64>,
     #[serde(rename = "initialDelayMillis")]
     initial_delay_millis: u64,
-    /// `scheduled`, `running`, or `stopped`.
+    /// `scheduled`, `running`, `paused`, `draining`, or `stopped`.
     state: &'static str,
     executions: u64,
     failures: u64,
@@ -1526,6 +1539,80 @@ async fn jobs_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
     (StatusCode::OK, Json(JobsResponse { jobs }))
 }
 
+/// What an operator asked a job to do; every one of them answers with the job as
+/// it stands after the call, so a client can update its row without a second read.
+type JobAction = (StatusCode, Json<serde_json::Value>);
+
+/// Fails an action with the same shape the other Linda endpoints use: an `error`
+/// explaining what could not be done.
+fn job_action_error(status: StatusCode, error: String) -> JobAction {
+    (status, Json(serde_json::json!({ "error": error })))
+}
+
+/// Runs the action against the context scheduler and reads the job back.
+///
+/// Without a context there is no scheduler to act on, which is `501` — the same
+/// answer `/actuator/caches/{name}` gives without a cache manager. An unknown name
+/// is `404`, and a missing Tokio runtime is a `500` naming that reason rather than
+/// a panic.
+fn job_action(
+    actuator: &Actuator,
+    name: &str,
+    action: impl Fn(&linda_core::JobScheduler) -> Result<(), linda_core::ScheduleError>,
+) -> JobAction {
+    let Some(context) = actuator.application_context() else {
+        return job_action_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "no application context".to_owned(),
+        );
+    };
+    let scheduler = context.scheduler();
+    if let Err(error) = action(scheduler) {
+        let status = match error {
+            linda_core::ScheduleError::UnknownJob(_) => StatusCode::NOT_FOUND,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        return job_action_error(status, error.to_string());
+    }
+    match scheduler.description_of(name) {
+        Some(description) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(job_description(description)).expect("a serializable job")),
+        ),
+        // The job was cancelled between the action and the read; `202` is the
+        // honest answer, because the action did happen.
+        None => (
+            StatusCode::ACCEPTED,
+            Json(serde_json::json!({ "name": name, "state": "removed" })),
+        ),
+    }
+}
+
+/// `POST /actuator/jobs/{name}/run`: runs the job once, outside its cadence.
+async fn run_job_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>) -> JobAction {
+    job_action(&actuator, &name, |scheduler| scheduler.run_now(&name))
+}
+
+/// `POST /actuator/jobs/{name}/pause`: parks the job, keeping it visible.
+async fn pause_job_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+) -> JobAction {
+    job_action(&actuator, &name, |scheduler| {
+        scheduler.pause(&name).map(|_| ())
+    })
+}
+
+/// `POST /actuator/jobs/{name}/resume`: puts a parked job back on its cadence.
+async fn resume_job_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+) -> JobAction {
+    job_action(&actuator, &name, |scheduler| {
+        scheduler.resume(&name).map(|_| ())
+    })
+}
+
 fn job_description(job: linda_core::JobDescription) -> JobDescription {
     // A cron job answers "when does this run next?" with the expression's next
     // occurrence, which is a fact about the expression rather than about the job's
@@ -1548,6 +1635,7 @@ fn job_description(job: linda_core::JobDescription) -> JobDescription {
             .timing
             .cron_expression()
             .and_then(|expression| expression.zone().offset()),
+        timeout_millis: job.timeout.map(|timeout| timeout.as_millis() as u64),
         max_attempts: job.retry.max_attempts,
         backoff_millis: job.retry.backoff.as_millis() as u64,
         backoff_multiplier: job.retry.multiplier,
@@ -2820,6 +2908,7 @@ mod tests {
                 JobTiming::FixedDelay(Duration::from_secs(120)),
                 linda_core::JobSettings::default()
                     .with_initial_delay(Duration::from_secs(5))
+                    .with_timeout(Duration::from_secs(20))
                     .with_retry(
                         linda_core::RetryPolicy::attempts(3)
                             .with_backoff(Duration::from_secs(1))
@@ -2860,12 +2949,12 @@ mod tests {
             body.starts_with(
                 "{\"jobs\":[{\"name\":\"cleanup\",\"timing\":\"fixedDelay\",\
                  \"overridden\":false,\"intervalMillis\":120000,\"cron\":null,\"zone\":null,\
-                 \"maxAttempts\":3,\"backoffMillis\":1000,\"backoffMultiplier\":2,\
+                 \"timeoutMillis\":20000,\"maxAttempts\":3,\"backoffMillis\":1000,\"backoffMultiplier\":2,\
                  \"nextRun\":null,\"nextRunMillis\":null,\"initialDelayMillis\":5000,\
                  \"state\":\"scheduled\",\"executions\":0,\"failures\":0,\
                  \"lastDurationMillis\":null,\"lastError\":null},\
                  {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"overridden\":true,\
-                 \"intervalMillis\":60000,\"cron\":null,\"zone\":null,\"maxAttempts\":1,\
+                 \"intervalMillis\":60000,\"cron\":null,\"zone\":null,\"timeoutMillis\":null,\"maxAttempts\":1,\
                  \"backoffMillis\":0,\"backoffMultiplier\":1,\"nextRun\":null,\
                  \"nextRunMillis\":null,\"initialDelayMillis\":0,\"state\":\"scheduled\",\
                  \"executions\":0,\"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},"
@@ -2905,6 +2994,93 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body, "{\"jobs\":[]}");
+    }
+
+    #[tokio::test]
+    async fn pausing_resuming_and_running_a_job_are_answered_with_the_job() {
+        use linda_core::JobTiming;
+        use std::time::Duration;
+
+        let context = ApplicationContext::new(linda_core::Environment::default());
+        context
+            .scheduler()
+            .schedule(
+                "sweep",
+                JobTiming::FixedRate(Duration::from_secs(30)),
+                || async { Ok(()) },
+            )
+            .expect("register job");
+        // The context is not started: no runtime is involved, which is what makes
+        // pause and resume checkable in an in-process test.
+        let actuator = Actuator::new().with_application_context(context.clone());
+
+        let (status, body) = post_endpoint(
+            &actuator,
+            "/actuator/jobs/sweep/pause",
+            serde_json::json!(null),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"name\":\"sweep\""), "{body}");
+        assert!(body.contains("\"state\":\"paused\""), "{body}");
+        // Parked, not gone: the job is still listed, with its counters.
+        let (_, listing) = get_endpoint(&actuator, "/actuator/jobs").await;
+        assert!(listing.contains("\"state\":\"paused\""), "{listing}");
+
+        let (status, body) = post_endpoint(
+            &actuator,
+            "/actuator/jobs/sweep/resume",
+            serde_json::json!(null),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"state\":\"scheduled\""), "{body}");
+
+        // Triggering runs the job out of cadence without unparking it. The test is
+        // inside a runtime, so the run really is spawned here — which is why the
+        // answer has to be the job, not a `500`; the runtime-less path (a `500`
+        // naming the missing runtime) is what the offline runner checks, where
+        // there is no executor to spawn on.
+        let (status, body) = post_endpoint(
+            &actuator,
+            "/actuator/jobs/sweep/run",
+            serde_json::json!(null),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"name\":\"sweep\""), "{body}");
+        assert!(body.contains("\"state\":\"scheduled\""), "{body}");
+    }
+
+    #[tokio::test]
+    async fn controlling_an_unknown_job_is_a_not_found_naming_it() {
+        let context = ApplicationContext::new(linda_core::Environment::default());
+        let actuator = Actuator::new().with_application_context(context);
+
+        for action in ["run", "pause", "resume"] {
+            let path = format!("/actuator/jobs/ghost/{action}");
+            let (status, body) = post_endpoint(&actuator, &path, serde_json::json!(null)).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{action}: {body}");
+            assert!(
+                body.contains("no job named `ghost` is registered"),
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn controlling_jobs_without_a_context_is_not_implemented() {
+        let actuator = Actuator::new();
+
+        let (status, body) = post_endpoint(
+            &actuator,
+            "/actuator/jobs/sweep/pause",
+            serde_json::json!(null),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        assert!(body.contains("no application context"), "{body}");
     }
 
     #[tokio::test]

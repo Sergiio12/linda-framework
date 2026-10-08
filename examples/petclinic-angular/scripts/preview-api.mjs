@@ -335,6 +335,137 @@ function uptimeSeconds() {
   return Math.floor((Date.now() - startedAt) / 1000);
 }
 
+/**
+ * What the control routes changed about each job.
+ *
+ * `paused` is the state `JobScheduler::pause` moves a job to and `resume` moves it
+ * out of; `triggered` counts the runs `run_now` added on top of the cadence, so a
+ * triggered job's execution counter moves in the panel exactly as it does in the
+ * Rust service.
+ */
+const jobControls = {
+  heartbeat: { paused: false, triggered: 0 },
+  pet_inventory: { paused: false, triggered: 0 },
+  'linda.cache-sweep': { paused: false, triggered: 0 },
+  morning_round: { paused: false, triggered: 0 },
+};
+function jobState() {
+  return jobControls;
+}
+
+/**
+ * The `/actuator/jobs` document, in the field order the Rust endpoint publishes.
+ *
+ * Four jobs mirror the Rust example: a fast heartbeat whose run count grows with
+ * uptime (so the footer moves), an inventory job tied to CRUD, the cache sweep the
+ * `[cache]` table schedules (`1m`), and the calendar job
+ * `#[scheduled(cron = "0 30 8 * * MON-FRI")]` registers — the one that shows the
+ * shape of a cron row, with `intervalMillis: null` (it has no period) and the
+ * instant it runs next.
+ */
+function jobsPayload() {
+  const state = (name) => jobControls[name];
+  return [
+    {
+      name: 'heartbeat',
+      timing: 'fixedRate',
+      // `application.toml` retunes the cadence, so the row says the rate in
+      // force is not the one the job was registered with.
+      overridden: true,
+      intervalMillis: 30000,
+      cron: null,
+      zone: null,
+      // A heartbeat with no limit: `null`, which the panel renders as no chip.
+      timeoutMillis: null,
+      maxAttempts: 1,
+      backoffMillis: 0,
+      backoffMultiplier: 1,
+      nextRun: null,
+      nextRunMillis: null,
+      initialDelayMillis: 0,
+      state: 'running',
+      executions: Math.floor(uptimeSeconds() / 30),
+      failures: 0,
+      lastDurationMillis: 0,
+      lastError: null,
+    },
+    {
+      name: 'pet_inventory',
+      timing: 'fixedDelay',
+      overridden: true,
+      intervalMillis: 30000,
+      cron: null,
+      zone: null,
+      // `application.toml` gives the inventory three attempts, two seconds
+      // apart and then four, and cuts each one at 15 s: the row shows the chips
+      // the table justifies.
+      timeoutMillis: 15000,
+      maxAttempts: 3,
+      backoffMillis: 2000,
+      backoffMultiplier: 2,
+      nextRun: null,
+      nextRunMillis: null,
+      initialDelayMillis: 5000,
+      state: 'running',
+      executions: savedPets + deletedPets,
+      failures: 0,
+      lastDurationMillis: 1,
+      lastError: null,
+    },
+    {
+      name: 'linda.cache-sweep',
+      timing: 'fixedRate',
+      overridden: false,
+      intervalMillis: 60000,
+      cron: null,
+      zone: null,
+      timeoutMillis: null,
+      maxAttempts: 1,
+      backoffMillis: 0,
+      backoffMultiplier: 1,
+      nextRun: null,
+      nextRunMillis: null,
+      initialDelayMillis: 0,
+      state: 'running',
+      executions: Math.floor(uptimeSeconds() / 60),
+      failures: 0,
+      lastDurationMillis: 0,
+      lastError: null,
+    },
+    {
+      name: 'morning_round',
+      timing: 'cron',
+      // No period: a calendar job is named by its expression, not by a gap.
+      // `application.toml` moved it to `+02:00`, so 08:30 there is 06:30 UTC.
+      overridden: true,
+      intervalMillis: null,
+      cron: '0 30 8 * * MON-FRI',
+      zone: '+02:00',
+      // The `timeout = "30s"` the macro wrote: a round that hangs is cut.
+      timeoutMillis: 30000,
+      maxAttempts: 3,
+      backoffMillis: 60000,
+      backoffMultiplier: 3,
+      ...nextWeekdayMorning(6, 30),
+      initialDelayMillis: 0,
+      state: 'running',
+      executions: 0,
+      failures: 0,
+      lastDurationMillis: null,
+      lastError: null,
+    },
+  ].map((job) => {
+    const control = state(job.name);
+    return {
+      ...job,
+      // Parking stops the cadence but keeps the job, its counters, and its place
+      // in this table: `resume` is what hands it back.
+      state: control.paused ? 'paused' : job.state,
+      executions: job.executions + control.triggered,
+    };
+  });
+}
+
 // The management endpoints this stub serves, in the order `linda-core` lists
 // them. The index publishes exactly this table — the same ids, paths, methods,
 // and descriptions the Rust registry uses — so the dashboard's Endpoints panel
@@ -362,9 +493,7 @@ const actuatorEndpoints = [
     id: 'info',
     path: '/info',
     methods: 'GET',
-    routes: [
-      { path: '/info', methods: 'GET' },
-    ],
+    routes: [{ path: '/info', methods: 'GET' }],
     description: 'Application information registered with `with_info`.',
   },
   {
@@ -381,54 +510,42 @@ const actuatorEndpoints = [
     id: 'prometheus',
     path: '/prometheus',
     methods: 'GET',
-    routes: [
-      { path: '/prometheus', methods: 'GET' },
-    ],
+    routes: [{ path: '/prometheus', methods: 'GET' }],
     description: 'The same metrics in the Prometheus exposition format.',
   },
   {
     id: 'beans',
     path: '/beans',
     methods: 'GET',
-    routes: [
-      { path: '/beans', methods: 'GET' },
-    ],
+    routes: [{ path: '/beans', methods: 'GET' }],
     description: 'Beans of the attached application context.',
   },
   {
     id: 'conditions',
     path: '/conditions',
     methods: 'GET',
-    routes: [
-      { path: '/conditions', methods: 'GET' },
-    ],
+    routes: [{ path: '/conditions', methods: 'GET' }],
     description: 'Auto-configuration decisions: what matched and what did not.',
   },
   {
     id: 'configprops',
     path: '/configprops',
     methods: 'GET',
-    routes: [
-      { path: '/configprops', methods: 'GET' },
-    ],
+    routes: [{ path: '/configprops', methods: 'GET' }],
     description: 'Configuration prefixes bound with `#[configuration_properties]`.',
   },
   {
     id: 'env',
     path: '/env',
     methods: 'GET',
-    routes: [
-      { path: '/env', methods: 'GET' },
-    ],
+    routes: [{ path: '/env', methods: 'GET' }],
     description: 'Effective configuration with the source of every value.',
   },
   {
     id: 'refresh',
     path: '/refresh',
     methods: 'POST',
-    routes: [
-      { path: '/refresh', methods: 'POST' },
-    ],
+    routes: [{ path: '/refresh', methods: 'POST' }],
     description: 'Re-reads the configuration sources and re-binds their properties.',
   },
   {
@@ -445,19 +562,21 @@ const actuatorEndpoints = [
     id: 'events',
     path: '/events',
     methods: 'GET',
-    routes: [
-      { path: '/events', methods: 'GET' },
-    ],
+    routes: [{ path: '/events', methods: 'GET' }],
     description: 'Event types seen by the context bus, with their listener counts.',
   },
   {
     id: 'jobs',
     path: '/jobs',
-    methods: 'GET',
+    methods: 'GET, POST',
     routes: [
       { path: '/jobs', methods: 'GET' },
+      { path: '/jobs/:name/run', methods: 'POST' },
+      { path: '/jobs/:name/pause', methods: 'POST' },
+      { path: '/jobs/:name/resume', methods: 'POST' },
     ],
-    description: 'Scheduled jobs of the context with their counters and last error.',
+    description:
+      'Scheduled jobs of the context, with their counters and last error; `POST /jobs/{name}/run|pause|resume` controls one.',
   },
   {
     id: 'loggers',
@@ -473,45 +592,35 @@ const actuatorEndpoints = [
     id: 'logfile',
     path: '/logfile',
     methods: 'GET',
-    routes: [
-      { path: '/logfile', methods: 'GET' },
-    ],
+    routes: [{ path: '/logfile', methods: 'GET' }],
     description: 'Tail of the log file written by `logging.file.name`.',
   },
   {
     id: 'httpexchanges',
     path: '/httpexchanges',
     methods: 'GET',
-    routes: [
-      { path: '/httpexchanges', methods: 'GET' },
-    ],
+    routes: [{ path: '/httpexchanges', methods: 'GET' }],
     description: 'Last HTTP exchanges, when `with_exchange_recording` installed a recorder.',
   },
   {
     id: 'mappings',
     path: '/mappings',
     methods: 'GET',
-    routes: [
-      { path: '/mappings', methods: 'GET' },
-    ],
+    routes: [{ path: '/mappings', methods: 'GET' }],
     description: 'Every path the server answers, with its methods and publisher.',
   },
   {
     id: 'startup',
     path: '/startup',
     methods: 'GET',
-    routes: [
-      { path: '/startup', methods: 'GET' },
-    ],
+    routes: [{ path: '/startup', methods: 'GET' }],
     description: 'Startup timeline, when `with_startup_recording` installed a recorder.',
   },
   {
     id: 'qr',
     path: '/qr',
     methods: 'GET',
-    routes: [
-      { path: '/qr', methods: 'GET' },
-    ],
+    routes: [{ path: '/qr', methods: 'GET' }],
     description: 'QR code of the address the application announces.',
   },
 ];
@@ -838,98 +947,40 @@ const server = createServer(async (request, response) => {
       ],
     });
   }
-  if (path === '/actuator/jobs') {
-    // Four jobs mirror the Rust example: a fast heartbeat whose run count grows
-    // with uptime (so the footer moves), an inventory job tied to CRUD, the cache
-    // sweep the `[cache]` table schedules (`1m`), and the calendar job
-    // `#[scheduled(cron = "0 30 8 * * MON-FRI")]` registers — the one that shows
-    // the shape of a cron row, with `intervalMillis: null` (it has no period) and
-    // the instant it runs next.
-    return send(response, 200, {
-      jobs: [
-        {
-          name: 'heartbeat',
-          timing: 'fixedRate',
-          // `application.toml` retunes the cadence, so the row says the rate in
-          // force is not the one the job was registered with.
-          overridden: true,
-          intervalMillis: 30000,
-          cron: null,
-          zone: null,
-          maxAttempts: 1,
-          backoffMillis: 0,
-          backoffMultiplier: 1,
-          nextRun: null,
-          nextRunMillis: null,
-          initialDelayMillis: 0,
-          state: 'running',
-          executions: Math.floor(uptimeSeconds() / 30),
-          failures: 0,
-          lastDurationMillis: 0,
-          lastError: null,
-        },
-        {
-          name: 'pet_inventory',
-          timing: 'fixedDelay',
-          overridden: true,
-          intervalMillis: 30000,
-          cron: null,
-          zone: null,
-          // `application.toml` gives the inventory three attempts, two seconds
-          // apart and then four: the row shows the chip the table justifies.
-          maxAttempts: 3,
-          backoffMillis: 2000,
-          backoffMultiplier: 2,
-          nextRun: null,
-          nextRunMillis: null,
-          initialDelayMillis: 5000,
-          state: 'running',
-          executions: savedPets + deletedPets,
-          failures: 0,
-          lastDurationMillis: 1,
-          lastError: null,
-        },
-        {
-          name: 'linda.cache-sweep',
-          timing: 'fixedRate',
-          overridden: false,
-          intervalMillis: 60000,
-          cron: null,
-          zone: null,
-          maxAttempts: 1,
-          backoffMillis: 0,
-          backoffMultiplier: 1,
-          nextRun: null,
-          nextRunMillis: null,
-          initialDelayMillis: 0,
-          state: 'running',
-          executions: Math.floor(uptimeSeconds() / 60),
-          failures: 0,
-          lastDurationMillis: 0,
-          lastError: null,
-        },
-        {
-          name: 'morning_round',
-          timing: 'cron',
-          // No period: a calendar job is named by its expression, not by a gap.
-          // `application.toml` moved it to `+02:00`, so 08:30 there is 06:30 UTC.
-          overridden: true,
-          intervalMillis: null,
-          cron: '0 30 8 * * MON-FRI',
-          zone: '+02:00',
-          maxAttempts: 3,
-          backoffMillis: 60000,
-          backoffMultiplier: 3,
-          ...nextWeekdayMorning(6, 30),
-          initialDelayMillis: 0,
-          state: 'running',
-          executions: 0,
-          failures: 0,
-          lastDurationMillis: null,
-          lastError: null,
-        },
-      ],
-    });
+  if (path === '/actuator/jobs' && method === 'GET') {
+    return send(response, 200, { jobs: jobsPayload() });
+  }
+  // The control routes mirror `JobScheduler::{run_now, pause, resume}`: the answer
+  // is the job as it stands after the action, so the dashboard reads the state from
+  // the payload instead of guessing it — `run` on a parked job leaves it parked.
+  if (path.startsWith('/actuator/jobs/') && method === 'POST') {
+    const rest = path.slice('/actuator/jobs/'.length).split('/');
+    const name = decodeURIComponent(rest[0] ?? '');
+    const action = rest[1] ?? '';
+    if (!Object.hasOwn(jobState(), name)) {
+      return send(response, 404, { error: `no job named \`${name}\` is registered` });
+    }
+    if (action !== 'run' && action !== 'pause' && action !== 'resume') {
+      return send(response, 400, {
+        error: 'unknown job action',
+        action,
+        expected: ['run', 'pause', 'resume'],
+      });
+    }
+    const state = jobState()[name];
+    if (action === 'pause') {
+      state.paused = true;
+    } else if (action === 'resume') {
+      state.paused = false;
+    } else {
+      // A trigger runs the job once out of cadence and counts like a cycle.
+      state.triggered += 1;
+    }
+    return send(
+      response,
+      200,
+      jobsPayload().find((job) => job.name === name),
+    );
   }
   // Loggers mirror the Rust registry: `ROOT` is the default level, the dotted
   // target inherits from the module prefix, and POST changes either in place.

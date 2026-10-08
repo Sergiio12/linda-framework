@@ -527,6 +527,7 @@ describe('ApiHealthService', () => {
           intervalMillis: null,
           cron: '0 30 8 * * MON-FRI',
           zone: '+02:00',
+          timeoutMillis: 30_000,
           maxAttempts: 3,
           backoffMillis: 500,
           backoffMultiplier: 2,
@@ -567,7 +568,159 @@ describe('ApiHealthService', () => {
     expect(service.jobsBoard()?.jobs[0].backoff).toBe('');
     expect(service.jobsBoard()?.jobs[2].attempts).toBe(3);
     expect(service.jobsBoard()?.jobs[2].backoff).toBe('500ms');
+    // A limit the macro wrote comes across as a duration; a job without one is
+    // the empty string, never a fabricated zero.
+    expect(service.jobsBoard()?.jobs[2].timeout).toBe('30s');
+    expect(service.jobsBoard()?.jobs[0].timeout).toBe('');
     expect(service.loadingJobsBoard()).toBe(false);
+  });
+
+  it('reads the per-attempt limit of every job, and no chip without one', async () => {
+    service.loadJobsBoard().subscribe();
+    http.expectOne('/actuator/jobs').flush({
+      jobs: [
+        {
+          name: 'sweep',
+          timing: 'fixedRate',
+          intervalMillis: 60_000,
+          cron: null,
+          zone: null,
+          maxAttempts: 3,
+          // A limit is per attempt, and the panel reads it as a duration.
+          timeoutMillis: 20_000,
+          backoffMillis: 1000,
+          backoffMultiplier: 2,
+          nextRun: null,
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: 0,
+          failures: 0,
+          lastError: null,
+        },
+        {
+          name: 'plain',
+          timing: 'fixedRate',
+          intervalMillis: 60_000,
+          cron: null,
+          zone: null,
+          maxAttempts: 1,
+          // `null` is what the backend publishes for a job with no limit, and the
+          // panel must not turn it into a `0ms` chip.
+          timeoutMillis: null,
+          backoffMillis: 0,
+          backoffMultiplier: 1,
+          nextRun: null,
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: 0,
+          failures: 0,
+          lastError: null,
+        },
+      ],
+    });
+
+    expect(service.jobsBoard()?.jobs[0].timeout).toBe('20s');
+    expect(service.jobsBoard()?.jobs[1].timeout).toBe('');
+  });
+
+  it('parks a job, answers with the job, and reads the board again', async () => {
+    let board: unknown;
+    service.controlJob('sweep', 'pause').subscribe((value) => (board = value));
+    const request = http.expectOne('/actuator/jobs/sweep/pause');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({});
+    request.flush({
+      name: 'sweep',
+      timing: 'fixedRate',
+      intervalMillis: 60_000,
+      cron: null,
+      zone: null,
+      timeoutMillis: 20_000,
+      maxAttempts: 3,
+      backoffMillis: 1000,
+      backoffMultiplier: 2,
+      nextRun: null,
+      initialDelayMillis: 0,
+      state: 'paused',
+      executions: 4,
+      failures: 0,
+      lastError: null,
+    });
+
+    // The sentence is read from the backend's answer, and the board is read again
+    // so the table shows the state that followed the action.
+    expect(service.jobControlStatus()).toBe('Tarea «sweep» en pausa');
+    http.expectOne('/actuator/jobs').flush({
+      jobs: [
+        {
+          name: 'sweep',
+          timing: 'fixedRate',
+          intervalMillis: 60_000,
+          cron: null,
+          zone: null,
+          timeoutMillis: 20_000,
+          maxAttempts: 3,
+          backoffMillis: 1000,
+          backoffMultiplier: 2,
+          nextRun: null,
+          initialDelayMillis: 0,
+          state: 'paused',
+          executions: 4,
+          failures: 0,
+          lastError: null,
+        },
+      ],
+    });
+
+    expect(service.jobsBoard()?.jobs[0].state).toBe('paused');
+    expect(board).toMatchObject({ jobs: [{ name: 'sweep' }] });
+    expect(service.controllingJob()).toBeNull();
+  });
+
+  it('names the job a control call could not find', async () => {
+    let board: unknown = 'pending';
+    service.controlJob('ghost', 'resume').subscribe((value) => (board = value));
+    http
+      .expectOne('/actuator/jobs/ghost/resume')
+      .flush(
+        { error: 'no job named `ghost` is registered' },
+        { status: 404, statusText: 'Not Found' },
+      );
+    // Even a failed action re-reads the board: the reader still learns what the
+    // scheduler holds.
+    http.expectOne('/actuator/jobs').flush({ jobs: [] });
+
+    expect(service.jobControlStatus()).toBe('No hay ninguna tarea «ghost» registrada');
+    expect(service.jobsBoard()?.jobs).toEqual([]);
+    expect(board).toMatchObject({ jobs: [] });
+    expect(service.controllingJob()).toBeNull();
+  });
+
+  it('repeats the reason a trigger could not be spawned', async () => {
+    service.controlJob('sweep', 'run').subscribe();
+    http.expectOne('/actuator/jobs/sweep/run').flush(
+      // The backend answers `500` with the scheduler's own message, and that
+      // message is what the panel shows instead of the status code.
+      { error: 'no Tokio runtime is running' },
+      { status: 500, statusText: 'Internal Server Error' },
+    );
+    http.expectOne('/actuator/jobs').flush({ jobs: [] });
+
+    expect(service.jobControlStatus()).toBe(
+      'No se pudo actuar sobre «sweep»: no Tokio runtime is running',
+    );
+  });
+
+  it('reports a backend without a scheduler to control', async () => {
+    service.controlJob('sweep', 'pause').subscribe();
+    http
+      .expectOne('/actuator/jobs/sweep/pause')
+      .flush({ error: 'no application context' }, { status: 501, statusText: 'Not Implemented' });
+    http.expectOne('/actuator/jobs').flush({ jobs: [] });
+
+    expect(service.jobControlStatus()).toBe(
+      'El backend no tiene contexto de aplicación: no hay planificador que controlar',
+    );
   });
 
   it('reports a backend without the jobs board instead of an empty one', async () => {

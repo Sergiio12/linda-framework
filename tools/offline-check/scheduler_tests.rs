@@ -473,6 +473,15 @@ fn the_payload_reads_a_job_the_way_the_actuator_does() {
     assert_eq!(inventory.retry.max_attempts, 1);
     assert_eq!(inventory.retry.backoff, Duration::ZERO);
     assert_eq!(inventory.retry.multiplier, 1);
+    // No limit registered is no limit published.
+    assert_eq!(inventory.timeout, None);
+    assert_eq!(
+        scheduler
+            .description_of("madrid_nightly")
+            .expect("job")
+            .timeout,
+        None
+    );
 
     let madrid = scheduler.description_of("madrid_nightly").expect("the job");
     assert_eq!(madrid.timing.kind(), "cron");
@@ -633,6 +642,67 @@ fn an_override_moves_the_retry_policy() {
         .retries());
 }
 
+/// Parking, resuming and triggering a job are the operational half of the
+/// scheduler, and the half this harness can run: none of them needs a live
+/// runtime unless it has to spawn, and without one the answer is the documented
+/// `NoRuntime` error rather than a panic.
+fn a_job_can_be_parked_resumed_and_triggered() {
+    let scheduler = JobScheduler::new();
+    for name in ["sweep", "report"] {
+        scheduler
+            .schedule(name, JobTiming::FixedRate(Duration::from_secs(30)), idle)
+            .expect("registration");
+    }
+
+    // Parking keeps the job registered and visible, with its counters.
+    assert_eq!(scheduler.pause("sweep"), Ok(JobState::Paused));
+    let parked = scheduler.description_of("sweep").expect("the job");
+    assert_eq!(parked.state, JobState::Paused);
+    assert_eq!(parked.state.as_str(), "paused");
+    assert_eq!(scheduler.job_count(), 2, "parked is not removed");
+    assert!(scheduler.cancel("ghost") == false, "no such job to remove");
+
+    // Resuming with the scheduler stopped puts the job back on `scheduled`, which
+    // is what the next `start` picks up.
+    assert_eq!(scheduler.resume("sweep"), Ok(JobState::Scheduled));
+    assert_eq!(
+        scheduler.description_of("sweep").expect("the job").state,
+        JobState::Scheduled
+    );
+    // Resuming something that was not parked is idempotent.
+    assert_eq!(scheduler.resume("sweep"), Ok(JobState::Scheduled));
+    assert_eq!(scheduler.resume("report"), Ok(JobState::Scheduled));
+
+    // An unknown name is named in the error, never invented.
+    for error in [
+        scheduler.pause("ghost").expect_err("no such job"),
+        scheduler.resume("ghost").expect_err("no such job"),
+        scheduler.run_now("ghost").expect_err("no such job"),
+    ] {
+        assert_eq!(error, ScheduleError::UnknownJob("ghost".to_owned()));
+    }
+
+    // Triggering needs a runtime and says so instead of panicking; this harness
+    // has none, which is exactly the path being checked.
+    assert_eq!(scheduler.run_now("sweep"), Err(ScheduleError::NoRuntime));
+    assert_eq!(
+        scheduler
+            .description_of("sweep")
+            .expect("the job")
+            .executions,
+        0,
+        "a refused trigger ran nothing"
+    );
+
+    // The same three calls answer the same way on a scheduler that is already
+    // running with no runtime behind it: pausing is still free, resuming and
+    // triggering are not.
+    assert_eq!(scheduler.start(), Err(ScheduleError::NoRuntime));
+    assert_eq!(scheduler.pause("report"), Ok(JobState::Paused));
+    assert_eq!(scheduler.resume("report"), Ok(JobState::Scheduled));
+    assert_eq!(scheduler.run_now("report"), Err(ScheduleError::NoRuntime));
+}
+
 fn names_are_validated() {
     let scheduler = JobScheduler::new();
     assert_eq!(
@@ -670,6 +740,7 @@ fn properties_read_the_jobs_table() {
         ("scheduling.jobs.linda.cache-sweep.fixed-delay", "90s"),
         ("scheduling.jobs.morning_round.cron", "0 30 8 * * MON-FRI"),
         ("scheduling.jobs.morning_round.zone", "+02:00"),
+        ("scheduling.jobs.pet_inventory.timeout", "20s"),
         ("scheduling.jobs.pet_inventory.max-attempts", "3"),
         ("scheduling.jobs.pet_inventory.backoff", "1s"),
         ("scheduling.jobs.pet_inventory.backoff-multiplier", "2"),
@@ -706,6 +777,10 @@ fn properties_read_the_jobs_table() {
     );
     assert_eq!(properties.jobs["legacy_report"].enabled, Some(false));
     assert!(properties.jobs["morning_round"].initial_delay.is_none());
+    assert_eq!(
+        properties.jobs["pet_inventory"].timeout,
+        Some(Duration::from_secs(20))
+    );
     assert_eq!(properties.jobs["pet_inventory"].max_attempts, Some(3));
     assert_eq!(
         properties.jobs["pet_inventory"].backoff,
@@ -719,6 +794,8 @@ fn properties_read_the_jobs_table() {
         ("max-attempts", "three"),
         ("backoff", "1w"),
         ("backoff-multiplier", "2.5"),
+        // A zero limit would cut every attempt before it ran.
+        ("timeout", "0s"),
     ] {
         let key = format!("scheduling.jobs.report.{field}");
         let error = SchedulingProperties::from_environment(&env(&[(key.as_str(), value)]))
@@ -859,6 +936,10 @@ const CHECKS: &[(&str, fn())] = &[
     (
         "an_override_moves_the_retry_policy",
         an_override_moves_the_retry_policy,
+    ),
+    (
+        "a_job_can_be_parked_resumed_and_triggered",
+        a_job_can_be_parked_resumed_and_triggered,
     ),
     (
         "the_payload_reads_a_job_the_way_the_actuator_does",

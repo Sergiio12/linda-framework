@@ -43,3 +43,7 @@ initial-delay = "0s"
 max-attempts = 3
 backoff = "2s"
 backoff-multiplier = 2
+# A report join is a slow query on a busy day, and 15 s is as long as the clinic
+# wants to wait for one. The limit is per attempt: a query that outlives it is
+# cut, counted as a failure, and retried like any other.
+timeout = "15s"

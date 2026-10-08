@@ -68,6 +68,13 @@ interface JobDescription {
   zone?: string | null;
   /** `true` when the cadence in force is not the one the job was registered with. */
   overridden?: boolean;
+  /**
+   * Limit of one attempt, in milliseconds; `null` when the job has none.
+   *
+   * The limit is per attempt, not per cycle: a run that outstays it is cut,
+   * counted as a failure, and — if the job is retried — tried again.
+   */
+  timeoutMillis?: number | null;
   /** Attempts one cycle is allowed; `1` means a failing run is not tried again. */
   maxAttempts?: number;
   /** Wait before the second attempt, in milliseconds; `0` when there is none. */
@@ -89,6 +96,20 @@ interface JobsReport {
   jobs?: JobDescription[];
 }
 
+/** The three actions the scheduler answers one job at a time. */
+export type JobAction = 'run' | 'pause' | 'resume';
+
+/**
+ * What the backend answers when the job vanished between the action and the read.
+ *
+ * `202 Accepted` with a `state` of `removed`: the action did happen, and the
+ * panel says so instead of claiming the job is there.
+ */
+interface RemovedJob {
+  name?: string;
+  state?: 'removed';
+}
+
 /** One job of `/actuator/jobs`, as the tasks panel lists it. */
 export interface JobReport {
   name: string;
@@ -101,6 +122,8 @@ export interface JobReport {
   attempts: number;
   /** Formatted wait before the second attempt (`500ms`, `2s`); empty when none. */
   backoff: string;
+  /** Formatted limit of one attempt (`30s`); empty when the job has none. */
+  timeout: string;
   state: string;
   executions: number;
   failures: number;
@@ -166,6 +189,7 @@ function jobOf(job: JobDescription): JobReport {
     overridden: job.overridden === true,
     attempts: job.maxAttempts ?? 1,
     backoff: job.backoffMillis ? formatInterval(job.backoffMillis) : '',
+    timeout: job.timeoutMillis ? formatInterval(job.timeoutMillis) : '',
     state: job.state ?? 'unknown',
     executions: job.executions ?? 0,
     failures: job.failures ?? 0,
@@ -517,6 +541,10 @@ export class ApiHealthService {
   readonly jobsBoardAvailable = signal<boolean | null>(null);
   /** Whether a read of the jobs board is in flight. */
   readonly loadingJobsBoard = signal(false);
+  /** `name/action` of the control call in flight; `null` when none is. */
+  readonly controllingJob = signal<string | null>(null);
+  /** Outcome of the last control call, in one sentence; `null` before the first. */
+  readonly jobControlStatus = signal<string | null>(null);
   /** Last index read from `/actuator`; `null` before the first look. */
   readonly endpoints = signal<EndpointsReport | null>(null);
   /** Whether the backend answers at `/actuator`; `null` before the first look. */
@@ -840,6 +868,40 @@ export class ApiHealthService {
   }
 
   /**
+   * Asks the scheduler to run, park, or resume one job.
+   *
+   * `POST /actuator/jobs/{name}/{action}` answers with the job as it stands after
+   * the action, so the sentence the panel shows is read from the backend's own
+   * answer and never invented: `run` on a parked job runs it without unparking it,
+   * and `resume` on a job that was never parked is a no-op. A `404` names the job
+   * that is not registered, a `501` says the backend has no application context to
+   * act on, and a `500` carries the reason a trigger could not be spawned — for
+   * instance a missing runtime. Every branch re-reads the board so the panel shows
+   * the state that followed the action instead of the one before it.
+   */
+  controlJob(name: string, action: JobAction): Observable<JobsBoardReport | null> {
+    this.controllingJob.set(`${name}/${action}`);
+    this.jobControlStatus.set(null);
+    return this.http
+      .post<JobDescription | RemovedJob>(
+        `${this.actuatorBaseUrl}/actuator/jobs/${encodeURIComponent(name)}/${action}`,
+        {},
+      )
+      .pipe(
+        map((answer) => jobControlStatusOf(name, action, answer)),
+        tap((status) => this.jobControlStatus.set(status)),
+        catchError((error: unknown) => {
+          this.jobControlStatus.set(jobControlErrorMessage(name, error));
+          return of(null);
+        }),
+        // The board is read again whatever happened: a failed action still tells
+        // the reader what the scheduler holds.
+        switchMap(() => this.loadJobsBoard()),
+        finalize(() => this.controllingJob.set(null)),
+      );
+  }
+
+  /**
    * Reads the route table for the panel.
    *
    * `origin` is sent to the backend instead of being filtered here: the endpoint
@@ -968,6 +1030,55 @@ function configurationRefreshOf(report: RefreshReport): ConfigurationRefresh {
     rebound: Array.isArray(report.rebound) ? report.rebound : [],
     failedRebinds: Object.keys(report.rebindErrors ?? {}).length,
   };
+}
+
+/**
+ * Turns one control answer into the sentence the panel shows.
+ *
+ * The action is what the panel asked for; the state is what the scheduler did,
+ * and the two are not always the same word — `run` on a parked job leaves it
+ * parked, and `resume` on a job that was never parked leaves it scheduled.
+ */
+function jobControlStatusOf(
+  name: string,
+  action: JobAction,
+  answer: JobDescription | RemovedJob,
+): string {
+  if ((answer as RemovedJob).state === 'removed') {
+    return `La tarea «${name}» ya no está registrada`;
+  }
+  const state = (answer as JobDescription).state ?? '';
+  const verb =
+    action === 'run'
+      ? 'lanzada ahora'
+      : action === 'pause'
+        ? 'en pausa'
+        : state === 'scheduled' || state === 'stopped'
+          ? 'reanudada cuando el planificador arranque'
+          : 'reanudada';
+  return `Tarea «${name}» ${verb}`;
+}
+
+/** Turns a failed control call into a sentence naming the reason. */
+function jobControlErrorMessage(name: string, error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    if (error.status === 404) {
+      return `No hay ninguna tarea «${name}» registrada`;
+    }
+    if (error.status === 501) {
+      return 'El backend no tiene contexto de aplicación: no hay planificador que controlar';
+    }
+    if (error.status === 0) {
+      return 'Sin conexión con el backend';
+    }
+    // A `500` carries the scheduler's own message — a missing runtime, say —, and
+    // that message is worth more than the status code it came with.
+    const reason = (error.error as { error?: string } | null)?.error;
+    return typeof reason === 'string' && reason.length > 0
+      ? `No se pudo actuar sobre «${name}»: ${reason}`
+      : `No se pudo actuar sobre «${name}»: error ${error.status}`;
+  }
+  return `No se pudo actuar sobre «${name}»: error inesperado`;
 }
 
 /** Turns a failed reload into a sentence for the footer. */

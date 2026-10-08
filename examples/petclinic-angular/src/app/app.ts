@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { ApiHealthService, MappingOriginFilter } from './core/api-health.service';
+import { ApiHealthService, JobAction, MappingOriginFilter } from './core/api-health.service';
 
 /** Formats whole seconds as `1d 02h` / `2h 05m` / `3m 07s` / `42s`. */
 export function formatUptime(seconds: number): string {
@@ -389,6 +389,14 @@ export class App {
     if (retried > 0) {
       parts.push(`${retried} con reintentos`);
     }
+    const limited = board.jobs.filter((job) => job.timeout !== '').length;
+    if (limited > 0) {
+      parts.push(`${limited} con límite por intento`);
+    }
+    const parked = board.jobs.filter((job) => job.state === 'paused').length;
+    if (parked > 0) {
+      parts.push(`${parked} en pausa`);
+    }
     if (board.failures > 0) {
       parts.push(`${board.failures} fallos`);
     }
@@ -396,11 +404,36 @@ export class App {
   });
 
   /** What the `×N` chip explains when the pointer rests on it. */
-  retryTitle(row: { attempts: number; backoff: string }): string {
+  retryTitle(row: { attempts: number; backoff: string; timeout: string }): string {
     const attempts = `${row.attempts} intentos`;
-    return row.backoff
-      ? `${attempts}, espera ${row.backoff} antes del siguiente`
-      : `${attempts}, sin espera entre ellos`;
+    const wait = row.backoff
+      ? `espera ${row.backoff} antes del siguiente`
+      : 'sin espera entre ellos';
+    const limit = row.timeout ? `, cada intento se corta a los ${row.timeout}` : '';
+    return `${attempts}, ${wait}${limit}`;
+  }
+
+  /** What the limit chip explains when the pointer rests on it. */
+  timeoutTitle(row: { timeout: string }): string {
+    return row.timeout
+      ? `Cada intento se corta a los ${row.timeout}: un intento que los supere cuenta como fallo`
+      : '';
+  }
+
+  /**
+   * Runs, parks, or resumes one job through the backend.
+   *
+   * The service re-reads the board as part of the call, so the table shows the
+   * state that followed the action and the status line says what the scheduler
+   * answered.
+   */
+  controlJob(name: string, action: JobAction): void {
+    this.apiHealth.controlJob(name, action).pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  /** Whether the row's control button is the one in flight. */
+  isControlling(name: string, action: JobAction): boolean {
+    return this.apiHealth.controllingJob() === `${name}/${action}`;
   }
 
   /** One row per job, with the cadence a reader compares. */
@@ -413,11 +446,16 @@ export class App {
       overridden: job.overridden,
       attempts: job.attempts,
       backoff: job.backoff,
+      // The limit is per attempt, and a row without one says nothing about it.
+      timeout: job.timeout,
       // A cron row shows the hour it runs next, which is the question a calendar
       // job raises; the fixed timings leave it empty because their next run
       // depends on the previous one.
       nextRun: job.nextRun ?? '—',
       state: job.state,
+      // A parked job is not a broken one: the row says which of the two states it
+      // is in, because the buttons below are the way back.
+      parked: job.state === 'paused',
       executions: `${job.executions}${job.failures > 0 ? ` (${job.failures} fallos)` : ''}`,
       lastError: job.lastError ?? '',
     })),

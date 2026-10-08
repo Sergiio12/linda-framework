@@ -8,6 +8,8 @@ Linda incluye un planificador de trabajos en `linda-core`: el equivalente Rust d
 (`cron = "0 30 8 * * MON-FRI"`, en UTC o en un huso fijo como `zone = "+02:00"`).
 Cada trabajo puede reprogramarse desde configuración con `scheduling.jobs.<nombre>.*`,
 sin recompilar, y una ejecución que falla puede reintentarse con espera entre intentos.
+Un intento puede además llevar **límite de tiempo**, y el planificador se **controla en
+caliente**: pausar un trabajo, reanudarlo o lanzarlo una vez sin sacarlo de su cadencia.
 
 ## Cuándo usarlo
 
@@ -51,6 +53,7 @@ Opciones del atributo:
 | `retry = 3` | no | Intentos por ciclo cuando una ejecución falla; por defecto uno, o sea sin reintentos. |
 | `backoff = "500ms"` | no | Espera antes del segundo intento. Necesita `retry` mayor que uno. |
 | `backoff_multiplier = 2` | no | Factor por el que crece esa espera tras cada fallo posterior; `1` la mantiene fija. |
+| `timeout = "30s"` | no | Límite de **cada intento**; un intento que lo supera se corta y cuenta como fallo. Sin límite por defecto. |
 
 Duraciones: `"250ms"`, `"30s"`, `"2m"`, `"1h"`, `"1d"` o un número suelto
 interpretado como segundos. El literal se valida **al compilar**, así que un
@@ -156,7 +159,7 @@ que es lo que significa un periodo sin origen en el calendario. Si la expresión
 puede volver a encajar nunca (`0 0 0 30 2 *`), el trabajo pasa a `stopped` con un aviso
 en el log en lugar de girar sobre una búsqueda que no encontrará nada.
 
-## Reintentos y espera entre intentos
+## Reintentos, límite por intento y espera entre intentos
 
 Una ejecución que devuelve `Err` puede intentarse otra vez antes de que la cadencia
 avance. La política es **por trabajo y por ciclo**: el primer intento, y solo si falla,
@@ -168,11 +171,13 @@ use linda::core::{JobSettings, JobTiming, RetryPolicy};
 context.scheduler().schedule_with_settings(
     "pet_inventory",
     JobTiming::FixedDelay(Duration::from_secs(30)),
-    JobSettings::default().with_retry(
-        RetryPolicy::attempts(3)
-            .with_backoff(Duration::from_secs(2))
-            .with_multiplier(2),
-    ),
+    JobSettings::default()
+        .with_timeout(Duration::from_secs(15))
+        .with_retry(
+            RetryPolicy::attempts(3)
+                .with_backoff(Duration::from_secs(2))
+                .with_multiplier(2),
+        ),
     move || async move { sync_inventory().await.map_err(|e| e.to_string()) },
 )?;
 ```
@@ -201,6 +206,33 @@ Semántica que conviene tener presente:
   trabajo que devuelve `()` no tiene error que reintentar, así que el macro solo acepta
   `retry` en funciones con un retorno `Result<(), E>`.
 
+### Límite por intento
+
+`with_timeout(plazo)` acota **cuánto puede durar un intento**, no el ciclo: el
+planificador envuelve la ejecución en `tokio::time::timeout` y, si el handler no
+termina a tiempo, el future se descarta y el intento se registra como un fallo con
+`last_error` = `timed out after 15s`. A partir de ahí la política de reintentos decide
+lo de siempre: sin política no hay segundo intento, y con ella la espera del `backoff`
+y el siguiente intento siguen exactamente igual. Un `fixed_rate` de 30 s con límite de
+15 s y dos reintentos nunca ocupa el hueco más de 45 s, que es la aritmética que hace
+útil el límite: acota lo peor que puede pasar, no lo que suele pasar.
+
+El límite corta el *future*; un handler que se quede bloqueado dentro de una llamada
+síncrona (un `std::thread::sleep`, un driver que no cede) no se puede interrumpir desde
+Tokio. Para trabajo de verdad pesado, usa operaciones async que respeten la
+cancelación.
+
+Desde configuración es un campo más de la tabla:
+
+```toml
+[scheduling.jobs.pet_inventory]
+timeout = "15s"
+```
+
+Cero se **rechaza** al aplicar la tabla (`the timeout must be greater than zero`): un
+límite de cero cortaría cada intento antes de empezar, que no es una configuración
+sino una trampa.
+
 Desde configuración, las mismas tres piezas:
 
 ```toml
@@ -215,6 +247,56 @@ trabajo que ya reintenta funciona— y **rechaza** un `backoff` escrito para un 
 acaba con un solo intento: sería una configuración que no decide nada, y se informa
 dónde está escrita (`scheduling.jobs.<nombre>.max-attempts`). Lo mismo comprueba el
 macro al expandir: `backoff` sin `retry` mayor que uno no compila.
+
+## Control en caliente
+
+Un planificador en producción necesita tres gestos, y ninguno exige recompilar ni
+reiniciar:
+
+```rust
+let scheduler = context.scheduler();
+
+scheduler.pause("pet_inventory")?;   // deja de arrancar ciclos; el trabajo sigue ahí
+scheduler.run_now("pet_inventory")?; // ejecútalo una vez, en pausa o no
+scheduler.resume("pet_inventory")?;  // devuélvelo a su cadencia
+```
+
+- **`pause(nombre) -> Result<JobState, ScheduleError>`** detiene la **cadencia**, no el
+  intento en vuelo: si el trabajo está ejecutándose, ese intento termina (o se corta por
+  su `timeout`) y después el trabajo se queda quieto. El estado `paused` sobrevive a
+  `start()` y a `shutdown()`, así que arrancar el planificador no despierta a un trabajo
+  que alguien mandó parar; `resume` es el único camino de vuelta.
+- **`resume(nombre)`** es idempotente: un trabajo que no estaba en pausa sigue
+  `scheduled` o `running` y la llamada no hace nada. Con el planificador en marcha, el
+  trabajo se respawnea al momento; con el planificador parado vuelve a `scheduled` y lo
+  arranca el siguiente `start()`. Sin runtime devuelve `ScheduleError::NoRuntime`.
+- **`run_now(nombre)`** lanza una ejecución suelta con los mismos intentos, el mismo
+  límite y los mismos contadores que un ciclo. Funciona sobre un trabajo en pausa y **no
+  lo reanuda**: es el «hazlo ya, sin devolverlo a la cadencia» de quien arregla una
+  incidencia.
+- Un nombre desconocido devuelve `ScheduleError::UnknownJob(nombre)` en las tres, con el
+  nombre dentro del error.
+
+Desde el starter `actuator`, los tres gestos tienen ruta:
+
+```
+POST /actuator/jobs/{name}/run
+POST /actuator/jobs/{name}/pause
+POST /actuator/jobs/{name}/resume
+```
+
+La respuesta es el trabajo serializado tal como quedó, el mismo documento que publica
+`/actuator/jobs` para esa fila. Estados de error: `404` con
+``no job named `X` is registered`` si el nombre no existe, `501` con
+`no application context` si el starter no tiene contexto adjunto, `500` con el mensaje
+del planificador cuando la acción no pudo ejecutarse (por ejemplo, lanzar sin runtime
+Tokio), y `202 Accepted` con `{"name": …, "state": "removed"}` si el trabajo desapareció
+entre la acción y la lectura. Las rutas viven bajo la misma exposición que `/jobs`:
+`management.endpoints.web.exposure.include = ["jobs"]` las publica juntas.
+
+El panel **Tareas** del dashboard Angular tiene un botón por fila —*Ejecutar*, y
+*Pausar* o *Reanudar* según el estado— y una línea de estado con la frase que devolvió el
+backend; el estado `paused` se pinta como una etiqueta junto al nombre.
 
 ## Trabajos que necesitan dependencias
 
@@ -250,6 +332,8 @@ el contador del trabajo; no detienen el planificador.
 | `fixed_delay` | Se espera `periodo` contando desde que la ejecución **termina**, que es la opción segura cuando el trabajo comparte recursos. |
 | `cron` | Cada instante que la expresión acepta, buscado con `next_after` desde la referencia; un momento que ya pasó no se recupera. |
 | Reintentos | Un ciclo intenta la ejecución hasta `max_attempts` veces, esperando el backoff entre intentos; cada intento cuenta y la cadencia se mide desde el primero. |
+| Límite por intento | Con `timeout`, cada intento se corta al vencer el plazo y cuenta como fallo (`timed out after …`), con la política de reintentos por encima. |
+| Pausa | `pause(nombre)` deja el trabajo en `paused`: no vuelve a arrancar mientras siga así, y sus contadores y su cadencia se conservan. |
 | Arranque | `start()` lanza todos los trabajos registrados; los registrados después con el planificador en marcha arrancan al vuelo. |
 | Parada dura | `shutdown()` (o `close()` del contexto) aborta los trabajos y marca su estado como `stopped`; los contadores siguen visibles. |
 | Parada suave | `drain()` / `drain_with_timeout(...)` dejan terminar la ejecución en curso, abortan solo lo que exceda el plazo y devuelven un `ShutdownReport`. |
@@ -275,6 +359,7 @@ drain-timeout = "2s"
 | `scheduling.jobs.<nombre>.cron` | — | Mueve el trabajo al calendario con esa expresión. |
 | `scheduling.jobs.<nombre>.zone` | `UTC` | Huso fijo (`"+02:00"`, `"-03:30"`, `"UTC"`) en el que se lee la expresión de ese trabajo. |
 | `scheduling.jobs.<nombre>.initial-delay` | — | Retraso de la primera ejecución; se puede retocar sin tocar la cadencia. |
+| `scheduling.jobs.<nombre>.timeout` | — | Límite de cada intento; un intento que lo supere se corta y cuenta como fallo. Cero se rechaza. |
 | `scheduling.jobs.<nombre>.max-attempts` | `1` | Intentos por ciclo; por debajo de `2` no hay reintentos. |
 | `scheduling.jobs.<nombre>.backoff` | — | Espera antes del segundo intento; con `max-attempts = 1` se rechaza al aplicar. |
 | `scheduling.jobs.<nombre>.backoff-multiplier` | `1` | Factor por el que crece el backoff tras cada fallo. |
@@ -294,6 +379,7 @@ zone = "+02:00"             # 08:30 en Madrid, 06:30 UTC
 
 [scheduling.jobs.pet_inventory]
 initial-delay = "0s"        # se queda con su fixed-delay de 30s
+timeout = "15s"             # ningún intento pasa de 15s
 max-attempts = 3            # y con tres intentos de 2s, 4s…
 backoff = "2s"
 
@@ -367,6 +453,7 @@ limpia con el siguiente éxito). `JobScheduler::descriptions()` los expone y el 
       "intervalMillis": 30000,
       "cron": null,
       "zone": null,
+      "timeoutMillis": 20000,
       "maxAttempts": 3,
       "backoffMillis": 2000,
       "backoffMultiplier": 2,
@@ -388,12 +475,14 @@ tal como se escribió en `cron`, su huso en `zone` (`null` cuando lee UTC) y la 
 ocurrencia en `nextRun` (ISO-8601) y `nextRunMillis`; los trabajos de periodo fijo dejan
 esos cuatro en `null`. `overridden` dice si la cadencia en vigor no es la del
 registro —la movió un override o un `reschedule`—, que es la diferencia entre «así se
-escribió» y «así se desplegó», y `maxAttempts`/`backoffMillis`/`backoffMultiplier`
-publican la política de reintentos en vigor (`maxAttempts: 1` es «sin reintentos»). Sin contexto
+escribió» y «así se desplegó»; `maxAttempts`/`backoffMillis`/`backoffMultiplier`
+publican la política de reintentos en vigor (`maxAttempts: 1` es «sin reintentos») y
+`timeoutMillis` el límite de cada intento (`null` cuando no hay). Sin contexto
 adjunto el endpoint responde `{"jobs":[]}`. El estado es `scheduled`, `running`,
-`draining` o `stopped`. El frontend de Petclinic suma las ejecuciones en el footer
-(`N ejecuciones`) y su panel **Tareas** pinta una fila por trabajo con la cadencia, la
-próxima ejecución del calendario y el último fallo, si lo hay.
+`paused`, `draining` o `stopped`. El frontend de Petclinic suma las ejecuciones en el
+footer (`N ejecuciones`) y su panel **Tareas** pinta una fila por trabajo con la
+cadencia, la próxima ejecución del calendario, el límite por intento y el último fallo,
+si lo hay.
 
 ## Endurecer un trabajo
 
@@ -418,9 +507,13 @@ comprueba las descripciones, que cada trabajo de calendario publica su expresió
 próxima ocurrencia —08:30 UTC y 06:30 UTC, ambas en día laborable—, que el huso viaja
 en la expresión, y que el apagado detuvo el planificador.
 
-El ejemplo también demuestra los reintentos por las dos vías: `morning_round` los lleva
-en el atributo (`retry = 3, backoff = "1m", backoff_multiplier = 3`) y `pet_inventory`
-los recibe de la configuración. `application.toml` fija
+El ejemplo también demuestra los reintentos y el límite por las dos vías:
+`morning_round` los lleva en el atributo
+(`retry = 3, backoff = "1m", backoff_multiplier = 3, timeout = "30s"`) y
+`pet_inventory` los recibe de la configuración (`timeout = "15s"` incluido). El test del
+ejemplo, además, controla el planificador vivo: pausa `pet_inventory`, comprueba que su
+estado es `paused`, lo lanza con `run_now` (el contador sube y el trabajo sigue en
+pausa), lo reanuda y confirma que un nombre desconocido se rechaza. `application.toml` fija
 `scheduling.drain-timeout = "2s"` y reprograma el despliegue con
 `[scheduling.jobs.heartbeat] fixed-rate = "30s"` —el test comprueba que el periodo en
 vigor es 30s y que el trabajo aparece como `overridden`— y
@@ -440,7 +533,10 @@ cuántas se abortaron.
   instancias, sin prioridades ni límites de concurrencia, y sin ejecución garantizada
   una sola vez.
 - Sin persistencia: los trabajos viven en el proceso y se pierden al parar.
-- Sin timeout por ejecución: envuelve el trabajo en `tokio::time::timeout` si lo
-  necesitas.
+- El límite por intento corta el future, no un bloqueo del sistema operativo: un handler
+  que no cede el control no se puede interrumpir desde Tokio.
+- La pausa vive en memoria, como el resto del planificador: un reinicio vuelve a
+  registrar los trabajos en su estado de arranque, así que un despliegue que quiera un
+  trabajo parado debe no registrarlo (`enabled = false`) o pararlo otra vez.
 - El drenaje espera a la ejecución en curso, no a la cola: no hay cola de trabajos ni
   reintentos de lo abortado.

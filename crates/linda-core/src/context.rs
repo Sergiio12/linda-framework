@@ -1434,6 +1434,7 @@ mod tests {
     async fn start_applies_the_job_overrides_from_configuration() {
         let environment = EnvironmentBuilder::new()
             .property("scheduling.jobs.report.fixed-rate", "45s")
+            .property("scheduling.jobs.report.timeout", "20s")
             .property("scheduling.jobs.ghost.fixed-rate", "5s")
             .build();
         let context = ApplicationContext::new(environment);
@@ -1458,6 +1459,10 @@ mod tests {
             description.timing,
             crate::JobTiming::FixedRate(std::time::Duration::from_secs(45))
         );
+        assert_eq!(
+            description.timeout,
+            Some(std::time::Duration::from_secs(20))
+        );
         assert!(description.overridden);
         // The override was applied before the job was spawned, so the 10 ms
         // cadence it was registered with never ran a single cycle.
@@ -1475,7 +1480,10 @@ mod tests {
         let reports = context.apply_schedules().expect("overrides");
         assert_eq!(reports.len(), 2);
         assert_eq!(reports[0].summary(), "ghost -> not registered");
-        assert_eq!(reports[1].summary(), "report -> fixedRate every 45s");
+        assert_eq!(
+            reports[1].summary(),
+            "report -> fixedRate every 45s (timeout 20s)"
+        );
 
         // A malformed table is an error, not a silent no-op.
         let broken = ApplicationContext::new(

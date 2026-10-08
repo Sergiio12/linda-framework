@@ -285,14 +285,19 @@ impl RetryPolicy {
 ///
 /// let settings = JobSettings::default()
 ///     .with_initial_delay(Duration::from_secs(5))
+///     .with_timeout(Duration::from_secs(30))
 ///     .with_retry(RetryPolicy::attempts(3).with_backoff(Duration::from_secs(1)));
 /// assert_eq!(settings.initial_delay, Duration::from_secs(5));
+/// assert_eq!(settings.timeout, Some(Duration::from_secs(30)));
 /// assert!(settings.retry.retries());
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JobSettings {
     /// Delay before the first run; `0ms` starts as soon as the job is spawned.
     pub initial_delay: Duration,
+    /// How long one attempt is allowed to take; `None` lets it take as long as it
+    /// needs.
+    pub timeout: Option<Duration>,
     /// What happens when a run fails.
     pub retry: RetryPolicy,
 }
@@ -302,6 +307,19 @@ impl JobSettings {
     pub const fn with_initial_delay(self, initial_delay: Duration) -> Self {
         Self {
             initial_delay,
+            ..self
+        }
+    }
+
+    /// Limits how long one attempt may take.
+    ///
+    /// An attempt that outlives the limit is cut, counted as a failure whose error
+    /// reads `timed out after <limit>` and — like any other failure — subject to
+    /// the [`RetryPolicy`]. The limit is per attempt, not per cycle: three attempts
+    /// of thirty seconds are allowed to take ninety.
+    pub const fn with_timeout(self, timeout: Duration) -> Self {
+        Self {
+            timeout: Some(timeout),
             ..self
         }
     }
@@ -323,6 +341,10 @@ pub enum JobState {
     Draining,
     /// Aborted by `shutdown`; counters stay available for introspection.
     Stopped,
+    /// Parked by [`JobScheduler::pause`]: registered and visible, with its counters
+    /// intact, but its cycles do not run until [`JobScheduler::resume`] puts it
+    /// back.
+    Paused,
 }
 
 impl JobState {
@@ -333,6 +355,7 @@ impl JobState {
             Self::Running => "running",
             Self::Draining => "draining",
             Self::Stopped => "stopped",
+            Self::Paused => "paused",
         }
     }
 }
@@ -343,6 +366,9 @@ pub struct JobDescription {
     pub name: String,
     pub timing: JobTiming,
     pub initial_delay: Duration,
+    /// How long one attempt may take, as it stands in the entry; `None` means no
+    /// limit.
+    pub timeout: Option<Duration>,
     /// What happens when a run fails, as it stands in the entry: an override or a
     /// reschedule may have replaced the policy the job was registered with.
     pub retry: RetryPolicy,
@@ -444,6 +470,8 @@ pub struct JobSchedule {
     pub timing: Option<JobTiming>,
     /// Replacement first-run delay.
     pub initial_delay: Option<Duration>,
+    /// Replacement limit for one attempt.
+    pub timeout: Option<Duration>,
     /// Replacement attempts per cycle; `None` keeps the registered policy's.
     pub max_attempts: Option<u32>,
     /// Replacement wait before the second attempt.
@@ -487,13 +515,15 @@ pub struct ScheduleReport {
     pub timing: Option<JobTiming>,
     /// First-run delay in force after the call.
     pub initial_delay: Option<Duration>,
+    /// Attempt limit in force after the call.
+    pub timeout: Option<Duration>,
     /// Retry policy in force after the call.
     pub retry: Option<RetryPolicy>,
 }
 
 impl ScheduleReport {
     /// One line for a log: `heartbeat -> fixedRate every 45s`,
-    /// `pet_inventory -> fixedDelay every 30s (3 attempts, backoff 1s x2)`,
+    /// `pet_inventory -> fixedDelay every 30s (3 attempts, backoff 1s x2, timeout 20s)`,
     /// `legacy_report -> removed`, `ghost -> not registered`.
     ///
     /// The retry policy is only spelled out when the job has one: a line that
@@ -505,8 +535,15 @@ impl ScheduleReport {
             ScheduleOutcome::Updated => match &self.timing {
                 Some(timing) => {
                     let mut line = format!("{} -> {}", self.name, timing.cadence());
+                    let mut details: Vec<String> = Vec::new();
                     if let Some(retry) = self.retry.filter(|retry| retry.retries()) {
-                        line.push_str(&format!(" ({})", retry.describe()));
+                        details.push(retry.describe());
+                    }
+                    if let Some(timeout) = self.timeout {
+                        details.push(format!("timeout {}", format_duration(timeout)));
+                    }
+                    if !details.is_empty() {
+                        line.push_str(&format!(" ({})", details.join(", ")));
                     }
                     line
                 }
@@ -606,6 +643,7 @@ impl JobSchedule {
     pub const CRON_FIELD: &'static str = "cron";
     pub const ZONE_FIELD: &'static str = "zone";
     pub const INITIAL_DELAY_FIELD: &'static str = "initial-delay";
+    pub const TIMEOUT_FIELD: &'static str = "timeout";
     pub const MAX_ATTEMPTS_FIELD: &'static str = "max-attempts";
     pub const BACKOFF_FIELD: &'static str = "backoff";
     pub const BACKOFF_MULTIPLIER_FIELD: &'static str = "backoff-multiplier";
@@ -631,6 +669,7 @@ impl JobSchedule {
                     | Self::CRON_FIELD
                     | Self::ZONE_FIELD
                     | Self::INITIAL_DELAY_FIELD
+                    | Self::TIMEOUT_FIELD
                     | Self::MAX_ATTEMPTS_FIELD
                     | Self::BACKOFF_FIELD
                     | Self::BACKOFF_MULTIPLIER_FIELD
@@ -640,7 +679,7 @@ impl JobSchedule {
                 return Err(invalid(
                     field,
                     "a job override sets fixed-rate, fixed-delay, cron, zone, initial-delay, \
-                     max-attempts, backoff, backoff-multiplier, or enabled"
+                     timeout, max-attempts, backoff, backoff-multiplier, or enabled"
                         .to_owned(),
                 ));
             }
@@ -693,6 +732,22 @@ impl JobSchedule {
             }
             None => None,
         };
+        let timeout = match fields.get(Self::TIMEOUT_FIELD) {
+            Some(spelling) => {
+                let timeout = parse_duration(spelling)
+                    .map_err(|reason| invalid(Self::TIMEOUT_FIELD, reason))?;
+                // A zero limit would cut every attempt at the first poll, so it is
+                // refused instead of read as `no limit`.
+                if timeout.is_zero() {
+                    return Err(invalid(
+                        Self::TIMEOUT_FIELD,
+                        "the timeout must be greater than zero".to_owned(),
+                    ));
+                }
+                Some(timeout)
+            }
+            None => None,
+        };
         let enabled = match fields.get(Self::ENABLED_FIELD) {
             Some(spelling) => {
                 let enabled = crate::parse_boolean(&key(Self::ENABLED_FIELD), spelling)
@@ -728,6 +783,7 @@ impl JobSchedule {
         Ok(Self {
             timing,
             initial_delay,
+            timeout,
             max_attempts,
             backoff,
             backoff_multiplier,
@@ -793,6 +849,7 @@ impl Drop for InFlightRun {
 struct JobEntry {
     timing: JobTiming,
     initial_delay: Duration,
+    timeout: Option<Duration>,
     retry: RetryPolicy,
     state: JobState,
     executions: u64,
@@ -814,6 +871,7 @@ impl JobEntry {
             // free to outlive the borrow.
             timing: self.timing.clone(),
             initial_delay: self.initial_delay,
+            timeout: self.timeout,
             retry: self.retry,
             state: self.state,
             executions: self.executions,
@@ -1012,6 +1070,7 @@ impl JobScheduler {
             JobEntry {
                 timing,
                 initial_delay: settings.initial_delay,
+                timeout: settings.timeout,
                 retry: settings.retry,
                 state: JobState::Scheduled,
                 executions: 0,
@@ -1153,6 +1212,103 @@ impl JobScheduler {
         true
     }
 
+    /// Parks a job: its cycles stop, and it stays registered and visible in
+    /// `/actuator/jobs` as `paused` with its counters intact.
+    ///
+    /// `pause` stops the **cadence**, not a run that is in flight, exactly like
+    /// `cancel`: a run already executing finishes (or is waited for by a drain),
+    /// because cutting it in half would be `cancel`'s job. Calling `start` on the
+    /// scheduler afterwards does not wake a paused job — [`JobScheduler::resume`]
+    /// does — which is what makes the state survive a restart of the whole
+    /// scheduler. An unknown name fails with [`ScheduleError::UnknownJob`].
+    ///
+    /// ```no_run
+    /// # use linda_core::JobScheduler;
+    /// # use std::time::Duration;
+    /// # fn example(scheduler: &JobScheduler) -> Result<(), linda_core::ScheduleError> {
+    /// scheduler.schedule("sweep", linda_core::JobTiming::FixedRate(Duration::from_secs(60)), || async {
+    ///     Ok(())
+    /// })?;
+    /// scheduler.pause("sweep")?;   // visible y en reposo
+    /// scheduler.resume("sweep")?;  // vuelve a su cadencia
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn pause(&self, name: &str) -> Result<JobState, ScheduleError> {
+        let mut jobs = self.jobs.write();
+        let Some(entry) = jobs.get_mut(name) else {
+            return Err(ScheduleError::UnknownJob(name.to_owned()));
+        };
+        if let Some(abort) = entry.abort.take() {
+            abort.abort();
+        }
+        entry.state = JobState::Paused;
+        Ok(JobState::Paused)
+    }
+
+    /// Puts a paused job back on its cadence, returning the state it is in after
+    /// the call.
+    ///
+    /// A job that was not paused is left alone, so the call is idempotent: with the
+    /// scheduler running the job is respawned (a missing runtime is
+    /// [`ScheduleError::NoRuntime`]), and with the scheduler stopped it goes back to
+    /// `scheduled` and the next [`JobScheduler::start`] picks it up.
+    pub fn resume(&self, name: &str) -> Result<JobState, ScheduleError> {
+        {
+            let mut jobs = self.jobs.write();
+            let Some(entry) = jobs.get_mut(name) else {
+                return Err(ScheduleError::UnknownJob(name.to_owned()));
+            };
+            if entry.state != JobState::Paused {
+                return Ok(entry.state);
+            }
+            entry.state = JobState::Scheduled;
+        }
+        if self.is_running() {
+            self.spawn(name)?;
+        }
+        Ok(self
+            .description_of(name)
+            .map(|job| job.state)
+            .unwrap_or(JobState::Stopped))
+    }
+
+    /// Runs a job once, right now, outside its cadence.
+    ///
+    /// This is the «run the sweep now» an operator asks for: the handler runs as a
+    /// detached task, with the same attempts, timeout and counters as a scheduled
+    /// cycle, and the job's own cadence is untouched. A paused job may be run this
+    /// way — that is often the point, testing a fix without unpausing it. Needs a
+    /// Tokio runtime ([`ScheduleError::NoRuntime`]) and an existing job
+    /// ([`ScheduleError::UnknownJob`]).
+    pub fn run_now(&self, name: &str) -> Result<(), ScheduleError> {
+        let (handler, retry, timeout) = {
+            let jobs = self.jobs.read();
+            let Some(entry) = jobs.get(name) else {
+                return Err(ScheduleError::UnknownJob(name.to_owned()));
+            };
+            (Arc::clone(&entry.handler), entry.retry, entry.timeout)
+        };
+        if tokio::runtime::Handle::try_current().is_err() {
+            return Err(ScheduleError::NoRuntime);
+        }
+        let jobs = Arc::clone(&self.jobs);
+        let in_flight = Arc::clone(&self.in_flight);
+        let running = Arc::clone(&self.running);
+        let job_name = name.to_owned();
+        crate::log_debug!(
+            target: "linda::scheduling",
+            "job `{job_name}` triggered to run now"
+        );
+        tokio::spawn(async move {
+            run_cycle(
+                &handler, retry, timeout, &job_name, &jobs, &in_flight, &running,
+            )
+            .await;
+        });
+        Ok(())
+    }
+
     /// Replaces the cadence of a registered job, keeping its counters.
     ///
     /// The job keeps its name, executions, failures, last error, and last
@@ -1191,6 +1347,7 @@ impl JobScheduler {
             timing,
             JobSettings {
                 initial_delay,
+                timeout: current.timeout,
                 retry: current.retry,
             },
         )
@@ -1211,6 +1368,7 @@ impl JobScheduler {
             };
             entry.timing = timing;
             entry.initial_delay = settings.initial_delay;
+            entry.timeout = settings.timeout;
             entry.retry = settings.retry;
             entry.overridden = true;
             // The running task holds the cadence it was spawned with, so it is
@@ -1295,6 +1453,7 @@ impl JobScheduler {
                     },
                     timing: None,
                     initial_delay: None,
+                    timeout: None,
                     retry: None,
                 });
                 continue;
@@ -1305,12 +1464,14 @@ impl JobScheduler {
                     outcome: ScheduleOutcome::NotRegistered,
                     timing: None,
                     initial_delay: None,
+                    timeout: None,
                     retry: None,
                 });
                 continue;
             };
             let timing = schedule.timing.clone().unwrap_or(current.timing);
             let initial_delay = schedule.initial_delay.unwrap_or(current.initial_delay);
+            let timeout = schedule.timeout.or(current.timeout);
             let retry = RetryPolicy {
                 max_attempts: schedule.max_attempts.unwrap_or(current.retry.max_attempts),
                 backoff: schedule.backoff.unwrap_or(current.retry.backoff),
@@ -1340,6 +1501,7 @@ impl JobScheduler {
                 timing,
                 JobSettings {
                     initial_delay,
+                    timeout,
                     retry,
                 },
             ) {
@@ -1354,6 +1516,7 @@ impl JobScheduler {
                 outcome,
                 timing: after.as_ref().map(|job| job.timing.clone()),
                 initial_delay: after.as_ref().map(|job| job.initial_delay),
+                timeout: after.as_ref().and_then(|job| job.timeout),
                 retry: after.map(|job| job.retry),
             });
         }
@@ -1399,18 +1562,21 @@ impl JobScheduler {
             let Some(entry) = jobs.get_mut(name) else {
                 return Ok(());
             };
-            if entry.abort.is_some() {
+            if entry.abort.is_some() || entry.state == JobState::Paused {
+                // A paused job keeps its parked state: `resume` is what puts it
+                // back, not a scheduler-wide start.
                 return Ok(());
             }
             entry.state = JobState::Running;
             (
                 entry.timing.clone(),
                 entry.initial_delay,
+                entry.timeout,
                 entry.retry,
                 Arc::clone(&entry.handler),
             )
         };
-        let (timing, initial_delay, retry, handler) = handler;
+        let (timing, initial_delay, timeout, retry, handler) = handler;
         let jobs = Arc::clone(&self.jobs);
         let running = Arc::clone(&self.running);
         let in_flight = Arc::clone(&self.in_flight);
@@ -1442,61 +1608,13 @@ impl JobScheduler {
                         }
                     }
                 }
-                // A cycle may make more than one attempt when the run fails and
-                // the policy allows another one. Each attempt is a run: the
-                // counters move per attempt, because every attempt really ran, and
-                // the cadence is measured from the start of the first one, so the
-                // backoff eats into the period instead of pushing the next cycle.
-                let cycle_started = Instant::now();
-                let mut attempt = 1;
-                loop {
-                    let started = Instant::now();
-                    let result = {
-                        let _run = InFlightRun::start(Arc::clone(&in_flight));
-                        handler().await
-                    };
-                    let attempt_elapsed = started.elapsed();
-                    {
-                        let mut jobs = jobs.write();
-                        if let Some(entry) = jobs.get_mut(&job_name) {
-                            entry.executions = entry.executions.saturating_add(1);
-                            entry.last_duration = Some(attempt_elapsed);
-                            match &result {
-                                Ok(()) => entry.last_error = None,
-                                Err(error) => {
-                                    entry.failures = entry.failures.saturating_add(1);
-                                    entry.last_error = Some(error.clone());
-                                }
-                            }
-                        }
-                    }
-                    match result {
-                        Ok(()) => break,
-                        Err(error) => {
-                            // Attempts are bounded and the stop flag is honoured
-                            // between them, so a job that keeps failing cannot keep
-                            // a drain from finishing or a stop from taking effect.
-                            if attempt >= retry.max_attempts || !running.load(Ordering::SeqCst) {
-                                break;
-                            }
-                            let backoff = retry.delay_before(attempt + 1);
-                            crate::log_warn!(
-                                target: "linda::scheduling",
-                                "job `{job_name}` failed on attempt {attempt} of {}: \
-                                 {error}; retrying in {}",
-                                retry.max_attempts,
-                                format_duration(backoff)
-                            );
-                            if backoff.is_zero() {
-                                tokio::task::yield_now().await;
-                            } else {
-                                tokio::time::sleep(backoff).await;
-                            }
-                            attempt += 1;
-                        }
-                    }
-                }
-                let elapsed = cycle_started.elapsed();
+                // A cycle is one or more attempts: the first one, and every retry
+                // the policy allows after a failure. The whole cycle is timed, so a
+                // fixed rate still measures from the start of the first attempt.
+                let elapsed = run_cycle(
+                    &handler, retry, timeout, &job_name, &jobs, &in_flight, &running,
+                )
+                .await;
                 if !running.load(Ordering::SeqCst) {
                     break;
                 }
@@ -1530,6 +1648,83 @@ impl JobScheduler {
         }
         Ok(())
     }
+}
+
+/// Runs one cycle of a job — its first attempt and every retry the policy allows —
+/// and returns how long the whole cycle took.
+///
+/// Every attempt is a run: the counters move per attempt, because an attempt that
+/// was cut by the timeout or by a failure really ran, and the cadence is measured
+/// from the start of the first one, so the backoff eats into the period instead of
+/// pushing the next cycle.
+async fn run_cycle(
+    handler: &JobHandler,
+    retry: RetryPolicy,
+    timeout: Option<Duration>,
+    job_name: &str,
+    jobs: &RwLock<BTreeMap<String, JobEntry>>,
+    in_flight: &Arc<AtomicUsize>,
+    running: &AtomicBool,
+) -> Duration {
+    let cycle_started = Instant::now();
+    let mut attempt = 1;
+    loop {
+        let started = Instant::now();
+        let result = {
+            // The guard lives inside the future, so a run that is cut by the
+            // timeout stops counting as in flight exactly when it is dropped.
+            let _run = InFlightRun::start(Arc::clone(in_flight));
+            let run = handler();
+            match timeout {
+                Some(limit) => match tokio::time::timeout(limit, run).await {
+                    Ok(result) => result,
+                    Err(_) => Err(format!("timed out after {}", format_duration(limit))),
+                },
+                None => run.await,
+            }
+        };
+        let attempt_elapsed = started.elapsed();
+        {
+            let mut jobs = jobs.write();
+            if let Some(entry) = jobs.get_mut(job_name) {
+                entry.executions = entry.executions.saturating_add(1);
+                entry.last_duration = Some(attempt_elapsed);
+                match &result {
+                    Ok(()) => entry.last_error = None,
+                    Err(error) => {
+                        entry.failures = entry.failures.saturating_add(1);
+                        entry.last_error = Some(error.clone());
+                    }
+                }
+            }
+        }
+        match result {
+            Ok(()) => break,
+            Err(error) => {
+                // Attempts are bounded and the stop flag is honoured between them,
+                // so a job that keeps failing cannot keep a drain from finishing or
+                // a stop from taking effect.
+                if attempt >= retry.max_attempts || !running.load(Ordering::SeqCst) {
+                    break;
+                }
+                let backoff = retry.delay_before(attempt + 1);
+                crate::log_warn!(
+                    target: "linda::scheduling",
+                    "job `{job_name}` failed on attempt {attempt} of {}: \
+                     {error}; retrying in {}",
+                    retry.max_attempts,
+                    format_duration(backoff)
+                );
+                if backoff.is_zero() {
+                    tokio::task::yield_now().await;
+                } else {
+                    tokio::time::sleep(backoff).await;
+                }
+                attempt += 1;
+            }
+        }
+    }
+    cycle_started.elapsed()
 }
 
 /// The gap between now and the expression's next instant; `None` when the
@@ -2160,6 +2355,179 @@ mod tests {
             "nothing can match, so the job stops instead of spinning"
         );
 
+        scheduler.shutdown();
+    }
+
+    #[tokio::test]
+    async fn an_attempt_that_outlives_its_limit_is_cut_and_retried() {
+        let scheduler = JobScheduler::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        {
+            let runs = Arc::clone(&runs);
+            scheduler
+                .schedule_with_settings(
+                    "slow",
+                    JobTiming::FixedRate(Duration::from_secs(30)),
+                    JobSettings::default()
+                        .with_timeout(TICK)
+                        .with_retry(RetryPolicy::attempts(2)),
+                    move || {
+                        let runs = Arc::clone(&runs);
+                        async move {
+                            runs.fetch_add(1, Ordering::SeqCst);
+                            // Far longer than the limit, so every attempt is cut.
+                            tokio::time::sleep(TICK * 20).await;
+                            Ok(())
+                        }
+                    },
+                )
+                .expect("registration");
+        }
+
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK * 6).await;
+
+        // Two attempts, both cut: the timeout is a failure like any other, so the
+        // policy is what decides whether there is a second one.
+        let description = scheduler.description_of("slow").expect("the job");
+        assert_eq!(description.executions, 2);
+        assert_eq!(description.failures, 2);
+        assert!(
+            description
+                .last_error
+                .as_deref()
+                .is_some_and(|error| error.contains("timed out after")),
+            "{:?}",
+            description.last_error
+        );
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+        scheduler.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_job_can_be_parked_and_resumed_while_the_scheduler_runs() {
+        let scheduler = JobScheduler::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        {
+            let runs = Arc::clone(&runs);
+            scheduler
+                .schedule("tick", JobTiming::FixedRate(TICK), move || {
+                    let runs = Arc::clone(&runs);
+                    async move {
+                        runs.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    }
+                })
+                .expect("registration");
+        }
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK * 4).await;
+        let before = runs.load(Ordering::SeqCst);
+        assert!(before >= 1, "the cadence was running");
+
+        assert_eq!(scheduler.pause("tick"), Ok(JobState::Paused));
+        assert_eq!(
+            scheduler.description_of("tick").expect("job").state,
+            JobState::Paused
+        );
+        // A cycle that was already in flight when the job was parked is allowed to
+        // land (that is what `pause` not being `cancel` means), so the reading that
+        // must not move is taken after it has.
+        tokio::time::sleep(TICK * 3).await;
+        let parked = runs.load(Ordering::SeqCst);
+        let parked_counters = scheduler.description_of("tick").expect("job").executions;
+        tokio::time::sleep(TICK * 4).await;
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            parked,
+            "a parked job runs no cycles, and its counters stay put"
+        );
+        assert_eq!(
+            scheduler.description_of("tick").expect("job").executions,
+            parked_counters
+        );
+
+        assert_eq!(scheduler.resume("tick"), Ok(JobState::Running));
+        tokio::time::sleep(TICK * 4).await;
+        assert!(
+            runs.load(Ordering::SeqCst) > parked,
+            "resuming puts the cadence back"
+        );
+        assert!(
+            scheduler.description_of("tick").expect("job").executions >= parked_counters,
+            "the counters were never reset"
+        );
+        scheduler.shutdown();
+    }
+
+    #[tokio::test]
+    async fn run_now_runs_a_parked_job_without_unparking_it() {
+        let scheduler = JobScheduler::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        {
+            let runs = Arc::clone(&runs);
+            scheduler
+                .schedule("sweep", JobTiming::FixedRate(TICK), move || {
+                    let runs = Arc::clone(&runs);
+                    async move {
+                        runs.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    }
+                })
+                .expect("registration");
+        }
+        scheduler.start().expect("start");
+        scheduler.pause("sweep").expect("pause");
+        // Parked first, and read after the cycle that was in flight has landed: from
+        // here on nothing may move the counters except the trigger itself.
+        tokio::time::sleep(TICK * 3).await;
+        let parked = runs.load(Ordering::SeqCst);
+
+        scheduler.run_now("sweep").expect("trigger");
+        tokio::time::sleep(TICK * 3).await;
+
+        // The trigger ran the handler once, through the same counters as a cycle,
+        // and left the job parked: that is the «run it now, keep it off the
+        // cadence» an operator asks for.
+        assert_eq!(runs.load(Ordering::SeqCst), parked + 1);
+        let description = scheduler.description_of("sweep").expect("the job");
+        // The counter is a `u64`; the atomic the test reads is a `usize`.
+        assert_eq!(description.executions, parked as u64 + 1);
+        assert_eq!(description.failures, 0);
+        assert_eq!(description.state, JobState::Paused);
+        tokio::time::sleep(TICK * 3).await;
+        assert_eq!(runs.load(Ordering::SeqCst), parked + 1, "still parked");
+        scheduler.shutdown();
+    }
+
+    #[tokio::test]
+    async fn starting_the_scheduler_leaves_a_parked_job_parked() {
+        let scheduler = JobScheduler::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        {
+            let runs = Arc::clone(&runs);
+            scheduler
+                .schedule("tick", JobTiming::FixedRate(TICK), move || {
+                    let runs = Arc::clone(&runs);
+                    async move {
+                        runs.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    }
+                })
+                .expect("registration");
+        }
+        scheduler.pause("tick").expect("pause");
+
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK * 4).await;
+
+        // `resume` is what puts a parked job back, not a scheduler-wide start:
+        // parking is a decision about the job, not about the runtime.
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            scheduler.description_of("tick").expect("job").state,
+            JobState::Paused
+        );
         scheduler.shutdown();
     }
 

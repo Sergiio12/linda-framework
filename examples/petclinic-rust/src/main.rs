@@ -192,12 +192,18 @@ async fn heartbeat() {
 /// attempts: the next one waits a minute, the one after that three. Every attempt
 /// is a run of its own in the counters, which is what makes a retried failure
 /// visible instead of invisible.
+///
+/// It is also allowed to hang, so each attempt is capped at half a minute: a run
+/// that outstays the limit is cut and counted as a failure, and the wait before
+/// the next attempt is the same one a failure would get. The limit keeps a stuck
+/// round from holding the cadence for the rest of the day.
 #[scheduled(
     cron = "0 30 8 * * MON-FRI",
     name = "morning_round",
     retry = 3,
     backoff = "1m",
-    backoff_multiplier = 3
+    backoff_multiplier = 3,
+    timeout = "30s"
 )]
 async fn morning_round() -> Result<(), String> {
     linda::log_info!(
@@ -858,6 +864,8 @@ mod tests {
         assert_eq!(morning.retry.backoff, Duration::from_secs(60));
         assert_eq!(morning.retry.multiplier, 3);
         assert!(!morning.overridden);
+        // The limit came from the macro too, and it is the per-attempt one.
+        assert_eq!(morning.timeout, Some(Duration::from_secs(30)));
         let next = morning
             .timing
             .next_after(std::time::SystemTime::now())
@@ -910,6 +918,7 @@ mod tests {
             .expect("the inventory job is registered");
         assert_eq!(inventory.retry.max_attempts, 3);
         assert_eq!(inventory.retry.backoff, Duration::from_secs(2));
+        assert_eq!(inventory.timeout, Some(Duration::from_secs(15)));
         assert!(inventory.overridden, "the table retuned it");
         let fast = descriptions
             .iter()
@@ -917,6 +926,44 @@ mod tests {
             .expect("fast job is registered");
         assert!(fast.executions >= 1, "the fast job ran");
         assert_eq!(fast.failures, 0);
+
+        // The operational half of the scheduler, on a context that is up: parked
+        // jobs stop cycling without losing their place, `run_now` runs one out of
+        // cadence, and resuming hands it back to the schedule.
+        let inventory_runs = inventory.executions;
+        context
+            .scheduler()
+            .pause("pet_inventory")
+            .expect("park the inventory");
+        assert_eq!(
+            context
+                .scheduler()
+                .description_of("pet_inventory")
+                .expect("the job")
+                .state,
+            linda::core::JobState::Paused
+        );
+        context
+            .scheduler()
+            .run_now("pet_inventory")
+            .expect("trigger the parked job");
+        linda::tokio::time::sleep(Duration::from_millis(20)).await;
+        let parked = context
+            .scheduler()
+            .description_of("pet_inventory")
+            .expect("the job");
+        assert_eq!(parked.state, linda::core::JobState::Paused, "still parked");
+        assert_eq!(
+            parked.executions,
+            inventory_runs + 1,
+            "the trigger ran through the counters"
+        );
+        assert_eq!(
+            context.scheduler().resume("pet_inventory").expect("resume"),
+            linda::core::JobState::Running
+        );
+        // An unknown name is refused, not invented.
+        assert!(context.scheduler().pause("ghost").is_err());
 
         // `application.toml` configures a grace period, so shutting the context
         // down waits for the in-flight run instead of aborting it.

@@ -39,7 +39,10 @@ function entriesOf(source, pattern, routePattern) {
       routes: [...match[4].matchAll(routePattern)].map(
         (route) => `${route[1]} ${route[2].trim().replace(/\s+/g, ' ').toUpperCase()}`,
       ),
-      description: match[5],
+      description: match[5]
+        .replace(/\\\n\s*/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
     }),
   );
 }
@@ -55,12 +58,12 @@ const stubTable = stub.slice(
 
 const rustEntries = entriesOf(
   rustTable,
-  /id: "([^"]+)",\s*path: "([^"]+)",\s*methods: "([^"]+)",\s*routes: &\[(.*?)\],\s*description: "([^"]+)",/gs,
+  /id: "([^"]+)",\s*path: "([^"]+)",\s*methods: "([^"]+)",\s*routes: &\[(.*?)\],\s*description:\s*"([^"]+)",/gs,
   /route\("([^"]+)", "([^"]+)"\)/g,
 );
 const stubEntries = entriesOf(
   stubTable,
-  /id: '([^']+)',\s*path: '([^']+)',\s*methods: '([^']+)',\s*routes: \[(.*?)\],\s*description: '([^']+)'/gs,
+  /id: '([^']+)',\s*path: '([^']+)',\s*methods: '([^']+)',\s*routes: \[(.*?)\],\s*description:\s*'([^']+)'/gs,
   /\{ path: '([^']+)', methods: '([^']+)' \}/g,
 );
 

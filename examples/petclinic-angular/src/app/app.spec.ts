@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { computed, signal } from '@angular/core';
-import { of } from 'rxjs';
+import { Observable, of } from 'rxjs';
 import { App, formatUptime } from './app';
-import { ApiHealthService, ApiHealthState } from './core/api-health.service';
+import { ApiHealthService, ApiHealthState, JobAction } from './core/api-health.service';
 
 const applicationName = signal<string | null>('petclinic-rust');
 const applicationVersion = signal<string | null>('0.1.0');
@@ -89,6 +89,7 @@ const jobsBoard = signal<{
     overridden: boolean;
     attempts: number;
     backoff: string;
+    timeout: string;
     state: string;
     executions: number;
     failures: number;
@@ -100,6 +101,8 @@ const jobsBoard = signal<{
 } | null>(null);
 const jobsBoardAvailable = signal<boolean | null>(null);
 const loadingJobsBoard = signal(false);
+const controllingJob = signal<string | null>(null);
+const jobControlStatus = signal<string | null>(null);
 const endpoints = signal<{
   basePath: string;
   exposed: number;
@@ -193,6 +196,8 @@ const healthStub = {
   jobsBoard,
   jobsBoardAvailable,
   loadingJobsBoard,
+  controllingJob,
+  jobControlStatus,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
   loadLogFile: vi.fn(() => of(null)),
@@ -201,6 +206,9 @@ const healthStub = {
   loadStartup: vi.fn(() => of(null)),
   loadMappings: vi.fn(() => of(null)),
   loadJobsBoard: vi.fn(() => of(null)),
+  // The control call answers with the board read behind it, so the mock is typed
+  // for what the method really returns rather than for the empty `null`.
+  controlJob: vi.fn<(name: string, action: JobAction) => Observable<unknown>>(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
   clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
@@ -262,6 +270,8 @@ describe('App', () => {
     loadingMappings.set(false);
     jobsBoard.set(null);
     jobsBoardAvailable.set(null);
+    controllingJob.set(null);
+    jobControlStatus.set(null);
     loadingJobsBoard.set(false);
     vi.clearAllMocks();
   });
@@ -374,6 +384,7 @@ describe('App', () => {
           overridden: true,
           attempts: 1,
           backoff: '',
+          timeout: '',
           state: 'running',
           executions: 12,
           failures: 0,
@@ -387,6 +398,7 @@ describe('App', () => {
           overridden: false,
           attempts: 3,
           backoff: '1m',
+          timeout: '30s',
           state: 'running',
           executions: 0,
           failures: 1,
@@ -412,6 +424,7 @@ describe('App', () => {
     expect(summary.textContent).toContain('1 en el calendario');
     expect(summary.textContent).toContain('1 reprogramada por configuración');
     expect(summary.textContent).toContain('1 con reintentos');
+    expect(summary.textContent).toContain('1 con límite por intento');
 
     const rows = Array.from(html.querySelectorAll('.jobs-table tbody tr'));
     expect(rows.length).toBe(2);
@@ -427,6 +440,12 @@ describe('App', () => {
     expect(retry.textContent).toContain('×3');
     expect(retry.getAttribute('title')).toContain('3 intentos');
     expect(retry.getAttribute('title')).toContain('1m');
+    // The per-attempt limit is a chip of its own, with the explanation on it; a
+    // job without one shows nothing rather than a zero.
+    expect(rows[0].querySelector('.job-timeout')).toBeNull();
+    const limit = rows[1].querySelector('.job-timeout') as HTMLElement;
+    expect(limit.textContent).toContain('30s');
+    expect(limit.getAttribute('title')).toContain('Cada intento se corta a los 30s');
     // A fixed timing publishes no next run: a dash says so without inventing one.
     expect(rows[0].textContent).toContain('—');
     expect(rows[1].textContent).toContain('cron 0 30 8 * * MON-FRI @ +02:00');
@@ -439,6 +458,106 @@ describe('App', () => {
     toggle.click();
     fixture.detectChanges();
     expect(healthStub.loadJobsBoard).toHaveBeenCalledTimes(2);
+  });
+
+  it('parks a job from the panel and offers the way back', () => {
+    jobsBoardAvailable.set(true);
+    const row = (state: string) => ({
+      name: 'heartbeat',
+      timing: 'fixedRate',
+      cadence: '30s',
+      overridden: false,
+      attempts: 1,
+      backoff: '',
+      timeout: '15s',
+      state,
+      executions: 7,
+      failures: 0,
+      lastError: null,
+      nextRun: null,
+    });
+    jobsBoard.set({ executions: 7, failures: 0, jobs: [row('running')] });
+    // The stub answers the way the backend does: with the job after the action,
+    // and with the board read again behind it.
+    healthStub.controlJob.mockImplementation((_name: string, action: string) => {
+      jobControlStatus.set(action === 'pause' ? 'Tarea «heartbeat» en pausa' : null);
+      jobsBoard.set({
+        executions: 7,
+        failures: 0,
+        jobs: [row(action === 'pause' ? 'paused' : 'running')],
+      });
+      return of(jobsBoard());
+    });
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    (html.querySelector('.jobs-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const buttons = () =>
+      Array.from(html.querySelectorAll('#backend-jobs .job-action')).map((button) =>
+        (button as HTMLButtonElement).textContent?.trim(),
+      );
+    expect(buttons()).toEqual(['Ejecutar', 'Pausar']);
+    expect(html.querySelector('.job-state--paused')).toBeNull();
+
+    (html.querySelectorAll('#backend-jobs .job-action')[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(healthStub.controlJob).toHaveBeenCalledWith('heartbeat', 'pause');
+    expect(html.querySelector('.job-control-status')?.textContent).toContain('en pausa');
+    // A parked job is not a broken one: the row says which state it is in and the
+    // button that remains is the way back to the cadence.
+    expect(html.querySelector('.job-state--paused')?.textContent).toContain('paused');
+    expect(buttons()).toEqual(['Ejecutar', 'Reanudar']);
+
+    (html.querySelectorAll('#backend-jobs .job-action')[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(healthStub.controlJob).toHaveBeenLastCalledWith('heartbeat', 'resume');
+    expect(html.querySelector('.job-state--paused')).toBeNull();
+    expect(buttons()).toEqual(['Ejecutar', 'Pausar']);
+  });
+
+  it('offers to run a job now without taking it out of its cadence', () => {
+    jobsBoardAvailable.set(true);
+    jobsBoard.set({
+      executions: 3,
+      failures: 0,
+      jobs: [
+        {
+          name: 'pet_inventory',
+          timing: 'fixedDelay',
+          cadence: '30s',
+          overridden: true,
+          attempts: 3,
+          backoff: '2s',
+          timeout: '15s',
+          state: 'paused',
+          executions: 3,
+          failures: 0,
+          lastError: null,
+          nextRun: null,
+        },
+      ],
+    });
+    healthStub.controlJob.mockImplementation(() => of(jobsBoard()));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    (html.querySelector('.jobs-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // A parked job can still be run once: `run` leaves the state exactly as it
+    // found it, which is why the same row offers both actions.
+    const summary = html.querySelector('#backend-jobs .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('1 en pausa');
+    (html.querySelector('#backend-jobs .job-action') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(healthStub.controlJob).toHaveBeenCalledWith('pet_inventory', 'run');
   });
 
   it('explains a backend that does not publish its jobs', () => {

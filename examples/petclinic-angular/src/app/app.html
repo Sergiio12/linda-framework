@@ -203,6 +203,9 @@
     <header class="config-header">
       <h2>Tareas programadas</h2>
       <p class="config-summary" role="status">{{ jobsSummary() }}</p>
+      @if (apiHealth.jobControlStatus(); as control) {
+        <p class="config-summary job-control-status" role="status">{{ control }}</p>
+      }
       <button
         type="button"
         class="button button--light refresh-button log-refresh"
@@ -225,6 +228,7 @@
             <th scope="col">Próxima</th>
             <th scope="col">Estado</th>
             <th scope="col">Ejecuciones</th>
+            <th scope="col">Control</th>
           </tr>
         </thead>
         <tbody>
@@ -241,10 +245,15 @@
                 @if (row.attempts > 1) {
                   <span class="job-retry" [title]="retryTitle(row)"> ×{{ row.attempts }} </span>
                 }
+                @if (row.timeout) {
+                  <span class="job-timeout" [title]="timeoutTitle(row)"> ⏱{{ row.timeout }} </span>
+                }
               </td>
               <td>{{ row.nextRun }}</td>
               <td>
-                {{ row.state }}
+                <span class="job-state" [class.job-state--paused]="row.parked">
+                  {{ row.state }}
+                </span>
                 @if (row.overridden) {
                   <span
                     class="job-override"
@@ -258,6 +267,38 @@
                 {{ row.executions }}
                 @if (row.lastError) {
                   <span class="job-error" [title]="row.lastError">último fallo</span>
+                }
+              </td>
+              <td class="job-controls">
+                <button
+                  type="button"
+                  class="button button--light job-action"
+                  title="Ejecuta la tarea ahora, sin sacarla de su cadencia"
+                  [disabled]="apiHealth.controllingJob() !== null"
+                  (click)="controlJob(row.name, 'run')"
+                >
+                  {{ isControlling(row.name, 'run') ? '…' : 'Ejecutar' }}
+                </button>
+                @if (row.parked) {
+                  <button
+                    type="button"
+                    class="button button--light job-action"
+                    title="Devuelve la tarea a su cadencia"
+                    [disabled]="apiHealth.controllingJob() !== null"
+                    (click)="controlJob(row.name, 'resume')"
+                  >
+                    {{ isControlling(row.name, 'resume') ? '…' : 'Reanudar' }}
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="button button--light job-action"
+                    title="Detiene la cadencia sin perder el contador; la tarea sigue visible"
+                    [disabled]="apiHealth.controllingJob() !== null"
+                    (click)="controlJob(row.name, 'pause')"
+                  >
+                    {{ isControlling(row.name, 'pause') ? '…' : 'Pausar' }}
+                  </button>
                 }
               </td>
             </tr>

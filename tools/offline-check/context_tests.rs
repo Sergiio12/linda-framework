@@ -110,6 +110,7 @@ fn a_context_applies_the_job_overrides_from_configuration() {
     let context = context_with_registered_job(
         EnvironmentBuilder::new()
             .property("scheduling.jobs.report.fixed-rate", "45s")
+            .property("scheduling.jobs.report.timeout", "20s")
             .property("scheduling.jobs.report.max-attempts", "3")
             .property("scheduling.jobs.report.backoff", "1s")
             .property("scheduling.jobs.ghost.fixed-rate", "5s")
@@ -123,13 +124,14 @@ fn a_context_applies_the_job_overrides_from_configuration() {
     assert_eq!(reports[0].summary(), "ghost -> not registered");
     assert_eq!(
         reports[1].summary(),
-        "report -> fixedRate every 45s (3 attempts, backoff 1s x1)"
+        "report -> fixedRate every 45s (3 attempts, backoff 1s x1, timeout 20s)"
     );
     let report = context
         .scheduler()
         .description_of("report")
         .expect("the job is registered");
     assert_eq!(report.timing.period(), Some(Duration::from_secs(45)));
+    assert_eq!(report.timeout, Some(Duration::from_secs(20)));
     assert_eq!(report.retry.max_attempts, 3);
     assert_eq!(report.retry.backoff, Duration::from_secs(1));
     assert_eq!(report.retry.multiplier, 1);

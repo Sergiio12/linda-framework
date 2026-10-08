@@ -61,6 +61,15 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
     // The policy travels to the scheduler as a value the core reads, so there is
     // one retry engine and the macro only validates what it can see while
     // expanding.
+    let timeout_chain = match options.timeout {
+        None => quote! {},
+        Some(timeout) => {
+            let millis = timeout.as_millis() as u64;
+            quote! {
+                .with_timeout(::std::time::Duration::from_millis(#millis))
+            }
+        }
+    };
     let retry_chain = match options.retry {
         None => quote! {},
         Some(attempts) => {
@@ -168,6 +177,10 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         },
         None => String::new(),
     };
+    let limit = match options.timeout {
+        Some(timeout) => format!("; timeout {}", describe_duration(timeout)),
+        None => String::new(),
+    };
     let cadence = match timing {
         Timing::Cron(expression) => match &options.zone {
             Some(zone) => format!("cron `{}` at {}", expression.value(), zone.value()),
@@ -176,7 +189,7 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         _ => format!("{} every {}", timing.kind(), format_duration(timing)),
     };
     let documentation = format!(
-        "Registers `{name}` as the `{job_name}` job ({cadence}{retries}).\n\n\
+        "Registers `{name}` as the `{job_name}` job ({cadence}{limit}{retries}).\n\n\
          The job starts when the scheduler starts, which happens with \
          `ApplicationContext::start`.",
     );
@@ -199,6 +212,7 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
                     .with_initial_delay(::std::time::Duration::from_millis(
                         #initial_delay_millis,
                     ))
+                    #timeout_chain
                     #retry_chain,
                 || async {
                     #body
@@ -215,6 +229,8 @@ struct Options {
     name: Option<LitStr>,
     /// A fixed offset from UTC for a `cron` timing (`zone = "+02:00"`).
     zone: Option<LitStr>,
+    /// How long one attempt may take (`timeout = "30s"`); `None` means no limit.
+    timeout: Option<Duration>,
     /// Attempts per cycle (`retry = 3`); `None` keeps the default of one.
     retry: Option<u32>,
     /// Wait before the second attempt (`backoff = "500ms"`).
@@ -239,6 +255,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
     let mut initial_delay = None;
     let mut name = None;
     let mut zone = None;
+    let mut timeout = None;
     let mut retry = None;
     let mut backoff = None;
     let mut backoff_multiplier = None;
@@ -279,6 +296,8 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
                     ))
                 }
             }
+        } else if entry.path.is_ident("timeout") {
+            timeout = Some(duration_of(&entry.value, "timeout")?);
         } else if entry.path.is_ident("retry") {
             retry = Some(count_of(&entry.value, "retry")?);
         } else if entry.path.is_ident("backoff") {
@@ -304,7 +323,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             return Err(syn::Error::new_spanned(
                 entry.path,
                 "unknown scheduled option; use fixed_rate, fixed_delay, cron, zone, \
-                 initial_delay, name, retry, backoff, or backoff_multiplier",
+                 initial_delay, name, timeout, retry, backoff, or backoff_multiplier",
             ));
         }
     }
@@ -343,6 +362,14 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             "`zone` applies to `cron`; a fixed period has no calendar to read",
         ));
     }
+    // A limit of zero would cut every attempt before it ran, which is not a
+    // configuration but a trap.
+    if timeout.is_some_and(|timeout| timeout.is_zero()) {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "the timeout must be greater than zero",
+        ));
+    }
     // `retry = 1` says "one attempt", which is what a job does without the option;
     // a backoff written for it would never be waited, so it is refused rather than
     // read as something it is not.
@@ -357,6 +384,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
         initial_delay,
         name,
         zone,
+        timeout,
         retry,
         backoff,
         backoff_multiplier,
