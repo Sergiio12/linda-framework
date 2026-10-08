@@ -255,6 +255,27 @@ level = "info"
 
 Arranca con `LINDA_PROFILE=prod cargo run`. No guardes secretos de producción en TOML versionado; usa variables de entorno o un secret manager externo.
 
+## Endpoints del actuator
+
+Dónde viven los endpoints y cuáles se sirven se decide con tres propiedades, con los nombres y la semántica de Spring Boot:
+
+| Propiedad | Qué hace |
+| --- | --- |
+| `management.endpoints.web.base-path` | Prefijo común de todos los endpoints. `/actuator` por defecto; `"/"` (o vacío) los deja en la raíz (`/health`, `/info`, …). Un valor que no puede prefijar una ruta —espacios, `?`, `#`, `..`— falla el arranque con el valor en el mensaje. |
+| `management.endpoints.web.exposure.include` | Lista separada por comas de los endpoints que **sí** se sirven. Ausente = todos. `*` = todos. Una lista vacía no sirve ninguno. |
+| `management.endpoints.web.exposure.exclude` | Lista de los que no se sirven. **Gana a la inclusión**: un endpoint en las dos listas queda apagado. `*` apaga todo. |
+
+```toml
+[management.endpoints.web]
+base-path = "/manage"
+exposure.include = "health,info,metrics,prometheus"
+exposure.exclude = "metrics"
+```
+
+Con esa configuración el backend sirve salud e info bajo `/manage` (`/manage/health`, `/manage/info`), `metrics` queda apagado aunque aparezca en la inclusión, y `/manage` —el índice— sigue contando la historia: lista los 16 endpoints con su ruta, sus métodos, una línea de qué sirve cada uno y `enabled: false` en los que no se sirven. Ese índice es la forma de descubrir un backend sin leer su código fuente, y el panel **Endpoints** del dashboard lo muestra tal cual.
+
+`Actuator::with_management_environment(&environment)` lee las tres; `with_management_base_path` y `with_endpoint_exposure` las fijan a mano (por ejemplo en un test). Los proyectos generados por la CLI ya llaman al primero, y su `application.toml` trae el bloque comentado con un ejemplo.
+
 ## Logging por propiedades
 
 Las claves `logging.level.<target>` (y `logging.level.root`, o la forma corta `logging.level`) no enlazan con un struct: `LogRegistry::apply_environment` las traduce a niveles del sistema de logging al arrancar.

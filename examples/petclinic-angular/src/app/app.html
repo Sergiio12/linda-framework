@@ -89,6 +89,15 @@
     </button>
     <button
       type="button"
+      class="button button--light refresh-button endpoints-toggle"
+      [attr.aria-expanded]="endpointsOpen()"
+      aria-controls="backend-endpoints"
+      (click)="toggleEndpoints()"
+    >
+      {{ endpointsOpen() ? 'Ocultar endpoints' : 'Endpoints' }}
+    </button>
+    <button
+      type="button"
       class="button button--light refresh-button clear-cache-button"
       [disabled]="apiHealth.clearingCaches()"
       (click)="clearCache()"
@@ -153,6 +162,70 @@
           </article>
         }
       </div>
+    }
+  </section>
+}
+
+@if (endpointsOpen()) {
+  <section
+    id="backend-endpoints"
+    class="log-panel"
+    aria-label="Endpoints que publica el backend"
+    (keydown.escape)="closeEndpoints()"
+  >
+    <header class="config-header">
+      <h2>Endpoints del backend</h2>
+      <p class="config-summary" role="status">{{ endpointsSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingEndpoints()"
+        (click)="reloadEndpoints()"
+      >
+        {{ apiHealth.loadingEndpoints() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button
+        type="button"
+        class="qr-close"
+        aria-label="Cerrar el panel"
+        (click)="closeEndpoints()"
+      >
+        ×
+      </button>
+    </header>
+
+    @if (endpointRows().length > 0) {
+      <table class="exchange-table endpoint-table">
+        <thead>
+          <tr>
+            <th scope="col">Id</th>
+            <th scope="col">Ruta</th>
+            <th scope="col">Qué sirve</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of endpointRows(); track row.id) {
+            <tr [class.endpoint-disabled]="!row.enabled">
+              <td class="exchange-time">{{ row.id }}</td>
+              <td class="exchange-uri">
+                {{ row.path }}
+                <span class="endpoint-methods">{{ row.methods }}</span>
+                @if (!row.enabled) {
+                  <span class="endpoint-badge">desactivado</span>
+                }
+              </td>
+              <td>{{ row.description }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.endpointsAvailable() === false) {
+      <p class="log-empty">
+        El backend no responde en <code>/actuator</code>, así que no hay índice que leer. Suele ser
+        que <code>management.endpoints.web.base-path</code> movió los endpoints a otro prefijo.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay índice que mostrar.</p>
     }
   </section>
 }

@@ -463,6 +463,16 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
 # to give one cache its own `ttl`, `max-entries`, or `sync`.
 default-ttl = "30s"
 max-entries = 64
+
+# Dónde viven los endpoints y cuáles se sirven. Sin esta tabla, todos cuelgan de
+# `/actuator` y responden; con ella puedes moverlos (`base-path`) o servir solo
+# unos pocos (`exposure.include`, `exposure.exclude`, con `*` como comodín y la
+# exclusión ganando a la inclusión). El índice, en la raíz del base-path, siempre
+# responde y lista lo que existe aunque esté desactivado.
+#[management.endpoints.web]
+#base-path = "/manage"
+#exposure.include = "health,info,metrics,prometheus"
+#exposure.exclude = "env"
 "#,
         );
     }
@@ -948,6 +958,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }}
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
+        // `management.endpoints.web.*` moves the endpoints and narrows the set;
+        // a base path that cannot prefix a route fails the startup here.
+        .with_management_environment(&context.environment())?
         .with_configuration_sources(configuration_sources)
         .with_health_check({health_check})?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
@@ -975,6 +988,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
+        // `management.endpoints.web.*` moves the endpoints and narrows the set;
+        // a base path that cannot prefix a route fails the startup here.
+        .with_management_environment(&context.environment())?
         .with_configuration_sources(configuration_sources)
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?

@@ -196,6 +196,31 @@ export interface HttpExchangeReport {
   responseHeaders: { name: string; value: string }[];
 }
 
+/** One entry of `/actuator`: an endpoint the backend publishes. */
+export interface EndpointReport {
+  id: string;
+  path: string;
+  href: string;
+  methods: string;
+  enabled: boolean;
+  description: string;
+}
+
+/**
+ * `/actuator`: the endpoint index.
+ *
+ * Every endpoint the backend knows is listed, including the ones the exposure
+ * policy turned off (`enabled: false`), so the dashboard can tell "this backend
+ * does not publish that" apart from "this backend does not exist".
+ */
+export interface EndpointsReport {
+  basePath: string;
+  exposed: number;
+  total: number;
+  exposure: { include: string | null; exclude: string | null };
+  endpoints: EndpointReport[];
+}
+
 /** `/actuator/httpexchanges`: the recorded exchanges plus the recorder's state. */
 export interface HttpExchangesReport {
   capacity: number;
@@ -291,6 +316,12 @@ export class ApiHealthService {
   readonly logFileAvailable = signal<boolean | null>(null);
   /** Whether a manual read of the log file is in flight. */
   readonly readingLogFile = signal(false);
+  /** Last index read from `/actuator`; `null` before the first look. */
+  readonly endpoints = signal<EndpointsReport | null>(null);
+  /** Whether the backend answers at `/actuator`; `null` before the first look. */
+  readonly endpointsAvailable = signal<boolean | null>(null);
+  /** Whether a read of the index is in flight. */
+  readonly loadingEndpoints = signal(false);
   /** Last exchanges read from `/actuator/httpexchanges`; `null` if recording is off. */
   readonly exchanges = signal<HttpExchangesReport | null>(null);
   /** Whether the backend records exchanges; `null` before the first look. */
@@ -552,6 +583,32 @@ export class ApiHealthService {
         }),
         finalize(() => this.readingLogFile.set(false)),
       );
+  }
+
+  /**
+   * Reads the endpoint index for the panel.
+   *
+   * The index is the discovery document: it says what the backend publishes, at
+   * which path, and which endpoints its exposure policy turned off. `404` means
+   * the backend does not answer at `/actuator` — usually because
+   * `management.endpoints.web.base-path` moved the endpoints — and the panel says
+   * so instead of showing an empty table.
+   */
+  loadEndpoints(): Observable<EndpointsReport | null> {
+    this.loadingEndpoints.set(true);
+    return this.http.get<EndpointsReport>(`${this.actuatorBaseUrl}/actuator`).pipe(
+      tap((report) => {
+        this.endpoints.set(report);
+        this.endpointsAvailable.set(true);
+      }),
+      catchError((error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.endpointsAvailable.set(false);
+        }
+        return of<EndpointsReport | null>(null);
+      }),
+      finalize(() => this.loadingEndpoints.set(false)),
+    );
   }
 
   /**

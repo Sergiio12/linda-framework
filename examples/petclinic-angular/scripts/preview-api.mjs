@@ -310,6 +310,125 @@ function uptimeSeconds() {
   return Math.floor((Date.now() - startedAt) / 1000);
 }
 
+// The management endpoints this stub serves, in the order `linda-core` lists
+// them. The index publishes exactly this table — the same ids, paths, methods,
+// and descriptions the Rust registry uses — so the dashboard's Endpoints panel
+// shows real data without a Rust toolchain. A preview that described endpoints it
+// does not answer would be worse than no index at all.
+const actuatorEndpoints = [
+  {
+    id: 'health',
+    path: '/health',
+    methods: 'GET',
+    description: 'Aggregate health, with liveness and readiness probes under it.',
+  },
+  {
+    id: 'info',
+    path: '/info',
+    methods: 'GET',
+    description: 'Application information registered with `with_info`.',
+  },
+  {
+    id: 'metrics',
+    path: '/metrics',
+    methods: 'GET',
+    description: 'Metric names, and a snapshot per metric under `/metrics/{name}`.',
+  },
+  {
+    id: 'prometheus',
+    path: '/prometheus',
+    methods: 'GET',
+    description: 'The same metrics in the Prometheus exposition format.',
+  },
+  {
+    id: 'beans',
+    path: '/beans',
+    methods: 'GET',
+    description: 'Beans of the attached application context.',
+  },
+  {
+    id: 'conditions',
+    path: '/conditions',
+    methods: 'GET',
+    description: 'Auto-configuration decisions: what matched and what did not.',
+  },
+  {
+    id: 'configprops',
+    path: '/configprops',
+    methods: 'GET',
+    description: 'Configuration prefixes bound with `#[configuration_properties]`.',
+  },
+  {
+    id: 'env',
+    path: '/env',
+    methods: 'GET',
+    description: 'Effective configuration with the source of every value.',
+  },
+  {
+    id: 'caches',
+    path: '/caches',
+    methods: 'GET, DELETE',
+    description: 'Caches with their counters; `DELETE /caches/{name}` empties one.',
+  },
+  {
+    id: 'events',
+    path: '/events',
+    methods: 'GET',
+    description: 'Event types seen by the context bus, with their listener counts.',
+  },
+  {
+    id: 'jobs',
+    path: '/jobs',
+    methods: 'GET',
+    description: 'Scheduled jobs of the context with their counters and last error.',
+  },
+  {
+    id: 'loggers',
+    path: '/loggers',
+    methods: 'GET, POST',
+    description: 'Log levels; `POST /loggers/{name}` changes one at runtime.',
+  },
+  {
+    id: 'logfile',
+    path: '/logfile',
+    methods: 'GET',
+    description: 'Tail of the log file written by `logging.file.name`.',
+  },
+  {
+    id: 'httpexchanges',
+    path: '/httpexchanges',
+    methods: 'GET',
+    description: 'Last HTTP exchanges, when `with_exchange_recording` installed a recorder.',
+  },
+  {
+    id: 'qr',
+    path: '/qr',
+    methods: 'GET',
+    description: 'QR code of the address the application announces.',
+  },
+];
+
+/** The index document, with the same shape `EndpointSettings::index_json` writes. */
+function indexDocument(request) {
+  const scheme = request.headers['x-forwarded-proto'] ?? 'http';
+  const host = request.headers.host;
+  return {
+    basePath: '/actuator',
+    exposed: actuatorEndpoints.length,
+    total: actuatorEndpoints.length,
+    exposure: { include: null, exclude: null },
+    endpoints: actuatorEndpoints.map((endpoint) => {
+      const path = `/actuator${endpoint.path}`;
+      return {
+        ...endpoint,
+        path,
+        href: host === undefined ? path : `${scheme}://${host}${path}`,
+        enabled: true,
+      };
+    }),
+  };
+}
+
 const server = createServer(async (request, response) => {
   requestCount += 1;
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
@@ -334,6 +453,9 @@ const server = createServer(async (request, response) => {
         headers: recordedHeaders(request),
       };
 
+  if (path === '/actuator') {
+    return send(response, 200, indexDocument(request));
+  }
   if (path === '/actuator/health') {
     return send(response, 200, { status: 'UP', components: { uptime: { status: 'UP' } } });
   }

@@ -106,6 +106,8 @@ export class App {
   readonly logOpen = signal(false);
   /** Whether the requests panel is on screen; it starts closed. */
   readonly exchangesOpen = signal(false);
+  /** Whether the endpoints panel is on screen; it starts closed. */
+  readonly endpointsOpen = signal(false);
   /** Whether the configuration panel finished its first read. */
   readonly configLoaded = signal(false);
   /** Bumped whenever the backend may draw a different address. */
@@ -134,6 +136,11 @@ export class App {
     const open = !this.qrOpen();
     this.qrOpen.set(open);
     if (open) {
+      // The panels share the bottom of the screen, so only one is open.
+      this.configOpen.set(false);
+      this.logOpen.set(false);
+      this.exchangesOpen.set(false);
+      this.endpointsOpen.set(false);
       this.qrReload.update((token) => token + 1);
       this.apiHealth.loadQrCode().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
@@ -154,6 +161,11 @@ export class App {
     const open = !this.configOpen();
     this.configOpen.set(open);
     if (open) {
+      // The panels share the bottom of the screen, so only one is open.
+      this.qrOpen.set(false);
+      this.logOpen.set(false);
+      this.exchangesOpen.set(false);
+      this.endpointsOpen.set(false);
       this.apiHealth
         .loadConfiguration()
         .pipe(takeUntilDestroyed(this.destroyRef))
@@ -186,6 +198,7 @@ export class App {
       this.configOpen.set(false);
       this.qrOpen.set(false);
       this.exchangesOpen.set(false);
+      this.endpointsOpen.set(false);
       this.apiHealth.loadLogFile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -205,10 +218,11 @@ export class App {
     const open = !this.exchangesOpen();
     this.exchangesOpen.set(open);
     if (open) {
-      // The four panels share the bottom of the screen, so only one is open.
+      // The panels share the bottom of the screen, so only one is open.
       this.configOpen.set(false);
       this.qrOpen.set(false);
       this.logOpen.set(false);
+      this.endpointsOpen.set(false);
       this.apiHealth.loadExchanges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -222,6 +236,68 @@ export class App {
   reloadExchanges(): void {
     this.apiHealth.loadExchanges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
+
+  /**
+   * Shows or hides the endpoints panel, reading the index when it opens.
+   *
+   * The index is a discovery document, not a live reading: it changes only when
+   * the backend is reconfigured, so reading it when the panel opens is enough.
+   */
+  toggleEndpoints(): void {
+    const open = !this.endpointsOpen();
+    this.endpointsOpen.set(open);
+    if (open) {
+      // The five panels share the bottom of the screen, so only one is open.
+      this.configOpen.set(false);
+      this.qrOpen.set(false);
+      this.logOpen.set(false);
+      this.exchangesOpen.set(false);
+      this.apiHealth.loadEndpoints().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    }
+  }
+
+  /** Closes the endpoints panel. */
+  closeEndpoints(): void {
+    this.endpointsOpen.set(false);
+  }
+
+  /** Reads the index again, without closing and reopening the panel. */
+  reloadEndpoints(): void {
+    this.apiHealth.loadEndpoints().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  /** Header of the endpoints panel: how much of the backend is published. */
+  readonly endpointsSummary = computed(() => {
+    if (this.apiHealth.endpointsAvailable() === false) {
+      return 'El backend no responde en /actuator: su base-path está movido';
+    }
+    const report = this.apiHealth.endpoints();
+    if (report === null) {
+      return this.apiHealth.loadingEndpoints()
+        ? 'Leyendo el índice de endpoints…'
+        : 'Sin índice de endpoints';
+    }
+    const parts = [`${report.exposed} de ${report.total} endpoints`, `base ${report.basePath}`];
+    const { include, exclude } = report.exposure;
+    if (include !== null) {
+      parts.push(`include ${include}`);
+    }
+    if (exclude !== null) {
+      parts.push(`exclude ${exclude}`);
+    }
+    return parts.join(' · ');
+  });
+
+  /** One row per endpoint, as the table shows them. */
+  readonly endpointRows = computed(() =>
+    (this.apiHealth.endpoints()?.endpoints ?? []).map((endpoint) => ({
+      id: endpoint.id,
+      path: endpoint.path,
+      methods: endpoint.methods,
+      description: endpoint.description,
+      enabled: endpoint.enabled,
+    })),
+  );
 
   /** Header of the requests panel: how many were served, how they went. */
   readonly exchangesSummary = computed(() => {

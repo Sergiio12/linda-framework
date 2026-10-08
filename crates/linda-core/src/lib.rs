@@ -10,6 +10,7 @@ mod dependency;
 /// `.env` files read as variables that are not exported.
 pub mod dotenv;
 mod duration;
+pub mod endpoints;
 mod environment;
 mod event;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
@@ -37,6 +38,10 @@ pub use context::{
 pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
+pub use endpoints::{
+    normalize_base_path, EndpointError, EndpointExposure, EndpointSettings, BASE_PATH_PROPERTY,
+    DEFAULT_BASE_PATH, EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
+};
 pub use environment::{DotenvExport, Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,

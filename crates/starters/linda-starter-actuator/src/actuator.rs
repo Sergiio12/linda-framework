@@ -3,18 +3,20 @@ use crate::{
     MetricsRegistry,
 };
 use axum::extract::{Path, Query, Request, State};
-use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HOST};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use linda_core::cache::{CacheDescription, CacheManager};
+use linda_core::endpoints::{EndpointError, EndpointExposure, EndpointSettings};
+pub use linda_core::endpoints::{EndpointInfo, ACTUATOR_ENDPOINTS};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
     duration_micros, json_string_literal, masked_value, ApplicationContext, BeanDefinition,
-    ConfigurationPropertiesBinding, ConfigurationSources, ExchangeRecorder, HttpExchange, LogLevel,
-    LogRegistry,
+    ConfigurationPropertiesBinding, ConfigurationSources, Environment, ExchangeRecorder,
+    HttpExchange, LogLevel, LogRegistry,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -52,6 +54,8 @@ pub struct Actuator {
     cache_manager: Option<Arc<CacheManager>>,
     /// Recorder behind `/actuator/httpexchanges`; `None` records nothing.
     exchanges: Option<ExchangeRecorder>,
+    /// Where the endpoints live and which of them are served.
+    endpoints: EndpointSettings,
     active_profiles: Vec<String>,
     expose_health_details: bool,
 }
@@ -133,6 +137,67 @@ impl Actuator {
 
     /// The cache manager `/actuator/caches` reads: the attached one, or the
     /// context's bean.
+    /// Moves every endpoint under another base path.
+    ///
+    /// The default is `/actuator`. An empty value or `/` serves the endpoints at
+    /// the root (`/health`, `/info`, …). A path that cannot prefix a route —
+    /// whitespace, `?`, `#`, or a `..` segment — is rejected with an
+    /// [`EndpointError`] naming the value, so a typo fails the startup instead of
+    /// moving the endpoints somewhere nobody can guess.
+    pub fn with_management_base_path(self, base_path: &str) -> Result<Self, EndpointError> {
+        Ok(Self {
+            endpoints: self.endpoints.with_base_path(base_path)?,
+            ..self
+        })
+    }
+
+    /// Serves only the endpoints the exposure policy allows.
+    ///
+    /// Without this call every endpoint is served. [`EndpointExposure::all`] keeps
+    /// that behaviour, an include list narrows it to what it names, an exclude
+    /// list removes what it names, and a `*` stands for every endpoint in either
+    /// list — exclude wins, like Spring Boot.
+    pub fn with_endpoint_exposure(mut self, exposure: EndpointExposure) -> Self {
+        self.endpoints = self.endpoints.with_exposure(exposure);
+        self
+    }
+
+    /// Reads `management.endpoints.web.*` from `environment`.
+    ///
+    /// This is the whole integration with the configuration files:
+    /// `base-path` moves the endpoints, `exposure.include` narrows them, and
+    /// `exposure.exclude` removes them. A missing property keeps the default, and
+    /// a base path that cannot prefix a route fails with the value in the message.
+    pub fn with_management_environment(
+        self,
+        environment: &Environment,
+    ) -> Result<Self, EndpointError> {
+        Ok(Self {
+            endpoints: EndpointSettings::from_environment(environment)?,
+            ..self
+        })
+    }
+
+    /// Where the endpoints live and which of them are served.
+    pub fn endpoint_settings(&self) -> &EndpointSettings {
+        &self.endpoints
+    }
+
+    /// Prefix the endpoints live under; empty means the root.
+    pub fn management_base_path(&self) -> &str {
+        self.endpoints.base_path()
+    }
+
+    /// The exposure policy in effect.
+    pub fn endpoint_exposure(&self) -> &EndpointExposure {
+        self.endpoints.exposure()
+    }
+
+    /// Whether the endpoint called `id` is served.
+    pub fn exposes(&self, id: &str) -> bool {
+        self.endpoints.is_exposed(id)
+    }
+
     /// Starts recording the last `capacity` HTTP exchanges.
     ///
     /// Recording is on the router through [`Actuator::record_exchanges`], which the
@@ -266,33 +331,101 @@ impl Actuator {
     /// used by Spring Boot, while `/actuator/prometheus` keeps the Prometheus
     /// text format. `/actuator/beans` and `/actuator/configprops` describe the
     /// attached application context.
+    ///
+    /// The routes are built from the [`EndpointSettings`] the builder holds: the
+    /// management base path prefixes all of them, and an endpoint the exposure
+    /// policy leaves out is **not registered at all**, so it answers `404` the way
+    /// Spring Boot does. The index at the base path is always served — it is the
+    /// only way to find out that an endpoint exists and is turned off, so hiding
+    /// it behind an include list would leave a client with nothing to read.
     pub fn router(&self) -> Router {
-        Router::new()
-            .route("/actuator/health", get(health_endpoint))
-            .route("/actuator/health/liveness", get(liveness_endpoint))
-            .route("/actuator/health/readiness", get(health_endpoint))
-            .route("/actuator/info", get(info_endpoint))
-            .route("/actuator/beans", get(beans_endpoint))
-            .route("/actuator/caches", get(caches_endpoint))
-            .route("/actuator/caches/:name", delete(clear_cache_endpoint))
-            .route("/actuator/conditions", get(conditions_endpoint))
-            .route("/actuator/configprops", get(configprops_endpoint))
-            .route("/actuator/env", get(env_endpoint))
-            .route("/actuator/refresh", post(refresh_endpoint))
-            .route("/actuator/qr", get(qr_endpoint))
-            .route("/actuator/events", get(events_endpoint))
-            .route("/actuator/jobs", get(jobs_endpoint))
-            .route("/actuator/loggers", get(loggers_endpoint))
-            .route("/actuator/logfile", get(logfile_endpoint))
-            .route("/actuator/httpexchanges", get(httpexchanges_endpoint))
-            .route(
-                "/actuator/loggers/:name",
-                get(logger_endpoint).post(configure_logger_endpoint),
-            )
-            .route("/actuator/metrics", get(metrics_index_endpoint))
-            .route("/actuator/metrics/:name", get(metric_endpoint))
-            .route("/actuator/prometheus", get(metrics_endpoint))
-            .with_state(self.clone())
+        let settings = &self.endpoints;
+        let index = if settings.base_path().is_empty() {
+            "/".to_owned()
+        } else {
+            settings.base_path().to_owned()
+        };
+        let mut router = Router::new().route(&index, get(index_endpoint));
+        if settings.is_exposed("health") {
+            router = router
+                .route(&settings.path_of("/health"), get(health_endpoint))
+                .route(
+                    &settings.path_of("/health/liveness"),
+                    get(liveness_endpoint),
+                )
+                .route(&settings.path_of("/health/readiness"), get(health_endpoint));
+        }
+        if settings.is_exposed("info") {
+            router = router.route(&settings.path_of("/info"), get(info_endpoint));
+        }
+        if settings.is_exposed("metrics") {
+            router = router
+                .route(&settings.path_of("/metrics"), get(metrics_index_endpoint))
+                .route(&settings.path_of("/metrics/:name"), get(metric_endpoint));
+        }
+        if settings.is_exposed("prometheus") {
+            router = router.route(&settings.path_of("/prometheus"), get(metrics_endpoint));
+        }
+        if settings.is_exposed("beans") {
+            router = router.route(&settings.path_of("/beans"), get(beans_endpoint));
+        }
+        if settings.is_exposed("conditions") {
+            router = router.route(&settings.path_of("/conditions"), get(conditions_endpoint));
+        }
+        if settings.is_exposed("configprops") {
+            router = router.route(&settings.path_of("/configprops"), get(configprops_endpoint));
+        }
+        if settings.is_exposed("env") {
+            router = router.route(&settings.path_of("/env"), get(env_endpoint));
+        }
+        if settings.is_exposed("refresh") {
+            router = router.route(&settings.path_of("/refresh"), post(refresh_endpoint));
+        }
+        if settings.is_exposed("caches") {
+            router = router
+                .route(&settings.path_of("/caches"), get(caches_endpoint))
+                .route(
+                    &settings.path_of("/caches/:name"),
+                    delete(clear_cache_endpoint),
+                );
+        }
+        if settings.is_exposed("events") {
+            router = router.route(&settings.path_of("/events"), get(events_endpoint));
+        }
+        if settings.is_exposed("jobs") {
+            router = router.route(&settings.path_of("/jobs"), get(jobs_endpoint));
+        }
+        if settings.is_exposed("loggers") {
+            router = router
+                .route(&settings.path_of("/loggers"), get(loggers_endpoint))
+                .route(
+                    &settings.path_of("/loggers/:name"),
+                    get(logger_endpoint).post(configure_logger_endpoint),
+                );
+        }
+        if settings.is_exposed("logfile") {
+            router = router.route(&settings.path_of("/logfile"), get(logfile_endpoint));
+        }
+        if settings.is_exposed("httpexchanges") {
+            router = router.route(
+                &settings.path_of("/httpexchanges"),
+                get(httpexchanges_endpoint),
+            );
+        }
+        if settings.is_exposed("qr") {
+            router = router.route(&settings.path_of("/qr"), get(qr_endpoint));
+        }
+        router.with_state(self.clone())
+    }
+
+    /// Documents what the application publishes: one entry per known endpoint.
+    ///
+    /// Every endpoint is described, exposed or not, with the path relative to
+    /// [`Actuator::management_base_path`]. The table is
+    /// [`linda_core::endpoints::ACTUATOR_ENDPOINTS`], re-exported here because the
+    /// routes are built from it.
+    pub fn endpoints(&self) -> &'static [EndpointInfo] {
+        ACTUATOR_ENDPOINTS
     }
 
     /// Wraps a router so every response is recorded for `/actuator/httpexchanges`.
@@ -326,6 +459,31 @@ impl Actuator {
             record_http_metrics,
         )))
     }
+}
+
+/// Serves the endpoint index: what exists, where, and whether it is exposed.
+///
+/// The document comes from [`EndpointSettings::index_json`], so the policy, the
+/// registry, and the payload live in one place (and are tested together in
+/// `linda-core`, where they need no web stack). This handler only decides what
+/// `href` is built from: the request's `Host` header, with `X-Forwarded-Proto`
+/// when a proxy set it, so the links are right behind a load balancer.
+async fn index_endpoint(State(actuator): State<Actuator>, headers: HeaderMap) -> Response {
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("http");
+    let host = headers.get(HOST).and_then(|value| value.to_str().ok());
+    let document = actuator.endpoint_settings().index_json(host, scheme);
+    (
+        StatusCode::OK,
+        [
+            (CONTENT_TYPE, "application/json"),
+            (CACHE_CONTROL, "no-store"),
+        ],
+        document,
+    )
+        .into_response()
 }
 
 /// Stores one exchange after the response is ready.
@@ -1389,7 +1547,6 @@ mod tests {
         get_endpoint(actuator, "/actuator/health").await
     }
 
-    /// Posts a JSON body through the actuator router, mirroring `get_endpoint`.
     /// Sends a `DELETE` through the actuator router, mirroring `get_endpoint`.
     async fn delete_endpoint(actuator: &Actuator, path: &str) -> (StatusCode, String) {
         let response = actuator
@@ -1413,6 +1570,7 @@ mod tests {
         (status, String::from_utf8_lossy(&body).into_owned())
     }
 
+    /// Posts a JSON body through the actuator router, mirroring `get_endpoint`.
     async fn post_endpoint(
         actuator: &Actuator,
         path: &str,
@@ -2479,7 +2637,289 @@ mod tests {
         );
     }
 
+    /// Sends a `GET` carrying a `Host` header, the way a browser or a proxy does.
+    async fn get_with_host(actuator: &Actuator, path: &str, host: &str) -> (StatusCode, String) {
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .header(HOST, host)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
+    /// One entry of the index, as the tests read it.
+    fn index_entry<'a>(document: &'a serde_json::Value, id: &str) -> &'a serde_json::Value {
+        document["endpoints"]
+            .as_array()
+            .expect("endpoints array")
+            .iter()
+            .find(|endpoint| endpoint["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is missing from the index"))
+    }
+
     #[tokio::test]
+    async fn index_lists_every_endpoint_with_an_absolute_href() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_with_host(&actuator, "/actuator", "api.example.com:8080").await;
+
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["basePath"], "/actuator");
+        assert_eq!(document["total"], ACTUATOR_ENDPOINTS.len());
+        assert_eq!(
+            document["exposed"], document["total"],
+            "everything is exposed by default"
+        );
+        assert_eq!(document["exposure"]["include"], serde_json::Value::Null);
+        assert_eq!(
+            document["endpoints"].as_array().expect("array").len(),
+            ACTUATOR_ENDPOINTS.len()
+        );
+
+        let health = index_entry(&document, "health");
+        assert_eq!(health["path"], "/actuator/health");
+        assert_eq!(
+            health["href"],
+            "http://api.example.com:8080/actuator/health"
+        );
+        assert_eq!(health["methods"], "GET");
+        assert_eq!(health["enabled"], true);
+        assert!(health["description"]
+            .as_str()
+            .expect("description")
+            .contains("readiness"));
+
+        let refresh = index_entry(&document, "refresh");
+        assert_eq!(refresh["methods"], "POST");
+        assert_eq!(index_entry(&document, "caches")["methods"], "GET, DELETE");
+    }
+
+    #[tokio::test]
+    async fn index_without_a_host_publishes_relative_paths() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator").await;
+
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(index_entry(&document, "beans")["href"], "/actuator/beans");
+    }
+
+    #[tokio::test]
+    async fn index_honours_the_forwarded_protocol() {
+        let actuator = Actuator::new();
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .uri("/actuator")
+                    .header(HOST, "pets.example.com")
+                    .header("x-forwarded-proto", "https")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        let document: serde_json::Value =
+            serde_json::from_str(&String::from_utf8_lossy(&body)).expect("json");
+
+        assert_eq!(
+            index_entry(&document, "health")["href"],
+            "https://pets.example.com/actuator/health"
+        );
+    }
+
+    #[tokio::test]
+    async fn management_base_path_moves_every_endpoint() {
+        let actuator = Actuator::new()
+            .with_management_base_path("/manage")
+            .expect("valid base path");
+
+        assert_eq!(actuator.management_base_path(), "/manage");
+        let (status, _) = get_endpoint(&actuator, "/manage/health").await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = get_endpoint(&actuator, "/api/v1/pets").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = get_endpoint(&actuator, "/actuator/health").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "the old path is gone");
+        let (status, _) = get_endpoint(&actuator, "/actuator").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "and so is the old index");
+        let (status, body) = get_endpoint(&actuator, "/manage").await;
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["basePath"], "/manage");
+        assert_eq!(index_entry(&document, "health")["path"], "/manage/health");
+    }
+
+    #[tokio::test]
+    async fn a_bad_base_path_is_rejected_with_the_value_in_the_message() {
+        let error = Actuator::new()
+            .with_management_base_path("/act uator")
+            .expect_err("a path with a space cannot prefix a route");
+
+        let message = error.to_string();
+        assert!(message.contains("/act uator"), "{message}");
+        assert!(message.contains("whitespace"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn an_include_list_serves_only_the_endpoints_it_names() {
+        let actuator = Actuator::new()
+            .with_endpoint_exposure(EndpointExposure::from_patterns(Some("health,info"), None));
+
+        let (status, _) = get_endpoint(&actuator, "/actuator/health").await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = get_endpoint(&actuator, "/actuator/info").await;
+        assert_eq!(status, StatusCode::OK);
+        for endpoint in ["/actuator/beans", "/actuator/metrics", "/actuator/env"] {
+            let (status, _) = get_endpoint(&actuator, endpoint).await;
+            assert_eq!(
+                status,
+                StatusCode::NOT_FOUND,
+                "{endpoint} is not in the list"
+            );
+        }
+
+        // The index still answers: it is how a client learns what is on.
+        let (status, body) = get_endpoint(&actuator, "/actuator").await;
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["exposed"], 2);
+        assert_eq!(document["exposure"]["include"], "health,info");
+        assert_eq!(index_entry(&document, "beans")["enabled"], false);
+        assert_eq!(index_entry(&document, "beans")["path"], "/actuator/beans");
+        assert_eq!(index_entry(&document, "health")["enabled"], true);
+    }
+
+    #[tokio::test]
+    async fn an_exclude_list_wins_over_the_include_list() {
+        let actuator = Actuator::new().with_endpoint_exposure(EndpointExposure::from_patterns(
+            Some("health,info,beans"),
+            Some("beans"),
+        ));
+
+        let (status, _) = get_endpoint(&actuator, "/actuator/health").await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = get_endpoint(&actuator, "/actuator/beans").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "exclude wins");
+        let (status, body) = get_endpoint(&actuator, "/actuator").await;
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["exposed"], 2);
+        assert_eq!(document["exposure"]["exclude"], "beans");
+    }
+
+    #[tokio::test]
+    async fn an_empty_include_list_serves_nothing_but_still_explains_itself() {
+        let actuator =
+            Actuator::new().with_endpoint_exposure(EndpointExposure::from_patterns(Some(""), None));
+
+        for endpoint in ["/actuator/health", "/actuator/info", "/actuator/metrics"] {
+            let (status, _) = get_endpoint(&actuator, endpoint).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+        }
+        let (status, body) = get_endpoint(&actuator, "/actuator").await;
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["exposed"], 0);
+        assert_eq!(document["total"], ACTUATOR_ENDPOINTS.len());
+    }
+
+    #[tokio::test]
+    async fn the_management_properties_drive_the_base_path_and_the_exposure() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            directory.path().join("application.toml"),
+            "[management.endpoints.web]\nbase-path = \"/manage\"\n\
+             exposure.include = \"health,info\"\n",
+        )
+        .expect("write");
+        let environment = linda_core::Environment::from_directory(directory.path(), ["dev"])
+            .expect("environment");
+
+        let actuator = Actuator::new()
+            .with_management_environment(&environment)
+            .expect("valid properties");
+
+        assert_eq!(actuator.management_base_path(), "/manage");
+        let (status, _) = get_endpoint(&actuator, "/manage/health").await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = get_endpoint(&actuator, "/manage/beans").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(!actuator.exposes("beans"));
+        assert!(actuator.exposes("info"));
+    }
+
+    #[tokio::test]
+    async fn the_management_properties_reject_a_base_path_that_cannot_prefix_a_route() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            directory.path().join("application.toml"),
+            "[management.endpoints.web]\nbase-path = \"/manage/../secrets\"\n",
+        )
+        .expect("write");
+        let environment = linda_core::Environment::from_directory(directory.path(), ["dev"])
+            .expect("environment");
+
+        let error = Actuator::new()
+            .with_management_environment(&environment)
+            .expect_err("the property is invalid");
+
+        assert!(error.to_string().contains("/manage/../secrets"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn every_endpoint_the_index_serves_has_a_route_behind_it() {
+        let actuator = Actuator::new();
+
+        // The three endpoints that answer 404 without configuration: the panic is
+        // the point — a registry entry with no route, or a route missing from the
+        // registry, fails here instead of surprising a client in production.
+        let needs_configuration = ["qr", "logfile", "httpexchanges"];
+        for endpoint in ACTUATOR_ENDPOINTS {
+            let (status, _) = get_endpoint(
+                &actuator,
+                &actuator.endpoint_settings().path_of(endpoint.path),
+            )
+            .await;
+            if needs_configuration.contains(&endpoint.id) {
+                assert_eq!(
+                    status,
+                    StatusCode::NOT_FOUND,
+                    "{} needs configuration",
+                    endpoint.id
+                );
+            } else {
+                assert_ne!(
+                    status,
+                    StatusCode::NOT_FOUND,
+                    "{} is listed but its route is not registered",
+                    endpoint.id
+                );
+            }
+        }
+    }
+
     #[tokio::test]
     async fn httpexchanges_endpoint_answers_not_found_without_recording() {
         let actuator = Actuator::new();

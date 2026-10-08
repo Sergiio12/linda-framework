@@ -420,6 +420,54 @@ describe('ApiHealthService', () => {
     expect(service.logFile()?.path).toBe('logs/petclinic.log');
   });
 
+  it('reads the endpoint index and reports what is published', async () => {
+    let report: unknown;
+    service.loadEndpoints().subscribe((value) => (report = value));
+    http.expectOne('/actuator').flush({
+      basePath: '/actuator',
+      exposed: 1,
+      total: 2,
+      exposure: { include: 'health', exclude: null },
+      endpoints: [
+        {
+          id: 'health',
+          path: '/actuator/health',
+          href: 'http://localhost:8080/actuator/health',
+          methods: 'GET',
+          enabled: true,
+          description: 'Aggregate health',
+        },
+        {
+          id: 'metrics',
+          path: '/actuator/metrics',
+          href: 'http://localhost:8080/actuator/metrics',
+          methods: 'GET',
+          enabled: false,
+          description: 'Metric names',
+        },
+      ],
+    });
+
+    expect(report).toMatchObject({ exposed: 1, total: 2 });
+    expect(service.endpointsAvailable()).toBe(true);
+    expect(service.endpoints()?.exposure.include).toBe('health');
+    expect(service.endpoints()?.endpoints[1].enabled).toBe(false);
+    expect(service.loadingEndpoints()).toBe(false);
+  });
+
+  it('reports a backend that does not answer at /actuator instead of an empty list', async () => {
+    let report: unknown = 'pending';
+    service.loadEndpoints().subscribe((value) => (report = value));
+    http
+      .expectOne('/actuator')
+      .flush({ message: 'not found' }, { status: 404, statusText: 'Not Found' });
+
+    expect(report).toBeNull();
+    expect(service.endpointsAvailable()).toBe(false);
+    expect(service.endpoints()).toBeNull();
+    expect(service.loadingEndpoints()).toBe(false);
+  });
+
   it('reads the recorded exchanges and asks for a bounded number of them', async () => {
     vi.useFakeTimers();
     service.startPolling(TestBed.inject(DestroyRef));

@@ -601,6 +601,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
+        // `management.endpoints.web.*` moves the endpoints and narrows the set;
+        // a base path that cannot prefix a route fails the startup here.
+        .with_management_environment(&context.environment())?
         .with_configuration_sources(configuration_sources)
         .with_health_check(linda::SqliteHealthCheck::new(database))?
         .with_uptime_health_check()?

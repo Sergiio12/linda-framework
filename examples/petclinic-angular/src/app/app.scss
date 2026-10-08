@@ -246,6 +246,7 @@
   box-shadow: 0 12px 30px rgb(35 53 45 / 8%);
 }
 
+/* Shared by the Peticiones and Endpoints panels: a table inside a panel. */
 .exchange-table {
   width: 100%;
   margin-top: 1rem;
@@ -296,6 +297,33 @@
   border-radius: 18px;
   background: var(--surface);
   box-shadow: 0 12px 30px rgb(35 53 45 / 8%);
+}
+
+.endpoint-table td {
+  vertical-align: middle;
+}
+
+.endpoint-methods {
+  display: inline-block;
+  margin-left: 0.4rem;
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+
+.endpoint-badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  background: rgb(164 54 44 / 12%);
+  color: #a4362c;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+}
+
+.endpoint-disabled td {
+  opacity: 0.55;
 }
 
 .log-lines {

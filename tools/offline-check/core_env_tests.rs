@@ -23,6 +23,8 @@ mod dependency;
 mod dotenv;
 #[path = "../../crates/linda-core/src/duration.rs"]
 mod duration;
+#[path = "../../crates/linda-core/src/endpoints.rs"]
+mod endpoints;
 #[path = "../../crates/linda-core/src/environment.rs"]
 mod environment;
 #[path = "../../crates/linda-core/src/event.rs"]
@@ -40,6 +42,10 @@ pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPro
 pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
+pub use endpoints::{
+    normalize_base_path, EndpointError, EndpointExposure, EndpointSettings, BASE_PATH_PROPERTY,
+    DEFAULT_BASE_PATH, EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
+};
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::*;
 pub use exchange::{

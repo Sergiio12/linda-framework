@@ -380,6 +380,7 @@ fn scaffolds_non_web_application_with_file_environment() {
     let application_config =
         fs::read_to_string(project_path.join("application.toml")).expect("application config");
     assert!(!application_config.contains("[cache]"));
+    assert!(!application_config.contains("management.endpoints.web"));
 }
 
 #[test]
@@ -486,6 +487,9 @@ fn scaffolds_plain_actuator_without_a_database() {
     // The generated app records its exchanges, so `/actuator/httpexchanges` has
     // something to serve: the layer goes on before the actuator routes are merged.
     assert!(main.contains("with_exchange_recording(50)"));
+    // The endpoints read `management.endpoints.web.*` on startup, so the base
+    // path and the exposure lists come from `application.toml`.
+    assert!(main.contains("with_management_environment(&context.environment())?"));
     let recorded = main
         .find("record_exchanges(router)")
         .expect("recorded router");
@@ -519,6 +523,11 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(application_config.contains("[cache]"));
     assert!(application_config.contains("default-ttl = \"30s\""));
     assert!(application_config.contains("max-entries = 64"));
+    // The management endpoints block ships commented out: the defaults are the
+    // ones the app already runs with, and the comments say how to narrow them.
+    assert!(application_config.contains("[management.endpoints.web]"));
+    assert!(application_config.contains("exposure.include = \"health,info,metrics,prometheus\""));
+    assert!(!application_config.contains("\n[management.endpoints.web]"));
     let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
     assert!(readme.contains("/actuator/caches"));
     assert!(readme.contains("linda.cache"));

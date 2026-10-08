@@ -43,6 +43,22 @@ const environmentProfiles = signal<string[]>([]);
 const caches = signal<{ caches: number; entries: number; hitRatio: number | null } | null>(null);
 const clearingCaches = signal(false);
 const cacheClearStatus = signal<string | null>(null);
+const endpoints = signal<{
+  basePath: string;
+  exposed: number;
+  total: number;
+  exposure: { include: string | null; exclude: string | null };
+  endpoints: {
+    id: string;
+    path: string;
+    href: string;
+    methods: string;
+    enabled: boolean;
+    description: string;
+  }[];
+} | null>(null);
+const endpointsAvailable = signal<boolean | null>(null);
+const loadingEndpoints = signal(false);
 const exchanges = signal<{
   capacity: number;
   recorded: number;
@@ -108,10 +124,14 @@ const healthStub = {
   exchanges,
   exchangesAvailable,
   loadingExchanges,
+  endpoints,
+  endpointsAvailable,
+  loadingEndpoints,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
   loadLogFile: vi.fn(() => of(null)),
   loadExchanges: vi.fn(() => of(null)),
+  loadEndpoints: vi.fn(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
   clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
@@ -162,7 +182,80 @@ describe('App', () => {
     exchanges.set(null);
     exchangesAvailable.set(null);
     loadingExchanges.set(false);
+    endpoints.set(null);
+    endpointsAvailable.set(null);
+    loadingEndpoints.set(false);
     vi.clearAllMocks();
+  });
+
+  it('opens the endpoints panel and marks what the backend turned off', () => {
+    endpointsAvailable.set(true);
+    endpoints.set({
+      basePath: '/actuator',
+      exposed: 1,
+      total: 2,
+      exposure: { include: 'health', exclude: null },
+      endpoints: [
+        {
+          id: 'health',
+          path: '/actuator/health',
+          href: 'http://localhost:8080/actuator/health',
+          methods: 'GET',
+          enabled: true,
+          description: 'Aggregate health, with liveness and readiness probes under it.',
+        },
+        {
+          id: 'metrics',
+          path: '/actuator/metrics',
+          href: 'http://localhost:8080/actuator/metrics',
+          methods: 'GET',
+          enabled: false,
+          description: 'Metric names, and a snapshot per metric.',
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.endpoints-toggle') as HTMLButtonElement;
+    expect(html.querySelector('#backend-endpoints')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(healthStub.loadEndpoints).toHaveBeenCalled();
+    expect(toggle.textContent).toContain('Ocultar endpoints');
+    const summary = html.querySelector('#backend-endpoints .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('1 de 2 endpoints');
+    expect(summary.textContent).toContain('base /actuator');
+    expect(summary.textContent).toContain('include health');
+
+    const rows = Array.from(html.querySelectorAll('.endpoint-table tbody tr'));
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('health');
+    expect(rows[0].textContent).toContain('/actuator/health');
+    expect(rows[0].classList).not.toContain('endpoint-disabled');
+    expect(rows[1].textContent).toContain('desactivado');
+    expect(rows[1].classList).toContain('endpoint-disabled');
+    // Every row describes what the endpoint serves, which is why the index
+    // publishes a description at all.
+    expect(rows[1].textContent).toContain('Metric names');
+  });
+
+  it('explains a backend whose endpoints live somewhere else', () => {
+    endpointsAvailable.set(false);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+
+    (html.querySelector('.endpoints-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(html.querySelector('.endpoint-table')).toBeNull();
+    const empty = html.querySelector('.log-empty') as HTMLElement;
+    expect(empty.textContent).toContain('management.endpoints.web.base-path');
+    const summary = html.querySelector('#backend-endpoints .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('base-path está movido');
   });
 
   it('opens the requests panel and shows one row per exchange', () => {
