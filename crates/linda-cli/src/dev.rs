@@ -92,7 +92,7 @@ pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
         if SHUTDOWN_REQUESTED.load(Ordering::SeqCst) {
             return Ok(());
         }
-        println!("Starting application (watching Rust, TOML, SQL, and Cargo.lock files)…");
+        println!("Starting application (watching Rust, TOML, SQL, Cargo.lock, and .env files)…");
         let mut child = spawn_cargo_run(&cargo_arguments, qr)?;
         let mut changed_during_run = false;
         loop {
@@ -406,7 +406,9 @@ fn should_skip_directory(name: &OsStr) -> bool {
 fn is_watched_file(path: &Path) -> bool {
     matches!(
         path.file_name().and_then(OsStr::to_str),
-        Some("Cargo.toml" | "Cargo.lock")
+        // `.env` counts because the application reads it at startup: a change
+        // there needs the same restart a configuration file does.
+        Some("Cargo.toml" | "Cargo.lock" | ".env")
     ) || path
         .extension()
         .and_then(OsStr::to_str)
@@ -478,6 +480,34 @@ mod tests {
             source_signature_for_files(&discovered_files).expect("signature after source removal"),
             source_signature_for_files(&remaining_files).expect("signature for remaining source")
         );
+    }
+
+    #[test]
+    fn watches_the_dotenv_file_so_a_change_restarts_the_application() {
+        let root = tempdir().expect("temporary project directory");
+        let dotenv = root.path().join(".env");
+        fs::write(&dotenv, "LINDA_LOGGING__LEVEL__ROOT=DEBUG\n").expect("write .env");
+        // A file that only looks related must not be watched: the application
+        // reads `.env` and nothing else.
+        fs::write(root.path().join(".env.local"), "LINDA_SERVER_PORT=9000\n")
+            .expect("write the near miss");
+
+        let initial = source_signature(root.path()).expect("initial signature");
+        fs::write(&dotenv, "LINDA_LOGGING__LEVEL__ROOT=WARN\n").expect("edit .env");
+        let edited = source_signature(root.path()).expect("signature after the edit");
+        assert_ne!(
+            initial, edited,
+            "editing `.env` restarts the application so it reads the new value"
+        );
+
+        let mut files = Vec::new();
+        collect_sources(root.path(), &mut files).expect("collect sources");
+        let names = files
+            .iter()
+            .map(|path| path.file_name().unwrap().to_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&".env".to_owned()));
+        assert!(!names.contains(&".env.local".to_owned()));
     }
 
     #[test]

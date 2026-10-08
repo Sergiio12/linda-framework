@@ -41,11 +41,15 @@ use thiserror::Error;
 /// Records where an application reads its configuration from.
 ///
 /// The sources mirror what [`Environment::from_directory`] reads: the base
-/// `application.toml`, one `application-<profile>.toml` per active profile, then
-/// `LINDA_*` variables. Keeping the directory and the profile list means the
-/// configuration can be rebuilt later with
+/// `application.toml`, one `application-<profile>.toml` per active profile, the
+/// `.env` file of the directory, then `LINDA_*` variables. Keeping the directory
+/// and the profile list means the configuration can be rebuilt later with
 /// [`ConfigurationSources::load`] and compared with
 /// [`ConfigurationSources::reload`].
+///
+/// A `.env` that selects a profile contributes that profile too, so
+/// [`ConfigurationSources::signature`] watches the files a reload would actually
+/// read.
 ///
 /// By default variables are read from the process environment when a reload
 /// happens; [`ConfigurationSources::with_variables`] pins a fixed set instead,
@@ -105,7 +109,13 @@ impl ConfigurationSources {
     ///
     /// `LINDA_PROFILE` may itself be overridden by the variable set, so the list
     /// reflects what [`ConfigurationSources::load`] will read — which is also what
-    /// [`ConfigurationSources::signature`] watches.
+    /// [`ConfigurationSources::signature`] watches. The `.env` file of the
+    /// directory is the last place the name is looked for, exactly where
+    /// [`Environment::from_directory`] puts it: after a real variable.
+    ///
+    /// A `.env` that cannot be read is ignored here rather than reported, because
+    /// this method cannot fail; [`ConfigurationSources::load`] and
+    /// [`ConfigurationSources::signature`] report it.
     pub fn effective_profiles(&self) -> Vec<String> {
         let mut profiles = self.profiles.clone();
         let profile_list = match &self.variables {
@@ -114,7 +124,12 @@ impl ConfigurationSources {
                 .find(|(name, _)| name == "LINDA_PROFILE")
                 .map(|(_, value)| value.clone()),
             None => std::env::var("LINDA_PROFILE").ok(),
-        };
+        }
+        .or_else(|| {
+            self.dotenv_variables()
+                .ok()
+                .and_then(|dotenv| dotenv.get("LINDA_PROFILE").cloned())
+        });
         if let Some(profile_list) = profile_list {
             for profile in profile_list
                 .split(',')
@@ -129,20 +144,37 @@ impl ConfigurationSources {
         profiles
     }
 
+    /// Reads the `.env` file of the source directory, when it exists.
+    fn dotenv_variables(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, String>, crate::EnvironmentError> {
+        let path = self.directory.join(".env");
+        crate::dotenv::read_if_exists(&path)
+            .map_err(|source| crate::EnvironmentError::DotEnv { path, source })
+    }
+
     /// Captures a cheap fingerprint of every file a reload would read.
     ///
     /// The signature records the length and modification time of
-    /// `application.toml` and one `application-<profile>.toml` per effective
-    /// profile, with `None` for absent files. Comparing it before reloading lets a
-    /// watcher skip the work when nothing moved, and it never fails for a missing
-    /// file — only for metadata that cannot be read at all, which a reload would
-    /// fail on too.
+    /// `application.toml`, one `application-<profile>.toml` per effective profile,
+    /// and the `.env` file of the directory, with `None` for absent files.
+    /// Comparing it before reloading lets a watcher skip the work when nothing
+    /// moved, and it never fails for a missing file — only for metadata that cannot
+    /// be read at all, which a reload would fail on too.
+    ///
+    /// `.env` is stamped from its bytes, without parsing it: a file with a broken
+    /// line still moves the signature when it is fixed, which is what makes the
+    /// watcher reload instead of dying, and the parse error is reported by
+    /// [`ConfigurationSources::load`] where the caller can act on it.
     pub fn signature(&self) -> Result<ConfigurationSignature, crate::EnvironmentError> {
         let mut entries = Vec::new();
         let mut paths = vec![self.directory.join("application.toml")];
         for profile in self.effective_profiles() {
             paths.push(self.directory.join(format!("application-{profile}.toml")));
         }
+        // `.env` is watched last: it is where a profile name may come from, so a
+        // change there can add or remove profile files on the next signature.
+        paths.push(self.directory.join(".env"));
         for path in paths {
             let name = path
                 .file_name()
@@ -1320,7 +1352,7 @@ mod tests {
                 .iter()
                 .map(|entry| entry.name.as_str())
                 .collect::<Vec<_>>(),
-            vec!["application.toml", "application-dev.toml"]
+            vec!["application.toml", "application-dev.toml", ".env"]
         );
         assert!(missing.files().is_empty());
 
@@ -1359,6 +1391,138 @@ mod tests {
         );
         assert_ne!(after, before, "a same-size edit must move the signature");
         assert_ne!(after.files()[0].1.checksum, before.files()[0].1.checksum);
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn a_dotenv_file_is_watched_and_supplies_the_profile() {
+        let directory = temporary_directory("dotenv");
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        write_file(
+            &directory,
+            "application-dev.toml",
+            "feature.enabled = true\n",
+        );
+        write_file(
+            &directory,
+            ".env",
+            "LINDA_PROFILE=dev\nLINDA_SERVER_PORT=9000\n",
+        );
+        let sources = ConfigurationSources::new(&directory).with_variables(Vec::new());
+
+        // The profile comes from `.env`, so `application-dev.toml` is part of what
+        // a reload reads and the signature watches it.
+        assert_eq!(sources.effective_profiles(), ["dev".to_owned()]);
+        let signature = sources.signature().expect("signature");
+        assert_eq!(
+            signature
+                .entries()
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["application.toml", "application-dev.toml", ".env"]
+        );
+        assert_eq!(
+            signature.files().len(),
+            3,
+            "every file that exists is stamped"
+        );
+
+        let environment = sources.load().expect("load with `.env`");
+        assert_eq!(environment.active_profiles(), ["dev".to_owned()]);
+        assert_eq!(environment.get("server.port"), Some("9000"));
+        assert_eq!(environment.origin("server.port"), Some(".env"));
+        assert_eq!(environment.get_bool("feature.enabled"), Some(true));
+
+        // Editing only `.env` moves the signature, and the reload reports the
+        // property it changed.
+        write_file(
+            &directory,
+            ".env",
+            "LINDA_PROFILE=dev\nLINDA_SERVER_PORT=9100\n",
+        );
+        assert_ne!(sources.signature().expect("signature"), signature);
+        let reload = sources.reload(&environment).expect("reload");
+        assert_eq!(reload.report.changed_keys(), vec!["server.port"]);
+        assert_eq!(reload.environment.get("server.port"), Some("9100"));
+
+        // Dropping the file falls back to the TOML values. The profile went with
+        // it — `.env` was the only place that named `dev` — so `application-dev.toml`
+        // stops being read and the report says so.
+        fs::remove_file(directory.join(".env")).expect("remove `.env`");
+        let reload = sources.reload(&reload.environment).expect("reload");
+        assert_eq!(
+            reload.report.changed_keys(),
+            vec!["feature.enabled", "server.port"]
+        );
+        let port = reload
+            .report
+            .changes()
+            .iter()
+            .find(|change| change.key == "server.port")
+            .expect("the port change");
+        assert_eq!(
+            port.origin.as_deref(),
+            Some("application.toml"),
+            "the report names the source the value comes from now"
+        );
+        let feature = reload
+            .report
+            .changes()
+            .iter()
+            .find(|change| change.key == "feature.enabled")
+            .expect("the profile-only key went away with the profile");
+        assert_eq!(feature.kind(), PropertyChangeKind::Removed);
+        assert_eq!(feature.origin.as_deref(), Some("application-dev.toml"));
+        assert_eq!(reload.environment.get("server.port"), Some("8000"));
+        assert_eq!(
+            reload.environment.origin("server.port"),
+            Some("application.toml")
+        );
+        assert!(
+            reload.environment.active_profiles().is_empty(),
+            "the profile was named by the file that went away"
+        );
+
+        fs::remove_dir_all(&directory).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn a_broken_dotenv_fails_the_load_and_still_moves_the_signature() {
+        let directory = temporary_directory("broken-dotenv");
+        write_file(&directory, "application.toml", "server.port = 8000\n");
+        write_file(&directory, ".env", "this line names nothing\n");
+        let sources = ConfigurationSources::new(&directory)
+            .with_profiles(["dev"])
+            .with_variables(Vec::new());
+
+        // The profiles a caller declared are still reported: the method cannot
+        // fail, so it does not guess from a file it cannot parse.
+        assert_eq!(sources.effective_profiles(), ["dev".to_owned()]);
+
+        let load_error = sources.load().expect_err("the line has no `=`");
+        assert!(matches!(
+            load_error,
+            crate::EnvironmentError::DotEnv { ref path, .. } if path.ends_with(".env")
+        ));
+        assert!(load_error.to_string().contains("expected `NAME=value`"));
+
+        // The signature is about the files, not their contents: the broken file is
+        // stamped like any other, so fixing it is noticed and the next reload
+        // succeeds instead of the watcher giving up.
+        let broken = sources.signature().expect("the file exists");
+        assert_eq!(broken.files().len(), 2);
+        write_file(&directory, ".env", "LINDA_SERVER_PORT=9000\n");
+        let fixed = sources.signature().expect("the file exists");
+        assert_ne!(fixed, broken);
+        assert_eq!(
+            sources
+                .load()
+                .expect("the fixed file loads")
+                .get("server.port"),
+            Some("9000")
+        );
 
         fs::remove_dir_all(&directory).expect("clean temporary directory");
     }

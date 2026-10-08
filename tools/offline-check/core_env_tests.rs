@@ -1,28 +1,49 @@
 //! Runs the real configuration modules of `linda-core` without cargo.
 //!
-//! `property_sources.rs`, `configuration.rs`, `dotenv.rs` and `environment.rs`
-//! are compiled as they are; the crate root only re-exports the few names they
-//! expect from it (`crate::parse_boolean`, `crate::PropertySources`, and the
-//! property-source constants). That is what makes this binary different from the
-//! other harnesses: nothing about configuration is re-implemented here, so its
-//! tests fail when the real modules fail.
+//! `property_sources.rs`, `duration.rs`, `configuration.rs`, `dotenv.rs`,
+//! `environment.rs`, `dependency.rs`, `event.rs`, `logging.rs` and `refresh.rs`
+//! are compiled as they are; the crate root only re-exports the names they expect
+//! from it (`crate::parse_boolean`, `crate::parse_duration`, `crate::Environment`,
+//! the property-source constants, and the `log_*!` macros that `logging.rs`
+//! defines). That is what makes this binary different from the other harnesses:
+//! nothing about configuration, logging, or the event bus is re-implemented here,
+//! so its tests fail when the real modules fail.
 //!
 //! The only stand-ins are the crates those modules link: `thiserror` (the
-//! hand-written derive in `shim_thiserror.rs`) and `tempfile`.
+//! hand-written derive in `shim_thiserror.rs`), `parking_lot` and `tempfile`.
 
 #[path = "../../crates/linda-core/src/configuration.rs"]
 mod configuration;
+// The reload engine reads the same files `Environment` does, so its tests run
+// against the real thing: it needs nothing but `std` and the crate root.
+#[path = "../../crates/linda-core/src/dependency.rs"]
+mod dependency;
 #[path = "../../crates/linda-core/src/dotenv.rs"]
 mod dotenv;
+#[path = "../../crates/linda-core/src/duration.rs"]
+mod duration;
 #[path = "../../crates/linda-core/src/environment.rs"]
 mod environment;
+#[path = "../../crates/linda-core/src/event.rs"]
+mod event;
+#[path = "../../crates/linda-core/src/logging.rs"]
+mod logging;
 #[path = "../../crates/linda-core/src/property_sources.rs"]
 mod property_sources;
+#[path = "../../crates/linda-core/src/refresh.rs"]
+mod refresh;
 
-pub use configuration::parse_boolean;
+pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPropertiesError};
+pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
+pub use duration::{format_duration, parse_duration};
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
+pub use event::*;
+// The `log_*!` macros live in `logging.rs` behind `#[macro_export]`, which places
+// them at the root of whatever crate compiles them: this one.
+pub use logging::*;
 pub use property_sources::*;
+pub use refresh::ConfigurationSources;
 
 #[cfg(test)]
 mod harness {

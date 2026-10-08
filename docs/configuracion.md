@@ -59,7 +59,7 @@ No hay valores multilínea: una comilla debe cerrarse en su línea. `linda_core:
 
 ## Recarga en caliente
 
-Un servicio en marcha puede releer su configuración sin reiniciar. `ConfigurationSources` recuerda *de dónde* salió el entorno —el directorio y la lista de perfiles, con las mismas reglas que `Environment::from_directory`— y `reload(&current)` reconstruye el entorno y lo compara con el que está en uso:
+Un servicio en marcha puede releer su configuración sin reiniciar. La recarga lee exactamente lo mismo que el arranque: si el `.env` cambia, el `POST /actuator/refresh` (o el barrido programado) lo recoge y el informe atribuye el valor a `.env`. La firma de `ConfigurationSources` incluye el fichero —y el perfil que él elige—, así que un `.env` recién creado o recién borrado mueve la firma aunque ningún TOML haya cambiado. `ConfigurationSources` recuerda *de dónde* salió el entorno —el directorio y la lista de perfiles, con las mismas reglas que `Environment::from_directory`— y `reload(&current)` reconstruye el entorno y lo compara con el que está en uso:
 
 ```rust
 let sources = linda::core::ConfigurationSources::new(".")

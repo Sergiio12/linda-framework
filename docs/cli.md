@@ -16,7 +16,7 @@ cargo linda --help
 
 ### `run`
 
-`cargo linda run` arranca la aplicación con el watcher (o una sola vez con `--no-watch`), muestra el QR del arranque con `--qr` y le pasa las variables de `./.env`: las que el proceso del CLI ya exporta se respetan, así que `LINDA_DATABASE_URL=... cargo linda run` sigue ganando al archivo. Un `.env` con una línea ilegible detiene el arranque con el número de línea en vez de dejar a la aplicación con media configuración.
+`cargo linda run` arranca la aplicación con el watcher (o una sola vez con `--no-watch`), muestra el QR del arranque con `--qr` y le pasa las variables de `./.env`: las que el proceso del CLI ya exporta se respetan, así que `LINDA_DATABASE_URL=... cargo linda run` sigue ganando al archivo. Un `.env` con una línea ilegible detiene el arranque con el número de línea en vez de dejar a la aplicación con media configuración. El watcher vigila Rust, TOML, SQL, `Cargo.lock` y `.env`: editarlo reinicia la aplicación igual que editar `application.toml`.
 
 Los proyectos generados traen `.env.example` (el `.env` real está en `.gitignore`) con los nombres comentados: perfil, dirección del servidor y, cuando el proyecto usa base de datos, la cadena de conexión.
 

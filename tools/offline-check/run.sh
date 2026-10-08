@@ -17,9 +17,11 @@
 #   cli_tests           `linda-cli`'s whole test suite, on the core (which now
 #                       carries the real QR encoder and `.env` reader),
 #                       `tempfile`, `toml`, `ctrlc`, and `libc`.
-#   core_env_tests      `linda-core`'s configuration layer as it ships:
-#                       `property_sources`, `dotenv`, `environment`, and
-#                       `configuration`, on `thiserror` and `tempfile`.
+#   core_env_tests      `linda-core`'s configuration and runtime layer as it
+#                       ships: `property_sources`, `duration`, `configuration`,
+#                       `dotenv`, `environment`, `dependency`, `event`, `logging`,
+#                       and `refresh`, on `thiserror`, `parking_lot`, and
+#                       `tempfile`.
 #   shim_*_tests        the stand-ins' own tests, so a broken double cannot make
 #                       the real tests pass.
 #
@@ -43,6 +45,8 @@ mkdir -p "$out"
     "$here/shim_toml.rs" -o "$out/libtoml_shim.rlib"
 "$RUSTC" --edition 2021 --crate-type lib --crate-name ctrlc \
     "$here/shim_ctrlc.rs" -o "$out/libctrlc_shim.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name parking_lot \
+    "$here/shim_parking_lot.rs" -o "$out/libparking_lot_shim.rlib"
 # `libc` is not a stand-in: it declares the same process calls the real crate
 # does, so the watcher's process-group handling runs against the C library.
 "$RUSTC" --edition 2021 --crate-type lib --crate-name libc \
@@ -54,6 +58,7 @@ mkdir -p "$out"
 "$RUSTC" --edition 2021 --test "$here/shim_tempfile.rs" -o "$out/shim_tempfile_tests"
 "$RUSTC" --edition 2021 --test "$here/shim_toml.rs" -o "$out/shim_toml_tests"
 "$RUSTC" --edition 2021 --test "$here/shim_ctrlc.rs" -o "$out/shim_ctrlc_tests"
+"$RUSTC" --edition 2021 --test "$here/shim_parking_lot.rs" -o "$out/shim_parking_lot_tests"
 "$RUSTC" --edition 2021 --test "$here/shim_libc.rs" -o "$out/shim_libc_tests"
 "$RUSTC" --edition 2021 --test "$here/shim_thiserror_usage.rs" \
     --extern "thiserror=$out/libthiserror_shim.so" -o "$out/shim_thiserror_tests"
@@ -95,11 +100,13 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "thiserror=$out/libthiserror_shim.so" \
     --extern "tempfile=$out/libtempfile_shim.rlib" \
     --extern "toml=$out/libtoml_shim.rlib" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
     -o "$out/core_env_tests"
 
 "$out/shim_tempfile_tests" "$@"
 "$out/shim_toml_tests" "$@"
 "$out/shim_ctrlc_tests" "$@"
+"$out/shim_parking_lot_tests" "$@"
 "$out/shim_libc_tests" "$@"
 "$out/shim_thiserror_tests" "$@"
 "$out/config_tests" "$@"
