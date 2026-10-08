@@ -55,7 +55,7 @@ El lector acepta lo que un `.env` suele contener y **rechaza con la línea exact
 
 La demo Petclinic trae un `.env` versionado a propósito (`LINDA_LOGGING__LEVEL__ROOT=DEBUG`) para enseñar la precedencia en el dashboard: `/actuator/env` lo lista entre las variables y los archivos, y `/actuator/loggers` arranca con `ROOT` en `DEBUG`. El `.env` de un proyecto normal no se versiona; el generador lo deja en `.gitignore` y publica un `.env.example` con los nombres comentados.
 
-No hay valores multilínea: una comilla debe cerrarse en su línea. `linda_core::dotenv::{parse, read, read_if_exists}` expone el lector por si el proyecto quiere usarlo directamente, y `EnvironmentBuilder::load_dotenv(variables, overridden)` aplica un mapa ya leído atribuyéndolo a `.env`.
+No hay valores multilínea: una comilla debe cerrarse en su línea. `linda_core::dotenv::{parse, read, read_if_exists}` expone el lector por si el proyecto quiere usarlo directamente, `dotenv::quote` es su inversa —comillas dobles y `\n`, `\r`, `\t`, `\"`, `\\` y `\$` escapados, con `parse(quote(v)) == v`— y `EnvironmentBuilder::load_dotenv(variables, overridden)` aplica un mapa ya leído atribuyéndolo a `.env`. Esa pareja lector/escritor es la que usa `cargo linda config export --format env` para escribir un `.env` que se vuelve a leer tal cual.
 
 ## Recarga en caliente
 
@@ -154,6 +154,20 @@ La CLI de generación deja `application-dev.toml` con un perfil de desarrollo; e
 - `properties()` y `active_profiles()` como vistas de solo lectura.
 
 No hay un esquema global que valide todas las claves desconocidas, y `Environment` no convierte valores al construirse: cada módulo decide qué propiedades usa. Para ese enlace tipado, Linda ofrece `#[configuration_properties]`.
+
+## Escritura de la configuración efectiva
+
+`Environment::to_dotenv(include_secrets)` —y `cargo linda config export`, que lo usa— recorre las propiedades ganadoras y produce el `.env` que las reproduce: `variable_name_for(propiedad)` es la función inversa de la tabla anterior, así que `server.address` se escribe `LINDA_SERVER__ADDRESS` y `cache.default-ttl` (un guion es legal en un nombre de variable) `LINDA_CACHE__DEFAULT-TTL`.
+
+```rust
+let export = environment.to_dotenv(false);
+std::fs::write(".env.frozen", &export.content)?;
+assert!(export.is_lossless() || !export.skipped.is_empty());
+```
+
+No toda clave tiene nombre: `logging.max_size` contiene un `_`, que en la traducción significa punto, de modo que `LINDA_LOGGING__MAX__SIZE` no volvería a ser `logging.max_size`; `profile` (reservado) y las claves con mayúsculas o caracteres no ASCII tampoco. Esas se omiten, aparecen en `DotenvExport::skipped` y como `# skipped: <clave>` en el documento, para que la foto no mienta: `is_lossless()` dice si no se quedó nada fuera, y `exported()` cuenta las líneas escritas. Las credenciales se enmascaran (`****`) salvo que se pidan con `include_secrets`, y las enmascaradas se enumeran en `masked`.
+
+El resultado se lee con el mismo `from_directory` de la aplicación, así que es un formato de intercambio y una foto reproducible: exportar la configuración de un entorno bueno y arrancar con ella es copiar un archivo. Los perfiles no se escriben (ya están aplicados en los valores), y los valores van entre comillas dobles con `\n`, `\t`, `\"`, `\\` y `$` escapados por `dotenv::quote`, de forma que `parse(quote(v)) == v` para cualquier valor.
 
 ## Enlace tipado con `#[configuration_properties]`
 

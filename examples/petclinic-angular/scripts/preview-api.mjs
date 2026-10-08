@@ -433,8 +433,10 @@ const server = createServer(async (request, response) => {
     if (method !== 'POST') {
       return problem(response, 405, 'Method Not Allowed', 'the refresh endpoint answers POST');
     }
-    // The Rust service re-reads its configuration files here; the stub flips the
-    // value it reports so the dashboard sees the same payload shape and a change.
+    // The Rust service re-reads its configuration files and the `.env` next to
+    // them here, through the same `ConfigurationSources` the watcher uses; the stub
+    // flips the value it reports so the dashboard sees the same payload shape and a
+    // change.
     const previous = String(cacheEnabled);
     cacheEnabled = !cacheEnabled;
     refreshCount += 1;

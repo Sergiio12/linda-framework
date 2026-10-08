@@ -35,7 +35,7 @@ pub use context::{
 pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
-pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
+pub use environment::{DotenvExport, Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,

@@ -29,6 +29,7 @@ Los proyectos generados traen `.env.example` (el `.env` real está en `.gitignor
 - `cargo linda config get <clave>` imprime el valor ganador con su origen y, si hubo anulaciones, la lista de valores que quedaron por debajo, de menor a mayor prioridad.
 - `cargo linda config set <clave> <valor>` escribe el valor en el archivo que debe poseerlo (ver más abajo) sin tocar el resto del archivo: comentarios, líneas en blanco y claves vecinas quedan como estaban. Los enteros y los booleanos se escriben tal cual, el resto entre comillas —así `server.address = "0.0.0.0:8080"` no rompe el TOML—, y `--raw` respeta lo que ya venga en TOML (`--raw '["https://app.example.com"]'`). Al terminar recarga con el mismo lector que la aplicación y muestra el valor ganador; si otra fuente (`LINDA_*`, otro archivo) lo tapa, lo dice en vez de dar el cambio por hecho. `--dry-run` imprime el archivo resultante sin escribirlo.
 - `cargo linda config unset <clave>` elimina la clave y, si la tabla se queda sin ninguna, también su cabecera. Si la clave no está en ese archivo, lo reporta en vez de fingir que la quitó.
+- `cargo linda config export` vuelca la configuración efectiva como un documento que la aplicación vuelve a leer: `--format env` (por defecto) escribe un `.env` con una línea `LINDA_*` por propiedad, y `--format toml` un documento plano de claves punteadas con todos los valores entre comillas. Las credenciales salen enmascaradas salvo `--include-secrets`; las claves que no tienen nombre de variable (`logging.max_size`) se omiten y se listan, tanto en el aviso de stderr como en una línea `# skipped:` dentro del documento. `--output <archivo>` lo escribe en lugar de imprimirlo y se niega a pisar un archivo existente sin `--force`.
 - `cargo linda config diff [<directorio>]` compara dos entornos: `-` lo que solo está a la izquierda, `+` lo que solo está a la derecha y `~` lo que cambia de valor, con el origen de cada uno, en orden alfabético. Sin argumento compara el mismo proyecto bajo otro perfil (`--against-profile <perfil>`, repetible); con un directorio compara dos proyectos bajo los mismos perfiles. Los valores salen enmascarados, y `--json` devuelve el informe (`added`, `removed`, `changed`, `unchanged`) para scripts. Hace falta una segunda parte: sin directorio ni `--against-profile` la orden no compara nada y se rechaza.
 
 `config set` escribe `application.toml`, o `application-<perfil>.toml` con un único `--profile`: un valor que solo aplica a un perfil vive en su archivo, y más de un perfil exigiría escribir varios archivos a la vez, así que se rechaza. Si la clave existe en el archivo, se reemplaza en su línea (conservando el comentario final); si no, se añade a la tabla que la posee y, cuando esa tabla no existe, se escribe con la clave punteada antes de la primera cabecera, que es el único sitio donde sigue siendo una clave de nivel superior. Un valor que pisaría una tabla (`server` cuando existe `[server]`) o una clave ya definida más profundo se rechaza con un mensaje en lugar de producir un archivo inválido.
@@ -62,7 +63,37 @@ Comparing . [dev] with ../petclinic-other [dev]:
 ~ server.port: 8080 (application-dev.toml) -> 9090 (application-dev.toml)
 
 1 added, 1 removed, 1 changed, 4 unchanged
+
+$ cargo linda config export --format env --output .env.frozen
+wrote 12 line(s) to .env.frozen
+# stderr: `logging.max_size` no tiene nombre `LINDA_*` y se omite
 ```
+
+Un `.env` exportado es exactamente lo que `Environment::from_directory` —y por tanto
+`cargo linda run`— lee: cada `LINDA_*` fija la propiedad que
+deletrea, así que copiarlo al lado de la aplicación reproduce los mismos valores.
+Guardar la configuración de un entorno concreto (o la de un arranque que funciona)
+es así una línea, y `config export --format toml` da la misma foto como TOML plano
+para quien prefiera un archivo de configuración.
+
+```text
+$ cargo linda config export --format toml --include-secrets
+# Effective configuration of . for the active profiles [dev], as flat TOML.
+# Every key is a dotted path and every value a string, so reading it
+# back gives the same properties.
+# Credentials are written in the clear: keep this file out of Git.
+application.name = "petclinic-rust"
+cache.default-ttl = "30s"
+database.password = "s3cret"
+logging.level = "debug"
+"logging.level.root" = "DEBUG"
+server.port = "8080"
+```
+
+Las dos claves de `logging` van entre comillas enteras porque `logging.level` y
+`logging.level.root` no pueden ser a la vez valor y tabla: citadas, cada una es una
+única clave plana con puntos en el nombre, que es justo la forma en que el lector la
+vuelve a encontrar.
 
 ### `new`
 

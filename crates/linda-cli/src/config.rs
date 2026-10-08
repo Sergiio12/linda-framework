@@ -15,7 +15,16 @@
 //! cargo linda config unset feature.debug   # drop an override
 //! cargo linda config diff ../other         # what differs from another project
 //! cargo linda config diff --against-profile prod
+//! cargo linda config export                # the effective values as a `.env`
+//! cargo linda config export --format toml --output frozen.toml
 //! ```
+//!
+//! `export` writes the flattened effective configuration: `--format env` produces
+//! exactly the `.env` the application reads (the reader and the writer live in
+//! `linda_core::dotenv`, so one is the inverse of the other), and `--format toml`
+//! produces a flat TOML document with dotted keys. Credentials stay masked unless
+//! `--include-secrets` is passed, and anything that cannot be expressed is
+//! reported instead of silently dropped.
 //!
 //! `set` and `unset` edit the file that should own the value — `application.toml`,
 //! or `application-<profile>.toml` with `--profile` — keeping every other line,
@@ -29,7 +38,7 @@
 //! `dev` is loaded unless `LINDA_PROFILE` already selects profiles.
 
 use crate::error::input_error;
-use linda_core::{json_string_literal, masked_value, Environment};
+use linda_core::{is_sensitive, json_string_literal, masked_value, Environment};
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs;
@@ -59,6 +68,39 @@ pub(super) enum ConfigCommand {
         against_profiles: Vec<String>,
         json: bool,
     },
+    /// Writes the effective configuration out, as a `.env` or a flat TOML file.
+    Export {
+        format: ExportFormat,
+        /// Writes credential-shaped values instead of masking them.
+        include_secrets: bool,
+        /// Destination file; stdout when absent.
+        output: Option<PathBuf>,
+        /// Allows overwriting an existing destination.
+        force: bool,
+    },
+}
+
+/// The shape [`ConfigCommand::Export`] writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ExportFormat {
+    /// `LINDA_*` lines, the file `Environment::from_directory` and
+    /// `cargo linda run` read.
+    Env,
+    /// A flat TOML document: dotted keys, every value a string.
+    Toml,
+}
+
+impl ExportFormat {
+    /// Parses the `--format` value.
+    fn parse(value: &str) -> Result<Self, Box<dyn Error>> {
+        match value {
+            "env" => Ok(Self::Env),
+            "toml" => Ok(Self::Toml),
+            other => Err(input_error(format!(
+                "unknown `--format` value `{other}`; use `env` or `toml`"
+            ))),
+        }
+    }
 }
 
 /// Parsed arguments of `cargo linda config`.
@@ -71,13 +113,14 @@ pub(super) struct ConfigOptions {
     pub(super) profiles: Vec<String>,
 }
 
-const USAGE: &str = "Usage: cargo linda config <show|get|set|unset|diff> [options]\n\
+const USAGE: &str = "Usage: cargo linda config <show|get|set|unset|diff|export> [options]\n\
 \n\
   cargo linda config show [--json] [--directory <dir>] [--profile <name>]\n\
   cargo linda config get <key> [--directory <dir>] [--profile <name>]\n\
   cargo linda config set <key> <value> [--profile <name>] [--raw] [--dry-run]\n\
   cargo linda config unset <key> [--profile <name>] [--dry-run]\n\
   cargo linda config diff [<directory>] [--against-profile <name>] [--json]\n\
+  cargo linda config export [--format env|toml] [--output <file>] [--force]\n\
 \n\
 Options:\n\
   --directory <dir>  Project directory to read (default: the current one)\n\
@@ -86,11 +129,19 @@ Options:\n\
   --raw              Write the value exactly as given (arrays, quotes, units)\n\
   --dry-run          Print the file `set` or `unset` would write\n\
   --against-profile  Profiles of the right-hand side of `diff`; repeatable\n\
+  --format <name>    Shape `export` writes: `env` (default) or `toml`\n\
+  --output <file>    Write `export` there instead of stdout\n\
+  --force            Overwrite an existing `--output` file\n\
+  --include-secrets  Write credentials instead of masking them\n\
 \n\
 With `--profile`, `set` and `unset` edit `application-<name>.toml`; without it,\n\
 they edit `application.toml` and only one profile may be given.\n";
 
 /// Reads the `config` arguments.
+///
+/// `export` exists in the help text above; it is listed here as well so a reader
+/// of the parser sees every subcommand in one place: `show`, `get`, `set`,
+/// `unset`, `diff`, `export`, and `help`.
 pub(super) fn parse_arguments(arguments: &[String]) -> Result<ConfigOptions, Box<dyn Error>> {
     let mut arguments = arguments.iter();
     let subcommand = arguments
@@ -143,6 +194,12 @@ pub(super) fn parse_arguments(arguments: &[String]) -> Result<ConfigOptions, Box
             against_profiles: Vec::new(),
             json: false,
         },
+        "export" => ConfigCommand::Export {
+            format: ExportFormat::Env,
+            include_secrets: false,
+            output: None,
+            force: false,
+        },
         "help" | "--help" | "-h" => return Err(input_error(USAGE.trim_end().to_string())),
         other => {
             return Err(input_error(format!(
@@ -159,7 +216,7 @@ pub(super) fn parse_arguments(arguments: &[String]) -> Result<ConfigOptions, Box
         match argument.as_str() {
             "--json" => match &mut command {
                 ConfigCommand::Show { json } | ConfigCommand::Diff { json, .. } => *json = true,
-                ConfigCommand::Get { .. } | ConfigCommand::Set { .. } => {
+                _ => {
                     return Err(input_error(
                         "`--json` only applies to `config show` and `config diff`",
                     ))
@@ -214,6 +271,52 @@ pub(super) fn parse_arguments(arguments: &[String]) -> Result<ConfigOptions, Box
                     }
                 }
             }
+            "--format" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| input_error("`--format` needs `env` or `toml`"))?;
+                match &mut command {
+                    ConfigCommand::Export { format, .. } => *format = ExportFormat::parse(value)?,
+                    _ => return Err(input_error("`--format` only applies to `config export`")),
+                }
+            }
+            option if option.starts_with("--format=") => {
+                let value = &option["--format=".len()..];
+                match &mut command {
+                    ConfigCommand::Export { format, .. } => *format = ExportFormat::parse(value)?,
+                    _ => return Err(input_error("`--format` only applies to `config export`")),
+                }
+            }
+            "--output" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| input_error("`--output` needs a path"))?;
+                match &mut command {
+                    ConfigCommand::Export { output, .. } => *output = Some(PathBuf::from(value)),
+                    _ => return Err(input_error("`--output` only applies to `config export`")),
+                }
+            }
+            option if option.starts_with("--output=") => {
+                let value = &option["--output=".len()..];
+                match &mut command {
+                    ConfigCommand::Export { output, .. } => *output = Some(PathBuf::from(value)),
+                    _ => return Err(input_error("`--output` only applies to `config export`")),
+                }
+            }
+            "--force" => match &mut command {
+                ConfigCommand::Export { force, .. } => *force = true,
+                _ => return Err(input_error("`--force` only applies to `config export`")),
+            },
+            "--include-secrets" => match &mut command {
+                ConfigCommand::Export {
+                    include_secrets, ..
+                } => *include_secrets = true,
+                _ => {
+                    return Err(input_error(
+                        "`--include-secrets` only applies to `config export`",
+                    ))
+                }
+            },
             "--directory" => {
                 let value = arguments
                     .next()
@@ -270,6 +373,10 @@ const SET_FLAGS: &[&str] = &[
     "--directory",
     "--profile",
     "--against-profile",
+    "--format",
+    "--output",
+    "--force",
+    "--include-secrets",
 ];
 
 /// Runs `cargo linda config`, printing the report to stdout.
@@ -286,6 +393,20 @@ pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             raw,
             dry_run,
         } => write_property(&options, key, value.as_deref(), *raw, *dry_run)?,
+        ConfigCommand::Export {
+            format,
+            include_secrets,
+            output,
+            force,
+        } => {
+            let rendered = render_export(&environment, &options, *format, *include_secrets);
+            // Warnings go to stderr so a redirected export file stays valid on its
+            // own: only comments and assignments reach stdout.
+            for warning in &rendered.warnings {
+                eprintln!("warning: {warning}");
+            }
+            write_export(&rendered.content, output.as_deref(), *force)?;
+        }
         ConfigCommand::Diff {
             against,
             against_profiles,
@@ -363,6 +484,195 @@ pub(super) fn render_json(environment: &Environment) -> String {
         .to_json(environment.active_profiles());
     json.push('\n');
     json
+}
+
+/// An export and what it could not express.
+pub(super) struct RenderedExport {
+    /// The document, header comments included.
+    pub(super) content: String,
+    /// What the caller should be told, one line per problem.
+    pub(super) warnings: Vec<String>,
+}
+
+/// Renders the effective configuration as a `.env` or a flat TOML document.
+///
+/// The header names the project and the profiles, because an exported file is
+/// read later, out of context, and whoever opens it has to know what it is a
+/// snapshot of. The rest is one line per property in key order: `LINDA_*`
+/// assignments for `env`, dotted `key = "value"` pairs for `toml`.
+pub(super) fn render_export(
+    environment: &Environment,
+    options: &ConfigOptions,
+    format: ExportFormat,
+    include_secrets: bool,
+) -> RenderedExport {
+    let subject = format!(
+        "{}{}",
+        options.directory.display(),
+        describe_profiles(environment.active_profiles())
+    );
+    let mut warnings = Vec::new();
+    let mut content = String::new();
+    match format {
+        ExportFormat::Env => {
+            let export = environment.to_dotenv(include_secrets);
+            content.push_str(&format!(
+                "# Effective configuration of {subject}, as a `.env`.\n\
+                 # `Environment::from_directory` and `cargo linda run` read it: every\n\
+                 # `LINDA_*` name sets the property it spells out.\n\
+                 # Profiles are already applied, so the values below are the winners.\n"
+            ));
+            if !export.masked.is_empty() {
+                warnings.push(format!(
+                    "{} credential-shaped {} written masked ({}); pass --include-secrets to export the real value",
+                    export.masked.len(),
+                    if export.masked.len() == 1 { "property was" } else { "properties were" },
+                    export.masked.join(", ")
+                ));
+            }
+            if !export.skipped.is_empty() {
+                warnings.push(format!(
+                    "{} {} no `LINDA_*` name and {} skipped: {}",
+                    export.skipped.len(),
+                    if export.skipped.len() == 1 {
+                        "property has"
+                    } else {
+                        "properties have"
+                    },
+                    if export.skipped.len() == 1 {
+                        "was"
+                    } else {
+                        "were"
+                    },
+                    export.skipped.join(", ")
+                ));
+                for key in &export.skipped {
+                    // Inside the file too, so the gap travels with the snapshot.
+                    content.push_str(&format!("# skipped: {key} (no `LINDA_*` name)\n"));
+                }
+            }
+            content.push_str(&export.content);
+        }
+        ExportFormat::Toml => {
+            content.push_str(&format!(
+                "# Effective configuration of {subject}, as flat TOML.\n\
+                 # Every key is a dotted path and every value a string, so reading it\n\
+                 # back gives the same properties.\n"
+            ));
+            if include_secrets {
+                content.push_str(
+                    "# Credentials are written in the clear: keep this file out of Git.\n",
+                );
+            }
+            let mut masked = Vec::new();
+            let keys = environment
+                .properties()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            let quoted = keys_sharing_a_prefix(&keys);
+            for (key, value) in environment.properties() {
+                let sensitive = is_sensitive(key);
+                let value = if sensitive && !include_secrets {
+                    masked.push(key.clone());
+                    "****"
+                } else {
+                    value.as_str()
+                };
+                content.push_str(&toml_key(key, quoted.contains(key.as_str())));
+                content.push_str(" = ");
+                content.push_str(&quote_toml_string(value));
+                content.push('\n');
+            }
+            if !masked.is_empty() {
+                warnings.push(format!(
+                    "{} credential-shaped {} written masked ({}); pass --include-secrets to export the real value",
+                    masked.len(),
+                    if masked.len() == 1 { "property was" } else { "properties were" },
+                    masked.join(", ")
+                ));
+            }
+        }
+    }
+    RenderedExport { content, warnings }
+}
+
+/// Writes an export to `output`, or prints it when there is none.
+///
+/// An existing destination is an error unless `--force` says otherwise: `.env`
+/// is exactly the kind of file that holds something nobody can regenerate.
+pub(super) fn write_export(
+    content: &str,
+    output: Option<&Path>,
+    force: bool,
+) -> Result<(), Box<dyn Error>> {
+    let Some(path) = output else {
+        print!("{content}");
+        return Ok(());
+    };
+    if path.exists() && !force {
+        return Err(input_error(format!(
+            "`{}` already exists; pass --force to overwrite it",
+            path.display()
+        )));
+    }
+    fs::write(path, content)?;
+    println!(
+        "wrote {} line(s) to {}",
+        content.lines().count(),
+        path.display()
+    );
+    Ok(())
+}
+
+/// Keys that share a name prefix with another key.
+///
+/// A flat configuration can hold both `logging.level` and `logging.level.root` —
+/// one file sets `[logging] level`, and a `.env` sets something deeper. As dotted
+/// keys that is invalid TOML: `logging.level` would be a string and a table at the
+/// same time, which a parser rejects. Written fully quoted, each is one key whose
+/// name happens to contain dots, which is exactly the flat key the loader reads
+/// back, so the document stays valid and lossless.
+fn keys_sharing_a_prefix(keys: &[&str]) -> BTreeSet<String> {
+    let mut quoted = BTreeSet::new();
+    for key in keys {
+        for other in keys {
+            if key == other {
+                continue;
+            }
+            let (shorter, longer) = if key.len() < other.len() {
+                (key, other)
+            } else {
+                (other, key)
+            };
+            if longer.starts_with(shorter) && longer.as_bytes().get(shorter.len()) == Some(&b'.') {
+                quoted.insert(shorter.to_string());
+                quoted.insert(longer.to_string());
+            }
+        }
+    }
+    quoted
+}
+
+/// `key` as a TOML key: dotted segments, or one quoted key when it conflicts.
+fn toml_key(key: &str, quoted: bool) -> String {
+    if quoted {
+        return quote_toml_string(key);
+    }
+    key.split('.')
+        .map(|segment| {
+            let bare = !segment.is_empty()
+                && segment.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || character == '_' || character == '-'
+                });
+            if bare {
+                segment.to_owned()
+            } else {
+                quote_toml_string(segment)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 /// Renders the winning value of `key` with its origin and overridden values.
@@ -523,6 +833,10 @@ fn looks_like_float(text: &str) -> bool {
 }
 
 /// Quotes `raw` as a TOML basic string, escaping what TOML reserves.
+///
+/// Newlines are escaped too: `config set` refuses a value that spans lines, but
+/// an exported value can hold one — a `.env` value with a `\n` escape produces a
+/// real line break — and a raw one inside quotes would be invalid TOML.
 fn quote_toml_string(raw: &str) -> String {
     let mut quoted = String::with_capacity(raw.len() + 2);
     quoted.push('"');
@@ -531,6 +845,8 @@ fn quote_toml_string(raw: &str) -> String {
             '"' => quoted.push_str("\\\""),
             '\\' => quoted.push_str("\\\\"),
             '\t' => quoted.push_str("\\t"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
             other => quoted.push(other),
         }
     }
@@ -1530,6 +1846,339 @@ mod tests {
         assert!(rendered.contains("\"unchanged\":0}"));
         assert!(rendered.ends_with("}\n"));
         assert!(!rendered.contains("s3cret"));
+    }
+
+    /// A project directory with files, a `.env` included, for the export tests.
+    fn exported_project(label: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!(
+            "linda-config-{label}-{}-{}",
+            std::process::id(),
+            FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("temporary directory");
+        std::fs::write(
+            directory.join("application.toml"),
+            "[application]\nname = \"demo\"\n\n[server]\naddress = \"0.0.0.0:8080\"\n\n[cache]\ndefault-ttl = \"30s\"\n\n[database]\nurl = \"sqlite://file.db\"\npassword = \"s3cret\"\n\n[logging]\nmax_size = 1024\n",
+        )
+        .expect("base file");
+        std::fs::write(
+            directory.join("application-dev.toml"),
+            "[logging]\nlevel = \"debug\"\n",
+        )
+        .expect("profile file");
+        std::fs::write(directory.join(".env"), "LINDA_SERVER__PORT=\"9000\"\n")
+            .expect("dotenv file");
+        directory
+    }
+
+    fn export_options(directory: &Path) -> ConfigOptions {
+        ConfigOptions {
+            command: ConfigCommand::Export {
+                format: ExportFormat::Env,
+                include_secrets: false,
+                output: None,
+                force: false,
+            },
+            directory: directory.to_path_buf(),
+            profiles: vec!["dev".to_owned()],
+        }
+    }
+
+    #[test]
+    fn parses_export_flags_and_rejects_them_elsewhere() {
+        let options = parse_arguments(&arguments(&["export"])).expect("export");
+        assert_eq!(
+            options.command,
+            ConfigCommand::Export {
+                format: ExportFormat::Env,
+                include_secrets: false,
+                output: None,
+                force: false,
+            }
+        );
+
+        let options = parse_arguments(&arguments(&[
+            "export",
+            "--format=toml",
+            "--output",
+            "frozen.toml",
+            "--force",
+            "--include-secrets",
+            "--directory",
+            "services/api",
+        ]))
+        .expect("export with flags");
+        assert_eq!(
+            options.command,
+            ConfigCommand::Export {
+                format: ExportFormat::Toml,
+                include_secrets: true,
+                output: Some(PathBuf::from("frozen.toml")),
+                force: true,
+            }
+        );
+        assert_eq!(options.directory, PathBuf::from("services/api"));
+
+        for (arguments_under_test, expected) in [
+            (
+                vec!["export", "--format", "yaml"],
+                "unknown `--format` value",
+            ),
+            (vec!["export", "--format"], "`--format` needs"),
+            (
+                vec!["show", "--format", "toml"],
+                "only applies to `config export`",
+            ),
+            (vec!["show", "--force"], "only applies to `config export`"),
+            (
+                vec!["get", "server.port", "--output", "x"],
+                "only applies to `config export`",
+            ),
+            (
+                vec!["set", "server.port", "9000", "--include-secrets"],
+                "only applies to `config export`",
+            ),
+            (
+                vec!["set", "server.port", "--force"],
+                "`config set` needs a value",
+            ),
+        ] {
+            let error = parse_arguments(&arguments(&arguments_under_test))
+                .expect_err(&format!("{arguments_under_test:?} must be rejected"));
+            assert!(
+                error.to_string().contains(expected),
+                "{arguments_under_test:?}: {} does not mention {expected}",
+                error
+            );
+        }
+    }
+
+    #[test]
+    fn export_round_trips_the_effective_configuration_as_dotenv() {
+        let directory = exported_project("export-env");
+        let options = export_options(&directory);
+        let environment = load_environment(&options).expect("load project");
+
+        let rendered = render_export(&environment, &options, ExportFormat::Env, true);
+
+        // One line per property, in key order, with the names the reader maps back.
+        assert!(rendered
+            .content
+            .starts_with("# Effective configuration of "));
+        assert!(rendered.content.contains("profiles [dev]"));
+        assert!(rendered
+            .content
+            .contains("LINDA_APPLICATION__NAME=\"demo\""));
+        assert!(rendered
+            .content
+            .contains("LINDA_CACHE__DEFAULT-TTL=\"30s\""));
+        assert!(rendered
+            .content
+            .contains("LINDA_DATABASE__PASSWORD=\"s3cret\""));
+        // `.env` is a source like any other, and the value it provided is here too.
+        assert!(rendered.content.contains("LINDA_SERVER__PORT=\"9000\""));
+        assert!(rendered.content.contains("LINDA_LOGGING__LEVEL=\"debug\""));
+
+        let assignments = rendered
+            .content
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect::<Vec<_>>();
+        // Every property but the one with no variable name (asserted below).
+        assert_eq!(assignments.len(), environment.properties().len() - 1);
+        let mut sorted = assignments.clone();
+        sorted.sort();
+        assert_eq!(assignments, sorted, "the export is in key order");
+
+        // The document is exactly the input the loader takes: read it as a
+        // process environment and every winning value comes back.
+        let variables = linda_core::dotenv::parse(&rendered.content).expect("valid `.env`");
+        let empty = std::env::temp_dir().join(format!(
+            "linda-config-replay-{}-{}",
+            std::process::id(),
+            FILE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&empty);
+        std::fs::create_dir_all(&empty).expect("empty directory");
+        let replayed = Environment::from_directory_with_variables(
+            &empty,
+            Vec::<String>::new(),
+            variables.into_iter().collect::<Vec<_>>(),
+        )
+        .expect("replay the export");
+        // Everything comes back except the key with no variable form, asserted
+        // right after: the export is exact for every property it can express.
+        let mut expected = environment.properties().clone();
+        assert_eq!(expected.remove("logging.max_size").as_deref(), Some("1024"));
+        assert_eq!(replayed.properties(), &expected);
+        // The property with an underscore has no variable name, so it is the one
+        // thing the `.env` cannot carry: reported, listed in the file, and skipped.
+        assert_eq!(rendered.warnings.len(), 1);
+        assert!(rendered.warnings[0].contains("logging.max_size"));
+        assert!(rendered.content.contains("# skipped: logging.max_size"));
+        assert!(!rendered.content.contains("LINDA_LOGGING__MAX_SIZE"));
+        assert!(!replayed.properties().contains_key("logging.max_size"));
+
+        std::fs::remove_dir_all(&directory).expect("clean project");
+        std::fs::remove_dir_all(&empty).expect("clean replay directory");
+    }
+
+    #[test]
+    fn export_masks_credentials_unless_asked_otherwise() {
+        let directory = exported_project("export-masked");
+        let options = export_options(&directory);
+        let environment = load_environment(&options).expect("load project");
+
+        let rendered = render_export(&environment, &options, ExportFormat::Env, false);
+
+        assert!(rendered
+            .content
+            .contains("LINDA_DATABASE__PASSWORD=\"****\""));
+        assert!(!rendered.content.contains("s3cret"));
+        assert!(rendered
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("database.password")
+                && warning.contains("--include-secrets")));
+
+        // The TOML shape masks the same way and says so in the header.
+        let toml = render_export(&environment, &options, ExportFormat::Toml, true);
+        assert!(toml.content.contains("database.password = \"s3cret\""));
+        assert!(toml.content.contains("keep this file out of Git"));
+        assert!(toml.content.contains("cache.default-ttl = \"30s\""));
+        assert!(toml.content.contains("application.name = \"demo\""));
+
+        std::fs::remove_dir_all(&directory).expect("clean project");
+    }
+
+    #[test]
+    fn the_toml_export_reads_back_as_the_same_properties() {
+        let directory = exported_project("export-toml");
+        let options = export_options(&directory);
+        let environment = load_environment(&options).expect("load project");
+
+        let rendered = render_export(&environment, &options, ExportFormat::Toml, true);
+        assert!(rendered.warnings.is_empty(), "TOML can express every key");
+
+        // Dotted keys and quoted values: the document is a flat TOML file the same
+        // loader reads back, so nothing is lost on the way — not even the key with
+        // an underscore or the one with a hyphen.
+        let reloaded = EnvironmentBuilder::new()
+            .load_str("export.toml", &rendered.content)
+            .expect("valid TOML")
+            .build();
+        assert_eq!(reloaded.properties(), environment.properties());
+        assert!(rendered.content.contains("logging.max_size = \"1024\""));
+
+        std::fs::remove_dir_all(&directory).expect("clean project");
+    }
+
+    #[test]
+    fn the_toml_export_quotes_keys_that_would_conflict() {
+        // `logging.level` and `logging.level.root` cannot both be dotted keys: the
+        // first would be a string and a table. Quoted whole, each is one flat key,
+        // which is what the loader reads back.
+        let environment = EnvironmentBuilder::new()
+            .property("logging.level", "debug")
+            .property("logging.level.root", "DEBUG")
+            .property("server.port", "8080")
+            .build();
+        let options = ConfigOptions {
+            command: ConfigCommand::Export {
+                format: ExportFormat::Toml,
+                include_secrets: false,
+                output: None,
+                force: false,
+            },
+            directory: PathBuf::from("."),
+            profiles: Vec::new(),
+        };
+
+        let rendered = render_export(&environment, &options, ExportFormat::Toml, true);
+
+        assert!(rendered.content.contains("\"logging.level\" = \"debug\""));
+        assert!(rendered
+            .content
+            .contains("\"logging.level.root\" = \"DEBUG\""));
+        assert!(rendered.content.contains("server.port = \"8080\""));
+        let reloaded = EnvironmentBuilder::new()
+            .load_str("export.toml", &rendered.content)
+            .expect("valid TOML")
+            .build();
+        assert_eq!(reloaded.properties(), environment.properties());
+    }
+
+    #[test]
+    fn export_writes_a_file_and_refuses_to_clobber_one() {
+        let directory = exported_project("export-output");
+        let options = export_options(&directory);
+        let environment = load_environment(&options).expect("load project");
+        let rendered = render_export(&environment, &options, ExportFormat::Env, true);
+        let destination = directory.join(".env.exported");
+
+        write_export(&rendered.content, Some(&destination), false).expect("write the export");
+        assert_eq!(
+            std::fs::read_to_string(&destination).expect("read the export"),
+            rendered.content
+        );
+
+        let error = write_export("LINDA_OTHER=\"1\"\n", Some(&destination), false)
+            .expect_err("an existing file is not overwritten silently");
+        assert!(error.to_string().contains("already exists"));
+        assert!(error.to_string().contains("--force"));
+        assert_eq!(
+            std::fs::read_to_string(&destination).expect("read the export"),
+            rendered.content,
+            "the refused write left the file alone"
+        );
+
+        write_export("LINDA_OTHER=\"1\"\n", Some(&destination), true).expect("forced write");
+        assert_eq!(
+            std::fs::read_to_string(&destination).expect("read the export"),
+            "LINDA_OTHER=\"1\"\n"
+        );
+
+        std::fs::remove_dir_all(&directory).expect("clean project");
+    }
+
+    #[test]
+    fn the_export_command_writes_what_it_renders() {
+        let directory = exported_project("export-command");
+        let destination = directory.join("frozen.env");
+
+        run_command(&arguments(&[
+            "export",
+            "--directory",
+            directory.to_str().expect("the temporary path is UTF-8"),
+            "--profile",
+            "dev",
+            "--include-secrets",
+            "--output",
+            destination.to_str().expect("the destination is UTF-8"),
+        ]))
+        .expect("export to a file");
+
+        let written = std::fs::read_to_string(&destination).expect("read the export");
+        assert!(written.contains("LINDA_DATABASE__PASSWORD=\"s3cret\""));
+        assert!(written.contains("LINDA_CACHE__DEFAULT-TTL=\"30s\""));
+        assert!(written.contains("# skipped: logging.max_size"));
+        // A second run without `--force` refuses, and the file stays as it was.
+        let error = run_command(&arguments(&[
+            "export",
+            "--directory",
+            directory.to_str().expect("the temporary path is UTF-8"),
+            "--output",
+            destination.to_str().expect("the destination is UTF-8"),
+        ]))
+        .expect_err("an existing output is not overwritten");
+        assert!(error.to_string().contains("already exists"));
+        assert_eq!(
+            std::fs::read_to_string(&destination).expect("read the export"),
+            written
+        );
+
+        std::fs::remove_dir_all(&directory).expect("clean project");
     }
 
     #[test]

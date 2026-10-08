@@ -223,6 +223,74 @@ impl Environment {
         self.layers.property_sources()
     }
 
+    /// The `LINDA_*` variable that sets `property`, or `None` when no name can.
+    ///
+    /// The rule is the inverse of the one this module applies when it reads
+    /// variables: dots become `__`, the name is uppercased, and `LINDA_` is
+    /// prefixed. Only a property that survives that trip can be set from a
+    /// variable, so a key with an underscore (`logging.max_size` — `_` means a
+    /// dot), an uppercase letter or a non-ASCII one, a key that starts with
+    /// anything but a letter, or the reserved name `profile` has no name and
+    /// returns `None` instead of a variable that would set something else.
+    pub fn variable_name_for(property: &str) -> Option<String> {
+        let first = property.chars().next()?;
+        let representable = first.is_ascii_lowercase()
+            && property.chars().all(|character| {
+                character.is_ascii_lowercase()
+                    || character.is_ascii_digit()
+                    || character == '.'
+                    || character == '-'
+            });
+        if !representable || property == "profile" {
+            // `LINDA_PROFILE` carries the active profile list, not a property.
+            return None;
+        }
+        Some(format!(
+            "LINDA_{}",
+            property.replace('.', "__").to_ascii_uppercase()
+        ))
+    }
+
+    /// Renders the effective configuration as a `.env` document that reproduces
+    /// it, one `LINDA_*` line per property in key order.
+    ///
+    /// `include_secrets` decides what happens to credential-shaped values: with
+    /// `false` they are written masked, which makes the result readable but not
+    /// faithful, and [`DotenvExport`] reports both that and the properties that
+    /// have no variable name (see [`Environment::variable_name_for`]) so a caller
+    /// can warn instead of pretending the copy is exact.
+    ///
+    /// The active profiles are not written: the values a profile file provides are
+    /// already flattened into the document, and re-selecting the profile would
+    /// only re-read the same files.
+    pub fn to_dotenv(&self, include_secrets: bool) -> DotenvExport {
+        let mut content = String::new();
+        let mut skipped = Vec::new();
+        let mut masked = Vec::new();
+        for (key, value) in &self.properties {
+            let Some(name) = Self::variable_name_for(key) else {
+                skipped.push(key.clone());
+                continue;
+            };
+            let sensitive = crate::is_sensitive(key);
+            let value = if sensitive && !include_secrets {
+                masked.push(key.clone());
+                crate::MASKED_VALUE
+            } else {
+                value.as_str()
+            };
+            content.push_str(&name);
+            content.push('=');
+            content.push_str(&crate::dotenv::quote(value));
+            content.push('\n');
+        }
+        DotenvExport {
+            content,
+            skipped,
+            masked,
+        }
+    }
+
     /// Reports whether `prefix` owns nested keys.
     ///
     /// A nested key is a property that starts with `prefix` followed by a dot,
@@ -476,6 +544,34 @@ fn toml_value_to_string(value: &toml::Value) -> String {
     match value {
         toml::Value::String(value) => value.clone(),
         _ => value.to_string(),
+    }
+}
+
+/// What [`Environment::to_dotenv`] produced, and what it could not express.
+///
+/// A `.env` document cannot hold every configuration: a property whose name has
+/// no variable form, or a credential left masked, is a deliberate gap. The report
+/// names them so a caller can say so out loud — silently writing a file that
+/// changes the configuration would be worse than not writing one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DotenvExport {
+    /// The `.env` lines, one per exported property, in key order.
+    pub content: String,
+    /// Properties with no `LINDA_*` name, in key order.
+    pub skipped: Vec<String>,
+    /// Properties written masked because they look like credentials.
+    pub masked: Vec<String>,
+}
+
+impl DotenvExport {
+    /// Reports whether the document reproduces the environment exactly.
+    pub fn is_lossless(&self) -> bool {
+        self.skipped.is_empty() && self.masked.is_empty()
+    }
+
+    /// Number of exported properties.
+    pub fn exported(&self) -> usize {
+        self.content.lines().count()
     }
 }
 
@@ -855,6 +951,110 @@ count = 4
             fs::write(directory.path().join(name), content).expect("write configuration file");
         }
         directory
+    }
+
+    #[test]
+    fn an_exported_dotenv_reproduces_the_environment() {
+        let directory = checkout(&[
+            (
+                "application.toml",
+                "[application]\nname = \"demo\"\n\n[cache]\ndefault-ttl = \"30s\"\n\n[database]\nurl = \"sqlite://file.db\"\npassword = \"s3cret\"\n\n[logging]\nlevel = \"info\"\n",
+            ),
+            (
+                ".env",
+                "LINDA_SERVER__ADDRESS=\"0.0.0.0:9000\"\nLINDA_NOTE=\"hash # and = signs, \\\"quotes\\\" and \\\\slashes\"\n",
+            ),
+        ]);
+        let environment = Environment::from_directory_with_variables(
+            directory.path(),
+            Vec::<String>::new(),
+            Vec::<(String, String)>::new(),
+        )
+        .expect("load environment");
+
+        // With secrets included the copy is exact, so the only gaps are the keys
+        // that have no variable form.
+        let export = environment.to_dotenv(true);
+        assert!(export.masked.is_empty());
+        assert!(
+            export.skipped.is_empty(),
+            "every key of this fixture is representable, skipped: {:?}",
+            export.skipped
+        );
+        assert!(export.is_lossless());
+        assert_eq!(export.exported(), environment.properties().len());
+
+        // The document is a `.env` the reader understands, and applying it to a
+        // fresh builder reproduces every winning value.
+        let variables = crate::dotenv::parse(&export.content).expect("valid `.env`");
+        let rebuilt = EnvironmentBuilder::new()
+            .load_dotenv(variables, &[])
+            .build();
+        assert_eq!(
+            rebuilt.properties(),
+            environment.properties(),
+            "the export round trips through the reader"
+        );
+        assert_eq!(
+            rebuilt.origin("note"),
+            Some(crate::property_sources::DOTENV_SOURCE)
+        );
+
+        // Masked by default: the credential never reaches the document, and the
+        // report names what it hid.
+        let masked = environment.to_dotenv(false);
+        assert!(!masked.content.contains("s3cret"));
+        assert!(masked.content.contains("LINDA_DATABASE__PASSWORD=\"****\""));
+        assert_eq!(masked.masked, vec!["database.password".to_owned()]);
+        assert!(!masked.is_lossless());
+
+        fs::remove_dir_all(directory.path()).expect("clean temporary directory");
+    }
+
+    #[test]
+    fn the_export_names_what_it_cannot_express() {
+        let environment = EnvironmentBuilder::new()
+            .property("server.address", "0.0.0.0:8080")
+            .property("cache.default-ttl", "30s")
+            .property("logging.max_size", "1024")
+            .property("Feature.enabled", "true")
+            .property("profile", "dev")
+            .build();
+
+        let export = environment.to_dotenv(true);
+
+        // The hyphens survive: `-` is a TOML key and a readable variable name.
+        assert!(export.content.contains("LINDA_CACHE__DEFAULT-TTL=\"30s\""));
+        assert!(export
+            .content
+            .contains("LINDA_SERVER__ADDRESS=\"0.0.0.0:8080\""));
+        assert_eq!(
+            export.skipped,
+            vec![
+                "Feature.enabled".to_owned(),
+                "logging.max_size".to_owned(),
+                "profile".to_owned(),
+            ],
+            "an underscore means a dot, an uppercase key would come back lowercase, and `profile` is reserved"
+        );
+        assert!(!export.is_lossless());
+        assert_eq!(export.exported(), 2);
+
+        // Each skipped key is skipped for a reason, and the name of the reason is
+        // the name the variable would have to have.
+        assert_eq!(
+            Environment::variable_name_for("server.address").as_deref(),
+            Some("LINDA_SERVER__ADDRESS")
+        );
+        assert_eq!(
+            Environment::variable_name_for("cache.default-ttl").as_deref(),
+            Some("LINDA_CACHE__DEFAULT-TTL")
+        );
+        assert_eq!(Environment::variable_name_for("logging.max_size"), None);
+        assert_eq!(Environment::variable_name_for("Feature.enabled"), None);
+        assert_eq!(Environment::variable_name_for("ñ.ready"), None);
+        assert_eq!(Environment::variable_name_for("profile"), None);
+        assert_eq!(Environment::variable_name_for(""), None);
     }
 
     #[test]
