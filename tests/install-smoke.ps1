@@ -1,5 +1,11 @@
 $ErrorActionPreference = 'Stop'
 
+# This test simulates the compiler and never links anything, so the MSVC
+# preflight of `install.ps1` (link.exe on PATH, the CRT import libraries on
+# `LIB`) is skipped: `tests/check-windows-toolchain-smoke.ps1` covers it over a
+# fake toolchain instead.
+$env:LINDA_SKIP_TOOLCHAIN_CHECK = '1'
+
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $installerPath = Join-Path $repositoryRoot 'install.ps1'
 $global:MockCargoCalls = [System.Collections.Generic.List[string]]::new()

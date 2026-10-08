@@ -304,6 +304,11 @@ jobs:
       - name: Check all facade features
         run: cargo check -p linda --all-features
 
+      - name: Exercise the MSVC toolchain checker over a fake toolchain
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: tests/check-windows-toolchain-smoke.ps1
+
   msrv:
     name: Minimum supported Rust 1.88
     runs-on: ubuntu-latest

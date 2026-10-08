@@ -1,3 +1,12 @@
+# Installs Linda on Windows: validates the toolchain, runs the workspace gates,
+# installs `cargo-linda`, and builds the Petclinic demo. Pass
+# `-SkipToolchainCheck` (or set `LINDA_SKIP_TOOLCHAIN_CHECK=1`) to skip the MSVC
+# preflight, which is what the smoke tests do: they simulate the compiler and do
+# not need a linker (see docs/windows.md).
+param(
+    [switch]$SkipToolchainCheck
+)
+
 $ErrorActionPreference = 'Stop'
 
 function Invoke-Cargo {
@@ -17,6 +26,48 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -and
     -not (Get-Command cc -ErrorAction SilentlyContinue)) {
     throw 'A C compiler (Visual Studio Build Tools or cc) is required for the optional SQLite adapter.'
+}
+
+# `cargo` links with `link.exe`, which reads the libraries it needs from `LIB`;
+# a toolset or SDK that was uninstalled leaves the build failing on a `LNK1104`
+# for a library that has nothing to do with this workspace. Catch that here,
+# where the message can say what to install, instead of in the middle of a build.
+function Test-LibraryGroup([string[]]$Names) {
+    foreach ($Name in $Names) {
+        if ($FoundLibraries -contains $Name) {
+            return $true
+        }
+    }
+    return $false
+}
+
+$FoundLibraries = @()
+$SkipLibraries = $SkipToolchainCheck -or ($env:LINDA_SKIP_TOOLCHAIN_CHECK -eq '1')
+if (-not $SkipLibraries -and $env:LIB) {
+    foreach ($LibraryDirectory in ($env:LIB -split ';')) {
+        $LibraryDirectory = $LibraryDirectory.Trim()
+        if ($LibraryDirectory -and (Test-Path -LiteralPath $LibraryDirectory -PathType Container)) {
+            $FoundLibraries += @(Get-ChildItem -LiteralPath $LibraryDirectory -Filter '*.lib' -File -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty Name)
+        }
+    }
+}
+
+if ($env:OS -eq 'Windows_NT' -and -not $SkipLibraries) {
+    if (-not (Get-Command link.exe -ErrorAction SilentlyContinue)) {
+        throw 'link.exe not found. Run the installer from a "Developer Command Prompt for VS" (run vcvarsall.bat or VsDevCmd.bat first); see docs/windows.md.'
+    }
+    $LibraryGroups = @(
+        @{ Names = @('msvcrt.lib'); Label = 'the C runtime' },
+        @{ Names = @('vcruntime.lib'); Label = 'the VC runtime' },
+        @{ Names = @('libucrt.lib', 'ucrt.lib'); Label = 'the universal CRT' },
+        @{ Names = @('kernel32.lib'); Label = 'the Win32 import libraries' }
+    )
+    $MissingGroups = @($LibraryGroups | Where-Object { -not (Test-LibraryGroup $_.Names) })
+    if ($MissingGroups.Count -gt 0) {
+        $MissingLabels = ($MissingGroups | ForEach-Object { '{0} ({1})' -f $_.Label, ($_.Names -join ' or ') }) -join ', '
+        throw "Missing from the LIB path: $MissingLabels. Nothing links without them (LNK1104: cannot open file 'msvcrt.lib'). Run tools/check-windows-toolchain.ps1 and read docs/windows.md."
+    }
 }
 
 $rustcVersion = (& rustc --version).Trim()

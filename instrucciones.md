@@ -11,6 +11,8 @@ Esta guía explica cómo instalar el workspace, crear un backend, configurar el 
 
 Los instaladores del repositorio **no instalan Rust**: validan que exista y que sea estable, ejecutan las comprobaciones del workspace, instalan `cargo-linda` y compilan Petclinic.
 
+En Windows, Rust enlaza con `link.exe`, que toma sus bibliotecas del entorno del *Developer Command Prompt* de Visual Studio. Si el prompt está incompleto (falta el toolset MSVC, falta el Windows SDK, o `LIB` apunta a una versión desinstalada) el build muere con `LNK1104: no se puede abrir el archivo 'msvcrt.lib'`. `install.ps1` comprueba el toolchain antes de empezar y `tools/check-windows-toolchain.ps1` dice exactamente qué falta; los pasos están en [Windows: toolchain MSVC y errores de enlazado](docs/windows.md).
+
 ### Unix, macOS y Linux
 
 Desde la raíz del checkout:
@@ -251,4 +253,4 @@ cargo install cargo-expand
 cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust
 ```
 
-El instalador comprueba formato, build, tests, Clippy, instala la CLI y compila la demo. La expansión con `cargo expand` es opcional en los scripts de instalación cuando la herramienta no está instalada. Ver [Pruebas y desarrollo](docs/testing-y-desarrollo.md).
+El instalador comprueba formato, build, tests, Clippy, instala la CLI y compila la demo. En Windows, el propio instalador exige un toolchain MSVC utilizable y nombra el componente que falta en vez de dejar que el error salga a mitad de un enlazado ([Windows](docs/windows.md)). La expansión con `cargo expand` es opcional en los scripts de instalación cuando la herramienta no está instalada. Ver [Pruebas y desarrollo](docs/testing-y-desarrollo.md).
