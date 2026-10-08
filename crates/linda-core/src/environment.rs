@@ -59,14 +59,18 @@ impl Environment {
         variables: impl IntoIterator<Item = (String, String)>,
     ) -> Result<Self, EnvironmentError> {
         let variables = variables.into_iter().collect::<Vec<_>>();
+        let dotenv = load_dotenv(directory)?;
         let mut builder = EnvironmentBuilder::new();
         for profile in profiles {
             builder = builder.profile(profile);
         }
+        // A `LINDA_PROFILE` in the real environment wins over the one in `.env`,
+        // like every other value, but either selects the profile files.
         let profile_list = variables
             .iter()
             .find(|(name, _)| name.as_str() == "LINDA_PROFILE")
-            .map(|(_, profile_list)| profile_list);
+            .map(|(_, profile_list)| profile_list)
+            .or_else(|| dotenv.get("LINDA_PROFILE"));
         if let Some(profile_list) = profile_list {
             for profile in profile_list
                 .split(',')
@@ -84,6 +88,7 @@ impl Environment {
             let profile_path = directory.join(format!("application-{profile}.toml"));
             builder = builder.load_if_exists(profile_path)?;
         }
+        builder = builder.load_dotenv(dotenv, &variables);
         builder.load_prefixed_environment_from(variables);
         Ok(builder.build())
     }
@@ -328,6 +333,34 @@ impl EnvironmentBuilder {
         Ok(())
     }
 
+    /// Applies variables read from a `.env` file, attributed to
+    /// [`DOTENV_SOURCE`](crate::property_sources::DOTENV_SOURCE).
+    ///
+    /// Only `LINDA_*` names become properties, exactly like the process
+    /// environment; any other name in the file is there for the application to
+    /// read as a variable. A name that `overridden` already defines is skipped, so
+    /// exporting `LINDA_DATABASE_URL` still beats the file.
+    pub fn load_dotenv(
+        mut self,
+        variables: impl IntoIterator<Item = (String, String)>,
+        overridden: &[(String, String)],
+    ) -> Self {
+        for (name, value) in variables {
+            if name == "LINDA_PROFILE" || overridden.iter().any(|(other, _)| other.as_str() == name)
+            {
+                continue;
+            }
+            if let Some(property) = name.strip_prefix("LINDA_") {
+                self.layers.record(
+                    crate::property_sources::DOTENV_SOURCE,
+                    property_from_variable(property),
+                    value,
+                );
+            }
+        }
+        self
+    }
+
     fn load_prefixed_environment(&mut self) {
         self.load_prefixed_environment_from(env::vars());
     }
@@ -348,12 +381,11 @@ impl EnvironmentBuilder {
                     }
                 }
             } else if let Some(property) = key.strip_prefix("LINDA_") {
-                let property = property
-                    .to_ascii_lowercase()
-                    .replace("__", ".")
-                    .replace('_', ".");
-                self.layers
-                    .record(crate::property_sources::ENVIRONMENT_SOURCE, property, value);
+                self.layers.record(
+                    crate::property_sources::ENVIRONMENT_SOURCE,
+                    property_from_variable(property),
+                    value,
+                );
             }
         }
     }
@@ -378,6 +410,23 @@ fn source_name(path: &Path) -> String {
         .and_then(|name| name.to_str())
         .map(str::to_owned)
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+/// Maps a `LINDA_` variable name to the property it sets.
+///
+/// Both `LINDA_DATABASE_URL` and `LINDA_DATABASE__URL` name `database.url`: a
+/// double underscore marks a literal dot and a single one a dot separator, so the
+/// shell form and the readable form agree.
+fn property_from_variable(name: &str) -> String {
+    name.to_ascii_lowercase()
+        .replace("__", ".")
+        .replace('_', ".")
+}
+
+/// Reads `<directory>/.env` when it exists.
+fn load_dotenv(directory: &Path) -> Result<BTreeMap<String, String>, EnvironmentError> {
+    let path = directory.join(".env");
+    crate::dotenv::read_if_exists(&path).map_err(|source| EnvironmentError::DotEnv { path, source })
 }
 
 fn validate_profile_name(profile: &str) -> Result<(), EnvironmentError> {
@@ -446,6 +495,12 @@ pub enum EnvironmentError {
         path: PathBuf,
         #[source]
         source: toml::de::Error,
+    },
+    #[error("invalid `.env` file `{path:?}`: {source}")]
+    DotEnv {
+        path: PathBuf,
+        #[source]
+        source: crate::DotEnvError,
     },
 }
 
@@ -791,5 +846,104 @@ count = 4
         );
         assert!(!json.contains("s3cret"));
         assert!(json.contains("\"server.address\":{\"value\":\"0.0.0.0:8080\""));
+    }
+
+    /// Writes a directory with the files the `.env` tests care about.
+    fn checkout(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        for (name, content) in files {
+            fs::write(directory.path().join(name), content).expect("write configuration file");
+        }
+        directory
+    }
+
+    #[test]
+    fn a_dotenv_file_overrides_the_configuration_files() {
+        let directory = checkout(&[
+            (
+                "application.toml",
+                "[server]\nport = 8000\n[feature]\nenabled = false\n",
+            ),
+            (
+                ".env",
+                "# what this checkout needs\nLINDA_SERVER_PORT=9000\nLINDA_DATABASE__URL=postgres://local\n",
+            ),
+        ]);
+
+        let environment = Environment::from_directory_with_variables(
+            directory.path(),
+            Vec::<String>::new(),
+            Vec::<(String, String)>::new(),
+        )
+        .expect("load environment");
+
+        assert_eq!(environment.get_parse::<u16>("server.port"), Some(9000));
+        assert_eq!(environment.origin("server.port"), Some(".env"));
+        assert_eq!(environment.get("database.url"), Some("postgres://local"));
+        // A file the checkout does not change keeps the value from the TOML.
+        assert_eq!(environment.get_bool("feature.enabled"), Some(false));
+        assert_eq!(
+            environment.source_order(),
+            ["application.toml".to_owned(), ".env".to_owned()].as_slice()
+        );
+    }
+
+    #[test]
+    fn a_dotenv_file_selects_the_profile_files_it_overrides() {
+        let directory = checkout(&[
+            ("application.toml", "[server]\nport = 8000\n"),
+            ("application-dev.toml", "[feature]\nenabled = true\n"),
+            (".env", "LINDA_PROFILE=dev\nLINDA_SERVER_PORT=9000\n"),
+        ]);
+
+        let environment = Environment::from_directory_with_variables(
+            directory.path(),
+            Vec::<String>::new(),
+            Vec::<(String, String)>::new(),
+        )
+        .expect("load environment");
+
+        assert_eq!(environment.active_profiles(), ["dev".to_owned()]);
+        // The profile file is read because of `.env`, and `.env` still wins over
+        // it: variables are variables, wherever the file that holds them is.
+        assert_eq!(environment.get_parse::<u16>("server.port"), Some(9000));
+        assert_eq!(environment.get_bool("feature.enabled"), Some(true));
+    }
+
+    #[test]
+    fn an_exported_variable_still_outranks_a_dotenv_file() {
+        let directory = checkout(&[(".env", "LINDA_DATABASE__URL=sqlite::memory:\n")]);
+
+        let environment = Environment::from_directory_with_variables(
+            directory.path(),
+            Vec::<String>::new(),
+            vec![(
+                "LINDA_DATABASE__URL".to_owned(),
+                "postgres://real".to_owned(),
+            )],
+        )
+        .expect("load environment");
+
+        assert_eq!(environment.get("database.url"), Some("postgres://real"));
+        assert_eq!(
+            environment.origin("database.url"),
+            Some("linda.environment")
+        );
+    }
+
+    #[test]
+    fn an_unreadable_dotenv_reports_the_file() {
+        let directory = checkout(&[(".env", "this line names nothing\n")]);
+
+        let error = Environment::from_directory_with_variables(
+            directory.path(),
+            Vec::<String>::new(),
+            Vec::<(String, String)>::new(),
+        )
+        .expect_err("the line has no `=`");
+
+        assert!(matches!(error, EnvironmentError::DotEnv { .. }));
+        assert!(error.to_string().contains(".env"));
+        assert!(error.to_string().contains("expected `NAME=value`"));
     }
 }

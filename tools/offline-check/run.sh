@@ -6,8 +6,8 @@
 #
 #   RUSTC=/path/to/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
 #
-# Six binaries come out of this, each replacing exactly what its crate would pull
-# from the registry with a stand-in of the same name:
+# Eleven binaries come out of this, each replacing exactly what its crate would
+# pull from the registry with a stand-in of the same name:
 #
 #   config_tests        `linda-cli`'s config module, on the core stand-in.
 #   cache_tests         `linda-core`'s cache module, on its own root stand-in.
@@ -15,8 +15,13 @@
 #                       stand-ins.
 #   scaffold_tests      `linda-cli`'s project generator, on nothing at all.
 #   cli_tests           `linda-cli`'s whole test suite, on the core (which now
-#                       carries the real QR encoder), `tempfile`, and `toml`.
-#   shim_tests          the two registry stand-ins' own tests.
+#                       carries the real QR encoder and `.env` reader),
+#                       `tempfile`, `toml`, `ctrlc`, and `libc`.
+#   core_env_tests      `linda-core`'s configuration layer as it ships:
+#                       `property_sources`, `dotenv`, `environment`, and
+#                       `configuration`, on `thiserror` and `tempfile`.
+#   shim_*_tests        the stand-ins' own tests, so a broken double cannot make
+#                       the real tests pass.
 #
 # The real workspace (`cargo test --workspace`) stays the source of truth; this is
 # the fallback for sandboxes without network access.
@@ -42,10 +47,16 @@ mkdir -p "$out"
 # does, so the watcher's process-group handling runs against the C library.
 "$RUSTC" --edition 2021 --crate-type lib --crate-name libc \
     "$here/shim_libc.rs" -o "$out/liblibc_shim.rlib"
+# `thiserror` is a proc macro, so its stand-in is a real proc-macro crate: the
+# configuration modules derive `Error` on their own types.
+"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name thiserror \
+    "$here/shim_thiserror.rs" -o "$out/libthiserror_shim.so"
 "$RUSTC" --edition 2021 --test "$here/shim_tempfile.rs" -o "$out/shim_tempfile_tests"
 "$RUSTC" --edition 2021 --test "$here/shim_toml.rs" -o "$out/shim_toml_tests"
 "$RUSTC" --edition 2021 --test "$here/shim_ctrlc.rs" -o "$out/shim_ctrlc_tests"
 "$RUSTC" --edition 2021 --test "$here/shim_libc.rs" -o "$out/shim_libc_tests"
+"$RUSTC" --edition 2021 --test "$here/shim_thiserror_usage.rs" \
+    --extern "thiserror=$out/libthiserror_shim.so" -o "$out/shim_thiserror_tests"
 
 "$RUSTC" --edition 2021 --test "$here/config_tests.rs" \
     --extern "linda_core=$out/liblinda_core_shim.rlib" -o "$out/config_tests"
@@ -77,12 +88,23 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "libc=$out/liblibc_shim.rlib" \
     -o "$out/cli_tests"
 
+# The configuration layer of the core, compiled from its own sources: the modules
+# are real, and the crate root is only asked for the names they import.
+CARGO_MANIFEST_DIR="$root" \
+    "$RUSTC" --edition 2021 --test "$here/core_env_tests.rs" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "tempfile=$out/libtempfile_shim.rlib" \
+    --extern "toml=$out/libtoml_shim.rlib" \
+    -o "$out/core_env_tests"
+
 "$out/shim_tempfile_tests" "$@"
 "$out/shim_toml_tests" "$@"
 "$out/shim_ctrlc_tests" "$@"
 "$out/shim_libc_tests" "$@"
+"$out/shim_thiserror_tests" "$@"
 "$out/config_tests" "$@"
 "$out/cache_tests" "$@"
 "$out/autoconfigure_tests" "$@"
 "$out/scaffold_tests" "$@"
 "$out/cli_tests" "$@"
+"$out/core_env_tests" "$@"

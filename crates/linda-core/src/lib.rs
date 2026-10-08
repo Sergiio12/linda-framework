@@ -7,6 +7,8 @@ mod conditions;
 mod configuration;
 mod context;
 mod dependency;
+/// `.env` files read as variables that are not exported.
+pub mod dotenv;
 mod duration;
 mod environment;
 mod event;
@@ -31,6 +33,7 @@ pub use context::{
     ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
 };
 pub use dependency::{DependencyError, DependencyGraph};
+pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::{
@@ -40,7 +43,7 @@ pub use event::{
 pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
-    PropertyLayers, PropertySource, PropertySources, PropertyValue, MASKED_VALUE,
+    PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE, MASKED_VALUE,
 };
 pub use refresh::{
     ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,

@@ -14,6 +14,10 @@
 // and the CLI's tests reach it through `linda_core::qr`.
 #[path = "../../crates/linda-core/src/qr.rs"]
 pub mod qr;
+// The real `.env` reader: it has no dependencies, so the CLI's tests exercise the
+// same parsing the application gets.
+#[path = "../../crates/linda-core/src/dotenv.rs"]
+pub mod dotenv;
 
 use std::collections::BTreeMap;
 use std::fmt;

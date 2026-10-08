@@ -12,5 +12,8 @@ petclinic.db*
 .env
 .env.*
 !.env.example
+# The example ships a `.env` on purpose: it holds no secret and shows the
+# precedence the framework applies. Everything else stays ignored.
+!examples/petclinic-rust/.env
 .DS_Store
 .linda-tools/

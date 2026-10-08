@@ -250,6 +250,16 @@ fn scaffolds_a_working_web_application() {
     let application_dev =
         fs::read_to_string(project_path.join("application-dev.toml")).expect("development config");
     assert!(!application_dev.contains("configuration.refresh-interval"));
+    // The `.env` template ships the names the project reads, commented out, and
+    // the README says where they come from: copying it must not change anything
+    // until the reader uncomments a line.
+    let dotenv_example =
+        fs::read_to_string(project_path.join(".env.example")).expect("`.env` example");
+    assert!(dotenv_example.contains("#LINDA_PROFILE=dev"));
+    assert!(dotenv_example.contains("#LINDA_SERVER_ADDRESS=0.0.0.0:8080"));
+    assert!(!dotenv_example.contains("\nLINDA_"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains(".env.example"));
     assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
 }
 
@@ -334,6 +344,10 @@ fn custom_server_port_is_written_to_configuration_and_generated_fallback() {
     assert!(application_config.contains("address = \"0.0.0.0:9091\""));
     assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:9091\")"));
     assert!(readme.contains("0.0.0.0:9091"));
+    // The example follows the port the project was scaffolded with.
+    let dotenv_example =
+        fs::read_to_string(project_path.join(".env.example")).expect("`.env` example");
+    assert!(dotenv_example.contains("#LINDA_SERVER_ADDRESS=0.0.0.0:9091"));
 }
 
 #[test]
@@ -401,6 +415,9 @@ fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
         .expect("application configuration");
     assert!(application.contains("[database]"));
     assert!(application.contains("url = \"sqlite::memory:\""));
+    let dotenv_example =
+        fs::read_to_string(project_path.join(".env.example")).expect("`.env` example");
+    assert!(dotenv_example.contains("#LINDA_DATABASE__URL=sqlite::memory:"));
     let database_url_setting = "environment.get_or(\"database.url\", \"sqlite::memory:\")";
     assert!(main.contains(database_url_setting));
     assert!(main.contains("SqliteDatabase::connect"));

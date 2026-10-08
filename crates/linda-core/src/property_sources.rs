@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 pub const ENVIRONMENT_SOURCE: &str = "linda.environment";
 /// Source reported for properties set in code with `EnvironmentBuilder::property`.
 pub const PROGRAMMATIC_SOURCE: &str = "linda.programmatic";
+/// Source reported for properties that came from a `.env` file.
+pub const DOTENV_SOURCE: &str = ".env";
 /// Source reported when the origin of a property could not be determined.
 pub const UNKNOWN_SOURCE: &str = "unknown";
 /// Replacement written instead of a credential-shaped value.

@@ -6,7 +6,8 @@
 
 1. `application.toml` (si existe).
 2. `application-<perfil>.toml` para cada perfil activo, en orden.
-3. Variables del proceso con prefijo `LINDA_`.
+3. El archivo `.env` del mismo directorio, si existe (ver [`\.env`](#env)).
+4. Variables del proceso con prefijo `LINDA_`.
 
 `LINDA_PROFILE` es especial: admite una lista de perfiles separada por comas. Se combina con los perfiles pasados al método, sin duplicarlos. Los nombres seleccionados se validan antes de construir la ruta de perfil para evitar traversal fuera del directorio.
 
@@ -27,6 +28,34 @@ let sources = environment.property_sources();   // agrupadas, de mayor a menor p
 ```
 
 `property_sources()` devuelve un `PropertySources` con una entrada por fuente, cada una con sus propios valores (también los que quedaron anulados), y `PropertySources::get` devuelve el valor que gana. `collect_property_sources(entries, order)` permite construir la misma vista a mano, y `masked_value(key, value)` aplica el enmascarado de credenciales que usan `/actuator/env` y `/actuator/configprops`. Esta vista es la que sirve `/actuator/env`; ver [Operación](operacion.md).
+
+## `.env`
+
+Un `.env` junto a los archivos de configuración da valores locales sin exportarlos: `Environment` lo lee como si fueran variables del proceso, así que **gana a `application*.toml` y pierde frente a una variable exportada de verdad**. El origen de esos valores es `.env`, lo que hace que aparezcan identificados igual en `/actuator/env`, en `cargo linda config show` y en el informe de `cargo linda config diff`. `cargo linda run` pasa además el fichero entero al proceso hijo, de modo que una variable que no lleve el prefijo —`DATABASE_URL` para una librería ajena— también llega.
+
+```text
+# .env
+LINDA_PROFILE=dev
+LINDA_SERVER__ADDRESS=0.0.0.0:9000
+LINDA_DATABASE_URL=postgres://app:secret@localhost:5432/app
+LOG_LEVEL=debug
+```
+
+`LINDA_PROFILE` dentro de `.env` elige los `application-<perfil>.toml` que se leen, igual que la variable exportada; si ambas existen, manda la exportada.
+
+El lector acepta lo que un `.env` suele contener y **rechaza con la línea exacta** lo que no entiende, en vez de adivinar:
+
+- líneas en blanco y comentarios con `#` al principio;
+- prefijo `export` opcional;
+- valores sin comillas, que terminan en el primer `#` precedido de espacio (un `#` pegado al valor se conserva: `TOKEN=abc#1`);
+- valores entre comillas dobles con los escapes `\n`, `\r`, `\t`, `\\`, `\"` y `\$`; cualquier otro escape conserva la barra (`"C:\dir"` sigue siendo `C:\dir`);
+- valores entre comillas simples, literales, sin escapes y con el otro tipo de comilla dentro;
+- nombres de variable de shell (letras, dígitos y `_`, sin empezar por dígito); un nombre inválido o una línea sin `=` es un error que nombra la línea;
+- la última definición de un nombre gana, como en cualquier otra fuente.
+
+La demo Petclinic trae un `.env` versionado a propósito (`LINDA_LOGGING__LEVEL__ROOT=DEBUG`) para enseñar la precedencia en el dashboard: `/actuator/env` lo lista entre las variables y los archivos, y `/actuator/loggers` arranca con `ROOT` en `DEBUG`. El `.env` de un proyecto normal no se versiona; el generador lo deja en `.gitignore` y publica un `.env.example` con los nombres comentados.
+
+No hay valores multilínea: una comilla debe cerrarse en su línea. `linda_core::dotenv::{parse, read, read_if_exists}` expone el lector por si el proyecto quiere usarlo directamente, y `EnvironmentBuilder::load_dotenv(variables, overridden)` aplica un mapa ya leído atribuyéndolo a `.env`.
 
 ## Recarga en caliente
 
@@ -109,7 +138,7 @@ El prefijo `LINDA_` se quita, el resto se convierte a minúsculas, `__` se tradu
 | `LINDA_DATABASE_URL=sqlite::memory:` | `database.url` |
 | `LINDA_FEATURE__CACHE_ENABLED=true` | `feature.cache.enabled` |
 
-Las variables sobrescriben siempre los archivos. Para `database.url`, `LINDA_DATABASE_URL` acepta la URL del driver seleccionado: `sqlite://service.db?mode=rwc` (archivo local), `sqlite::memory:` (memoria), `postgres://user:password@db.example:5432/app` o `mysql://user:password@db.example:3306/app`. PostgreSQL y MySQL permiten conectar a servidores locales o remotos; activa el starter correspondiente (`data-postgres` o `data-mysql`) y configura TLS/opciones con la sintaxis de URL de SQLx. Mantén credenciales fuera de archivos versionados.
+Las variables sobrescriben siempre los archivos y también a `.env`. Para `database.url`, `LINDA_DATABASE_URL` acepta la URL del driver seleccionado: `sqlite://service.db?mode=rwc` (archivo local), `sqlite::memory:` (memoria), `postgres://user:password@db.example:5432/app` o `mysql://user:password@db.example:3306/app`. PostgreSQL y MySQL permiten conectar a servidores locales o remotos; activa el starter correspondiente (`data-postgres` o `data-mysql`) y configura TLS/opciones con la sintaxis de URL de SQLx. Mantén credenciales fuera de archivos versionados.
 
 La CLI de generación deja `application-dev.toml` con un perfil de desarrollo; el `main.rs` generado activa `dev` por defecto si no se define `LINDA_PROFILE`. La demo Petclinic carga `dev` explícitamente.
 

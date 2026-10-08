@@ -485,6 +485,12 @@ max-entries = 64
         destination.join(".gitignore"),
         "/target\n.env\n*.db\n*.db-*\n",
     )?;
+    // `.env` is ignored by Git, so the project ships the names as an example and
+    // nobody has to guess what the application reads or commits a value by mistake.
+    fs::write(
+        destination.join(".env.example"),
+        dotenv_example(database_backend, server_port),
+    )?;
     let mut readme = format!(
         "# {name}\n\nProyecto generado con `cargo-linda`.\n\n\
 Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el código.\n"
@@ -593,6 +599,11 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
             "El starter `validation` habilita `#[derive(linda::Validate)]`, `ValidatedJson` y errores HTTP RFC 9457.\n",
         );
     }
+    readme.push_str(
+        "\n`.env.example` muestra las variables locales del proyecto: cópialo a `.env` \
+         (que ya está en `.gitignore`) y `cargo linda run` se las pasa a la aplicación. \
+         `LINDA_*` nombra propiedades concretas y una variable exportada en la shell gana a `.env`.\n",
+    );
     fs::write(destination.join("README.md"), readme)?;
     if starters.iter().any(|starter| starter == "test") {
         let tests_directory = destination.join("tests");
@@ -603,6 +614,34 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
         )?;
     }
     Ok(())
+}
+
+/// The `.env` template a generated project starts from.
+///
+/// Every value is commented out: copying the file to `.env` must not change how
+/// the application behaves until the reader uncomments something, and the file
+/// documents the two names that matter — the profile and the server address —
+/// plus the connection string when the project talks to a database.
+fn dotenv_example(backend: Option<DatabaseBackend>, server_port: u16) -> String {
+    let mut example = format!(
+        "# Copia este fichero a `.env` para dar valores locales sin exportarlos.\n\
+         # `cargo linda run` los pasa a la aplicación y `Environment` los lee como\n\
+         # variables suyas: ganan a `application.toml` y pierden frente a una\n\
+         # variable exportada en la shell. Descomenta solo lo que necesites.\n\
+         \n\
+         # Perfil activo, que además elige `application-<perfil>.toml`.\n\
+         #LINDA_PROFILE=dev\n\
+         \n\
+         # Dirección del servidor. `LINDA_SERVER__ADDRESS` nombra lo mismo.\n\
+         #LINDA_SERVER_ADDRESS=0.0.0.0:{server_port}\n",
+    );
+    if let Some(backend) = backend {
+        example.push_str(&format!(
+            "\n# Cadena de conexión, que anula la de `application.toml`.\n#LINDA_DATABASE__URL={}\n",
+            backend.default_url()
+        ));
+    }
+    example
 }
 
 fn test_starter_source() -> &'static str {

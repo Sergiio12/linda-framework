@@ -49,9 +49,43 @@ const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'];
 const qrSvg = readFileSync(fileURLToPath(new URL('./qr-sample.svg', import.meta.url)), 'utf8');
 const qrPng = readFileSync(fileURLToPath(new URL('./qr-sample.png', import.meta.url)));
 const qrTarget = /<title>([^<]*)<\/title>/.exec(qrSvg)?.[1] ?? 'http://localhost:4200';
+// The `.env` of the Rust example, read with the same rules `linda-core` applies:
+// the `LINDA_` prefix comes off, the name lowercases, and every `_` becomes a dot
+// (`__` marks a literal dot). A value here outranks the TOML files and loses to a
+// real variable, which is why it lands below `linda.environment` and above the
+// profile file in `/actuator/env`.
+const dotenvPath = fileURLToPath(new URL('../../petclinic-rust/.env', import.meta.url));
+function readDotenv() {
+  let content;
+  try {
+    content = readFileSync(dotenvPath, 'utf8');
+  } catch {
+    // No `.env` in the checkout: the demo simply shows no source for it.
+    return {};
+  }
+  const properties = {};
+  for (const raw of content.split('\n')) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    const separator = line.indexOf('=');
+    if (separator < 0) continue;
+    const name = line.slice(0, separator).trim();
+    if (!name.startsWith('LINDA_')) continue;
+    const property = name
+      .slice('LINDA_'.length)
+      .toLowerCase()
+      .replaceAll('__', '.')
+      .replaceAll('_', '.');
+    properties[property] = line.slice(separator + 1).trim();
+  }
+  return properties;
+}
+const dotenvProperties = readDotenv();
+
 // Configured (explicit) levels; `null` means "inherit from the parent logger".
+// `.env` can raise the root level, exactly like the application's registry does.
 const configuredLogLevels = {
-  ROOT: 'INFO',
+  ROOT: dotenvProperties['logging.level.root'] ?? 'INFO',
   petclinic_rust: 'DEBUG',
   'petclinic_rust::pets': null,
 };
@@ -344,8 +378,8 @@ const server = createServer(async (request, response) => {
   }
   if (path === '/actuator/env') {
     // Mirrors the Rust example: the profile file overrides the base file for
-    // `logging.level`, and an environment variable overrides the address, so the
-    // payload shows the override chain of each key with its origin.
+    // `logging.level`, an environment variable overrides the address, and `.env`
+    // sits between the two — it is read as variables that were not exported.
     return send(response, 200, {
       activeProfiles: ['dev'],
       propertySources: [
@@ -358,6 +392,19 @@ const server = createServer(async (request, response) => {
             },
           },
         },
+        ...(Object.keys(dotenvProperties).length === 0
+          ? []
+          : [
+              {
+                name: '.env',
+                properties: Object.fromEntries(
+                  Object.entries(dotenvProperties).map(([key, value]) => [
+                    key,
+                    { value, origin: '.env' },
+                  ]),
+                ),
+              },
+            ]),
         {
           name: 'application-dev.toml',
           properties: {

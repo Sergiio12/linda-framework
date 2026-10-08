@@ -2,6 +2,7 @@ use crate::error::input_error;
 use crate::qr::print_panel;
 use linda_core::qr::{ErrorCorrection, QrRequest};
 use std::collections::hash_map::DefaultHasher;
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
@@ -140,7 +141,9 @@ pub(super) fn run_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
 
 fn run_once(arguments: &[String], qr: QrRequest) -> Result<(), Box<dyn Error>> {
     if !qr.enabled {
-        let status = Command::new("cargo").arg("run").args(arguments).status()?;
+        // Without `--qr` the application keeps the terminal exactly as it was,
+        // process group included, so it still receives Ctrl-C directly.
+        let status = cargo_run_command(arguments)?.status()?;
         return run_status(status);
     }
     let mut child = spawn_cargo_run(arguments, qr)?;
@@ -156,11 +159,21 @@ fn run_status(status: std::process::ExitStatus) -> Result<(), Box<dyn Error>> {
     }
 }
 
-fn spawn_cargo_run(arguments: &[String], qr: QrRequest) -> io::Result<Child> {
+/// Builds the `cargo run` invocation the CLI runs the application with.
+///
+/// It is the one place a spawned or inherited application is started, so the
+/// `.env` file reaches both: the forwarded variables are part of the command,
+/// not of a path.
+fn cargo_run_command(arguments: &[String]) -> Result<Command, Box<dyn Error>> {
     let mut command = Command::new("cargo");
+    command.arg("run").args(arguments);
+    apply_dotenv(&mut command)?;
+    Ok(command)
+}
+
+fn spawn_cargo_run(arguments: &[String], qr: QrRequest) -> Result<Child, Box<dyn Error>> {
+    let mut command = cargo_run_command(arguments)?;
     command
-        .arg("run")
-        .args(arguments)
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
         // Without `--qr` the application keeps the terminal, so it still detects
@@ -178,6 +191,40 @@ fn spawn_cargo_run(arguments: &[String], qr: QrRequest) -> io::Result<Child> {
         }
     }
     Ok(child)
+}
+
+/// Reads the `.env` file of the working directory, in name order.
+fn dotenv_variables(path: &Path) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
+    linda_core::dotenv::read_if_exists(path).map_err(|error| {
+        input_error(format!(
+            "invalid `.env` file `{}`: {error}",
+            path.to_string_lossy()
+        ))
+    })
+}
+
+/// Everything a `.env` file provides except the names the CLI already exports.
+///
+/// Separating the decision from the process environment keeps the rule testable:
+/// `LINDA_DATABASE_URL=... cargo linda run` wins over the file, so a committed
+/// `.env` can hold a safe default and a shell can still override it.
+fn forwardable_variables(
+    variables: BTreeMap<String, String>,
+    is_exported: impl Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    variables
+        .into_iter()
+        .filter(|(name, _)| !is_exported(name))
+        .collect()
+}
+
+/// Adds the variables of `./.env` to the application the CLI is about to run.
+fn apply_dotenv(command: &mut Command) -> Result<(), Box<dyn Error>> {
+    let variables = dotenv_variables(Path::new(".env"))?;
+    for (name, value) in forwardable_variables(variables, |name| std::env::var_os(name).is_some()) {
+        command.env(name, value);
+    }
+    Ok(())
 }
 
 /// Copies the application output, adding a scannable code the first time it
@@ -368,7 +415,10 @@ fn is_watched_file(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{collect_sources, source_signature, source_signature_for_files};
+    use super::{
+        collect_sources, dotenv_variables, forwardable_variables, source_signature,
+        source_signature_for_files,
+    };
     use std::fs;
     use tempfile::tempdir;
 
@@ -428,5 +478,55 @@ mod tests {
             source_signature_for_files(&discovered_files).expect("signature after source removal"),
             source_signature_for_files(&remaining_files).expect("signature for remaining source")
         );
+    }
+
+    #[test]
+    fn forwards_the_dotenv_file_except_what_is_already_exported() {
+        let root = tempdir().expect("temporary project directory");
+        let dotenv = root.path().join(".env");
+        fs::write(
+            &dotenv,
+            "# the application reads these\nLINDA_DATABASE__URL=postgres://file\nLOG_LEVEL=debug\n",
+        )
+        .expect("write .env");
+
+        let variables = dotenv_variables(&dotenv).expect("read .env");
+        assert_eq!(
+            variables.iter().collect::<Vec<_>>(),
+            vec![
+                (
+                    &"LINDA_DATABASE__URL".to_owned(),
+                    &"postgres://file".to_owned()
+                ),
+                (&"LOG_LEVEL".to_owned(), &"debug".to_owned()),
+            ],
+            "the file is read in name order"
+        );
+
+        let forwarded = forwardable_variables(variables, |name| name == "LOG_LEVEL");
+        assert_eq!(
+            forwarded,
+            vec![(
+                "LINDA_DATABASE__URL".to_owned(),
+                "postgres://file".to_owned()
+            )],
+            "an exported variable keeps the shell value"
+        );
+    }
+
+    #[test]
+    fn reports_a_dotenv_file_it_cannot_read() {
+        let root = tempdir().expect("temporary project directory");
+        let dotenv = root.path().join(".env");
+        fs::write(&dotenv, "this line names nothing\n").expect("write .env");
+
+        let error = dotenv_variables(&dotenv).expect_err("the line has no `=`");
+
+        assert!(error.to_string().contains(".env"));
+        assert!(error.to_string().contains("expected `NAME=value`"));
+        // A missing file is not an error: a checkout without `.env` still runs.
+        assert!(dotenv_variables(&root.path().join("absent.env"))
+            .expect("absent file")
+            .is_empty());
     }
 }

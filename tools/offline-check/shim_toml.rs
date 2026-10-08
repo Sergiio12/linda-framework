@@ -1,6 +1,7 @@
 //! A `toml` stand-in built on the same small reader the core shim uses, with the
-//! nested model the CLI's tests ask for: `from_str::<Table>`, `Table::get`, and
-//! `Value::{as_str, as_table}`.
+//! nested model the CLI's tests and `linda-core`'s configuration modules ask for:
+//! `from_str::<Table>`, `text.parse::<Value>()`, `Value::to_string`,
+//! `Table::get`, and `Value::{as_str, as_table}`.
 //!
 //! It is compiled as a crate named `toml` and linked with `--extern toml=...`, so
 //! `crates/linda-cli/src/tests.rs` compiles unchanged where crates.io is
@@ -67,23 +68,75 @@ impl Value {
     }
 }
 
-/// A TOML table: keys in lexical order, like the real type.
-pub type Table = BTreeMap<String, Value>;
+impl std::str::FromStr for Value {
+    type Err = de::Error;
 
-/// What went wrong while reading a document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error {
-    message: String,
-    line: usize,
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "line {}: {}", self.line, self.message)
+    /// Parses a whole document, which is what `linda-core` does to load
+    /// `application.toml`: the root of a document is always a table.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        parse_table(text).map(Value::Table)
     }
 }
 
-impl std::error::Error for Error {}
+impl fmt::Display for Value {
+    /// Renders the value the way `toml::Value` does: a bare scalar keeps its
+    /// shape, a string is quoted with escapes, and a table becomes an inline
+    /// table. `linda-core` only ever prints scalars and arrays of them, which is
+    /// what a flattened configuration can hold.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::String(value) => write!(formatter, r#""{value}""#),
+            Value::Integer(value) => write!(formatter, "{value}"),
+            Value::Float(value) => write!(formatter, "{value}"),
+            Value::Boolean(value) => write!(formatter, "{value}"),
+            Value::Array(values) => {
+                write!(formatter, "[")?;
+                for (index, value) in values.iter().enumerate() {
+                    if index > 0 {
+                        write!(formatter, ", ")?;
+                    }
+                    write!(formatter, "{value}")?;
+                }
+                write!(formatter, "]")
+            }
+            Value::Table(table) => {
+                write!(formatter, "{{ ")?;
+                for (index, (key, value)) in table.iter().enumerate() {
+                    if index > 0 {
+                        write!(formatter, ", ")?;
+                    }
+                    write!(formatter, "{key} = {value}")?;
+                }
+                write!(formatter, " }}")
+            }
+        }
+    }
+}
+
+/// A TOML table: keys in lexical order, like the real type.
+pub type Table = BTreeMap<String, Value>;
+
+/// The deserialization error type, under the path `linda-core` names it by.
+pub mod de {
+    use std::fmt;
+
+    /// What went wrong while reading a document.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Error {
+        pub(crate) message: String,
+        pub(crate) line: usize,
+    }
+
+    impl fmt::Display for Error {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(formatter, "line {}: {}", self.line, self.message)
+        }
+    }
+
+    impl std::error::Error for Error {}
+}
+
+pub use de::Error;
 
 /// Parses a document into the table type the caller asks for.
 ///
@@ -170,7 +223,7 @@ fn parse_table(text: &str) -> Result<Table, Error> {
 
 /// Removes a trailing comment, ignoring `#` inside strings.
 fn strip_comment(raw: &str) -> &str {
-    let mut in_string = false;
+    let mut quote = None;
     let mut escaped = false;
     for (index, character) in raw.char_indices() {
         if escaped {
@@ -178,9 +231,14 @@ fn strip_comment(raw: &str) -> &str {
             continue;
         }
         match character {
-            '\\' if in_string => escaped = true,
-            '"' => in_string = !in_string,
-            '#' if !in_string => return &raw[..index],
+            '\\' if quote == Some('"') => escaped = true,
+            '"' | '\'' => match quote {
+                Some(open) if open == character => quote = None,
+                // A literal string ignores the other quote: `'a " b'` is one value.
+                Some(_) => {}
+                None => quote = Some(character),
+            },
+            '#' if quote.is_none() => return &raw[..index],
             _ => {}
         }
     }
@@ -209,6 +267,24 @@ fn parse_value(text: &str, line: usize) -> Result<Value, Error> {
             });
         }
         return Ok(Value::String(value));
+    }
+    if let Some(rest) = text.strip_prefix('\'') {
+        // A literal string: everything up to the closing quote is content, with
+        // no escape processing, which is what TOML's single quotes mean.
+        let Some(closing) = rest.find('\'') else {
+            return Err(Error {
+                message: "unclosed literal string".to_owned(),
+                line,
+            });
+        };
+        let trailing = text[closing + 2..].trim();
+        if !trailing.is_empty() {
+            return Err(Error {
+                message: format!("unexpected `{trailing}` after a literal string"),
+                line,
+            });
+        }
+        return Ok(Value::String(rest[..closing].to_owned()));
     }
     if let Some(rest) = text.strip_prefix('[') {
         let inner = rest.strip_suffix(']').ok_or_else(|| Error {
