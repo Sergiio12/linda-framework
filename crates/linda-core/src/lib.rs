@@ -12,6 +12,8 @@ pub mod dotenv;
 mod duration;
 mod environment;
 mod event;
+/// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
+pub mod exchange;
 mod logging;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
@@ -39,6 +41,10 @@ pub use environment::{DotenvExport, Environment, EnvironmentBuilder, Environment
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
+};
+pub use exchange::{
+    duration_micros, is_sensitive_header, masked_header_value, now_millis, ExchangeRecorder,
+    HttpExchange,
 };
 pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,

@@ -606,8 +606,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_uptime_health_check()?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?
-        .with_active_profiles(context.environment().active_profiles().to_vec());
-    let router = pets_router.merge(actuator.router());
+        .with_active_profiles(context.environment().active_profiles().to_vec())
+        // `GET /actuator/httpexchanges` reads what this recorder holds, and the
+        // dashboard panel shows the last requests with their status and duration.
+        .with_exchange_recording(50);
+    // Recorder first, then metrics: the exchange layer must see the request before
+    // it is routed, and the metric layer counts every response either way.
+    let router = actuator.record_exchanges(pets_router);
+    let router = router.merge(actuator.router());
     let router = actuator.instrument_router(router)?;
 
     let address: SocketAddr = context

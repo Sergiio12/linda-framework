@@ -104,6 +104,8 @@ export class App {
   readonly configOpen = signal(false);
   /** Whether the log panel is on screen; it starts closed. */
   readonly logOpen = signal(false);
+  /** Whether the requests panel is on screen; it starts closed. */
+  readonly exchangesOpen = signal(false);
   /** Whether the configuration panel finished its first read. */
   readonly configLoaded = signal(false);
   /** Bumped whenever the backend may draw a different address. */
@@ -180,9 +182,10 @@ export class App {
     const open = !this.logOpen();
     this.logOpen.set(open);
     if (open) {
-      // The three panels share the bottom of the screen, so only one is open.
+      // The four panels share the bottom of the screen, so only one is open.
       this.configOpen.set(false);
       this.qrOpen.set(false);
+      this.exchangesOpen.set(false);
       this.apiHealth.loadLogFile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -191,6 +194,72 @@ export class App {
   closeLog(): void {
     this.logOpen.set(false);
   }
+
+  /**
+   * Shows or hides the requests panel, reading the record when it opens.
+   *
+   * Every open reads again: the point of the panel is the last requests, and the
+   * answer is bounded by `limit`.
+   */
+  toggleExchanges(): void {
+    const open = !this.exchangesOpen();
+    this.exchangesOpen.set(open);
+    if (open) {
+      // The four panels share the bottom of the screen, so only one is open.
+      this.configOpen.set(false);
+      this.qrOpen.set(false);
+      this.logOpen.set(false);
+      this.apiHealth.loadExchanges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    }
+  }
+
+  /** Closes the requests panel. */
+  closeExchanges(): void {
+    this.exchangesOpen.set(false);
+  }
+
+  /** Reads the record again, without closing and reopening the panel. */
+  reloadExchanges(): void {
+    this.apiHealth.loadExchanges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  /** Header of the requests panel: how many were served, how they went. */
+  readonly exchangesSummary = computed(() => {
+    if (this.apiHealth.exchangesAvailable() === false) {
+      return 'El backend no graba peticiones: activa `with_exchange_recording`';
+    }
+    const report = this.apiHealth.exchanges();
+    if (report === null) {
+      return this.apiHealth.loadingExchanges()
+        ? 'Leyendo /actuator/httpexchanges…'
+        : 'Sin peticiones';
+    }
+    const parts = [
+      `${report.returned} de ${report.recorded} peticiones`,
+      report.capacity + ' en memoria',
+    ];
+    if (report.errors > 0) {
+      parts.push(`${report.errors} ${report.errors === 1 ? 'error' : 'errores'}`);
+    }
+    if (report.dropped > 0) {
+      parts.push(`${report.dropped} descartadas`);
+    }
+    return parts.join(' · ');
+  });
+
+  /** One row per exchange, as the table shows them. */
+  readonly exchangeRows = computed(() =>
+    (this.apiHealth.exchanges()?.exchanges ?? []).map((exchange) => ({
+      method: exchange.method,
+      uri: exchange.uri,
+      status: exchange.status,
+      error: exchange.error,
+      // Two decimals are what a chart of a request wants; the exact micro
+      // seconds stay in the payload for anything that needs them.
+      duration: `${exchange.durationMillis.toFixed(2)} ms`,
+      timestamp: exchange.timestamp.slice(11, 23),
+    })),
+  );
 
   /** Header of the log panel: where the lines come from and how many there are. */
   readonly logSummary = computed(() => {

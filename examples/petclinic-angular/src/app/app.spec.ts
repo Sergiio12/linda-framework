@@ -43,6 +43,29 @@ const environmentProfiles = signal<string[]>([]);
 const caches = signal<{ caches: number; entries: number; hitRatio: number | null } | null>(null);
 const clearingCaches = signal(false);
 const cacheClearStatus = signal<string | null>(null);
+const exchanges = signal<{
+  capacity: number;
+  recorded: number;
+  dropped: number;
+  errors: number;
+  successes: number;
+  returned: number;
+  exchanges: {
+    timestamp: string;
+    timestampMillis: number;
+    method: string;
+    uri: string;
+    status: number;
+    error: boolean;
+    timeTaken: string;
+    durationMillis: number;
+    durationMicros: number;
+    requestHeaders: { name: string; value: string }[];
+    responseHeaders: { name: string; value: string }[];
+  }[];
+} | null>(null);
+const exchangesAvailable = signal<boolean | null>(null);
+const loadingExchanges = signal(false);
 const logFile = signal<{
   path: string;
   size: number;
@@ -82,9 +105,13 @@ const healthStub = {
   logFile,
   logFileAvailable,
   readingLogFile,
+  exchanges,
+  exchangesAvailable,
+  loadingExchanges,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
   loadLogFile: vi.fn(() => of(null)),
+  loadExchanges: vi.fn(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
   clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
@@ -132,7 +159,92 @@ describe('App', () => {
     logFile.set(null);
     logFileAvailable.set(null);
     readingLogFile.set(false);
+    exchanges.set(null);
+    exchangesAvailable.set(null);
+    loadingExchanges.set(false);
     vi.clearAllMocks();
+  });
+
+  it('opens the requests panel and shows one row per exchange', () => {
+    exchangesAvailable.set(true);
+    exchanges.set({
+      capacity: 50,
+      recorded: 3,
+      dropped: 1,
+      errors: 1,
+      successes: 2,
+      returned: 2,
+      exchanges: [
+        {
+          timestamp: '2026-10-08T07:31:44.123Z',
+          timestampMillis: 1_759_908_704_123,
+          method: 'DELETE',
+          uri: '/api/v1/pets/9',
+          status: 404,
+          error: true,
+          timeTaken: 'PT0.0015S',
+          durationMillis: 1.5,
+          durationMicros: 1_500,
+          requestHeaders: [],
+          responseHeaders: [],
+        },
+        {
+          timestamp: '2026-10-08T07:31:44.120Z',
+          timestampMillis: 1_759_908_704_120,
+          method: 'GET',
+          uri: '/api/v1/pets?species=cat',
+          status: 200,
+          error: false,
+          timeTaken: 'PT0.0009S',
+          durationMillis: 0.9,
+          durationMicros: 900,
+          requestHeaders: [],
+          responseHeaders: [],
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.exchanges-toggle') as HTMLButtonElement;
+    expect(html.querySelector('#backend-exchanges')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(healthStub.loadExchanges).toHaveBeenCalled();
+    expect(toggle.textContent).toContain('Ocultar peticiones');
+    const summary = html.querySelector('#backend-exchanges .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('2 de 3 peticiones');
+    expect(summary.textContent).toContain('50 en memoria');
+    expect(summary.textContent).toContain('1 error');
+    expect(summary.textContent).toContain('1 descartadas');
+
+    const rows = Array.from(html.querySelectorAll('.exchange-table tbody tr'));
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('DELETE');
+    expect(rows[0].textContent).toContain('/api/v1/pets/9');
+    expect(rows[0].textContent).toContain('404');
+    expect(rows[0].textContent).toContain('1.50 ms');
+    expect(rows[0].classList).toContain('exchange-error');
+    expect(rows[0].textContent).toContain('07:31:44.123');
+    expect(rows[1].classList).not.toContain('exchange-error');
+  });
+
+  it('explains a backend that does not record exchanges', () => {
+    exchangesAvailable.set(false);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+
+    (html.querySelector('.exchanges-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(html.querySelector('.exchange-table')).toBeNull();
+    const empty = html.querySelector('.log-empty') as HTMLElement;
+    expect(empty.textContent).toContain('with_exchange_recording(50)');
+    const summary = html.querySelector('#backend-exchanges .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('no graba peticiones');
   });
 
   it('opens the log panel, reads the tail and lists it line by line', () => {

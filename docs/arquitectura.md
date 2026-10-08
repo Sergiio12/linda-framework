@@ -30,7 +30,7 @@ Las dependencias opcionales del starter Actuator sobre datos se habilitan única
 
 | Crate | Responsabilidad interna |
 | --- | --- |
-| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias, entorno inmutable, bus de eventos tipado, planificador de trabajos y registry de logging. |
+| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias, entorno inmutable, bus de eventos tipado, planificador de trabajos, registry de logging y registro acotado de intercambios HTTP. |
 | `linda-macros` | Macros de atributos y derive; cada macro produce llamadas Rust explícitas. |
 | `linda-autoconfigure` | `Condition`, condiciones de propiedad/componente y `configure_if` evaluados en runtime. |
 | `linda-autoconfigure-macros` | Gates que conservan o eliminan ítems durante la compilación según variables del proceso de build. |
@@ -135,5 +135,6 @@ Las operaciones que necesitan atomicidad crean una transacción interna; las var
 - No hay contenedor de DI con scopes transitorios/request, hooks de destrucción ni autoescaneo.
 - El bus de eventos es síncrono y en proceso: sin jerarquía de tipos, prioridades, reintentos ni persistencia.
 - El planificador no tiene cron, reintentos, límites de concurrencia ni ejecución única distribuida; vive en el proceso.
-- El logging es plano y síncrono: un sink, sin formato configurable, rotación ni appenders múltiples.
+- El logging escribe a consola y, con `logging.file.*`, a un archivo con rotación por tamaño, pero el formato no es configurable y no hay appenders arbitrarios.
+- El registro de intercambios vive en memoria y en el proceso: capacidad acotada, descartes contados y ningún envío a un colector externo ni persistencia entre ejecuciones.
 - El proyecto es `0.1.0`; no debe suponerse compatibilidad binaria/API estable.

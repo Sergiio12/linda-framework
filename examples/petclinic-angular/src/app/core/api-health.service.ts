@@ -176,6 +176,38 @@ interface QrReport {
 }
 
 /**
+ * One row of `/actuator/httpexchanges`: a request the backend served.
+ *
+ * `timestamp` and `timeTaken` come from the backend as strings — ISO-8601
+ * timestamp and ISO-8601 duration — while the millisecond and microsecond numbers
+ * are there for a client that would rather not parse them.
+ */
+export interface HttpExchangeReport {
+  timestamp: string;
+  timestampMillis: number;
+  method: string;
+  uri: string;
+  status: number;
+  error: boolean;
+  timeTaken: string;
+  durationMillis: number;
+  durationMicros: number;
+  requestHeaders: { name: string; value: string }[];
+  responseHeaders: { name: string; value: string }[];
+}
+
+/** `/actuator/httpexchanges`: the recorded exchanges plus the recorder's state. */
+export interface HttpExchangesReport {
+  capacity: number;
+  recorded: number;
+  dropped: number;
+  errors: number;
+  successes: number;
+  returned: number;
+  exchanges: HttpExchangeReport[];
+}
+
+/**
  * `/actuator/logfile?format=json`: the tail of the file the backend writes.
  *
  * `lines` is what the file holds, `returned` what `content` carries, and
@@ -259,6 +291,12 @@ export class ApiHealthService {
   readonly logFileAvailable = signal<boolean | null>(null);
   /** Whether a manual read of the log file is in flight. */
   readonly readingLogFile = signal(false);
+  /** Last exchanges read from `/actuator/httpexchanges`; `null` if recording is off. */
+  readonly exchanges = signal<HttpExchangesReport | null>(null);
+  /** Whether the backend records exchanges; `null` before the first look. */
+  readonly exchangesAvailable = signal<boolean | null>(null);
+  /** Whether a read of the exchange record is in flight. */
+  readonly loadingExchanges = signal(false);
   /** Whether the backend exposes `/actuator/qr`; `null` before the first look. */
   readonly qrAvailable = signal<boolean | null>(null);
   /** `name version` label for headers and footers. */
@@ -513,6 +551,33 @@ export class ApiHealthService {
           return of<LogFileReport | null>(null);
         }),
         finalize(() => this.readingLogFile.set(false)),
+      );
+  }
+
+  /**
+   * Reads the recorded exchanges for the panel.
+   *
+   * `limit` bounds the answer; the backend reports its own capacity and how many
+   * exchanges it had to drop, so the panel never implies it is showing everything.
+   * Recording is off unless the application asked for it, and that backend answers
+   * `404` — which is `exchangesAvailable === false`, not an error.
+   */
+  loadExchanges(limit = 20): Observable<HttpExchangesReport | null> {
+    this.loadingExchanges.set(true);
+    return this.http
+      .get<HttpExchangesReport>(`${this.actuatorBaseUrl}/actuator/httpexchanges?limit=${limit}`)
+      .pipe(
+        tap((report) => {
+          this.exchanges.set(report);
+          this.exchangesAvailable.set(true);
+        }),
+        catchError((error: unknown) => {
+          if (error instanceof HttpErrorResponse && error.status === 404) {
+            this.exchangesAvailable.set(false);
+          }
+          return of<HttpExchangesReport | null>(null);
+        }),
+        finalize(() => this.loadingExchanges.set(false)),
       );
   }
 

@@ -44,6 +44,51 @@ let cacheMisses = 0;
 
 const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'];
 
+// `/actuator/httpexchanges` of the Rust backend reads the recorder the app wraps
+// its router with. This process records its own exchanges: the middleware is the
+// start of the handler, and `send` closes the exchange, so status and duration are
+// the real ones. Headers with credentials are masked, exactly like the Rust side.
+const exchanges = [];
+const EXCHANGE_CAPACITY = 50;
+let droppedExchanges = 0;
+let pendingExchange = null;
+const SENSITIVE_HEADERS = ['authorization', 'cookie', 'proxy-authorization', 'x-api-key'];
+function recordedHeaders(request) {
+  const pairs = [];
+  for (const [name, value] of Object.entries(request.headers)) {
+    if (typeof value !== 'string') continue;
+    const masked = SENSITIVE_HEADERS.includes(name.toLowerCase()) ? '****' : value;
+    pairs.push({ name, value: masked });
+  }
+  return pairs;
+}
+/** The same ISO-8601 duration shape `HttpExchange::duration_iso8601` writes. */
+function isoDuration(micros) {
+  const seconds = Math.floor(micros / 1_000_000);
+  const fraction = micros % 1_000_000;
+  if (fraction === 0) return `PT${seconds}S`;
+  const digits = String(fraction).padStart(6, '0').replace(/0+$/, '');
+  return seconds === 0 ? `PT0.${digits}S` : `PT${seconds}.${digits}S`;
+}
+
+function recordExchange(status) {
+  if (pendingExchange === null) return;
+  if (exchanges.length === EXCHANGE_CAPACITY) {
+    exchanges.shift();
+    droppedExchanges += 1;
+  }
+  exchanges.push({
+    timestampMillis: pendingExchange.started,
+    method: pendingExchange.method,
+    uri: pendingExchange.uri,
+    status,
+    durationMicros: Math.max(1, (Date.now() - pendingExchange.started) * 1000),
+    requestHeaders: pendingExchange.headers,
+    responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+  });
+  pendingExchange = null;
+}
+
 // `/actuator/logfile` of the Rust backend serves the file `logging.file.name`
 // points at. This process has no file sink of its own, so it keeps the tail of its
 // own activity in memory and serves that, with the same payload shape, the same
@@ -200,6 +245,7 @@ const pets = [
 let nextId = 5;
 
 function send(response, status, payload, contentType = 'application/json') {
+  recordExchange(status);
   const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
   response.writeHead(status, {
     'content-type': contentType,
@@ -275,6 +321,12 @@ const server = createServer(async (request, response) => {
   if (!path.startsWith('/actuator/logfile')) {
     logLine(`handling ${method} ${path}`);
   }
+  pendingExchange = {
+    started: Date.now(),
+    method,
+    uri: `${path}${url.search}`,
+    headers: recordedHeaders(request),
+  };
 
   if (path === '/actuator/health') {
     return send(response, 200, { status: 'UP', components: { uptime: { status: 'UP' } } });
@@ -604,6 +656,27 @@ const server = createServer(async (request, response) => {
       return problem(response, 404, 'Not Found', `no logger named \`${name}\``);
     }
     return send(response, 200, loggerReport(name));
+  }
+  if (path === '/actuator/httpexchanges') {
+    const requested = url.searchParams.get('limit');
+    const limit = requested === null ? 50 : Math.max(0, Number(requested) || 0);
+    const newestFirst = [...exchanges].reverse().slice(0, limit);
+    const errors = exchanges.filter((exchange) => exchange.status >= 400).length;
+    return send(response, 200, {
+      capacity: EXCHANGE_CAPACITY,
+      recorded: exchanges.length,
+      dropped: droppedExchanges,
+      errors,
+      successes: exchanges.length - errors,
+      returned: newestFirst.length,
+      exchanges: newestFirst.map((exchange) => ({
+        ...exchange,
+        timestamp: new Date(exchange.timestampMillis).toISOString(),
+        timeTaken: isoDuration(exchange.durationMicros),
+        error: exchange.status >= 400,
+        durationMillis: exchange.durationMicros / 1000,
+      })),
+    });
   }
   if (path === '/actuator/logfile') {
     const wanted = url.searchParams.get('format');

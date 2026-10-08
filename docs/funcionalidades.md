@@ -24,6 +24,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Planificador configurable desde el entorno (`scheduling.enabled`, `scheduling.drain-timeout`) y apagado ordenado con drenaje de las ejecuciones en curso.
 - Caché en memoria por nombre (`CacheManager`/`Cache<V>`) con TTL, capacidad, LRU, vuelo único (`sync`) para que los fallos simultáneos de una clave calculen una vez, estadísticas de aciertos, configuración tipada por la tabla `[cache]` (`CacheProperties`, con overrides por nombre en `[cache.names.<nombre>]`) y arranque automático con `CacheAutoConfiguration`.
 - Recarga de configuración en caliente, a petición (`POST /actuator/refresh`) o vigilando los archivos con `configuration.refresh-interval`.
+- Registro acotado de las peticiones servidas (`Actuator::with_exchange_recording` + `record_exchanges`), consultable en `/actuator/httpexchanges` con la forma de Spring Boot, contadores de descartes y errores, y cabeceras con credenciales enmascaradas.
 - Tests HTTP en proceso y mocks de repositorio.
 - Validación de payloads JSON en el límite HTTP con errores estructurados RFC 9457.
 - Clientes web independientes, incluido Angular, a través de contratos HTTP.
@@ -38,7 +39,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 | `data-postgres` | Pool SQLx PostgreSQL, ping, transacciones propias y del llamador, `#[transactional]`, migraciones y `PostgresJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias. |
 | `data-mysql` | Pool SQLx MySQL, ping, transacciones propias y del llamador, `#[transactional]`, migraciones y `MySqlJsonRepository<T, Id>`. | Incluye un adapter JSON de documentos; aún no mapea entidades a tablas relacionales propias. |
 | `security` | Middleware JWT, RBAC, Argon2, OAuth2 Authorization Code + PKCE y CORS allow-list. | No crea endpoints de registro/login, usuarios, sesiones servidoras ni política completa de refresh tokens. |
-| `actuator` | Health (incluido el indicador `uptime`), liveness/readiness, info con sección `spring`, beans, configprops, env, events, jobs, loggers y caches, métricas JSON y endpoint Prometheus con `_created`. | No protege endpoints ni instala automáticamente métricas HTTP en un router; env/configprops exponen valores (enmascaran credenciales evidentes). |
+| `actuator` | Health (incluido el indicador `uptime`), liveness/readiness, info con sección `spring`, beans, configprops, env, events, jobs, loggers, caches y el registro de intercambios HTTP, métricas JSON y endpoint Prometheus con `_created`. | No protege endpoints ni instala automáticamente métricas HTTP en un router; env/configprops exponen valores (enmascaran credenciales evidentes) y el registro de intercambios es opt-in. |
 | `actuator-sqlx` | Actuator más SQLite y health check `SELECT 1`. | No incluye PostgreSQL/MySQL. |
 | `actuator-postgres` | Actuator, pool PostgreSQL y health check. | Requiere un servidor PostgreSQL accesible al arrancar. |
 | `actuator-mysql` | Actuator, pool MySQL y health check. | Requiere un servidor MySQL accesible al arrancar. |

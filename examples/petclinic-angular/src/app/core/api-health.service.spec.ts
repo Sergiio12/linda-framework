@@ -420,6 +420,89 @@ describe('ApiHealthService', () => {
     expect(service.logFile()?.path).toBe('logs/petclinic.log');
   });
 
+  it('reads the recorded exchanges and asks for a bounded number of them', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+
+    // The record is not part of the 30 s poll: it is read when the panel opens.
+    expect(service.exchanges()).toBeNull();
+    expect(service.exchangesAvailable()).toBeNull();
+
+    let report: unknown;
+    service.loadExchanges().subscribe((value) => (report = value));
+    http.expectOne('/actuator/httpexchanges?limit=20').flush({
+      capacity: 50,
+      recorded: 3,
+      dropped: 1,
+      errors: 1,
+      successes: 2,
+      returned: 2,
+      exchanges: [
+        {
+          timestamp: '2026-10-08T07:31:44.123Z',
+          timestampMillis: 1_759_908_704_123,
+          method: 'GET',
+          uri: '/api/v1/pets?species=cat',
+          status: 404,
+          error: true,
+          timeTaken: 'PT0.0015S',
+          durationMillis: 1.5,
+          durationMicros: 1_500,
+          requestHeaders: [{ name: 'accept', value: 'application/json' }],
+          responseHeaders: [{ name: 'content-type', value: 'application/json' }],
+        },
+        {
+          timestamp: '2026-10-08T07:31:44.120Z',
+          timestampMillis: 1_759_908_704_120,
+          method: 'GET',
+          uri: '/api/v1/pets',
+          status: 200,
+          error: false,
+          timeTaken: 'PT0.0009S',
+          durationMillis: 0.9,
+          durationMicros: 900,
+          requestHeaders: [],
+          responseHeaders: [],
+        },
+      ],
+    });
+
+    expect(report).toMatchObject({ returned: 2, dropped: 1, errors: 1 });
+    expect(service.exchangesAvailable()).toBe(true);
+    expect(service.exchanges()?.exchanges[0].status).toBe(404);
+    expect(service.loadingExchanges()).toBe(false);
+
+    // A smaller limit is asked for when the panel wants fewer rows.
+    service.loadExchanges(5).subscribe();
+    http.expectOne('/actuator/httpexchanges?limit=5').flush({
+      capacity: 50,
+      recorded: 3,
+      dropped: 1,
+      errors: 1,
+      successes: 2,
+      returned: 0,
+      exchanges: [],
+    });
+    expect(service.exchanges()?.exchanges).toEqual([]);
+  });
+
+  it('reports a backend that does not record exchanges instead of a stale list', async () => {
+    let report: unknown = 'pending';
+    service.loadExchanges().subscribe((value) => (report = value));
+    http
+      .expectOne('/actuator/httpexchanges?limit=20')
+      .flush({ message: 'no exchange recording' }, { status: 404, statusText: 'Not Found' });
+
+    expect(report).toBeNull();
+    expect(service.exchangesAvailable()).toBe(false);
+    expect(service.exchanges()).toBeNull();
+    expect(service.loadingExchanges()).toBe(false);
+  });
+
   it('reads the symbol and its address from /actuator/qr', () => {
     let url: string | null = 'pending';
     service.loadQrCode().subscribe((value) => (url = value));

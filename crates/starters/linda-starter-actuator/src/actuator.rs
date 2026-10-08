@@ -12,8 +12,9 @@ use axum::{Json, Router};
 use linda_core::cache::{CacheDescription, CacheManager};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
-    json_string_literal, masked_value, ApplicationContext, BeanDefinition,
-    ConfigurationPropertiesBinding, ConfigurationSources, LogLevel, LogRegistry,
+    duration_micros, json_string_literal, masked_value, ApplicationContext, BeanDefinition,
+    ConfigurationPropertiesBinding, ConfigurationSources, ExchangeRecorder, HttpExchange, LogLevel,
+    LogRegistry,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -49,6 +50,8 @@ pub struct Actuator {
     qr_url: Option<String>,
     /// Cache manager of `/actuator/caches`; `None` falls back to the context.
     cache_manager: Option<Arc<CacheManager>>,
+    /// Recorder behind `/actuator/httpexchanges`; `None` records nothing.
+    exchanges: Option<ExchangeRecorder>,
     active_profiles: Vec<String>,
     expose_health_details: bool,
 }
@@ -130,6 +133,30 @@ impl Actuator {
 
     /// The cache manager `/actuator/caches` reads: the attached one, or the
     /// context's bean.
+    /// Starts recording the last `capacity` HTTP exchanges.
+    ///
+    /// Recording is on the router through [`Actuator::record_exchanges`], which the
+    /// application applies to its own routes; without this call the endpoint
+    /// answers `404` and the layer is a no-op.
+    pub fn with_exchange_recording(mut self, capacity: usize) -> Self {
+        self.exchanges = Some(ExchangeRecorder::new(capacity));
+        self
+    }
+
+    /// Records into a recorder the application also holds.
+    ///
+    /// This is how a test or a second reader gets at the same exchanges: the
+    /// recorder is shared, not copied.
+    pub fn with_exchange_recorder(mut self, recorder: ExchangeRecorder) -> Self {
+        self.exchanges = Some(recorder);
+        self
+    }
+
+    /// The exchange recorder, when recording is on.
+    pub fn exchange_recorder(&self) -> Option<&ExchangeRecorder> {
+        self.exchanges.as_ref()
+    }
+
     pub fn cache_manager(&self) -> Option<Arc<CacheManager>> {
         if let Some(manager) = &self.cache_manager {
             return Some(Arc::clone(manager));
@@ -257,6 +284,7 @@ impl Actuator {
             .route("/actuator/jobs", get(jobs_endpoint))
             .route("/actuator/loggers", get(loggers_endpoint))
             .route("/actuator/logfile", get(logfile_endpoint))
+            .route("/actuator/httpexchanges", get(httpexchanges_endpoint))
             .route(
                 "/actuator/loggers/:name",
                 get(logger_endpoint).post(configure_logger_endpoint),
@@ -265,6 +293,21 @@ impl Actuator {
             .route("/actuator/metrics/:name", get(metric_endpoint))
             .route("/actuator/prometheus", get(metrics_endpoint))
             .with_state(self.clone())
+    }
+
+    /// Wraps a router so every response is recorded for `/actuator/httpexchanges`.
+    ///
+    /// Without a recorder — no [`Actuator::with_exchange_recording`] — the router
+    /// comes back untouched, so calling this is always safe. The layer sees the
+    /// request before it is routed, which is what makes it count `404` responses
+    /// too: an exchange is recorded whether or not a handler matched.
+    pub fn record_exchanges(&self, router: Router) -> Router {
+        match &self.exchanges {
+            Some(recorder) => {
+                router.layer(from_fn_with_state(recorder.clone(), record_http_exchange))
+            }
+            None => router,
+        }
     }
 
     /// Wraps a fully assembled application router with HTTP request metrics.
@@ -283,6 +326,50 @@ impl Actuator {
             record_http_metrics,
         )))
     }
+}
+
+/// Stores one exchange after the response is ready.
+///
+/// Headers are read on both sides and masked by [`HttpExchange`] itself, so a
+/// credential never reaches the recorder, and the duration covers the whole
+/// exchange — everything a client waits for.
+async fn record_http_exchange(
+    State(recorder): State<ExchangeRecorder>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let method = request.method().to_string();
+    let uri = request
+        .uri()
+        .path_and_query()
+        .map(|target| target.as_str().to_owned())
+        .unwrap_or_else(|| request.uri().path().to_owned());
+    let request_headers = request
+        .headers()
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_owned(),
+                value.to_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    let mut exchange = HttpExchange::new(
+        method,
+        uri,
+        response.status().as_u16(),
+        duration_micros(started.elapsed()),
+    );
+    for (name, value) in request_headers {
+        exchange = exchange.with_request_header(name, value);
+    }
+    for (name, value) in response.headers().iter() {
+        exchange = exchange.with_response_header(name.as_str(), value.to_str().unwrap_or_default());
+    }
+    recorder.record(exchange);
+    response
 }
 
 async fn record_http_metrics(
@@ -902,6 +989,95 @@ fn tail_lines(contents: &str, lines: Option<usize>) -> (String, usize, usize, bo
     };
     let count = kept.lines().count();
     (kept.to_owned(), count, total, true)
+}
+
+/// Query of `/actuator/httpexchanges`.
+#[derive(Debug, Deserialize)]
+struct HttpExchangesQuery {
+    /// How many recent exchanges to return; 50 when absent.
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// How many exchanges the endpoint returns without a `limit`.
+const HTTP_EXCHANGES_DEFAULT_LIMIT: usize = 50;
+
+/// Serves the recorded exchanges, newest first.
+///
+/// The names follow Spring Boot's `/actuator/httpexchanges`: `timestamp`,
+/// `timeTaken` (an ISO-8601 duration), `method`, `uri`, and the status of the
+/// response. Linda adds the millisecond and microsecond numbers — `timestampMillis`
+/// and `durationMicros` — so a client does not have to parse the strings, and
+/// reports the recorder's own state (`capacity`, `recorded`, `dropped`, `errors`)
+/// because a bounded buffer that silently lost exchanges would be misleading.
+///
+/// Headers travel as ordered `{"name","value"}` pairs, not as an object: HTTP
+/// allows the same name twice, and a map would keep only one of them. Values whose
+/// name looks like a credential arrive already masked.
+///
+/// Without a recorder — no [`Actuator::with_exchange_recording`], or a
+/// `record_exchanges` that was never applied — the endpoint answers `404` saying
+/// how to turn it on, like `/actuator/qr` without an address.
+async fn httpexchanges_endpoint(
+    State(actuator): State<Actuator>,
+    Query(query): Query<HttpExchangesQuery>,
+) -> Response {
+    let Some(recorder) = actuator.exchange_recorder() else {
+        return (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "application/json")],
+            "{\"message\":\"no exchange recording: call `Actuator::with_exchange_recording` and apply `record_exchanges` to the router\"}",
+        )
+            .into_response();
+    };
+    let limit = query.limit.unwrap_or(HTTP_EXCHANGES_DEFAULT_LIMIT);
+    let (errors, successes) = recorder.error_counts();
+    let mut exchanges = Vec::with_capacity(limit.min(recorder.len()));
+    for exchange in recorder.latest(limit) {
+        // Read what needs a borrow first: the fields below are moved into the
+        // document, and a partially moved exchange can no longer be borrowed whole.
+        let timestamp = exchange.timestamp();
+        let time_taken = exchange.duration_iso8601();
+        let duration_millis = exchange.duration_millis();
+        let is_error = exchange.is_error();
+        let request_headers = header_pairs(&exchange.request_headers);
+        let response_headers = header_pairs(&exchange.response_headers);
+        exchanges.push(serde_json::json!({
+            "timestamp": timestamp,
+            "timestampMillis": exchange.timestamp_millis,
+            "method": exchange.method,
+            "uri": exchange.uri,
+            "status": exchange.status,
+            "error": is_error,
+            "timeTaken": time_taken,
+            "durationMillis": duration_millis,
+            "durationMicros": exchange.duration_micros,
+            "requestHeaders": request_headers,
+            "responseHeaders": response_headers,
+        }));
+    }
+    (
+        StatusCode::OK,
+        [(CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({
+            "capacity": recorder.capacity(),
+            "recorded": recorder.len(),
+            "dropped": recorder.dropped(),
+            "errors": errors,
+            "successes": successes,
+            "returned": exchanges.len(),
+            "exchanges": exchanges,
+        })),
+    )
+        .into_response()
+}
+
+/// Headers as ordered `{"name","value"}` pairs.
+fn header_pairs(headers: &[(String, String)]) -> Vec<serde_json::Value> {
+    headers
+        .iter()
+        .map(|(name, value)| serde_json::json!({ "name": name, "value": value }))
+        .collect()
 }
 
 /// Changes the level of one logger, or clears it when `configuredLevel` is null.
@@ -2304,6 +2480,148 @@ mod tests {
     }
 
     #[tokio::test]
+    #[tokio::test]
+    async fn httpexchanges_endpoint_answers_not_found_without_recording() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/httpexchanges").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body.contains("with_exchange_recording"), "{body}");
+        assert!(body.contains("record_exchanges"), "{body}");
+
+        // Without a recorder the layer is a no-op: the router comes back usable.
+        let router =
+            actuator.record_exchanges(Router::new().route("/pets", get(|| async { "pets" })));
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .uri("/pets")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn recorded_exchanges_are_served_newest_first() {
+        use linda_core::ExchangeRecorder;
+
+        // The application holds the recorder too, which is how a test — or a
+        // second endpoint — reads the same exchanges the layer stored.
+        let recorder = ExchangeRecorder::new(10);
+        let actuator = Actuator::new().with_exchange_recorder(recorder.clone());
+        let router = actuator.record_exchanges(
+            Router::new()
+                .route("/pets", get(|| async { "pets" }))
+                .route(
+                    "/missing",
+                    get(|| async { (StatusCode::NOT_FOUND, "gone") }),
+                ),
+        );
+
+        for uri in ["/pets", "/pets?species=cat", "/missing"] {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .header("authorization", "Bearer abc123")
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert!(response.status().is_success() || response.status() == StatusCode::NOT_FOUND);
+        }
+
+        assert_eq!(recorder.len(), 3, "one exchange per response, 404 included");
+        let (errors, successes) = recorder.error_counts();
+        assert_eq!((errors, successes), (1, 2));
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/httpexchanges").await;
+        assert_eq!(status, StatusCode::OK);
+        let payload: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+        assert_eq!(payload["capacity"], 10);
+        assert_eq!(payload["recorded"], 3);
+        assert_eq!(payload["dropped"], 0);
+        assert_eq!(payload["errors"], 1);
+        assert_eq!(payload["successes"], 2);
+        assert_eq!(payload["returned"], 3);
+
+        let exchanges = payload["exchanges"].as_array().expect("exchanges");
+        assert_eq!(exchanges.len(), 3);
+        assert_eq!(exchanges[0]["uri"], "/missing", "newest first");
+        assert_eq!(exchanges[0]["status"], 404);
+        assert_eq!(exchanges[0]["error"], true);
+        assert_eq!(exchanges[1]["uri"], "/pets?species=cat");
+        assert_eq!(exchanges[2]["uri"], "/pets");
+        // The method, the duration in both shapes, and the timestamp are all there.
+        assert_eq!(exchanges[2]["method"], "GET");
+        assert!(exchanges[2]["timeTaken"]
+            .as_str()
+            .expect("timeTaken")
+            .starts_with("PT"));
+        assert!(exchanges[2]["durationMicros"].as_u64().expect("micros") > 0);
+        assert!(exchanges[2]["timestampMillis"].as_u64().expect("millis") > 0);
+        assert_eq!(
+            exchanges[2]["timestamp"].as_str().expect("timestamp").len(),
+            24,
+            "an ISO-8601 timestamp: 2026-10-08T07:31:44.123Z"
+        );
+        // Headers travel as ordered pairs, and the credential is masked.
+        let headers = exchanges[2]["requestHeaders"].as_array().expect("headers");
+        assert!(headers.iter().any(|header| {
+            header["name"] == "authorization" && header["value"] == linda_core::MASKED_VALUE
+        }));
+        assert!(
+            !body.contains("abc123"),
+            "the token never leaves the recorder"
+        );
+
+        // `limit` bounds the answer without hiding the counters.
+        let (_, body) = get_endpoint(&actuator, "/actuator/httpexchanges?limit=1").await;
+        let payload: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+        assert_eq!(payload["returned"], 1);
+        assert_eq!(payload["recorded"], 3);
+        assert_eq!(payload["exchanges"][0]["uri"], "/missing");
+    }
+
+    #[tokio::test]
+    async fn a_bounded_recorder_reports_what_it_dropped() {
+        let actuator = Actuator::new().with_exchange_recording(2);
+        let router = actuator.record_exchanges(
+            Router::new()
+                .route("/a", get(|| async { "a" }))
+                .route("/b", get(|| async { "b" }))
+                .route("/c", get(|| async { "c" })),
+        );
+        for uri in ["/a", "/b", "/c"] {
+            router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(uri)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+        }
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/httpexchanges").await;
+        assert_eq!(status, StatusCode::OK);
+        let payload: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+        assert_eq!(payload["capacity"], 2);
+        assert_eq!(payload["recorded"], 2);
+        assert_eq!(payload["dropped"], 1, "the endpoint says what it lost");
+        let exchanges = payload["exchanges"].as_array().expect("exchanges");
+        assert_eq!(exchanges[0]["uri"], "/c");
+        assert_eq!(exchanges[1]["uri"], "/b");
+    }
+
     #[tokio::test]
     async fn logfile_endpoint_answers_not_found_without_a_file() {
         let actuator = Actuator::new();

@@ -483,6 +483,13 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(main.contains("linda::Actuator::new()"));
     assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
     assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The generated app records its exchanges, so `/actuator/httpexchanges` has
+    // something to serve: the layer goes on before the actuator routes are merged.
+    assert!(main.contains("with_exchange_recording(50)"));
+    let recorded = main
+        .find("record_exchanges(router)")
+        .expect("recorded router");
+    assert!(recorded < main.find("router.merge(actuator.router())").expect("merge"));
     // The interval in `application-dev.toml` is wired by `watch_configuration`,
     // so the watch is a job like any other and stops with the context.
     let application_dev =

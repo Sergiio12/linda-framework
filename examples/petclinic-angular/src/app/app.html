@@ -80,6 +80,15 @@
     </button>
     <button
       type="button"
+      class="button button--light refresh-button exchanges-toggle"
+      [attr.aria-expanded]="exchangesOpen()"
+      aria-controls="backend-exchanges"
+      (click)="toggleExchanges()"
+    >
+      {{ exchangesOpen() ? 'Ocultar peticiones' : 'Peticiones' }}
+    </button>
+    <button
+      type="button"
       class="button button--light refresh-button clear-cache-button"
       [disabled]="apiHealth.clearingCaches()"
       (click)="clearCache()"
@@ -144,6 +153,70 @@
           </article>
         }
       </div>
+    }
+  </section>
+}
+
+@if (exchangesOpen()) {
+  <section
+    id="backend-exchanges"
+    class="log-panel"
+    aria-label="Peticiones atendidas por el backend"
+    (keydown.escape)="closeExchanges()"
+  >
+    <header class="config-header">
+      <h2>Peticiones recientes</h2>
+      <p class="config-summary" role="status">{{ exchangesSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingExchanges()"
+        (click)="reloadExchanges()"
+      >
+        {{ apiHealth.loadingExchanges() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button
+        type="button"
+        class="qr-close"
+        aria-label="Cerrar el panel"
+        (click)="closeExchanges()"
+      >
+        ×
+      </button>
+    </header>
+
+    @if (exchangeRows().length > 0) {
+      <table class="exchange-table">
+        <thead>
+          <tr>
+            <th scope="col">Hora</th>
+            <th scope="col">Método</th>
+            <th scope="col">Ruta</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Duración</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of exchangeRows(); track $index) {
+            <tr [class.exchange-error]="row.error">
+              <td class="exchange-time">{{ row.timestamp }}</td>
+              <td>{{ row.method }}</td>
+              <td class="exchange-uri">{{ row.uri }}</td>
+              <td>{{ row.status }}</td>
+              <td>{{ row.duration }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.exchangesAvailable() === false) {
+      <p class="log-empty">
+        El backend arrancó sin grabar intercambios, así que
+        <code>/actuator/httpexchanges</code> responde 404. Añade
+        <code>with_exchange_recording(50)</code> al construir el <code>Actuator</code> y aplica
+        <code>record_exchanges</code> al router.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay peticiones que mostrar.</p>
     }
   </section>
 }

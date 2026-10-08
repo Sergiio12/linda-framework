@@ -1,7 +1,8 @@
 //! Runs the real configuration modules of `linda-core` without cargo.
 //!
 //! `property_sources.rs`, `duration.rs`, `configuration.rs`, `dotenv.rs`,
-//! `environment.rs`, `dependency.rs`, `event.rs`, `logging.rs` and `refresh.rs`
+//! `environment.rs`, `dependency.rs`, `event.rs`, `exchange.rs`, `logging.rs` and
+//! `refresh.rs`
 //! are compiled as they are; the crate root only re-exports the names they expect
 //! from it (`crate::parse_boolean`, `crate::parse_duration`, `crate::Environment`,
 //! the property-source constants, and the `log_*!` macros that `logging.rs`
@@ -26,6 +27,8 @@ mod duration;
 mod environment;
 #[path = "../../crates/linda-core/src/event.rs"]
 mod event;
+#[path = "../../crates/linda-core/src/exchange.rs"]
+mod exchange;
 #[path = "../../crates/linda-core/src/logging.rs"]
 mod logging;
 #[path = "../../crates/linda-core/src/property_sources.rs"]
@@ -39,6 +42,10 @@ pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::*;
+pub use exchange::{
+    duration_micros, is_sensitive_header, masked_header_value, now_millis, ExchangeRecorder,
+    HttpExchange,
+};
 // The `log_*!` macros live in `logging.rs` behind `#[macro_export]`, which places
 // them at the root of whatever crate compiles them: this one.
 pub use logging::*;

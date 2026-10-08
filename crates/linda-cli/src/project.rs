@@ -951,7 +951,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_configuration_sources(configuration_sources)
         .with_health_check({health_check})?
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
-        .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
+        .with_info("app.version", env!("CARGO_PKG_VERSION"))?
+        // `GET /actuator/httpexchanges` reads what this recorder holds: the last
+        // requests with their status and duration.
+        .with_exchange_recording(50);
+    // The exchange layer sees the request before it is routed, so it records 404s too.
+    let router = actuator.record_exchanges(router);
     let router = router.merge(actuator.router());
 "#
             ));
@@ -972,7 +977,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_application_context(context.clone())
         .with_configuration_sources(configuration_sources)
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
-        .with_info("app.version", env!("CARGO_PKG_VERSION"))?;
+        .with_info("app.version", env!("CARGO_PKG_VERSION"))?
+        // `GET /actuator/httpexchanges` reads what this recorder holds: the last
+        // requests with their status and duration.
+        .with_exchange_recording(50);
+    // The exchange layer sees the request before it is routed, so it records 404s too.
+    let router = actuator.record_exchanges(router);
     let router = router.merge(actuator.router());
 "#,
             );
