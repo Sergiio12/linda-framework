@@ -276,14 +276,14 @@ impl PetService {
     /// The whole listing, from the cache when it is fresh.
     ///
     /// The repository is only read on a miss, and every write below drops the
-    /// cached listing, so a client never sees a stale list.
+    /// cached listing, so a client never sees a stale list. The awaited variant
+    /// hands the query to the cache, so `[cache.names.pets] sync = true` also
+    /// holds for this one: a cold listing serving ten requests at once reads the
+    /// database once, and a query that fails is not cached.
     async fn all(&self) -> Result<Vec<Pet>, linda::data::RepositoryError> {
-        if let Some(listing) = self.cache.get(LISTING_KEY) {
-            return Ok(listing);
-        }
-        let listing = self.repository.find_all().await?;
-        self.cache.put(LISTING_KEY, listing.clone());
-        Ok(listing)
+        self.cache
+            .get_or_try_insert_with_async(LISTING_KEY, || self.repository.find_all())
+            .await
     }
 
     async fn find(&self, id: &i64) -> Result<Option<Pet>, linda::data::RepositoryError> {

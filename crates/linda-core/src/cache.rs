@@ -32,8 +32,11 @@ use crate::{ConfigurationProperties, ConfigurationPropertiesError, Environment};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 /// How a cache is built.
@@ -187,6 +190,109 @@ impl Counters {
     }
 }
 
+/// The two halves of one key's gate, one per flavour of caller.
+///
+/// A synchronous caller blocks on [`KeyGate::blocking`]; an asynchronous one
+/// takes [`KeyGate::computing`] and parks its task until the holder releases.
+/// Each half serializes its own callers: a cache driven through one API gets
+/// single-flight, a cache driven through both may compute a key twice — the
+/// alternative would be blocking a thread on a task, which is how deadlocks are
+/// born.
+#[derive(Default)]
+struct KeyGate {
+    blocking: Mutex<()>,
+    computing: Mutex<GateWaiters>,
+}
+
+/// Who is computing a key, and which tasks are waiting for the result.
+#[derive(Default)]
+struct GateWaiters {
+    computing: bool,
+    waiters: Vec<Waker>,
+}
+
+/// What a caller gets when it asks for its turn at a key.
+enum KeyTurn<'a, V>
+where
+    V: Clone + Send + Sync + 'static,
+{
+    /// Nobody is computing the key: this caller owns it until the guard drops.
+    Computing(ComputingGuard<'a, V>),
+    /// Someone else is computing it; await this, then look again.
+    Waiting(Notified),
+}
+
+/// Frees a key when the computation ends, however it ends.
+///
+/// A guard rather than a plain flag because the computation can be cancelled:
+/// `axum` drops a handler future when the client hangs up, and a key left marked
+/// as computing would park every later caller forever. Dropping the guard — on
+/// success, on an error, on a panic, or on cancellation — frees the key and wakes
+/// whoever waited for it, and one of them takes over.
+struct ComputingGuard<'a, V>
+where
+    V: Clone + Send + Sync + 'static,
+{
+    cache: &'a Cache<V>,
+    key: String,
+    gate: Option<Arc<KeyGate>>,
+}
+
+impl<V> Drop for ComputingGuard<'_, V>
+where
+    V: Clone + Send + Sync + 'static,
+{
+    fn drop(&mut self) {
+        if let Some(gate) = self.gate.take() {
+            // Released before pruning: the count must not include this clone.
+            release_async_gate(&gate);
+            drop(gate);
+            self.cache.prune_gate(&self.key);
+        }
+    }
+}
+
+/// Waits until the key a task asked for is free again.
+struct Notified {
+    gate: Arc<KeyGate>,
+}
+
+impl Future for Notified {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
+        let mut state = self
+            .gate
+            .computing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !state.computing {
+            return Poll::Ready(());
+        }
+        // Registered under the same lock the release takes, so a wake-up cannot
+        // slip between the check and the registration.
+        state.waiters.push(context.waker().clone());
+        Poll::Pending
+    }
+}
+
+/// Marks a key free and wakes everyone waiting for it.
+fn release_async_gate(gate: &KeyGate) {
+    let waiters = {
+        let mut state = gate
+            .computing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.computing = false;
+        std::mem::take(&mut state.waiters)
+    };
+    // Woken outside the lock: a waker can run the task immediately, and that task
+    // now wants to lock this same gate.
+    for waker in waiters {
+        waker.wake();
+    }
+}
+
 /// A named cache of `V` values keyed by string.
 ///
 /// Every method takes `&self`: the cache is shared, not cloned, so a
@@ -197,10 +303,10 @@ pub struct Cache<V> {
     name: String,
     options: CacheOptions,
     entries: Mutex<HashMap<String, Entry<V>>>,
-    /// One mutex per key currently being computed, used only when `sync` is on.
+    /// One gate per key currently being computed, used only when `sync` is on.
     /// Entries are removed as soon as nobody waits on them, so the map does not
     /// grow with the key space.
-    gates: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    gates: Mutex<HashMap<String, Arc<KeyGate>>>,
     /// Monotonic counter stamping each use, so the coldest entry is findable.
     sequence: AtomicU64,
     counters: Counters,
@@ -285,15 +391,89 @@ where
         }
         // `sync` mode: hold this key's gate across the miss, so the waiters wake
         // up to a fresh entry and count a hit instead of computing it again.
-        let gate = self.key_gate(&key);
         let value = {
-            let _guard = gate.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let gate = self.key_gate(&key);
+            let _blocking = gate
+                .blocking
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             // Re-checked inside the gate: the previous holder may have filled it.
             self.get_or_compute(&key, compute)
         };
-        drop(gate);
-        self.release_gate(&key);
+        // Outside the block the local clone is gone, so the gate can go too.
+        self.prune_gate(&key);
         value
+    }
+
+    /// The awaited counterpart of [`Cache::get_or_insert_with`].
+    ///
+    /// The computation is a future, which is what a web handler usually has — a
+    /// database query, another service — and `sync` covers it exactly like the
+    /// blocking path: the first caller awaits its computation while the others
+    /// park on that same key, and then find the fresh entry and count a hit.
+    ///
+    /// Cancellation is safe: dropping this future at any point frees the key, and
+    /// the next caller computes it. A computation that fails is not cached — see
+    /// [`Cache::get_or_try_insert_with_async`].
+    pub async fn get_or_insert_with_async<F, Fut>(&self, key: impl Into<String>, compute: F) -> V
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = V>,
+    {
+        match self
+            .get_or_try_insert_with_async(key, || async {
+                Ok::<V, std::convert::Infallible>(compute().await)
+            })
+            .await
+        {
+            Ok(value) => value,
+            // `Infallible` has no value to build, so this arm cannot run.
+            Err(never) => match never {},
+        }
+    }
+
+    /// [`Cache::get_or_insert_with_async`] for a computation that can fail.
+    ///
+    /// Only a success is stored: a failure releases the key without caching
+    /// anything, so the next caller tries again instead of inheriting someone
+    /// else's error.
+    pub async fn get_or_try_insert_with_async<F, Fut, E>(
+        &self,
+        key: impl Into<String>,
+        compute: F,
+    ) -> Result<V, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<V, E>>,
+    {
+        let key = key.into();
+        if !self.options.sync() {
+            if let Some(value) = self.get(&key) {
+                return Ok(value);
+            }
+            let value = compute().await?;
+            self.put(key, value.clone());
+            return Ok(value);
+        }
+        loop {
+            match self.take_turn(&key) {
+                // The key is free, so look first: plenty of turns end in a hit
+                // left by the previous holder.
+                KeyTurn::Computing(guard) => {
+                    if let Some(value) = self.get(&key) {
+                        return Ok(value);
+                    }
+                    // `?` here frees the key on the way out: the guard's drop
+                    // releases it, and nothing is cached.
+                    let value = compute().await?;
+                    self.put(key.clone(), value.clone());
+                    drop(guard);
+                    return Ok(value);
+                }
+                // Someone is computing it: park the task, then look again.
+                KeyTurn::Waiting(notified) => notified.await,
+            }
+        }
     }
 
     /// One lookup, then one computation on a miss; the ungated body of
@@ -307,8 +487,32 @@ where
         value
     }
 
-    /// The mutex guarding one key's computation, created on first use.
-    fn key_gate(&self, key: &str) -> Arc<Mutex<()>> {
+    /// Takes this caller's turn at `key`: computing it, or waiting for its turn.
+    fn take_turn<'a>(&'a self, key: &str) -> KeyTurn<'a, V> {
+        let gate = self.key_gate(key);
+        let free = {
+            let mut state = gate
+                .computing
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let free = !state.computing;
+            if free {
+                state.computing = true;
+            }
+            free
+        };
+        if free {
+            return KeyTurn::Computing(ComputingGuard {
+                cache: self,
+                key: key.to_owned(),
+                gate: Some(gate),
+            });
+        }
+        KeyTurn::Waiting(Notified { gate })
+    }
+
+    /// The gate guarding one key's computation, created on first use.
+    fn key_gate(&self, key: &str) -> Arc<KeyGate> {
         let mut gates = self
             .gates
             .lock()
@@ -321,7 +525,7 @@ where
     /// Called after the caller's own clone is gone, so a strong count of one
     /// means only the map still holds it: no waiter can miss the gate it was
     /// about to lock, and the map shrinks back as the keys stop being computed.
-    fn release_gate(&self, key: &str) {
+    fn prune_gate(&self, key: &str) {
         let mut gates = self
             .gates
             .lock()
@@ -1796,6 +2000,255 @@ mod tests {
             }
             other => panic!("expected a bad boolean, got {other}"),
         }
+    }
+
+    /// Polls one future to completion on the current thread.
+    ///
+    /// The module has no runtime to lean on — it depends on nothing but `std` —
+    /// and the async tests do not need timers, so a waker that parks the thread
+    /// and a `Condvar` that wakes it are the whole executor.
+    fn block_on<F: Future>(future: F) -> F::Output {
+        struct Signal {
+            ready: std::sync::Mutex<bool>,
+            wake: std::sync::Condvar,
+        }
+
+        struct ThreadWaker(Arc<Signal>);
+
+        impl std::task::Wake for ThreadWaker {
+            fn wake(self: Arc<Self>) {
+                self.wake_by_ref();
+            }
+
+            fn wake_by_ref(self: &Arc<Self>) {
+                let mut ready = self.0.ready.lock().expect("signal");
+                *ready = true;
+                self.0.wake.notify_all();
+            }
+        }
+
+        let signal = Arc::new(Signal {
+            ready: std::sync::Mutex::new(false),
+            wake: std::sync::Condvar::new(),
+        });
+        let waker = Waker::from(Arc::new(ThreadWaker(Arc::clone(&signal))));
+        let mut context = Context::from_waker(&waker);
+        let mut future = std::pin::pin!(future);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(output) => return output,
+                Poll::Pending => {
+                    let mut ready = signal.ready.lock().expect("signal");
+                    while !*ready {
+                        ready = signal.wake.wait(ready).expect("signal");
+                    }
+                    *ready = false;
+                    drop(ready);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_async_miss_computes_and_the_next_lookup_hits() {
+        let cache = Cache::<u32>::new("pets", CacheOptions::new());
+
+        let computed = block_on(cache.get_or_insert_with_async("all", || async { 42 }));
+
+        assert_eq!(computed, 42);
+        // A second caller finds it: the computation ran once.
+        let reused = block_on(
+            cache.get_or_insert_with_async("all", || async { panic!("the cache is warm") }),
+        );
+        assert_eq!(reused, 42);
+        assert_eq!(cache.statistics().hits, 1);
+        assert_eq!(cache.statistics().misses, 1);
+        assert_eq!(cache.statistics().puts, 1);
+    }
+
+    #[test]
+    fn a_sync_async_cache_collapses_a_concurrent_burst() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Barrier;
+
+        let cache = Arc::new(Cache::<String>::new(
+            "pets",
+            CacheOptions::new().with_sync(true),
+        ));
+        let computations = Arc::new(AtomicUsize::new(0));
+        // All eight arrive together; the compute takes long enough that the
+        // others are inside the cache while the first one is still working.
+        let arrival = Arc::new(Barrier::new(8));
+        let mut handles = Vec::new();
+        for _ in 0..8 {
+            let cache = Arc::clone(&cache);
+            let computations = Arc::clone(&computations);
+            let arrival = Arc::clone(&arrival);
+            handles.push(std::thread::spawn(move || {
+                arrival.wait();
+                block_on(cache.get_or_insert_with_async("all", || {
+                    let computations = Arc::clone(&computations);
+                    async move {
+                        computations.fetch_add(1, Ordering::SeqCst);
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                        "luna, michi".to_owned()
+                    }
+                }))
+            }));
+        }
+        for handle in handles {
+            assert_eq!(handle.join().expect("thread"), "luna, michi");
+        }
+
+        // Same accounting as the blocking path: one miss, one put, one hit each
+        // for the seven that waited.
+        assert_eq!(computations.load(Ordering::SeqCst), 1);
+        assert_eq!(cache.statistics().puts, 1);
+        assert_eq!(cache.statistics().misses, 1);
+        assert_eq!(cache.statistics().hits, 7);
+        assert!(cache.gates.lock().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn the_async_api_hands_handlers_a_send_future() {
+        // A handler must be `Send`, and a future is only `Send` when nothing
+        // `!Send` — a `MutexGuard`, for instance — is alive across an `await`.
+        // This asserts the property that makes the API usable from axum, and it
+        // breaks at compile time if a lock ever leaks into the await point.
+        fn assert_send<F: Future + Send>(future: F) -> F {
+            future
+        }
+
+        let cache = Cache::<u32>::new("pets", CacheOptions::new().with_sync(true));
+        let payload = Arc::new(String::from("luna"));
+        let insert = assert_send(cache.get_or_insert_with_async("all", || {
+            let payload = Arc::clone(&payload);
+            async move { payload.len() as u32 }
+        }));
+        assert_eq!(block_on(insert), 4);
+        let fallible = assert_send(
+            cache.get_or_try_insert_with_async("missing", || async { Ok::<u32, String>(7) }),
+        );
+        assert_eq!(block_on(fallible).expect("stored"), 7);
+    }
+
+    #[test]
+    fn an_async_cache_without_sync_computes_per_caller() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Barrier;
+
+        let cache = Arc::new(Cache::<String>::new("pets", CacheOptions::new()));
+        let computations = Arc::new(AtomicUsize::new(0));
+        // The burst happens inside the computation: every caller has missed by
+        // the time the first one stores, which is what `sync` prevents.
+        let computing = Arc::new(Barrier::new(4));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let cache = Arc::clone(&cache);
+            let computing = Arc::clone(&computing);
+            let computations = Arc::clone(&computations);
+            handles.push(std::thread::spawn(move || {
+                block_on(cache.get_or_insert_with_async("all", || {
+                    let computing = Arc::clone(&computing);
+                    let computations = Arc::clone(&computations);
+                    async move {
+                        computations.fetch_add(1, Ordering::SeqCst);
+                        computing.wait();
+                        "luna".to_owned()
+                    }
+                }))
+            }));
+        }
+        for handle in handles {
+            assert_eq!(handle.join().expect("thread"), "luna");
+        }
+
+        assert_eq!(computations.load(Ordering::SeqCst), 4);
+        assert_eq!(cache.statistics().puts, 4);
+        assert!(cache.gates.lock().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn cancelling_an_async_computation_frees_the_key() {
+        let cache = Arc::new(Cache::<u32>::new(
+            "pets",
+            CacheOptions::new().with_sync(true),
+        ));
+
+        // A caller that hangs up mid-computation: axum drops handler futures all
+        // the time, and the key must not stay taken.
+        let mut cancelled = Box::pin(
+            cache.get_or_insert_with_async("all", || async { std::future::pending::<u32>().await }),
+        );
+        let mut context = Context::from_waker(Waker::noop());
+        assert!(cancelled.as_mut().poll(&mut context).is_pending());
+        drop(cancelled);
+
+        // The next caller computes it instead of parking forever.
+        let value = block_on(cache.get_or_insert_with_async("all", || async { 7 }));
+        assert_eq!(value, 7);
+        assert_eq!(cache.get("all"), Some(7));
+        // One caller gave up before storing; nothing was counted as stored twice.
+        assert_eq!(cache.statistics().puts, 1);
+        assert!(cache.gates.lock().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn an_async_failure_is_not_cached() {
+        let cache = Arc::new(Cache::<u32>::new(
+            "pets",
+            CacheOptions::new().with_sync(true),
+        ));
+
+        let failed = block_on(cache.get_or_try_insert_with_async("all", || async {
+            Err::<u32, String>("database is down".to_owned())
+        }));
+        assert_eq!(failed.expect_err("first attempt fails"), "database is down");
+        assert!(cache.get("all").is_none());
+        assert_eq!(cache.statistics().puts, 0);
+        assert!(cache.gates.lock().expect("gates").is_empty());
+
+        // The next caller tries again and succeeds: an error is not a value.
+        let recovered =
+            block_on(cache.get_or_try_insert_with_async("all", || async { Ok::<u32, String>(5) }));
+        assert_eq!(recovered.expect("second attempt"), 5);
+        assert_eq!(cache.get("all"), Some(5));
+    }
+
+    #[test]
+    fn async_waiters_block_only_their_own_key() {
+        use std::sync::mpsc;
+
+        let cache = Arc::new(Cache::<u32>::new(
+            "pets",
+            CacheOptions::new().with_sync(true),
+        ));
+        let (release, blocked) = mpsc::channel::<()>();
+        let (started, running) = mpsc::channel::<()>();
+        let holder = {
+            let cache = Arc::clone(&cache);
+            std::thread::spawn(move || {
+                block_on(cache.get_or_insert_with_async("slow", || {
+                    let started = started.clone();
+                    async move {
+                        started.send(()).expect("started");
+                        // Blocks this test thread, not anyone else's task.
+                        blocked.recv().expect("release");
+                        1_u32
+                    }
+                }))
+            })
+        };
+        running.recv().expect("the holder is computing");
+
+        // A different key does not wait for `slow`.
+        let other = block_on(cache.get_or_insert_with_async("fast", || async { 2 }));
+        assert_eq!(other, 2);
+
+        release.send(()).expect("release the gate");
+        assert_eq!(holder.join().expect("holder"), 1);
+        assert_eq!(cache.get("slow"), Some(1));
+        assert!(cache.gates.lock().expect("gates").is_empty());
     }
 
     #[test]

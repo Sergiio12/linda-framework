@@ -21,6 +21,8 @@ let listing = pets.get_or_insert_with("all", || load_pets());
 | --- | --- |
 | `cache.get(key)` | Devuelve el valor si existe y está fresco; si había caducado lo descarta y cuenta un fallo, así que un valor viejo nunca se entrega. |
 | `cache.get_or_insert_with(key, f)` | Es el `@Cacheable`: la clausura se ejecuta solo en el fallo, y el resultado queda guardado. |
+| `cache.get_or_insert_with_async(key, f)` | Igual, pero la computación es un futuro: la forma que tiene una consulta en un handler. Con `sync` los fallos simultáneos esperan a ese mismo futuro; si el futuro se cancela (el cliente cuelga), la clave queda libre y computa el siguiente. |
+| `cache.get_or_try_insert_with_async(key, f)` | La variante falible: solo se guarda el `Ok`; un `Err` libera la clave sin cachear nada, así que el siguiente llamante lo intenta otra vez. |
 | `cache.put(key, value)` | Guarda o reemplaza. Con el caché lleno, primero expulsa la entrada usada menos recientemente. |
 | `cache.remove(key)` | Quita la clave; sin clave no hace nada. Es el `@CacheEvict`. |
 | `cache.clear()` | Vacía la caché sin tocar los contadores: son historia, no estado. |
@@ -50,6 +52,26 @@ sync = false           # menos esta
 ```
 
 La contabilidad sigue siendo exacta: el primero cuenta `misses` y `puts`, cada espera cuenta un `hits`.
+
+### El camino asíncrono
+
+En una capa web el cómputo es un futuro, así que la caché ofrece las dos variantes asíncronas y `sync` vale igual para ellas: el primero espera su consulta mientras los demás **aparcan la tarea** en esa clave —sin bloquear ningún hilo del runtime— y luego encuentran la entrada y cuentan un acierto.
+
+```rust
+async fn all(&self) -> Result<Vec<Pet>, RepositoryError> {
+    self.cache
+        .get_or_try_insert_with_async(LISTING_KEY, || self.repository.find_all())
+        .await
+}
+```
+
+Tres detalles que hacen que esto sea seguro en producción:
+
+- **Cancelación**: si el futuro se descarta a mitad (axum lo hace cuando el cliente cuelga), la puerta se libera igual y el siguiente llamante computa. Una clave marcada «computando» para siempre sería un interbloqueo silencioso.
+- **Errores**: en la variante falible un `Err` no se guarda, así que un fallo de base de datos no se convierte en la respuesta de los siguientes diez minutos.
+- **Sin bloquear**: nadie retiene un mutex mientras espera; el estado de la puerta se toca un instante antes y otro después del cómputo, y las tareas en espera se despiertan fuera del candado.
+
+Las dos mitades del vuelo único —la de los llamantes bloqueantes y la de los que esperan— son independientes a propósito: usar la misma caché desde las dos APIs a la vez puede computar una clave dos veces, porque la alternativa sería bloquear un hilo esperando una tarea.
 
 ## El gestor
 
