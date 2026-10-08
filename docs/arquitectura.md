@@ -30,7 +30,7 @@ Las dependencias opcionales del starter Actuator sobre datos se habilitan única
 
 | Crate | Responsabilidad interna |
 | --- | --- |
-| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias, entorno inmutable, bus de eventos tipado, planificador de trabajos, registry de logging, registro acotado de intercambios HTTP, línea de tiempo del arranque y política de los endpoints de gestión (base-path y exposición). |
+| `linda-core` | Contexto IoC, ciclo de vida, mapa de beans, grafo de dependencias, entorno inmutable, bus de eventos tipado, planificador de trabajos, registry de logging, registro acotado de intercambios HTTP, línea de tiempo del arranque, mapa de rutas (aplicación y framework) y política de los endpoints de gestión (base-path y exposición). |
 | `linda-macros` | Macros de atributos y derive; cada macro produce llamadas Rust explícitas. |
 | `linda-autoconfigure` | `Condition`, condiciones de propiedad/componente y `configure_if` evaluados en runtime. |
 | `linda-autoconfigure-macros` | Gates que conservan o eliminan ítems durante la compilación según variables del proceso de build. |
