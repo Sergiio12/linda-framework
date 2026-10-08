@@ -155,7 +155,7 @@ pub const ACTUATOR_ENDPOINTS: &[EndpointInfo] = &[
         path: "/metrics",
         methods: "GET",
         routes: &[route("/metrics", "GET"), route("/metrics/:name", "GET")],
-        description: "Metric names, and a snapshot per metric under `/metrics/{name}`.",
+        description: "Metric names, and a snapshot per metric under `/metrics/{name}`, which `?tag=key:value` narrows.",
     },
     EndpointInfo {
         id: "prometheus",

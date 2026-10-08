@@ -37,7 +37,7 @@
 <footer class="site-footer">
   <span>Hecho para quienes siempre mueven la cola.</span>
   @if (backendLabel(); as backend) {
-    <span class="backend-stats" role="status">{{ backend }}</span>
+    <span class="backend-stats" role="status" [title]="requestTagsTitle()">{{ backend }}</span>
   }
   <!-- The probes the backend announces in its own health report: a chip per group,
        named and coloured by what it answered. -->

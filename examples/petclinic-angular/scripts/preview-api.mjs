@@ -33,10 +33,8 @@ const startedAt = Date.now();
 // Monotonic clock for the startup timeline: a duration must not jump when the
 // system time does, and `performance.now()` is milliseconds from process start.
 const processStarted = performance.now();
-let requestCount = 0;
 let savedPets = 0;
 let deletedPets = 0;
-let refreshCount = 0;
 // Stands in for a value an edited `application-dev.toml` would provide: every
 // reload flips it, so `POST /actuator/refresh` reports a real change.
 let cacheEnabled = false;
@@ -250,6 +248,16 @@ const pets = [
 let nextId = 5;
 
 function send(response, status, payload, contentType = 'application/json') {
+  // The label set of this request was decided when it arrived; the status is only
+  // known now, which is why the two halves meet here.
+  if (response.metricStarted !== undefined) {
+    recordHttpMetric(
+      response.metricMethod,
+      status,
+      response.metricUri,
+      (performance.now() - response.metricStarted) / 1000,
+    );
+  }
   recordExchange(status);
   const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
   response.writeHead(status, {
@@ -546,7 +554,8 @@ const actuatorEndpoints = [
       { path: '/metrics', methods: 'GET' },
       { path: '/metrics/:name', methods: 'GET' },
     ],
-    description: 'Metric names, and a snapshot per metric under `/metrics/{name}`.',
+    description:
+      'Metric names, and a snapshot per metric under `/metrics/{name}`, which `?tag=key:value` narrows.',
   },
   {
     id: 'prometheus',
@@ -742,13 +751,393 @@ function indexDocument(request) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Metrics
+// ---------------------------------------------------------------------------
+// `/actuator/metrics` publishes one series per distinct label set, and
+// `?tag=key:value` narrows a read to the series carrying that tag. The stub keeps the
+// same model — a real map of series, filled as responses are written — so a filtered
+// read answers a number that exists instead of one invented at read time. The tags
+// are the ones `application.toml` configures in the Rust example:
+// `management.metrics.tags.*` gives every measurement two common tags, and
+// `management.metrics.web.server.max-uri-tags` bounds the `uri` label.
+const HTTP_REQUESTS_TOTAL = 'linda_http_requests_total';
+const HTTP_REQUEST_DURATION_SECONDS = 'linda_http_request_duration_seconds';
+const CONFIG_REFRESH_TOTAL = 'linda_config_refresh_total';
+/** Counters `examples/petclinic-rust` records from its own event listeners. */
+const PETS_SAVED_TOTAL = 'petclinic_pets_saved_total';
+const PETS_DELETED_TOTAL = 'petclinic_pets_deleted_total';
+/** The `uri` tag of a request that matched no template, or arrived past the limit. */
+const HTTP_OTHER_URI = 'none';
+/** `management.metrics.tags.*` of the example: added to every measurement. */
+const METRIC_COMMON_TAGS = [
+  ['application', 'petclinic'],
+  ['instance', 'petclinic-rust-1'],
+];
+/** `management.metrics.web.server.max-uri-tags` of the example. */
+const MAX_URI_TAGS = 25;
+/** The buckets `instrument_router` installs, in seconds. */
+const DURATION_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10];
+
+/** Templates labelled so far, so the limit counts routes and not requests. */
+const matchedUris = new Set();
+/** One entry per series, keyed by `name|key=value,…` like `MetricsRegistry`. */
+const metricSeries = new Map();
+
+/** Sorts the tags of a measurement, with the common ones added where they fit. */
+function mergedTags(tags) {
+  const merged = [...tags];
+  for (const [key, value] of METRIC_COMMON_TAGS) {
+    if (!merged.some(([existing]) => existing === key)) {
+      merged.push([key, value]);
+    }
+  }
+  return merged.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+}
+
+/** The series of one tag set, created on first use like the registry does. */
+function seriesOf(name, kind, tags) {
+  const key = `${name}|${tags.map(([tag, value]) => `${tag}=${value}`).join(',')}`;
+  let series = metricSeries.get(key);
+  if (series === undefined) {
+    series =
+      kind === 'histogram'
+        ? {
+            name,
+            kind,
+            tags,
+            count: 0,
+            sum: 0,
+            max: Number.NEGATIVE_INFINITY,
+            buckets: DURATION_BUCKETS.map(() => 0),
+          }
+        : { name, kind, tags, count: 0 };
+    metricSeries.set(key, series);
+  }
+  return series;
+}
+
+/**
+ * Registers both HTTP instruments before the first request, the way
+ * `instrument_router` does: an idle preview answers the metric with a zero instead
+ * of a `404`, and the series it registers carries no label of its own until a
+ * response gives it one.
+ */
+function registerHttpMetrics() {
+  seriesOf(HTTP_REQUESTS_TOTAL, 'counter', []);
+  seriesOf(HTTP_REQUEST_DURATION_SECONDS, 'histogram', []);
+}
+
+/** Records one answered response: the request counter and the duration histogram. */
+function recordHttpMetric(method, status, uri, seconds) {
+  const tags = [
+    ['method', method],
+    ['status', String(status)],
+  ];
+  if (uri !== null) {
+    tags.push(['uri', uri]);
+  }
+  const labelled = mergedTags(tags);
+  seriesOf(HTTP_REQUESTS_TOTAL, 'counter', labelled).count += 1;
+  const histogram = seriesOf(HTTP_REQUEST_DURATION_SECONDS, 'histogram', labelled);
+  histogram.count += 1;
+  histogram.sum += seconds;
+  histogram.max = Math.max(histogram.max, seconds);
+  DURATION_BUCKETS.forEach((bound, index) => {
+    if (seconds <= bound) {
+      histogram.buckets[index] += 1;
+    }
+  });
+}
+
+/**
+ * Records one configuration reload. The counter is not registered at startup — the
+ * Rust example bumps it from the refresh endpoint the first time someone calls it —
+ * so it appears in the listing when it has something to say.
+ */
+function recordConfigRefresh() {
+  seriesOf(CONFIG_REFRESH_TOTAL, 'counter', mergedTags([])).count += 1;
+}
+
+/**
+ * Records one measurement the application takes by hand, the way the example's
+ * `PetSaved` and `PetDeleted` listeners do through the registry bean: the series
+ * carries the common tags and nothing else, and it appears in the listing the
+ * first time there is something to count.
+ */
+function recordApplicationCounter(name) {
+  seriesOf(name, 'counter', mergedTags([])).count += 1;
+}
+
+/** Every route template of the preview: the application's and the actuator's. */
+function uriTemplates() {
+  const templates = APPLICATION_ROUTES.map((route) => route.path);
+  for (const endpoint of actuatorEndpoints) {
+    for (const route of endpoint.routes) {
+      templates.push(`/actuator${route.path}`);
+    }
+  }
+  for (const group of HEALTH_GROUPS) {
+    templates.push(`/actuator/health/${group}`);
+  }
+  return templates;
+}
+
+/** Whether `path` is an instance of `template`, whose `:name` matches one segment. */
+function matchesTemplate(template, path) {
+  const templateParts = template.split('/');
+  const pathParts = path.split('/');
+  return (
+    templateParts.length === pathParts.length &&
+    templateParts.every((part, index) => part.startsWith(':') || part === pathParts[index])
+  );
+}
+
+/**
+ * The template a request matched, or `null` when it matched nothing. A literal
+ * segment wins over a `:name`, which is the precedence the router itself applies:
+ * `/api/v1/pets/admin` is the admin route and not the detail route for `admin`.
+ */
+function matchedTemplateOf(path) {
+  const templates = uriTemplates();
+  const literal = templates.filter((template) => !template.includes(':'));
+  const parameter = templates.filter((template) => template.includes(':'));
+  return [...literal, ...parameter].find((template) => matchesTemplate(template, path)) ?? null;
+}
+
+/** The `uri` tag of one request, bounded by `max-uri-tags`. */
+function uriTagOf(path) {
+  if (MAX_URI_TAGS === 0) {
+    return null;
+  }
+  const template = matchedTemplateOf(path);
+  if (template === null) {
+    return HTTP_OTHER_URI;
+  }
+  if (matchedUris.has(template)) {
+    return template;
+  }
+  if (matchedUris.size < MAX_URI_TAGS) {
+    matchedUris.add(template);
+    return template;
+  }
+  return HTTP_OTHER_URI;
+}
+
+/**
+ * The `?tag=key:value` filters of a read, read from the raw query string the way
+ * `parse_metric_tags` reads it: the escapes are decoded here, a value is split from
+ * its key at the first colon (so a value may contain one), and a filter names each
+ * key once. A parameter that cannot be read is reported instead of being ignored.
+ */
+function parseMetricTags(query) {
+  const tags = [];
+  for (const parameter of query.split('&')) {
+    if (parameter === '') {
+      continue;
+    }
+    const separator = parameter.indexOf('=');
+    const rawKey = separator === -1 ? parameter : parameter.slice(0, separator);
+    const rawValue = separator === -1 ? '' : parameter.slice(separator + 1);
+    if (percentDecode(rawKey) !== 'tag') {
+      continue;
+    }
+    const decoded = percentDecode(rawValue);
+    const colon = decoded.indexOf(':');
+    const tag = colon === -1 ? '' : decoded.slice(0, colon);
+    const value = colon === -1 ? '' : decoded.slice(colon + 1);
+    if (tag === '' || value === '') {
+      throw new Error(`\`${decoded}\` is not a tag filter: write \`tag=key:value\``);
+    }
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tag)) {
+      throw new Error(
+        `\`${tag}\` is not a valid metric tag key: letters, digits, and \`_\`, not starting with a digit`,
+      );
+    }
+    if (/[\u0000-\u001f\u007f]/.test(value)) {
+      throw new Error(
+        `\`${value}\` cannot be a metric tag value: control characters are not allowed`,
+      );
+    }
+    if (tags.some(([existing]) => existing === tag)) {
+      throw new Error(`tag \`${tag}\` is filtered twice: a filter names each key once`);
+    }
+    tags.push([tag, value]);
+  }
+  return tags;
+}
+
+/** Decodes `%XX` and `+` the way the endpoint's parser does. */
+function percentDecode(value) {
+  let decoded = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (character === '+') {
+      decoded += ' ';
+      continue;
+    }
+    if (character === '%') {
+      const escape = value.slice(index + 1, index + 3);
+      if (!/^[0-9A-Fa-f]{2}$/.test(escape)) {
+        throw new Error(`\`${value}\` has an escape that is not a percent-encoded byte`);
+      }
+      decoded += String.fromCharCode(Number.parseInt(escape, 16));
+      index += 2;
+      continue;
+    }
+    decoded += character;
+  }
+  return decoded;
+}
+
+/** The names `/actuator/metrics` publishes, one per metric and in key order. */
+function metricNames() {
+  return [...new Set([...metricSeries.values()].map((series) => series.name))].sort();
+}
+
+/**
+ * The document `/actuator/metrics/{name}` publishes, built the way `metric_with`
+ * builds it: every series carrying all the tags of `filter`, aggregated by kind.
+ * `null` means nothing matched, which the endpoint answers with the `404` an
+ * unknown name gets, because from the reader's side that is one answer.
+ */
+function metricDocument(name, filter) {
+  const matching = [...metricSeries.values()].filter(
+    (series) =>
+      series.name === name &&
+      filter.every(([key, value]) =>
+        series.tags.some(([tag, tagValue]) => tag === key && tagValue === value),
+      ),
+  );
+  if (matching.length === 0) {
+    return null;
+  }
+
+  // `availableTags` describes the series that matched, the filtered tag included, so
+  // a drill-down still learns which values the other keys have left.
+  const available = new Map();
+  for (const series of matching) {
+    for (const [tag, value] of series.tags) {
+      if (!available.has(tag)) {
+        available.set(tag, new Set());
+      }
+      available.get(tag).add(value);
+    }
+  }
+  const availableTags = [...available.entries()]
+    .map(([tag, values]) => ({ tag, values: [...values].sort() }))
+    .sort((left, right) => (left.tag < right.tag ? -1 : 1));
+
+  const document = { name, kind: matching[0].kind };
+  if (document.kind === 'histogram') {
+    const count = matching.reduce((total, series) => total + series.count, 0);
+    const max = matching.reduce(
+      (highest, series) => (series.count === 0 ? highest : Math.max(highest, series.max)),
+      0,
+    );
+    document.measurements = [
+      { statistic: 'COUNT', value: count },
+      { statistic: 'TOTAL_TIME', value: matching.reduce((total, series) => total + series.sum, 0) },
+      { statistic: 'MAX', value: count === 0 ? 0 : max },
+    ];
+    document.buckets = [
+      ...DURATION_BUCKETS.map((bound, index) => ({
+        le: bound,
+        count: matching.reduce((total, series) => total + series.buckets[index], 0),
+      })),
+      { count },
+    ];
+  } else {
+    document.measurements = [
+      { statistic: 'COUNT', value: matching.reduce((total, series) => total + series.count, 0) },
+    ];
+  }
+  if (availableTags.length > 0) {
+    document.availableTags = availableTags;
+  }
+  return document;
+}
+
+/** One `name{labels} value` line of the Prometheus document. */
+function sampleLine(name, tags, value) {
+  if (tags.length === 0) {
+    return `${name} ${value}`;
+  }
+  const labels = tags.map(([tag, tagValue]) => `${tag}="${escapeLabel(tagValue)}"`).join(',');
+  return `${name}{${labels}} ${value}`;
+}
+
+/** Escapes what a Prometheus label value cannot carry, like the renderer does. */
+function escapeLabel(value) {
+  return String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n');
+}
+
+/** The sort key of a series: its name and then its tags, like the registry's map. */
+function seriesKeyOf(series) {
+  return `${series.name}|${series.tags.map(([tag, value]) => `${tag}=${value}`).join(',')}`;
+}
+
+/**
+ * The metrics in the Prometheus exposition format: one `# TYPE` line and one
+ * `_created` timestamp per metric, the labels after the name, and `le` after the
+ * series' own tags.
+ */
+function renderPrometheus() {
+  const lines = [];
+  let typed = null;
+  const series = [...metricSeries.values()].sort((left, right) =>
+    seriesKeyOf(left) < seriesKeyOf(right) ? -1 : 1,
+  );
+  for (const metric of series) {
+    if (metric.kind === 'histogram') {
+      if (typed !== metric.name) {
+        lines.push(`# TYPE ${metric.name} histogram`);
+        lines.push(
+          `${metric.name}_created ${((performance.now() - httpStarted) / 1000).toFixed(3)}`,
+        );
+        typed = metric.name;
+      }
+      DURATION_BUCKETS.forEach((bound, index) => {
+        lines.push(
+          sampleLine(
+            `${metric.name}_bucket`,
+            [...metric.tags, ['le', String(bound)]],
+            metric.buckets[index],
+          ),
+        );
+      });
+      lines.push(
+        sampleLine(`${metric.name}_bucket`, [...metric.tags, ['le', '+Inf']], metric.count),
+      );
+      lines.push(sampleLine(`${metric.name}_sum`, metric.tags, metric.sum));
+      lines.push(sampleLine(`${metric.name}_count`, metric.tags, metric.count));
+      continue;
+    }
+    if (typed !== metric.name) {
+      lines.push(`# TYPE ${metric.name} ${metric.kind}`);
+      typed = metric.name;
+    }
+    lines.push(sampleLine(metric.name, metric.tags, metric.count));
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+registerHttpMetrics();
+
 const httpStarted = performance.now();
 
 const server = createServer(async (request, response) => {
-  requestCount += 1;
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method ?? 'GET';
+  // What the HTTP metric needs of this request: the route template it is about to
+  // match (`max-uri-tags` counts the templates, so they are registered here) and
+  // when it started, so the duration histogram and the counter describe one
+  // request. Both are recorded when the response is written.
+  response.metricStarted = performance.now();
+  response.metricMethod = method;
+  response.metricUri = uriTagOf(path);
 
   // The trailing slash of a directory-shaped path is noise; the endpoint list is
   // what a reader compares against the Rust service log.
@@ -994,7 +1383,7 @@ const server = createServer(async (request, response) => {
     // change.
     const previous = String(cacheEnabled);
     cacheEnabled = !cacheEnabled;
-    refreshCount += 1;
+    recordConfigRefresh();
     return send(response, 200, {
       refreshed: true,
       changedKeys: ['cache.enabled'],
@@ -1296,57 +1685,32 @@ const server = createServer(async (request, response) => {
     return send(response, 200, tail.content, 'text/plain; charset=utf-8');
   }
   if (path === '/actuator/metrics') {
-    return send(response, 200, {
-      names: [
-        'linda_config_refresh_total',
-        'linda_http_request_duration_seconds',
-        'linda_http_requests_total',
-      ],
-    });
+    return send(response, 200, { names: metricNames() });
   }
-  if (path === '/actuator/metrics/linda_http_requests_total') {
-    return send(response, 200, {
-      name: 'linda_http_requests_total',
-      kind: 'counter',
-      measurements: [{ statistic: 'COUNT', value: requestCount }],
-    });
-  }
-  if (path === '/actuator/metrics/linda_config_refresh_total') {
-    return send(response, 200, {
-      name: 'linda_config_refresh_total',
-      kind: 'counter',
-      measurements: [{ statistic: 'COUNT', value: refreshCount }],
-    });
-  }
-  if (path === '/actuator/metrics/linda_http_request_duration_seconds') {
-    return send(response, 200, {
-      name: 'linda_http_request_duration_seconds',
-      kind: 'histogram',
-      measurements: [
-        { statistic: 'COUNT', value: requestCount },
-        { statistic: 'TOTAL_TIME', value: Number((uptimeSeconds() + 0.125).toFixed(3)) },
-        { statistic: 'MAX', value: 0.031 },
-      ],
-      buckets: [{ le: 0.005, count: 0 }, { le: 0.01, count: 1 }, { count: requestCount }],
-    });
-  }
+  // `/actuator/metrics/{name}` reads the raw query string, like the endpoint does: a
+  // filter that cannot be parsed is reported instead of ignored, and a read whose
+  // series do not exist is the `404` an unknown name gets.
   if (path.startsWith('/actuator/metrics/')) {
     const name = path.slice('/actuator/metrics/'.length);
-    return send(response, 404, { error: 'unknown metric', name });
+    const query = url.search.replace(/^\?/, '');
+    let filter;
+    try {
+      filter = parseMetricTags(query);
+    } catch (error) {
+      return send(response, 400, {
+        error: error.message,
+        query,
+        expected: 'tag=key:value, once per key',
+      });
+    }
+    const document = metricDocument(name, filter);
+    if (document === null) {
+      return send(response, 404, { error: 'unknown metric', name });
+    }
+    return send(response, 200, document);
   }
   if (path === '/actuator/prometheus') {
-    const body = [
-      '# TYPE linda_http_request_duration_seconds histogram',
-      'linda_http_request_duration_seconds_created 0',
-      'linda_http_request_duration_seconds_sum 0.125',
-      `linda_http_request_duration_seconds_count ${requestCount}`,
-      '# TYPE linda_http_requests_total counter',
-      `linda_http_requests_total ${requestCount}`,
-      '# TYPE linda_config_refresh_total counter',
-      `linda_config_refresh_total ${refreshCount}`,
-      '',
-    ].join('\n');
-    return send(response, 200, body, 'text/plain; version=0.0.4; charset=utf-8');
+    return send(response, 200, renderPrometheus(), 'text/plain; version=0.0.4; charset=utf-8');
   }
   if (path === '/openapi.json') {
     return send(response, 200, {
@@ -1384,6 +1748,7 @@ const server = createServer(async (request, response) => {
       const created = { id: nextId, ...pet };
       nextId += 1;
       savedPets += 1;
+      recordApplicationCounter(PETS_SAVED_TOTAL);
       listingCached = false;
       pets.push(created);
       return send(response, 201, created);
@@ -1419,6 +1784,7 @@ const server = createServer(async (request, response) => {
         }
         pets[index] = { id, ...pet };
         savedPets += 1;
+        recordApplicationCounter(PETS_SAVED_TOTAL);
         listingCached = false;
         return send(response, 200, pets[index]);
       } catch {
@@ -1431,6 +1797,7 @@ const server = createServer(async (request, response) => {
       }
       pets.splice(index, 1);
       deletedPets += 1;
+      recordApplicationCounter(PETS_DELETED_TOTAL);
       listingCached = false;
       return send(response, 204, '');
     }

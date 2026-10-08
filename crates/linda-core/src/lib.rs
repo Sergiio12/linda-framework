@@ -22,6 +22,8 @@ pub mod health;
 mod logging;
 /// The route mappings table behind `/actuator/mappings`.
 pub mod mappings;
+/// Counters, gauges, histograms, and the tags that tell their series apart.
+pub mod metrics;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
@@ -70,6 +72,11 @@ pub use logging::{
     StdoutSink, TeeSink,
 };
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
+pub use metrics::{
+    parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
+    MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
+    COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
+};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE, MASKED_VALUE,

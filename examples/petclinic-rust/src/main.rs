@@ -564,6 +564,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `enabled = false` turns every cache into one that stores nothing without
     // touching this wiring — the name and type keep showing in `/actuator/caches`.
     linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
+    // Two counters of the application's own, recorded through the registry bean the
+    // standard set has just registered: every `PetSaved` and `PetDeleted` the bus
+    // publishes bumps one, so `/actuator/metrics` reports what this service does and
+    // not only what the framework does — and the series carries the common tags of
+    // `[management.metrics.tags]`, because the bean was built from that table.
+    // Dropping a subscription unsubscribes, so the pair is kept as a bean.
+    let metrics = context.get::<linda::core::MetricsRegistry>()?;
+    let saved_metrics = metrics.clone();
+    let saved_counter = context.on_event::<PetSaved>(move |_| {
+        let _ = saved_metrics.increment("petclinic_pets_saved_total");
+    });
+    let deleted_metrics = metrics.clone();
+    let deleted_counter = context.on_event::<PetDeleted>(move |_| {
+        let _ = deleted_metrics.increment("petclinic_pets_deleted_total");
+    });
+    context.register_named_arc(
+        "metrics_listeners",
+        Arc::new(vec![saved_counter, deleted_counter]),
+        Vec::new(),
+    )?;
     startup.record_step("context", context_started.elapsed());
     // The manager is resolved by type; the bean name belongs to the
     // auto-configuration, which is why the dependency below names it from there.
@@ -679,6 +699,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // a pattern — fails this startup instead of leaving a probe that answers a
         // different question than it names.
         .with_health_environment(&context.environment())?
+        // `management.metrics.*`: the common tags every measurement carries and the
+        // number of route templates the HTTP metrics label with. Malformed settings
+        // fail the startup here, with the property and the value that carried them.
+        .with_metric_environment(&context.environment())?
         .with_configuration_sources(configuration_sources)
         .with_health_check(linda::SqliteHealthCheck::new(database))?
         .with_uptime_health_check()?

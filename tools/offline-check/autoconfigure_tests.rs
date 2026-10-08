@@ -9,6 +9,9 @@
 //! auto-configuration binds `CacheProperties` and registers a `CacheManager`. The
 //! real `logging` module is compiled in for the same reason: the logging
 //! auto-configuration applies levels and attaches a `FileSink` to `LogRegistry`.
+//! The real `metrics` module is compiled in too, because the metrics
+//! auto-configuration reads `management.metrics.*` through it and registers the
+//! registry it builds.
 
 extern crate self as linda_core;
 
@@ -46,6 +49,39 @@ pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
 };
+
+#[path = "../../crates/linda-core/src/metrics.rs"]
+pub mod metrics;
+
+pub use metrics::{
+    parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
+    MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
+    COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
+};
+
+/// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
+/// metrics documents are built with it, so the module above needs it here. Control
+/// characters other than the named ones are escaped as `\uXXXX` and the four named
+/// ones use their short forms, exactly like the real function does.
+pub fn json_string_literal(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            character if (character as u32) < 0x20 => {
+                quoted.push_str(&format!("\\u{:04x}", character as u32));
+            }
+            character => quoted.push(character),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
 
 #[path = "../../crates/linda-autoconfigure/src/lib.rs"]
 pub mod autoconfigure;

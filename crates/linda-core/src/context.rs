@@ -1011,6 +1011,8 @@ pub enum ContextError {
     RefreshConfiguration(#[from] crate::RefreshError),
     #[error("logging could not be configured: {0}")]
     Logging(#[from] crate::LoggingError),
+    #[error("metrics could not be configured: {0}")]
+    Metrics(#[from] crate::MetricError),
 }
 
 #[cfg(test)]

@@ -433,6 +433,22 @@ export class App {
    * says what the probe asked and, when it answered no, which components failed —
    * which is the whole reason the backend groups its indicators.
    */
+  /**
+   * Tooltip of the counter in the footer: the labels the HTTP metric carries, so a
+   * reader learns that a read can be narrowed by tag without opening the docs. An
+   * untagged counter — an older backend — has nothing to say and answers `''`.
+   */
+  readonly requestTagsTitle = computed(() => {
+    const tags = this.apiHealth.requestTags();
+    if (tags.length === 0) {
+      return '';
+    }
+    return (
+      `El contador de peticiones se etiqueta por ${tags.join(', ')}: ` +
+      '`?tag=key:value` acota la lectura'
+    );
+  });
+
   probeTitle(probe: HealthGroupProbeReport): string {
     const group = `Sonda ${probe.name}`;
     if (probe.status === 'UP') {

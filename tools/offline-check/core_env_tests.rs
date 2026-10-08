@@ -2,7 +2,7 @@
 //!
 //! `property_sources.rs`, `duration.rs`, `configuration.rs`, `dotenv.rs`,
 //! `environment.rs`, `dependency.rs`, `event.rs`, `exchange.rs`, `health.rs`,
-//! `logging.rs` and `refresh.rs`
+//! `logging.rs`, `metrics.rs` and `refresh.rs`
 //! are compiled as they are; the crate root only re-exports the names they expect
 //! from it (`crate::parse_boolean`, `crate::parse_duration`, `crate::Environment`,
 //! the property-source constants, and the `log_*!` macros that `logging.rs`
@@ -39,6 +39,8 @@ mod health;
 mod logging;
 #[path = "../../crates/linda-core/src/mappings.rs"]
 mod mappings;
+#[path = "../../crates/linda-core/src/metrics.rs"]
+mod metrics;
 #[path = "../../crates/linda-core/src/property_sources.rs"]
 mod property_sources;
 #[path = "../../crates/linda-core/src/refresh.rs"]
@@ -70,6 +72,10 @@ pub use health::{
 // them at the root of whatever crate compiles them: this one.
 pub use logging::*;
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
+pub use metrics::{
+    parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
+    MetricMeasurement, MetricSnapshot, MetricTagError, MetricsRegistry, TAG_PARAMETER,
+};
 pub use property_sources::*;
 pub use refresh::ConfigurationSources;
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};

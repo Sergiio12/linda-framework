@@ -28,7 +28,7 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | `/actuator/loggers` | `{"levels":[...],"loggers":{"ROOT":{...}}}` con `configuredLevel` y `effectiveLevel`; el mapa incluye `ROOT` y los targets configurados. |
 | `/actuator/loggers/{name}` | `GET` devuelve un logger y `POST` con `{"configuredLevel":"DEBUG"}` lo cambia (`204`); `null` lo limpia y un nivel inválido responde `400`. |
 | `/actuator/metrics` | `{"names":[...]}` con las métricas registradas, ordenadas por nombre. |
-| `/actuator/metrics/{name}` | Snapshot JSON de una métrica; 404 con `{"error":"unknown metric","name":"..."}` si no existe. |
+| `/actuator/metrics/{name}` | Snapshot JSON de una métrica, con `?tag=clave:valor` para acotar la lectura a unas series; 404 con `{"error":"unknown metric","name":"..."}` si ni el nombre ni el filtro existen, y 400 si el filtro no se puede leer. |
 | `/actuator/prometheus` | Texto con formato de exposición Prometheus. |
 
 `HealthRegistry` mantiene indicadores con nombre único. `HealthCheck::check()` se ejecuta de forma concurrente; cada indicador tiene timeout de cinco segundos por defecto, configurable con `Actuator::with_health_timeout`. Timeout y panic/fallo de tarea se reportan como `DOWN`. El reporte interno conserva el detalle de error; la respuesta HTTP lo oculta por defecto. `expose_health_details(true)` lo hace visible: actívalo solo detrás de controles de acceso y evita introducir secretos en mensajes de diagnóstico.
@@ -185,6 +185,21 @@ La capa mide el intercambio entero —desde que la petición entra hasta que la 
 
 Los counters exponen `COUNT`, los gauges `VALUE` y los histogramas `COUNT`, `TOTAL_TIME` y `MAX`. En la exposición Prometheus, cada histograma añade además la línea OpenMetrics `<nombre>_created` con los segundos transcurridos desde que se creó, porque un histograma es acumulativo y los colectores estrictos la esperan; los valores enteros se imprimen sin sufijo decimal (`0`, `4`) y el resto con el formato más corto que round-trips (`2.5`). `MetricSnapshot` es serializable; los buckets son acumulativos y el último, sin `le`, es el de desbordamiento (`+Inf`), porque JSON no puede expresar ese número. Los nombres desconocidos devuelven 404 sin revelar el resto del registry, y `kind` usa `counter`, `gauge` o `histogram` en minúsculas.
 
+### Etiquetas (tags)
+
+Una métrica no es un número: es **una serie por juego de etiquetas**, como en Micrometer. `linda_http_requests_total` con `method=GET,status=200,uri=/api/v1/pets` y el mismo nombre con `uri=/api/v1/pets/:id` son dos series del mismo metro, y el registro las guarda por separado (`MetricsRegistry` vive en `linda-core`, así que el starter solo lo re-exporta). Las variantes `_with` de la API —`add_with`, `increment_with`, `set_gauge_with`, `observe_with`, `register_histogram_with`— llevan los tags como último argumento (`observe_with(name, value, tags)`), y los tags de una medición se validan igual que su nombre: la clave es un label de Prometheus (`[A-Za-z_][A-Za-z0-9_]*`, sin `:`), el valor no lleva caracteres de control y una medición no repite clave.
+
+Leer el agregado de un metro suma sus series —los counters y los gauges suman, y un histograma suma buckets, `sum` y `count` y toma el `MAX`— y publica qué etiquetas existen en `availableTags`, para que un cliente pueda bajar al detalle sin adivinar las claves. El filtro es parte de la ruta: `GET /actuator/metrics/linda_http_requests_total?tag=method:GET&tag=status:200` agrega solo las series que llevan **todas** esas etiquetas, y `availableTags` describe las que casaron (el tag filtrado incluido, con el valor pedido), de modo que un desglose enseña los valores que quedan en las otras claves. Los escapes se decodifican (`%2Fpets` y `+` como espacio) y el valor se parte en el **primer** `:` —`tag=uri:/api/v1/pets:1` es válido—; un filtro que no se puede leer se responde `400` con la queja y el filtro, en vez de ignorarse en silencio, y uno que no casa con ninguna serie es el mismo `404` que un nombre desconocido, porque desde fuera «nada mide eso» es una sola respuesta.
+
+Hay dos formas de que todas las medidas lleven etiquetas sin tocar el código:
+
+| Propiedad | Efecto |
+| --- | --- |
+| `management.metrics.tags.<clave>` | Etiqueta común añadida a cada medición; una medición que nombre esa clave conserva su valor (gana el explícito). |
+| `management.metrics.web.server.max-uri-tags` | Cuántas plantillas de ruta distintas distinguen las métricas HTTP (por defecto 100; `0` deja fuera la etiqueta `uri`). |
+
+`Actuator::with_metric_environment(&environment)?` lee la tabla y aplica las dos cosas, y un valor que no es un número o una clave que no puede ser un label fallan el arranque con la propiedad que los llevaba. Las métricas HTTP llevan `method`, `status` y `uri`, y el `uri` es la **plantilla del enrutador** —`MatchedPath`, así que `/api/v1/pets/:id` es una serie y no una por mascota—: una petición que no casó con ninguna ruta (un `404`) o cuya plantilla llegó cuando ya había `max-uri-tags` plantillas distintas valen `none`, porque el número de series lo acota la configuración y no el tráfico. `management.metrics.tags.*` no toca lo que ya está registrado: las etiquetas son parte de la serie, así que se fijan antes de la primera medición.
+
 La ruta Prometheus expone lo registrado en el registry. Para añadir instrumentación básica a peticiones:
 
 ```rust
@@ -194,7 +209,9 @@ let router = actuator.instrument_router(router)?;
 WebApplication::from_router(router).serve(address).await?;
 ```
 
-`instrument_router` debe aplicarse una vez al router final; cuenta todas las respuestas, incluidos 404, y mide duración total. Emite `linda_http_requests_total` y `linda_http_request_duration_seconds`, sin etiquetas de path/método/status. Los nombres están reservados por esa capa. El código generado que solo hace `merge(actuator.router())` no instala por sí mismo la instrumentación HTTP: hay que llamar a `instrument_router` si se desea.
+`instrument_router` debe aplicarse una vez al router final; cuenta todas las respuestas, incluidos 404, y mide duración total. Emite `linda_http_requests_total` y `linda_http_request_duration_seconds`, etiquetados por `method`, `status` y `uri` (la plantilla de ruta, o `none`; `Actuator::with_http_metric_uri_limit(n)` acota cuántas plantillas distintas son series, y `0` apaga la etiqueta). Los nombres están reservados por esa capa, y el de cada etiqueta se exporta como constante —`HTTP_METHOD_TAG`, `HTTP_STATUS_TAG`, `HTTP_URI_TAG` y `HTTP_OTHER_URI`, el valor de una petición sin plantilla— para que una consulta o un panel no repitan cadenas. El código generado que solo hace `merge(actuator.router())` no instala por sí mismo la instrumentación HTTP: hay que llamar a `instrument_router` si se desea.
+
+El registro no es privado del actuator: `MetricsAutoConfiguration` —una de las que aplica `linda::autoconfigure::standard()`— registra un `MetricsRegistry` con las etiquetas comunes de la tabla, y `Actuator::with_application_context` **adopta ese bean**, igual que el actuator de Spring Boot sirve el `MeterRegistry` del contexto. Así una medición que la aplicación toma por su cuenta (`context.get::<MetricsRegistry>()?.increment("petclinic_pets_saved_total")?`) es la misma serie que `/actuator/metrics` publica y que el documento Prometheus renderiza, etiquetas comunes incluidas. `Actuator::with_metrics_registry(registry)` sirve cualquier otro registro —el de una prueba, o uno que la aplicación ya tenía— sin perder las series que llevara.
 
 ## Tracing
 

@@ -8,6 +8,7 @@ import { ApiHealthService, ApiHealthState, JobAction } from './core/api-health.s
 const applicationName = signal<string | null>('petclinic-rust');
 const applicationVersion = signal<string | null>('0.1.0');
 const requestCount = signal<number | null>(42);
+const requestTags = signal<string[]>([]);
 const activeProfiles = signal<string | null>('dev');
 const uptimeSeconds = signal<number | null>(125);
 const eventCount = signal<number | null>(3);
@@ -164,6 +165,7 @@ const healthStub = {
   applicationName,
   applicationVersion,
   requestCount,
+  requestTags,
   activeProfiles,
   uptimeSeconds,
   eventCount,
@@ -241,6 +243,7 @@ describe('App', () => {
     applicationName.set('petclinic-rust');
     applicationVersion.set('0.1.0');
     requestCount.set(42);
+    requestTags.set([]);
     activeProfiles.set('dev');
     uptimeSeconds.set(125);
     eventCount.set(3);
@@ -1038,6 +1041,26 @@ describe('App', () => {
     expect(html.textContent).not.toContain('s3cret');
     expect(html.textContent).toContain('cors.origins');
     expect(html.textContent).toContain('petclinic_rust::CorsProperties');
+  });
+
+  it('names the labels of the request counter in the footer tooltip', () => {
+    requestTags.set(['application', 'method', 'status', 'uri']);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const stats = (fixture.nativeElement as HTMLElement).querySelector('.backend-stats');
+
+    // The counter is narrowable by tag, and the footer says by which ones instead of
+    // leaving the reader to guess the label names.
+    expect(stats?.getAttribute('title')).toContain('application, method, status, uri');
+    expect(stats?.getAttribute('title')).toContain('?tag=key:value');
+  });
+
+  it('shows no tooltip for a counter that carries no label', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const stats = (fixture.nativeElement as HTMLElement).querySelector('.backend-stats');
+
+    expect(stats?.getAttribute('title')).toBe('');
   });
 
   it('counts the backend caches in the footer', () => {

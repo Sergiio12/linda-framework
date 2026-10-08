@@ -3,7 +3,7 @@
 `run.sh` compila y ejecuta tests reales de los crates de Linda con un `rustc`
 suelto: sin cargo, sin crates.io y sin red. Es la red de seguridad para entornos
 sin registro, no la comprobación de verdad —`cargo test --workspace` sigue
-siéndolo—, y sale con **14 binarios** y **436 tests** cuando todo está en orden
+siéndolo—, y sale con **14 binarios** y **496 tests** cuando todo está en orden
 (el recuento por binario está en `docs/testing-y-desarrollo.md`).
 
 ```sh
@@ -23,11 +23,14 @@ shim roto no debe hacer pasar el test que lo usa:
   configuración, el generador de proyectos (con `project.rs` y `tests.rs`
   reales, plantillas incluidas) y su suite— contra `linda_core_shim.rs`,
   `tempfile`, `toml`, `ctrlc` y `libc`.
-- `cache_tests` y `autoconfigure_tests`: el módulo `cache` real y el crate
-  `linda-autoconfigure` entero, sobre dobles del crate root.
+- `cache_tests` y `autoconfigure_tests`: los módulos `cache`, `logging` y
+  `metrics` reales y el crate `linda-autoconfigure` entero, sobre dobles del
+  crate root. El `json_string_literal` que los documentos de métricas usan vive
+  en cada crate root —el real está en `property_sources.rs`— con la misma regla
+  de escapado, y los dobles lo declaran donde haga falta.
 - `core_env_tests`: la capa de configuración y runtime del core tal y como se
-  publica (14 módulos reales, `cron.rs` entre ellos), con `thiserror`,
-  `parking_lot` y `tempfile` de doble.
+  publica (15 módulos reales, `cron.rs` y `metrics.rs` entre ellos), con
+  `thiserror`, `parking_lot` y `tempfile` de doble.
 - `scheduler_tests` y `context_tests`: **runners**, no binarios `--test`. El
   planificador y el contexto tienen tests `#[tokio::test]` que lanzan tareas
   reales, así que compilarlos como crate de test arrastraría tests que aquí no

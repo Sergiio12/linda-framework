@@ -474,6 +474,19 @@ max-entries = 64
 #exposure.include = "health,info,metrics,prometheus"
 #exposure.exclude = "env"
 
+# Las métricas se leen por series: `management.metrics.tags.*` añade etiquetas
+# comunes a todas las medidas —así un scrape dice de qué instancia viene el número
+# sin tocar el código— y `/actuator/metrics/{nombre}?tag=clave:valor` acota la
+# lectura a las series que llevan esa etiqueta. `max-uri-tags` decide cuántas
+# plantillas de ruta distintas distinguen las métricas HTTP (0 deja fuera `uri`).
+# El registro es un bean: `context.get::<MetricsRegistry>()` mide desde cualquier
+# parte de la aplicación y el actuator sirve esas mismas series.
+#[management.metrics.tags]
+#instance = "app-1"
+#
+#[management.metrics.web.server]
+#max-uri-tags = 100
+
 # El planificador también se ajusta sin recompilar. Además de las claves
 # globales, `scheduling.jobs.<nombre>` reprograma un trabajo registrado campo a
 # campo (`fixed-rate`, `fixed-delay`, `cron`, `zone`, `initial-delay`,
@@ -870,10 +883,13 @@ async fn nightly() {
     let context = linda::core::ApplicationContext::new(environment.clone());
     let application = context.register_configuration_properties::<ApplicationProperties>()?;
     // The standard auto-configurations: the cache manager built from `[cache]`
-    // (`/actuator/caches`, swept on `cache.sweep-interval`) and the logging
-    // registry the `log_*!` macros write through — the same instance
-    // `/actuator/loggers` changes at runtime. `/actuator/conditions` explains
-    // both decisions, under `linda.cache` and `linda.logging`.
+    // (`/actuator/caches`, swept on `cache.sweep-interval`), the logging registry
+    // the `log_*!` macros write through — the same instance `/actuator/loggers`
+    // changes at runtime — and the metrics registry carrying the common tags of
+    // `[management.metrics.tags]`, which the actuator adopts from the context, so
+    // `context.get::<linda::core::MetricsRegistry>()?` measures the same series
+    // `/actuator/metrics` serves. `/actuator/conditions` explains every decision,
+    // under `linda.cache`, `linda.logging`, and `linda.metrics`.
     linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
     startup.record_step("context", context_started.elapsed());
     // Profile-gated beans keep development-only wiring out of production: the

@@ -244,6 +244,8 @@ pub enum ContextError {
     Scheduling(ScheduleError),
     /// Configuring logging failed.
     Logging(LoggingError),
+    /// Configuring metrics failed.
+    Metrics(crate::metrics::MetricError),
 }
 
 impl fmt::Display for ContextError {
@@ -284,11 +286,20 @@ impl fmt::Display for ContextError {
             ContextError::Logging(error) => {
                 write!(formatter, "logging could not be configured: {error}")
             }
+            ContextError::Metrics(error) => {
+                write!(formatter, "metrics could not be configured: {error}")
+            }
         }
     }
 }
 
 impl std::error::Error for ContextError {}
+
+impl From<crate::metrics::MetricError> for ContextError {
+    fn from(error: crate::metrics::MetricError) -> Self {
+        Self::Metrics(error)
+    }
+}
 
 impl From<ScheduleError> for ContextError {
     fn from(error: ScheduleError) -> Self {

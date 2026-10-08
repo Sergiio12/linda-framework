@@ -1,8 +1,7 @@
 use crate::{
     group_report, HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry,
-    MetricError, MetricsRegistry,
 };
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{Path, Query, RawQuery, Request, State};
 use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HOST};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
@@ -14,18 +13,36 @@ use linda_core::endpoints::{EndpointError, EndpointExposure, EndpointSettings};
 pub use linda_core::endpoints::{EndpointInfo, ACTUATOR_ENDPOINTS};
 use linda_core::health::{HealthGroup, HealthGroupError, HealthGroups, HealthSettings};
 use linda_core::mappings::{MappingOrigin, Mappings, RouteMapping};
+use linda_core::metrics::{parse_metric_tags, MetricError, MetricSettings, MetricsRegistry};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
     duration_iso8601, duration_micros, format_timestamp, json_string_literal, masked_value,
     ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, ConfigurationSources,
     Environment, ExchangeRecorder, HttpExchange, LogLevel, LogRegistry, StartupRecorder,
 };
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
+
+/// Tag carrying the HTTP method of an instrumented request.
+pub const HTTP_METHOD_TAG: &str = "method";
+/// Tag carrying the route template an instrumented request matched.
+///
+/// The template (`/pets/:id`) and not the URI: a path parameter would otherwise make
+/// every value of it a series of its own.
+pub const HTTP_URI_TAG: &str = "uri";
+/// Tag carrying the status an instrumented request answered with.
+pub const HTTP_STATUS_TAG: &str = "status";
+/// Value of [`HTTP_URI_TAG`] for what cannot be told apart: a request that matched no
+/// route, and one whose template overflowed the limit of distinct templates.
+pub const HTTP_OTHER_URI: &str = "none";
+/// How many distinct route templates [`Actuator::instrument_router`] tags by
+/// default; Spring Boot's `management.metrics.web.server.max-uri-tags`.
+pub use linda_core::metrics::DEFAULT_MAX_URI_TAGS;
 
 /// Prometheus counter name recorded by [`Actuator::instrument_router`].
 pub const HTTP_REQUESTS_TOTAL_METRIC: &str = "linda_http_requests_total";
@@ -40,7 +57,11 @@ pub const CACHE_CLEARS_TOTAL_METRIC: &str = "linda_cache_clears_total";
 pub const CONFIG_REFRESH_TOTAL_METRIC: &str = "linda_config_refresh_total";
 
 /// Actuator state exposing health, info, metrics, and introspection endpoints.
-#[derive(Clone, Default)]
+///
+/// `Default` is written out instead of derived because the HTTP metric URI limit
+/// defaults to [`DEFAULT_MAX_URI_TAGS`], and its `0` means something (no `uri` tag)
+/// rather than «unset».
+#[derive(Clone)]
 pub struct Actuator {
     health: HealthRegistry,
     metrics: MetricsRegistry,
@@ -65,6 +86,31 @@ pub struct Actuator {
     active_profiles: Vec<String>,
     /// The health groups and what a health report shows.
     health_settings: HealthSettings,
+    /// How many distinct route templates the HTTP metrics tag by their `uri`;
+    /// `0` leaves the tag out, which is Spring's `max-uri-tags = 0`.
+    http_metric_uri_limit: usize,
+}
+
+impl Default for Actuator {
+    fn default() -> Self {
+        Self {
+            health: HealthRegistry::default(),
+            metrics: MetricsRegistry::default(),
+            info: InfoRegistry::default(),
+            application_context: None,
+            log_registry: None,
+            configuration_sources: None,
+            qr_url: None,
+            cache_manager: None,
+            exchanges: None,
+            startup: None,
+            routes: Vec::new(),
+            endpoints: EndpointSettings::default(),
+            active_profiles: Vec::new(),
+            health_settings: HealthSettings::default(),
+            http_metric_uri_limit: DEFAULT_MAX_URI_TAGS,
+        }
+    }
 }
 
 impl Actuator {
@@ -94,8 +140,29 @@ impl Actuator {
     /// before or after this builder call are both visible. Without a context the
     /// endpoints answer with empty collections instead of failing, which keeps
     /// Actuator usable in applications that do not build a context.
+    ///
+    /// A [`MetricsRegistry`] bean is adopted here — the metrics auto-configuration
+    /// registers one, and an application may register its own — so the numbers the
+    /// application records and the numbers these endpoints serve are the same
+    /// series, the way Spring Boot's actuator serves the context's `MeterRegistry`.
+    /// An explicit [`Actuator::with_metrics_registry`] afterwards wins.
     pub fn with_application_context(mut self, context: ApplicationContext) -> Self {
+        if let Ok(bean) = context.get::<MetricsRegistry>() {
+            self.metrics = bean.as_ref().clone();
+        }
         self.application_context = Some(context);
+        self
+    }
+
+    /// Uses `registry` for the metrics endpoints instead of the actuator's own.
+    ///
+    /// A registry is a handle: the one passed in keeps the series it already
+    /// records, so an application that measured something during its startup finds
+    /// that series in `/actuator/metrics` and in the Prometheus document. Without
+    /// this call the actuator adopts the registry of the attached context, or keeps
+    /// a private one when neither exists.
+    pub fn with_metrics_registry(mut self, registry: MetricsRegistry) -> Self {
+        self.metrics = registry;
         self
     }
 
@@ -418,6 +485,45 @@ impl Actuator {
         Ok(self)
     }
 
+    /// Sets how many distinct route templates the HTTP metrics tag by their `uri`.
+    ///
+    /// Past the limit a request is counted under `uri="none"`, the way Spring Boot
+    /// does it: the point of the tag is to answer «which route is slow?», and an
+    /// unbounded label turns that answer into a leak. `0` leaves the tag out
+    /// entirely, which is also Spring's meaning for `max-uri-tags = 0`.
+    pub fn with_http_metric_uri_limit(mut self, limit: usize) -> Self {
+        self.http_metric_uri_limit = limit;
+        self
+    }
+
+    /// Applies `management.metrics.*` — Spring Boot's `MetricsProperties`.
+    ///
+    /// The common tags go to the registry the actuator records through, so the HTTP
+    /// meters and anything the application records share them, and the `max-uri-tags`
+    /// property sets the limit the `uri` tag respects. Call it before building the
+    /// router: the limit is read when the meters are installed.
+    ///
+    /// ```no_run
+    /// # use linda_starter_actuator::Actuator;
+    /// # use linda_core::Environment;
+    /// # fn configure(environment: &Environment) -> Result<(), Box<dyn std::error::Error>> {
+    /// let actuator = Actuator::new().with_metric_environment(environment)?;
+    /// # let _ = actuator;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_metric_environment(
+        mut self,
+        environment: &Environment,
+    ) -> Result<Self, linda_core::metrics::MetricError> {
+        let settings = MetricSettings::from_environment(environment)?;
+        self.metrics = self
+            .metrics
+            .with_common_tags(settings.common_tags().to_vec())?;
+        self.http_metric_uri_limit = settings.max_uri_tags();
+        Ok(self)
+    }
+
     /// Adds one health group, refusing a name that is already taken.
     pub fn with_health_group(mut self, group: HealthGroup) -> Result<Self, HealthGroupError> {
         self.health_settings = self.health_settings.with_group(group)?;
@@ -599,7 +705,11 @@ impl Actuator {
             HTTP_REQUEST_DURATION_SECONDS_METRIC,
         )?;
         Ok(router.layer(from_fn_with_state(
-            self.metrics.clone(),
+            HttpMetrics {
+                registry: self.metrics.clone(),
+                uri_limit: self.http_metric_uri_limit,
+                uris: Arc::new(RwLock::new(BTreeSet::new())),
+            },
             record_http_metrics,
         )))
     }
@@ -809,19 +919,74 @@ async fn record_http_exchange(
     response
 }
 
+/// What the HTTP metrics middleware needs: the registry it records into, and the
+/// bounded set of route templates it is allowed to label with.
+#[derive(Clone)]
+struct HttpMetrics {
+    registry: MetricsRegistry,
+    /// `0` leaves the `uri` tag out; otherwise how many templates are distinct
+    /// enough to be worth a series.
+    uri_limit: usize,
+    /// Templates seen so far, so the limit counts distinct routes and not requests.
+    uris: Arc<RwLock<BTreeSet<String>>>,
+}
+
 async fn record_http_metrics(
-    State(metrics): State<MetricsRegistry>,
+    State(metrics): State<HttpMetrics>,
     request: Request,
     next: Next,
 ) -> Response {
+    let method = request.method().as_str().to_owned();
+    let uri = uri_tag(&metrics, &request);
     let started = Instant::now();
     let response = next.run(request).await;
-    let _ = metrics.increment(HTTP_REQUESTS_TOTAL_METRIC);
-    let _ = metrics.observe(
+    let status = response.status().as_u16().to_string();
+
+    let mut tags: Vec<(String, String)> = vec![
+        (HTTP_METHOD_TAG.to_owned(), method),
+        (HTTP_STATUS_TAG.to_owned(), status),
+    ];
+    if let Some(uri) = uri {
+        tags.push((HTTP_URI_TAG.to_owned(), uri));
+    }
+    let _ = metrics
+        .registry
+        .add_with(HTTP_REQUESTS_TOTAL_METRIC, 1, tags.clone());
+    let _ = metrics.registry.observe_with(
         HTTP_REQUEST_DURATION_SECONDS_METRIC,
         started.elapsed().as_secs_f64(),
+        tags,
     );
     response
+}
+
+/// The `uri` tag of one request: its matched route template, or `none`.
+///
+/// The template comes from the router (`MatchedPath`), which is what makes
+/// `/pets/:id` one series instead of one per pet id. A request that matched no route
+/// — a `404` — has no template, and neither has one whose template arrived after the
+/// limit was reached: both are `none`, which keeps the number of series bounded by
+/// configuration rather than by traffic.
+fn uri_tag(metrics: &HttpMetrics, request: &Request) -> Option<String> {
+    if metrics.uri_limit == 0 {
+        return None;
+    }
+    let Some(matched) = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|matched| matched.as_str().to_owned())
+    else {
+        return Some(HTTP_OTHER_URI.to_owned());
+    };
+    let mut known = metrics.uris.write();
+    if known.contains(&matched) {
+        return Some(matched);
+    }
+    if known.len() < metrics.uri_limit {
+        known.insert(matched.clone());
+        return Some(matched);
+    }
+    Some(HTTP_OTHER_URI.to_owned())
 }
 
 /// The aggregate report: every indicator, and `503` when one of them is down.
@@ -907,12 +1072,6 @@ fn shape_report(report: &mut HealthReport, show_details: bool, show_components: 
     if !show_components {
         report.components.clear();
     }
-}
-
-/// Names response of `/actuator/metrics`.
-#[derive(Debug, Serialize)]
-struct MetricNames {
-    names: Vec<String>,
 }
 
 /// Error body returned for an unknown metric name.
@@ -1910,18 +2069,44 @@ async fn info_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
     )
 }
 
-async fn metrics_index_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+async fn metrics_index_endpoint(State(actuator): State<Actuator>) -> Response {
     (
         StatusCode::OK,
-        Json(MetricNames {
-            names: actuator.metrics.names(),
-        }),
+        [(CONTENT_TYPE, "application/json")],
+        actuator.metrics.names_json(),
     )
+        .into_response()
 }
 
-async fn metric_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>) -> Response {
-    match actuator.metrics.metric(&name) {
-        Some(metric) => (StatusCode::OK, Json(metric)).into_response(),
+async fn metric_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let tags = match parse_metric_tags(query.as_deref().unwrap_or_default()) {
+        Ok(tags) => tags,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                [(CONTENT_TYPE, "application/json")],
+                Json(serde_json::json!({
+                    "error": error.to_string(),
+                    "query": query,
+                    "expected": "tag=key:value, once per key",
+                })),
+            )
+                .into_response();
+        }
+    };
+    // A filter that matches no series and a name nobody registered are the same
+    // answer: «nothing measures that», which is the `404` Spring Boot returns too.
+    match actuator.metrics.metric_with(&name, &tags) {
+        Some(metric) => (
+            StatusCode::OK,
+            [(CONTENT_TYPE, "application/json")],
+            metric.to_json(),
+        )
+            .into_response(),
         None => (
             StatusCode::NOT_FOUND,
             Json(UnknownMetric {
@@ -2367,9 +2552,84 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
         let rendered = actuator.metrics_registry().render_prometheus();
-        assert!(rendered.contains("linda_http_requests_total 2\n"));
-        assert!(rendered.contains("linda_http_request_duration_seconds_count 2\n"));
-        assert!(rendered.contains("linda_http_request_duration_seconds_bucket{le=\"+Inf\"} 2\n"));
+        // The route template of the request that matched, and `none` for the one
+        // that matched nothing — every request is counted, and the label says which
+        // question the count answers.
+        assert!(
+            rendered.contains(
+                "linda_http_requests_total{method=\"GET\",status=\"200\",uri=\"/ok\"} 1\n"
+            ),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains(
+                "linda_http_requests_total{method=\"GET\",status=\"404\",uri=\"none\"} 1\n"
+            ),
+            "{rendered}"
+        );
+        assert!(rendered.contains(
+            "linda_http_request_duration_seconds_count{method=\"GET\",status=\"200\",uri=\"/ok\"} 1\n"
+        ));
+        assert!(rendered.contains("linda_http_request_duration_seconds_bucket{method=\"GET\",status=\"200\",uri=\"/ok\",le=\"+Inf\"} 1\n"));
+    }
+
+    #[tokio::test]
+    async fn the_http_metric_labels_stop_at_the_configured_uri_limit() {
+        let actuator = Actuator::new().with_http_metric_uri_limit(1);
+        let application = Router::new()
+            .route("/one", get(|| async { "one" }))
+            .route("/two", get(|| async { "two" }));
+        let application = actuator
+            .instrument_router(application)
+            .expect("instrument application router");
+        for path in ["/one", "/two", "/two"] {
+            let response = application
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(path)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        // The first template took the only slot; the rest is one series, so a route
+        // that appears later cannot grow the label without bound.
+        let all = actuator
+            .metrics_registry()
+            .metric(HTTP_REQUESTS_TOTAL_METRIC)
+            .expect("the counter");
+        assert_eq!(all.measurements[0].value, 3.0);
+        assert!(all.available_tags.iter().any(|tag| tag.tag == HTTP_URI_TAG
+            && tag.values == vec!["/one".to_owned(), HTTP_OTHER_URI.to_owned()]));
+    }
+
+    #[tokio::test]
+    async fn the_http_metric_uri_tag_can_be_turned_off() {
+        let actuator = Actuator::new().with_http_metric_uri_limit(0);
+        let application = Router::new().route("/ok", get(|| async { "ok" }));
+        let application = actuator
+            .instrument_router(application)
+            .expect("instrument application router");
+        application
+            .oneshot(
+                Request::builder()
+                    .uri("/ok")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        let rendered = actuator.metrics_registry().render_prometheus();
+        assert!(
+            rendered.contains("linda_http_requests_total{method=\"GET\",status=\"200\"} 1\n"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("uri="));
     }
 
     #[test]
@@ -2391,17 +2651,6 @@ mod tests {
             .metrics_registry()
             .render_prometheus()
             .contains(HTTP_REQUESTS_TOTAL_METRIC));
-    }
-
-    #[test]
-    fn formats_floats_without_trailing_zeros() {
-        let mut output = String::new();
-        push_float(&mut output, 0.0);
-        output.push(' ');
-        push_float(&mut output, 2.5);
-        output.push(' ');
-        push_float(&mut output, 4.0);
-        assert_eq!(output, "0 2.5 4");
     }
 
     #[tokio::test]
@@ -4453,6 +4702,64 @@ mod tests {
             "0.0.0.0:8080"
         );
         assert_eq!(masked_value("keyring.name", "demo"), "demo");
+    }
+
+    #[tokio::test]
+    async fn metric_endpoint_filters_and_describes_the_tags_of_a_metric() {
+        let actuator = Actuator::new();
+        actuator
+            .metrics_registry()
+            .add_with("linda_requests_total", 2, [("route", "/pets")])
+            .expect("counter series");
+        actuator
+            .metrics_registry()
+            .add_with("linda_requests_total", 1, [("route", "/pets/:id")])
+            .expect("counter series");
+
+        // Without a filter the document aggregates the series and says which tags
+        // they carry, so a reader can drill down without guessing the keys.
+        let (status, body) =
+            get_endpoint(&actuator, "/actuator/metrics/linda_requests_total").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"name\":\"linda_requests_total\",\"kind\":\"counter\",\
+             \"measurements\":[{\"statistic\":\"COUNT\",\"value\":3.0}],\
+             \"availableTags\":[{\"tag\":\"route\",\"values\":[\"/pets\",\"/pets/:id\"]}]}"
+        );
+
+        // `?tag=key:value` narrows it, percent escapes and all.
+        let (status, body) = get_endpoint(
+            &actuator,
+            "/actuator/metrics/linda_requests_total?tag=route:%2Fpets",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"value\":2.0"), "{body}");
+        assert!(body.contains("\"values\":[\"/pets\"]"), "{body}");
+
+        // A filter nobody satisfies is the same answer as a name nobody registered.
+        let (status, _) = get_endpoint(
+            &actuator,
+            "/actuator/metrics/linda_requests_total?tag=route:/ghost",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // A filter that cannot be read is named instead of being ignored.
+        for malformed in [
+            "?tag=route",
+            "?tag=with%20space:value",
+            "?tag=route:/pets&tag=route:/pets/:id",
+        ] {
+            let (status, body) = get_endpoint(
+                &actuator,
+                &format!("/actuator/metrics/linda_requests_total{malformed}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{malformed}: {body}");
+            assert!(body.contains("\"expected\""), "{body}");
+        }
     }
 
     #[tokio::test]

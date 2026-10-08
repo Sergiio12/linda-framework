@@ -12,7 +12,8 @@
 #   config_tests        `linda-cli`'s config module, on the core stand-in.
 #   cache_tests         `linda-core`'s cache module, on its own root stand-in.
 #   autoconfigure_tests the `linda-autoconfigure` crate, on context and logging
-#                       stand-ins.
+#                       stand-ins, with the real `cache`, `logging`, and
+#                       `metrics` modules compiled in.
 #   scaffold_tests      `linda-cli`'s project generator, on nothing at all.
 #   cli_tests           `linda-cli`'s whole test suite, on the core (which now
 #                       carries the real QR encoder and `.env` reader),
@@ -20,9 +21,9 @@
 #   core_env_tests      `linda-core`'s configuration and runtime layer as it
 #                       ships: `property_sources`, `duration`, `configuration`,
 #                       `dotenv`, `environment`, `dependency`, `event`, `exchange`,
-#                       `health`, `logging`, `mappings`, `endpoints`, `refresh`,
-#                       and `startup`, on `thiserror`, `parking_lot`, and
-#                       `tempfile`.
+#                       `health`, `logging`, `mappings`, `metrics`, `endpoints`,
+#                       `refresh`, and `startup`, on `thiserror`, `parking_lot`,
+#                       and `tempfile`.
 #   scheduler_tests     `linda-core`'s scheduler, run as a runner because its own
 #                       tests need a real Tokio runtime: registration, zones,
 #                       overrides, and the reports, on the `tokio` stand-in.

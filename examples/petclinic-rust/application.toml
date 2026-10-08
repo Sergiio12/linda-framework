@@ -74,3 +74,17 @@ include = "sqlite"
 # can be taken.
 [management.endpoint.health.group.readiness]
 exclude = "uptime"
+
+# Tags every metric of this application carries, the way Micrometer's common tags
+# do: with them a Prometheus scrape or `/actuator/metrics` already says which
+# instance answered, so a dashboard does not have to join anything. A measurement
+# that names a key itself keeps its own value.
+[management.metrics.tags]
+application = "petclinic"
+instance = "petclinic-rust-1"
+
+[management.metrics.web.server]
+# Route templates the `uri` tag of the HTTP metrics distinguishes. The listing and
+# the detail routes are two series here; past the limit Linda records one `none`
+# series instead of letting a long tail of URLs grow the registry without bound.
+max-uri-tags = 25

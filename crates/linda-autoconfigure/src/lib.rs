@@ -28,7 +28,7 @@
 
 use linda_core::{
     parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry, Environment,
-    FileSinkOptions, JobTiming, LogRegistry, LoggingError,
+    FileSinkOptions, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -640,19 +640,80 @@ fn file_sink_options(
     Ok(Some((path, options)))
 }
 
+/// Applies `management.metrics.*` and registers the registry the application
+/// records into.
+///
+/// Linda's counterpart of Spring Boot's metrics auto-configuration — the one that
+/// puts a `MeterRegistry` in the context. It applies only when no
+/// [`MetricsRegistry`] is already registered, so an application that installs its
+/// own keeps it; otherwise a registry carrying the configured common tags is
+/// registered as a bean, and the actuator adopts that bean when it is built, so the
+/// numbers the application records and the numbers `/actuator/metrics` serves are
+/// the same series.
+///
+/// The properties it reads:
+///
+/// | Property | Meaning |
+/// | --- | --- |
+/// | `management.metrics.tags.<key>` | Tag added to every measurement of the registry |
+///
+/// A key that cannot name a tag fails the startup with the property that carried it,
+/// like every other binding, and the failure is explained in `/actuator/conditions`.
+///
+/// ```no_run
+/// # use linda_autoconfigure::{apply, MetricsAutoConfiguration};
+/// # use linda_core::{ApplicationContext, EnvironmentBuilder, MetricsRegistry};
+/// # fn configure(context: &ApplicationContext) -> Result<(), Box<dyn std::error::Error>> {
+/// apply(&MetricsAutoConfiguration, context)?;
+/// let metrics = context.get::<MetricsRegistry>()?;
+/// metrics.increment("petclinic_pets_saved_total")?;
+/// # let _ = metrics;
+/// # Ok(())
+/// # }
+/// # let context = ApplicationContext::new(
+/// #     EnvironmentBuilder::new()
+/// #         .property("management.metrics.tags.instance", "petclinic-1")
+/// #         .build(),
+/// # );
+/// # configure(&context).expect("configuration");
+/// ```
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MetricsAutoConfiguration;
+
+impl AutoConfiguration for MetricsAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.metrics"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(MissingComponentCondition::<MetricsRegistry>::new())]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let settings = MetricSettings::from_environment(context.environment())?;
+        // A registry is a handle: cloning it shares the series, so the bean, the
+        // actuator's own handle, and anything that resolves the bean write into the
+        // same table while each one applies the settings it was given.
+        let registry = MetricsRegistry::new().with_common_tags(settings.common_tags().to_vec())?;
+        context.register_arc(Arc::new(registry))?;
+        Ok(())
+    }
+}
+
 /// The auto-configurations a Linda application gets by default.
 ///
-/// The set grows as the framework grows; today it is [`CacheAutoConfiguration`]
-/// and [`LoggingAutoConfiguration`], in the order an application should apply
-/// them. Both respect what the application registered itself, so applying the
-/// standard set never overwrites explicit wiring.
+/// The set grows as the framework grows; today it is [`CacheAutoConfiguration`],
+/// [`LoggingAutoConfiguration`], and [`MetricsAutoConfiguration`], in the order an
+/// application should apply them. Every one of them respects what the application
+/// registered itself, so applying the standard set never overwrites explicit
+/// wiring.
 ///
 /// ```no_run
 /// # use linda_autoconfigure::{apply_all, standard};
 /// # use linda_core::{ApplicationContext, EnvironmentBuilder};
 /// # fn configure(context: &ApplicationContext) -> Result<(), Box<dyn std::error::Error>> {
 /// let applied = apply_all(&standard(), context)?;
-/// assert_eq!(applied, vec![true, true]);
+/// assert_eq!(applied, vec![true, true, true]);
 /// # Ok(())
 /// # }
 /// # let context = ApplicationContext::new(EnvironmentBuilder::new().build());
@@ -662,6 +723,7 @@ pub fn standard() -> Vec<Box<dyn AutoConfiguration>> {
     vec![
         Box::new(CacheAutoConfiguration),
         Box::new(LoggingAutoConfiguration),
+        Box::new(MetricsAutoConfiguration),
     ]
 }
 
@@ -1238,10 +1300,11 @@ mod tests {
 
         let applied = apply_all(&standard(), &context).expect("standard set");
 
-        assert_eq!(applied, vec![true, true]);
+        assert_eq!(applied, vec![true, true, true]);
         assert!(context.contains::<CacheManager>());
         assert!(context.contains::<LogRegistry>());
         assert!(context.contains::<CacheProperties>());
+        assert!(context.contains::<MetricsRegistry>());
         // Order is the declaration order, and it is visible in the report.
         let names = context
             .conditions()
@@ -1249,7 +1312,7 @@ mod tests {
             .into_iter()
             .map(|entry| entry.name)
             .collect::<Vec<_>>();
-        assert_eq!(names, vec!["linda.cache", "linda.logging"]);
+        assert_eq!(names, vec!["linda.cache", "linda.logging", "linda.metrics"]);
 
         LogRegistry::global().reset_level("ROOT");
     }
@@ -1265,17 +1328,90 @@ mod tests {
 
         assert_eq!(
             apply_all(&standard(), &context).expect("first"),
-            vec![true, true]
+            vec![true, true, true]
         );
-        // Both configurations are registered by their own first run, so the
+        // Every configuration registers what it configures on its first run, so the
         // second run is a no-op instead of a duplicate-bean error.
         assert_eq!(
             apply_all(&standard(), &context).expect("second"),
-            vec![false, false]
+            vec![false, false, false]
         );
         assert_eq!(context.scheduler().descriptions().len(), 0);
 
         LogRegistry::global().reset_level("ROOT");
+    }
+
+    #[test]
+    fn metrics_configuration_registers_the_registry_with_the_configured_tags() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("management.metrics.tags.instance", "petclinic-1")
+                .property("management.metrics.tags.region", "eu-south")
+                .build(),
+        );
+
+        assert!(apply(&MetricsAutoConfiguration, &context).expect("metrics configuration"));
+        let metrics = context.get::<MetricsRegistry>().expect("registry bean");
+        assert_eq!(
+            metrics.common_tags(),
+            &[
+                ("instance".to_owned(), "petclinic-1".to_owned()),
+                ("region".to_owned(), "eu-south".to_owned()),
+            ]
+        );
+        // What the application records through the bean is what the endpoints read,
+        // because a registry is a handle to one shared table.
+        metrics
+            .increment("petclinic_pets_saved_total")
+            .expect("counter");
+        let snapshot = context
+            .get::<MetricsRegistry>()
+            .expect("registry")
+            .metric("petclinic_pets_saved_total")
+            .expect("the series the bean recorded");
+
+        assert_eq!(snapshot.measurements[0].value, 1.0);
+        assert_eq!(snapshot.available_tags[0].tag, "instance");
+    }
+
+    #[test]
+    fn metrics_configuration_respects_a_registry_the_application_registered() {
+        let context = ApplicationContext::new(EnvironmentBuilder::new().build());
+        let own = MetricsRegistry::new();
+        own.increment("petclinic_pets_saved_total")
+            .expect("counter");
+        context.register(own).expect("register the registry");
+
+        assert!(!apply(&MetricsAutoConfiguration, &context).expect("registration"));
+        // The application's registry is the one that stays: its series are intact.
+        assert_eq!(
+            context
+                .get::<MetricsRegistry>()
+                .expect("registry")
+                .metric("petclinic_pets_saved_total")
+                .expect("series")
+                .measurements[0]
+                .value,
+            1.0
+        );
+    }
+
+    #[test]
+    fn metrics_configuration_reports_a_malformed_tag_key() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("management.metrics.tags.with dash", "value")
+                .build(),
+        );
+
+        let error = apply(&MetricsAutoConfiguration, &context).expect_err("invalid tag key");
+
+        assert!(matches!(
+            error,
+            linda_core::ContextError::Metrics(linda_core::MetricError::InvalidTagKey(key))
+                if key == "with dash"
+        ));
+        assert!(!context.contains::<MetricsRegistry>());
     }
 
     #[test]

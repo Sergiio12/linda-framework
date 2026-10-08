@@ -75,6 +75,14 @@ interface MetricMeasurement {
 
 interface MetricSnapshot {
   measurements?: MetricMeasurement[];
+  /** Labels the series of this metric carry, with the values seen for each. */
+  availableTags?: MetricTag[];
+}
+
+/** One `availableTags` entry of `/actuator/metrics/{name}`. */
+interface MetricTag {
+  tag?: string;
+  values?: string[];
 }
 
 /** One entry of the Linda extension `/actuator/events`. */
@@ -589,6 +597,12 @@ export class ApiHealthService {
   readonly applicationVersion = signal<string | null>(null);
   /** Latest `linda_http_requests_total` counter value, or `null` when unknown. */
   readonly requestCount = signal<number | null>(null);
+  /**
+   * Labels the counter carries — `application`, `instance`, `method`, `status`,
+   * `uri` — so the footer can say that `?tag=key:value` narrows the read. Empty
+   * before the first answer, and for a backend that tags nothing.
+   */
+  readonly requestTags = signal<string[]>([]);
   /** Active backend profiles reported as `spring.profiles`, or `null`. */
   readonly activeProfiles = signal<string | null>(null);
   /** Whole seconds the backend has been running, or `null` when unknown. */
@@ -720,7 +734,12 @@ export class ApiHealthService {
                 `${this.actuatorBaseUrl}/actuator/metrics/linda_http_requests_total`,
               )
               .pipe(
-                map((snapshot) => requestCountOf(snapshot)),
+                // One read answers both what the counter says and which labels it
+                // carries, so the footer's tooltip costs no extra request.
+                map((snapshot) => ({
+                  count: requestCountOf(snapshot),
+                  tags: metricTagKeysOf(snapshot),
+                })),
                 catchError(() => of(null)),
               ),
             events: this.http.get<EventsReport>(`${this.actuatorBaseUrl}/actuator/events`).pipe(
@@ -800,7 +819,8 @@ export class ApiHealthService {
             this.uptimeSeconds.set(Number.isFinite(uptime) && uptime >= 0 ? uptime : null);
           }
           if (requestCount !== null) {
-            this.requestCount.set(requestCount);
+            this.requestCount.set(requestCount.count);
+            this.requestTags.set(requestCount.tags);
           }
           // A backend without the Linda extension keeps the last known total.
           if (events !== null) {
@@ -1427,6 +1447,14 @@ function eventCountOf(report: EventsReport): number {
     (total, event) => total + (typeof event.publications === 'number' ? event.publications : 0),
     0,
   );
+}
+
+/** The tag keys a metric read describes, sorted; `[]` when it is untagged. */
+function metricTagKeysOf(snapshot: MetricSnapshot): string[] {
+  return (snapshot.availableTags ?? [])
+    .map((tag) => tag.tag)
+    .filter((tag): tag is string => typeof tag === 'string')
+    .sort();
 }
 
 function requestCountOf(snapshot: MetricSnapshot): number | null {

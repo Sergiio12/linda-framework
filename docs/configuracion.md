@@ -310,6 +310,26 @@ Con esa configuración el backend sirve salud e info bajo `/manage` (`/manage/he
 
 `Actuator::with_management_environment(&environment)` lee las tres; `with_management_base_path` y `with_endpoint_exposure` las fijan a mano (por ejemplo en un test). Los proyectos generados por la CLI ya llaman al primero, y su `application.toml` trae el bloque comentado con un ejemplo.
 
+## Métricas por propiedades
+
+Un registro de métricas no adivina cómo llamar a la instancia que lo publica, así que las etiquetas comunes se configuran donde vive el despliegue y no en el código. Las dos claves tienen el nombre y la semántica de Spring Boot (Micrometer):
+
+| Propiedad | Qué hace |
+| --- | --- |
+| `management.metrics.tags.<clave>` | Etiqueta añadida a **cada** medición del registro. Cualquier clave con ese prefijo entra, así que `management.metrics.tags.instance` y `management.metrics.tags.region` conviven. Una medición que nombre esa clave conserva su valor: gana el explícito. Una clave que no puede ser un label de Prometheus (`[A-Za-z_][A-Za-z0-9_]*`) falla el arranque nombrándola. |
+| `management.metrics.web.server.max-uri-tags` | Cuántas plantillas de ruta distintas distinguen las métricas HTTP (`uri`). `100` por defecto; `0` deja la etiqueta fuera; una plantilla que llega pasado el límite vale `none`, porque el número de series lo acota la configuración y no el tráfico. |
+
+```toml
+[management.metrics.tags]
+application = "petclinic"
+instance = "petclinic-rust-1"
+
+[management.metrics.web.server]
+max-uri-tags = 25
+```
+
+`Actuator::with_metric_environment(&environment)` lee la tabla, y `MetricSettings::from_environment` es la lectura que `MetricsAutoConfiguration` usa para registrar el bean con esas etiquetas. Otras claves de `management.metrics.*` —las de exportación, por ejemplo— se dejan a quien las entienda, así que un documento de Spring Boot que las traiga sigue arrancando. El resto del prefijo se lee por propiedades, no por enlace tipado, igual que `logging.level.*`.
+
 ## Logging por propiedades
 
 Las claves `logging.level.<target>` (y `logging.level.root`, o la forma corta `logging.level`) no enlazan con un struct: `LogRegistry::apply_environment` las traduce a niveles del sistema de logging al arrancar.

@@ -31,6 +31,13 @@ describe('ApiHealthService', () => {
       name: 'linda_http_requests_total',
       kind: 'counter',
       measurements: [{ statistic: 'COUNT', value: 42.0 }],
+      availableTags: [
+        { tag: 'uri', values: ['/api/v1/pets'] },
+        { tag: 'method', values: ['GET'] },
+        { tag: 'application', values: ['petclinic'] },
+        { tag: 'status', values: ['200'] },
+        { tag: 'instance', values: ['petclinic-rust-1'] },
+      ],
     },
     events: object = {
       events: [
@@ -267,6 +274,9 @@ describe('ApiHealthService', () => {
     expect(service.applicationVersion()).toBe('0.1.0');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
     expect(service.requestCount()).toBe(42);
+    // The labels come sorted, so the footer's tooltip reads the same on every poll
+    // whatever order the backend listed them in.
+    expect(service.requestTags()).toEqual(['application', 'instance', 'method', 'status', 'uri']);
     expect(service.activeProfiles()).toBe('dev,local');
     expect(service.uptimeSeconds()).toBe(125);
     expect(service.eventCount()).toBe(4);
