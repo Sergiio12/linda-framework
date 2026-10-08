@@ -365,6 +365,12 @@ const actuatorEndpoints = [
     description: 'Effective configuration with the source of every value.',
   },
   {
+    id: 'refresh',
+    path: '/refresh',
+    methods: 'POST',
+    description: 'Re-reads the configuration sources and re-binds their properties.',
+  },
+  {
     id: 'caches',
     path: '/caches',
     methods: 'GET, DELETE',

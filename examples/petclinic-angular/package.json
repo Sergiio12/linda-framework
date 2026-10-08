@@ -14,7 +14,8 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "format": "prettier --write \"src/**/*.{ts,html,scss}\" \"*.json\"",
-    "format:check": "prettier --check \"src/**/*.{ts,html,scss}\" \"*.json\""
+    "format:check": "prettier --check \"src/**/*.{ts,html,scss}\" \"*.json\"",
+    "check:endpoints": "node scripts/check-endpoint-parity.mjs"
   },
   "dependencies": {
     "@angular/common": "^22.2.1",
