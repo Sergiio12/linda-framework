@@ -354,6 +354,13 @@ fn scaffolds_non_web_application_with_file_environment() {
     assert_eq!(main.matches("let context =").count(), 1);
     assert!(main.contains("linda::log_info!"));
     assert!(!readme.contains("El servidor HTTP usa"));
+    // Without an actuator there is no context for the auto-configurations to run
+    // on, so the generated project does not pretend to have one: no cache table
+    // and no `apply_all`.
+    assert!(!main.contains("apply_all"));
+    let application_config =
+        fs::read_to_string(project_path.join("application.toml")).expect("application config");
+    assert!(!application_config.contains("[cache]"));
 }
 
 #[test]
@@ -473,6 +480,19 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
     assert!(!main.contains("println!(\"{} listening on http://"));
     assert!(main.contains("router.merge(actuator.router())"));
+    // The standard auto-configurations run on the context this variant creates,
+    // so `[cache]` has somewhere to land and `/actuator/conditions` explains it.
+    assert!(main
+        .contains("linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)"));
+    let application_config =
+        fs::read_to_string(project_path.join("application.toml")).expect("application config");
+    let _: toml::Table = toml::from_str(&application_config).expect("valid application config");
+    assert!(application_config.contains("[cache]"));
+    assert!(application_config.contains("default-ttl = \"30s\""));
+    assert!(application_config.contains("max-entries = 64"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains("/actuator/caches"));
+    assert!(readme.contains("linda.cache"));
 }
 
 #[test]

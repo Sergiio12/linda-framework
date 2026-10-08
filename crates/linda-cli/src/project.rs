@@ -127,6 +127,18 @@ fn validate_database_starters(starters: &[String]) -> Result<(), Box<dyn Error>>
     Ok(())
 }
 
+/// Whether the project gets an application context, which is what the actuator
+/// starters imply: those projects register configuration properties and serve
+/// `/actuator`, so the standard auto-configurations have a context to land in.
+fn has_actuator_starter(starters: &[String]) -> bool {
+    starters.iter().any(|starter| {
+        matches!(
+            starter.as_str(),
+            "actuator" | "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+        )
+    })
+}
+
 fn selected_database_backend(starters: &[String]) -> Option<DatabaseBackend> {
     starters
         .iter()
@@ -437,6 +449,23 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
             toml_string(backend.default_url())
         ));
     }
+    if has_actuator_starter(starters) {
+        // The table is only meaningful where a context exists to read it: that is
+        // the project the standard auto-configurations run in.
+        application_config.push_str(
+            r#"
+[cache]
+# Rules the caches of this application start from. `CacheAutoConfiguration`
+# builds the manager from this table, `/actuator/configprops` shows it the way
+# it is written here, and `/actuator/caches` reports the entries and counters.
+# Uncomment `sweep-interval` to have `linda.cache-sweep` drop expired entries on
+# a cadence (`/actuator/jobs` lists the job). Add `[cache.names.<name>]` tables
+# to give one cache its own `ttl`, `max-entries`, or `sync`.
+default-ttl = "30s"
+max-entries = 64
+"#,
+        );
+    }
     fs::write(destination.join("application.toml"), application_config)?;
     // Actuator projects call `context.watch_configuration`, so the dev profile can
     // turn the scheduled reload on: the interval lives next to the files it reads.
@@ -550,6 +579,15 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
              de configuración y publica un evento que puedes escuchar para reaccionar.\n",
         );
     }
+    if has_actuator_starter(starters) {
+        readme.push_str(
+            "\nEl arranque aplica las auto-configuraciones estándar: la tabla `[cache]` de \
+             `application.toml` construye el gestor de cachés (`/actuator/caches`, con \
+             `sync` para que un fallo simultáneo compute una vez) y `logging.level.*` el \
+             registro que `/actuator/loggers` cambia en caliente. `/actuator/conditions` \
+             explica las dos decisiones bajo `linda.cache` y `linda.logging`.\n",
+        );
+    }
     if starters.iter().any(|starter| starter == "validation") {
         readme.push_str(
             "El starter `validation` habilita `#[derive(linda::Validate)]`, `ValidatedJson` y errores HTTP RFC 9457.\n",
@@ -596,10 +634,7 @@ fn project_main(starters: &[String], server_port: u16) -> String {
             "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
         )
     });
-    let has_actuator = has_database_health_check
-        || starters
-            .iter()
-            .any(|starter| starter.as_str() == "actuator");
+    let has_actuator = has_database_health_check || has_actuator_starter(starters);
     let has_web = has_actuator
         || starters
             .iter()
@@ -736,6 +771,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         source.push_str(
             r#"    let context = linda::core::ApplicationContext::new(environment.clone());
     let application = context.register_configuration_properties::<ApplicationProperties>()?;
+    // The standard auto-configurations: the cache manager built from `[cache]`
+    // (`/actuator/caches`, swept on `cache.sweep-interval`) and the logging
+    // registry the `log_*!` macros write through — the same instance
+    // `/actuator/loggers` changes at runtime. `/actuator/conditions` explains
+    // both decisions, under `linda.cache` and `linda.logging`.
+    linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
     // Profile-gated beans keep development-only wiring out of production: the
     // registration returns `None` when no declared profile matches.
     if let Some(diagnostics) = context.register_named_if_profile(
@@ -861,9 +902,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // review these files on its own: the watch is a job, so `/actuator/jobs` lists
     // it and `context.shutdown()` stops it.
     let watch = context.watch_configuration(configuration_sources.clone())?;
-    if watch.is_some() {
+    if watch.is_some() {{
         linda::log_info!(target: "app", "configuration watch enabled");
-    }
+    }}
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
         .with_configuration_sources(configuration_sources)

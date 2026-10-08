@@ -1,6 +1,15 @@
 # Testing y desarrollo del workspace
 
-`tools/offline-check/run.sh` compila el módulo `config` de `linda-cli` contra un `linda_core` de relleno y ejecuta sus tests con un `rustc` suelto, sin cargo ni crates.io: es la red de seguridad para entornos sin red, mientras `cargo test -p linda-cli` sigue siendo la comprobación de verdad.
+`tools/offline-check/run.sh` compila y ejecuta tests reales con un `rustc` suelto, sin cargo ni crates.io: es la red de seguridad para entornos sin red, mientras `cargo test --workspace` sigue siendo la comprobación de verdad. Cuatro binarios, cada uno con sus shims para lo que el crate espera del resto:
+
+| Binario | Qué compila de verdad | Qué sustituye |
+| --- | --- | --- |
+| `config_tests` | El módulo `config` de `linda-cli`. | Un `linda_core` de relleno con entorno, fuentes y TOML. |
+| `cache_tests` | El módulo `cache` de `linda-core` entero. | El crate root: entorno con perfiles, helpers de propiedades y el trait de enlace. |
+| `autoconfigure_tests` | El crate `linda-autoconfigure` entero, más el módulo `cache`. | Contexto con registro de beans, informe de condiciones, planificador y registro de logging. |
+| `scaffold_tests` | El generador de proyectos de `linda-cli` (`project.rs`). | Nada: solo necesita `std` y su helper de errores, así que se genera un proyecto real en un directorio temporal y se inspeccionan sus ficheros. |
+
+El último es el más contundente: al ejecutar el generador de verdad encontró un `format!` con llaves del código generado sin escapar, un error de compilación latente en `linda-cli` que ningún compilador de un entorno sin cargo había tocado. Por eso los templates se comprueban ahí en las dos direcciones: un proyecto con actuator recibe la tabla `[cache]` y `apply_all(&standard(), &context)`, y uno sin contexto no finge tener ninguno.
 
 ## Tests disponibles
 

@@ -29,6 +29,14 @@ mkdir -p "$out"
 # its own root with that name and compiles the real cache module on the shims.
 "$RUSTC" --edition 2021 --test "$here/autoconfigure_tests.rs" -o "$out/autoconfigure_tests"
 
+# The scaffolder of the CLI needs only `std` and its own error helper, so the
+# generated templates can be checked where the CLI itself cannot build (cargo
+# would supply the package variables its `env!` calls read).
+CARGO_MANIFEST_DIR="$(cd "$here/../.." && pwd)" \
+    CARGO_PKG_NAME=linda-cli CARGO_PKG_VERSION=0.1.0 \
+    "$RUSTC" --edition 2021 --test "$here/scaffold_tests.rs" -o "$out/scaffold_tests"
+
 "$out/config_tests" "$@"
 "$out/cache_tests" "$@"
 "$out/autoconfigure_tests" "$@"
+"$out/scaffold_tests" "$@"
