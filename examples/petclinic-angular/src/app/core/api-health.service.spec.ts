@@ -476,6 +476,69 @@ describe('ApiHealthService', () => {
     expect(service.loadingStartup()).toBe(false);
   });
 
+  it('reads the route table with both publishers and their rows', async () => {
+    let report: unknown;
+    service.loadMappings().subscribe((value) => (report = value));
+    http.expectOne('/actuator/mappings').flush({
+      basePath: '/actuator',
+      total: 32,
+      paths: 27,
+      returned: 27,
+      routesByOrigin: { application: 7, actuator: 25 },
+      origin: null,
+      mappings: [
+        { path: '/api/v1/pets', methods: ['GET', 'POST'], origin: 'application', endpoint: null },
+        { path: '/actuator/health', methods: ['GET'], origin: 'actuator', endpoint: 'health' },
+      ],
+    });
+
+    expect(report).toMatchObject({ total: 32, paths: 27 });
+    expect(service.mappingsAvailable()).toBe(true);
+    expect(service.mappings()?.routesByOrigin).toEqual({ application: 7, actuator: 25 });
+    expect(service.mappings()?.mappings.map((row) => row.path)).toEqual([
+      '/api/v1/pets',
+      '/actuator/health',
+    ]);
+    expect(service.mappings()?.mappings[0].methods).toEqual(['GET', 'POST']);
+    expect(service.mappings()?.mappings[1].endpoint).toBe('health');
+    expect(service.loadingMappings()).toBe(false);
+  });
+
+  it('sends the origin filter to the backend and keeps both totals', async () => {
+    let report: unknown;
+    service.loadMappings('application').subscribe((value) => (report = value));
+    http.expectOne('/actuator/mappings?origin=application').flush({
+      basePath: '/actuator',
+      total: 7,
+      paths: 3,
+      returned: 3,
+      routesByOrigin: { application: 7, actuator: 25 },
+      origin: 'application',
+      mappings: [
+        { path: '/api/v1/pets', methods: ['GET', 'POST'], origin: 'application', endpoint: null },
+      ],
+    });
+
+    expect(report).toMatchObject({ origin: 'application', returned: 3 });
+    // The response reports both sides even when it carries one: the count of the
+    // publisher that was filtered out is what tells the reader what they missed.
+    expect(service.mappings()?.routesByOrigin.actuator).toBe(25);
+    expect(service.mappingsAvailable()).toBe(true);
+  });
+
+  it('reports a backend without the route table instead of an empty one', async () => {
+    let report: unknown = 'pending';
+    service.loadMappings().subscribe((value) => (report = value));
+    http
+      .expectOne('/actuator/mappings')
+      .flush({ message: 'unknown endpoint' }, { status: 404, statusText: 'Not Found' });
+
+    expect(report).toBeNull();
+    expect(service.mappingsAvailable()).toBe(false);
+    expect(service.mappings()).toBeNull();
+    expect(service.loadingMappings()).toBe(false);
+  });
+
   it('reads the endpoint index and reports what is published', async () => {
     let report: unknown;
     service.loadEndpoints().subscribe((value) => (report = value));

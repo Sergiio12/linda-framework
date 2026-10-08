@@ -330,6 +330,37 @@
   vertical-align: middle;
 }
 
+.mappings-table td {
+  vertical-align: middle;
+}
+
+.mappings-filter {
+  display: inline-flex;
+  gap: 0.3rem;
+  margin-left: 0.6rem;
+}
+
+.mappings-filter .button.is-active {
+  border-color: var(--green);
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.mapping-origin {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: rgb(35 53 45 / 8%);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+}
+
+.mapping-origin--app {
+  background: rgb(35 53 45 / 16%);
+  color: var(--ink);
+}
+
 .startup-details {
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

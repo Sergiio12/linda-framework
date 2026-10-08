@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use linda_core::cache::{CacheDescription, CacheManager};
 use linda_core::endpoints::{EndpointError, EndpointExposure, EndpointSettings};
 pub use linda_core::endpoints::{EndpointInfo, ACTUATOR_ENDPOINTS};
+use linda_core::mappings::{MappingOrigin, Mappings, RouteMapping};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
     duration_iso8601, duration_micros, format_timestamp, json_string_literal, masked_value,
@@ -56,6 +57,8 @@ pub struct Actuator {
     exchanges: Option<ExchangeRecorder>,
     /// Timeline behind `/actuator/startup`; `None` records nothing.
     startup: Option<StartupRecorder>,
+    /// Routes of the application, published next to the actuator's own.
+    routes: Vec<RouteMapping>,
     /// Where the endpoints live and which of them are served.
     endpoints: EndpointSettings,
     active_profiles: Vec<String>,
@@ -198,6 +201,29 @@ impl Actuator {
     /// Whether the endpoint called `id` is served.
     pub fn exposes(&self, id: &str) -> bool {
         self.endpoints.is_exposed(id)
+    }
+
+    /// Publishes the application's routes in `/actuator/mappings`.
+    ///
+    /// `routes` takes anything that names a path and a method, so a controller's
+    /// metadata is enough: `with_routes(PetController::linda_route_descriptions()
+    /// .into_iter().map(|route| RouteMapping::new(route.path, route.method)))`.
+    /// The actuator's own routes are added when the endpoint answers, from
+    /// [`linda_core::endpoints::ACTUATOR_ENDPOINTS`], so they cannot be forgotten.
+    pub fn with_routes(mut self, routes: impl IntoIterator<Item = RouteMapping>) -> Self {
+        self.routes.extend(routes);
+        self
+    }
+
+    /// The application's routes, in registration order.
+    pub fn routes(&self) -> &[RouteMapping] {
+        &self.routes
+    }
+
+    /// The mappings table this actuator publishes: the application's routes plus
+    /// its own exposed endpoints.
+    pub fn mappings(&self) -> Mappings {
+        Mappings::from_routes(self.routes.clone()).with_actuator_endpoints(&self.endpoints)
     }
 
     /// Starts keeping a startup timeline of `capacity` steps.
@@ -440,6 +466,9 @@ impl Actuator {
                 get(httpexchanges_endpoint),
             );
         }
+        if settings.is_exposed("mappings") {
+            router = router.route(&settings.path_of("/mappings"), get(mappings_endpoint));
+        }
         if settings.is_exposed("startup") {
             router = router.route(&settings.path_of("/startup"), get(startup_endpoint));
         }
@@ -498,6 +527,57 @@ struct StartupQuery {
     /// How many of the most recent steps to return; all of them when absent.
     #[serde(default)]
     limit: Option<usize>,
+}
+
+/// Query of `/actuator/mappings`.
+#[derive(Debug, Deserialize)]
+struct MappingsQuery {
+    /// `application` or `actuator` to see one side only; absent means both.
+    #[serde(default)]
+    origin: Option<String>,
+}
+
+/// Serves every path the server answers, grouped by path and publisher.
+///
+/// The document comes from [`Mappings::mappings_json`], so the table, the grouping,
+/// and the payload are one thing (and are tested together in `linda-core`, where
+/// they need no web stack). `?origin=application|actuator` narrows it to one side,
+/// which is what an operator checking their own routes wants; anything else answers
+/// `400` naming the value instead of quietly returning everything.
+async fn mappings_endpoint(
+    State(actuator): State<Actuator>,
+    Query(query): Query<MappingsQuery>,
+) -> Response {
+    let origin = match query.origin.as_deref() {
+        None => None,
+        Some(value) => match MappingOrigin::parse(value) {
+            Some(origin) => Some(origin),
+            None => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    [(CONTENT_TYPE, "application/json")],
+                    Json(serde_json::json!({
+                        "error": "unknown origin",
+                        "origin": value,
+                        "expected": ["application", "actuator"],
+                    })),
+                )
+                    .into_response();
+            }
+        },
+    };
+    let document = actuator
+        .mappings()
+        .mappings_json(&actuator.endpoints, origin);
+    (
+        StatusCode::OK,
+        [
+            (CONTENT_TYPE, "application/json"),
+            (CACHE_CONTROL, "no-store"),
+        ],
+        document,
+    )
+        .into_response()
 }
 
 /// Serves the startup timeline, oldest step first.
@@ -1662,6 +1742,33 @@ mod tests {
         get_endpoint(actuator, "/actuator/health").await
     }
 
+    /// Sends a request with `method` through the actuator router, no body.
+    async fn request_endpoint(
+        actuator: &Actuator,
+        method: &str,
+        path: &str,
+    ) -> (StatusCode, String) {
+        let response = actuator
+            .router()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        let status = response.status();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("body")
+            .to_bytes();
+        (status, String::from_utf8_lossy(&body).into_owned())
+    }
+
     /// Sends a `DELETE` through the actuator router, mirroring `get_endpoint`.
     async fn delete_endpoint(actuator: &Actuator, path: &str) -> (StatusCode, String) {
         let response = actuator
@@ -2786,6 +2893,112 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn mappings_endpoint_publishes_the_application_and_the_actuator() {
+        let actuator = Actuator::new().with_routes([
+            RouteMapping::new("/api/v1/pets", "GET"),
+            RouteMapping::new("/api/v1/pets", "POST"),
+            RouteMapping::new("/api/v1/pets/:id", "DELETE"),
+        ]);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/mappings").await;
+
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["basePath"], "/actuator");
+        assert_eq!(document["origin"], serde_json::Value::Null);
+        assert_eq!(document["routesByOrigin"]["application"], 3);
+        assert!(
+            document["routesByOrigin"]["actuator"]
+                .as_u64()
+                .expect("actuator routes")
+                > 10,
+            "the actuator publishes its own routes too: {body}"
+        );
+        assert_eq!(
+            document["total"].as_u64().expect("total"),
+            3 + document["routesByOrigin"]["actuator"]
+                .as_u64()
+                .expect("actuator routes")
+        );
+
+        let mappings = document["mappings"].as_array().expect("mappings");
+        let pets = mappings
+            .iter()
+            .find(|entry| entry["path"] == "/api/v1/pets")
+            .expect("the collection route");
+        assert_eq!(pets["methods"], serde_json::json!(["GET", "POST"]));
+        assert_eq!(pets["origin"], "application");
+        assert_eq!(pets["endpoint"], serde_json::Value::Null);
+        let single = mappings
+            .iter()
+            .find(|entry| entry["path"] == "/api/v1/pets/:id")
+            .expect("the item route");
+        assert_eq!(single["methods"], serde_json::json!(["DELETE"]));
+
+        // The endpoint that is answering is a mapping like any other, and so is the
+        // index: a table that hid them would not be the table of what is served.
+        let health = mappings
+            .iter()
+            .find(|entry| entry["path"] == "/actuator/health")
+            .expect("health");
+        assert_eq!(health["origin"], "actuator");
+        assert_eq!(health["endpoint"], "health");
+        assert!(mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator" && entry["endpoint"] == "index"));
+        assert!(mappings.iter().any(|entry| entry["endpoint"] == "mappings"));
+    }
+
+    #[tokio::test]
+    async fn mappings_endpoint_takes_one_origin_and_rejects_anything_else() {
+        let actuator = Actuator::new().with_routes([RouteMapping::new("/pets", "GET")]);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/mappings?origin=application").await;
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["origin"], "application");
+        assert_eq!(document["returned"], 1);
+        assert_eq!(document["mappings"][0]["path"], "/pets");
+        assert_eq!(
+            document["routesByOrigin"]["actuator"].as_u64().unwrap() > 0,
+            true
+        );
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/mappings?origin=framework").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["error"], "unknown origin");
+        assert_eq!(document["origin"], "framework");
+    }
+
+    #[tokio::test]
+    async fn mappings_follow_the_base_path_and_the_exposure() {
+        let actuator = Actuator::new()
+            .with_routes([RouteMapping::new("/pets", "GET")])
+            .with_management_base_path("/manage")
+            .expect("valid base path")
+            .with_endpoint_exposure(EndpointExposure::from_patterns(
+                Some("mappings,health"),
+                None,
+            ));
+
+        let (status, body) = get_endpoint(&actuator, "/manage/mappings").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["basePath"], "/manage");
+        // Only mappings, health, and the index are served, so only they are mappings.
+        assert_eq!(document["routesByOrigin"]["actuator"], 1 + 1 + 3);
+        let mappings = document["mappings"].as_array().expect("mappings");
+        assert!(mappings
+            .iter()
+            .any(|entry| entry["path"] == "/manage/mappings"));
+        assert!(mappings
+            .iter()
+            .any(|entry| entry["path"] == "/manage/health/readiness"));
+        assert!(!mappings.iter().any(|entry| entry["path"] == "/manage/env"));
+    }
+
+    #[tokio::test]
     async fn startup_endpoint_answers_not_found_without_a_recorder() {
         let actuator = Actuator::new();
 
@@ -3094,30 +3307,47 @@ mod tests {
     async fn every_endpoint_the_index_serves_has_a_route_behind_it() {
         let actuator = Actuator::new();
 
-        // The three endpoints that answer 404 without configuration: the panic is
-        // the point — a registry entry with no route, or a route missing from the
-        // registry, fails here instead of surprising a client in production.
-        let needs_configuration = ["qr", "logfile", "httpexchanges"];
+        // Every declared route, not only the endpoint's first path: the table is
+        // what `/actuator/mappings` publishes, so a route the router does not
+        // register would be a lie there. The panic is the point — a registry entry
+        // with no route, or a route missing from the registry, fails here instead
+        // of surprising a client in production.
+        let needs_configuration = ["qr", "logfile", "httpexchanges", "startup"];
         for endpoint in ACTUATOR_ENDPOINTS {
-            let (status, _) = get_endpoint(
-                &actuator,
-                &actuator.endpoint_settings().path_of(endpoint.path),
-            )
-            .await;
-            if needs_configuration.contains(&endpoint.id) {
-                assert_eq!(
-                    status,
-                    StatusCode::NOT_FOUND,
-                    "{} needs configuration",
-                    endpoint.id
-                );
-            } else {
-                assert_ne!(
-                    status,
-                    StatusCode::NOT_FOUND,
-                    "{} is listed but its route is not registered",
-                    endpoint.id
-                );
+            for route in endpoint.routes {
+                let path = actuator.endpoint_settings().path_of(route.path);
+                if route.path.contains(':') {
+                    // A parameterized path cannot be probed for a body, so it is
+                    // probed with a method it does not accept: the router answers
+                    // `405` when the path is registered and `404` when it is not.
+                    let method = if route.methods.contains("POST") {
+                        "DELETE"
+                    } else {
+                        "POST"
+                    };
+                    let (status, _) = request_endpoint(&actuator, method, &path).await;
+                    assert_eq!(
+                        status,
+                        StatusCode::METHOD_NOT_ALLOWED,
+                        "{path} is not registered"
+                    );
+                    continue;
+                }
+                let (status, _) = get_endpoint(&actuator, &path).await;
+                if needs_configuration.contains(&endpoint.id) {
+                    assert_eq!(
+                        status,
+                        StatusCode::NOT_FOUND,
+                        "{} needs configuration",
+                        endpoint.id
+                    );
+                } else {
+                    assert_ne!(
+                        status,
+                        StatusCode::NOT_FOUND,
+                        "{path} is listed but its route is not registered"
+                    );
+                }
             }
         }
     }

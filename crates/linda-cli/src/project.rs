@@ -805,6 +805,9 @@ struct ApplicationProperties {
     name: String,
 }
 
+/// The routes this application registers, as `/actuator/mappings` publishes them.
+const APPLICATION_ROUTES: &[(&str, &str)] = &[("/", "GET")];
+
 #[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
 "#,
@@ -991,7 +994,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // requests with their status and duration.
         .with_exchange_recording(50)
         // `/actuator/startup` serves the timeline the steps above fill.
-        .with_startup_recorder(startup.clone());
+        .with_startup_recorder(startup.clone())
+        // `/actuator/mappings` publishes these routes next to the actuator's own.
+        .with_routes(
+            APPLICATION_ROUTES
+                .iter()
+                .map(|(path, method)| linda::core::RouteMapping::new(*path, *method)),
+        );
     // The exchange layer sees the request before it is routed, so it records 404s too.
     let router = actuator.record_exchanges(router);
     let router = router.merge(actuator.router());
@@ -1026,7 +1035,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // requests with their status and duration.
         .with_exchange_recording(50)
         // `/actuator/startup` serves the timeline the steps above fill.
-        .with_startup_recorder(startup.clone());
+        .with_startup_recorder(startup.clone())
+        // `/actuator/mappings` publishes these routes next to the actuator's own.
+        .with_routes(
+            APPLICATION_ROUTES
+                .iter()
+                .map(|(path, method)| linda::core::RouteMapping::new(*path, *method)),
+        );
     // The exchange layer sees the request before it is routed, so it records 404s too.
     let router = actuator.record_exchanges(router);
     let router = router.merge(actuator.router());

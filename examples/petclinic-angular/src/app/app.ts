@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { ApiHealthService } from './core/api-health.service';
+import { ApiHealthService, MappingOriginFilter } from './core/api-health.service';
 
 /** Formats whole seconds as `1d 02h` / `2h 05m` / `3m 07s` / `42s`. */
 export function formatUptime(seconds: number): string {
@@ -112,6 +112,15 @@ export class App {
   readonly startupOpen = signal(false);
   /** Whether the timeline was read already this session. */
   private readonly startupRead = signal(false);
+  /** Whether the route table panel is on screen; it starts closed. */
+  readonly mappingsOpen = signal(false);
+  /**
+   * Which publisher the panel is showing.
+   *
+   * The filter travels to the backend as `?origin=`, so the panel exercises the
+   * same query a client would use instead of hiding rows locally.
+   */
+  readonly mappingOrigin = signal<MappingOriginFilter>('all');
   /** Whether the configuration panel finished its first read. */
   readonly configLoaded = signal(false);
   /** Bumped whenever the backend may draw a different address. */
@@ -146,6 +155,7 @@ export class App {
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
+      this.mappingsOpen.set(false);
       this.qrReload.update((token) => token + 1);
       this.apiHealth.loadQrCode().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
@@ -172,6 +182,7 @@ export class App {
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
+      this.mappingsOpen.set(false);
       this.apiHealth
         .loadConfiguration()
         .pipe(takeUntilDestroyed(this.destroyRef))
@@ -206,6 +217,7 @@ export class App {
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
+      this.mappingsOpen.set(false);
       this.apiHealth.loadLogFile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -231,6 +243,7 @@ export class App {
       this.logOpen.set(false);
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
+      this.mappingsOpen.set(false);
       this.apiHealth.loadExchanges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -261,6 +274,7 @@ export class App {
       this.logOpen.set(false);
       this.exchangesOpen.set(false);
       this.startupOpen.set(false);
+      this.mappingsOpen.set(false);
       this.apiHealth.loadEndpoints().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -292,6 +306,7 @@ export class App {
       this.logOpen.set(false);
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
+      this.mappingsOpen.set(false);
       if (!this.startupRead()) {
         this.startupRead.set(true);
         this.apiHealth.loadStartup().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
@@ -308,6 +323,87 @@ export class App {
   reloadStartup(): void {
     this.apiHealth.loadStartup().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
+
+  /**
+   * Shows or hides the route table, reading it when it opens.
+   *
+   * The table changes when the backend is reconfigured (a reload can bind new
+   * controllers) or when the panel's filter changes, so every open reads again
+   * with the filter in effect.
+   */
+  toggleMappings(): void {
+    const open = !this.mappingsOpen();
+    this.mappingsOpen.set(open);
+    if (open) {
+      // The panels share the bottom of the screen, so only one is open.
+      this.configOpen.set(false);
+      this.qrOpen.set(false);
+      this.logOpen.set(false);
+      this.exchangesOpen.set(false);
+      this.endpointsOpen.set(false);
+      this.startupOpen.set(false);
+      this.apiHealth
+        .loadMappings(this.mappingOrigin())
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe();
+    }
+  }
+
+  /** Closes the route table. */
+  closeMappings(): void {
+    this.mappingsOpen.set(false);
+  }
+
+  /** Reads the table again, without closing and reopening the panel. */
+  reloadMappings(): void {
+    this.apiHealth
+      .loadMappings(this.mappingOrigin())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe();
+  }
+
+  /** Asks the backend for one publisher only; `all` asks for every row. */
+  filterMappings(origin: MappingOriginFilter): void {
+    this.mappingOrigin.set(origin);
+    this.reloadMappings();
+  }
+
+  /** Header of the route table: how many paths, and who publishes them. */
+  readonly mappingsSummary = computed(() => {
+    if (this.apiHealth.mappingsAvailable() === false) {
+      return 'El backend no publica /actuator/mappings: revisa su exposición o su versión';
+    }
+    const report = this.apiHealth.mappings();
+    if (report === null) {
+      return this.apiHealth.loadingMappings() ? 'Leyendo /actuator/mappings…' : 'Sin rutas';
+    }
+    const { application, actuator } = report.routesByOrigin;
+    const parts = [
+      `${report.paths} ${report.paths === 1 ? 'ruta' : 'rutas'}`,
+      `${report.total} métodos`,
+      `${application} de la aplicación`,
+      `${actuator} del actuator`,
+      `base ${report.basePath}`,
+    ];
+    if (report.origin !== null) {
+      // The filter is the backend's, so saying which one it applied is part of
+      // reading the document honestly: the totals above are of both publishers.
+      parts.push(`filtrado por ${report.origin} (${report.returned} filas)`);
+    }
+    return parts.join(' · ');
+  });
+
+  /** One row per path and publisher, as the table shows them. */
+  readonly mappingRows = computed(() =>
+    (this.apiHealth.mappings()?.mappings ?? []).map((row) => ({
+      path: row.path,
+      methods: row.methods.join(', '),
+      // A row answers the question "who published this?", so the label is the
+      // endpoint id for the framework and `app` for the application's own routes.
+      publisher: row.origin === 'application' ? 'app' : (row.endpoint ?? 'actuator'),
+      origin: row.origin,
+    })),
+  );
 
   /** Header of the startup panel: how much was recorded and where it went. */
   readonly startupSummary = computed(() => {

@@ -88,18 +88,41 @@ pub fn normalize_base_path(value: &str) -> Result<String, EndpointError> {
     Ok(normalized)
 }
 
+/// One route an endpoint registers: a path under the base path, and its methods.
+///
+/// `/actuator/health` registers three (it answers liveness and readiness under
+/// itself) and `/actuator/loggers` registers two (`/loggers` and `/loggers/:name`,
+/// the second with `GET` and `POST`). The mappings table publishes one row per
+/// method, so this is what keeps it from missing a route the router does serve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EndpointRoute {
+    /// Path relative to the management base path, as the router registers it.
+    pub path: &'static str,
+    /// HTTP methods accepted there, comma-separated (`"GET, POST"`).
+    pub methods: &'static str,
+}
+
 /// One management endpoint: the id the exposure lists and the index use, the path
-/// it lives at under the base path, its methods, and one line describing it.
+/// it lives at under the base path, its methods, the routes it registers, and one
+/// line describing it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EndpointInfo {
     /// Id used by `management.endpoints.web.exposure.*` and published by the index.
     pub id: &'static str,
-    /// Path relative to the management base path.
+    /// Path relative to the management base path: the first entry of `routes`.
     pub path: &'static str,
-    /// HTTP methods the endpoint answers, as the index reports them.
+    /// HTTP methods the endpoint answers, as the index reports them: the union of
+    /// the methods of its routes.
     pub methods: &'static str,
+    /// Every route the endpoint registers, in the order it registers them.
+    pub routes: &'static [EndpointRoute],
     /// One line the index publishes, so a client can tell what it found.
     pub description: &'static str,
+}
+
+/// One route of an endpoint, spelled out for the table below.
+const fn route(path: &'static str, methods: &'static str) -> EndpointRoute {
+    EndpointRoute { path, methods }
 }
 
 /// Every endpoint this actuator knows, in the order the index lists them.
@@ -113,102 +136,133 @@ pub const ACTUATOR_ENDPOINTS: &[EndpointInfo] = &[
         id: "health",
         path: "/health",
         methods: "GET",
+        routes: &[
+            route("/health", "GET"),
+            route("/health/liveness", "GET"),
+            route("/health/readiness", "GET"),
+        ],
         description: "Aggregate health, with liveness and readiness probes under it.",
     },
     EndpointInfo {
         id: "info",
         path: "/info",
         methods: "GET",
+        routes: &[route("/info", "GET")],
         description: "Application information registered with `with_info`.",
     },
     EndpointInfo {
         id: "metrics",
         path: "/metrics",
         methods: "GET",
+        routes: &[route("/metrics", "GET"), route("/metrics/:name", "GET")],
         description: "Metric names, and a snapshot per metric under `/metrics/{name}`.",
     },
     EndpointInfo {
         id: "prometheus",
         path: "/prometheus",
         methods: "GET",
+        routes: &[route("/prometheus", "GET")],
         description: "The same metrics in the Prometheus exposition format.",
     },
     EndpointInfo {
         id: "beans",
         path: "/beans",
         methods: "GET",
+        routes: &[route("/beans", "GET")],
         description: "Beans of the attached application context.",
     },
     EndpointInfo {
         id: "conditions",
         path: "/conditions",
         methods: "GET",
+        routes: &[route("/conditions", "GET")],
         description: "Auto-configuration decisions: what matched and what did not.",
     },
     EndpointInfo {
         id: "configprops",
         path: "/configprops",
         methods: "GET",
+        routes: &[route("/configprops", "GET")],
         description: "Configuration prefixes bound with `#[configuration_properties]`.",
     },
     EndpointInfo {
         id: "env",
         path: "/env",
         methods: "GET",
+        routes: &[route("/env", "GET")],
         description: "Effective configuration with the source of every value.",
     },
     EndpointInfo {
         id: "refresh",
         path: "/refresh",
         methods: "POST",
+        routes: &[route("/refresh", "POST")],
         description: "Re-reads the configuration sources and re-binds their properties.",
     },
     EndpointInfo {
         id: "caches",
         path: "/caches",
         methods: "GET, DELETE",
+        routes: &[route("/caches", "GET"), route("/caches/:name", "DELETE")],
         description: "Caches with their counters; `DELETE /caches/{name}` empties one.",
     },
     EndpointInfo {
         id: "events",
         path: "/events",
         methods: "GET",
+        routes: &[route("/events", "GET")],
         description: "Event types seen by the context bus, with their listener counts.",
     },
     EndpointInfo {
         id: "jobs",
         path: "/jobs",
         methods: "GET",
+        routes: &[route("/jobs", "GET")],
         description: "Scheduled jobs of the context with their counters and last error.",
     },
     EndpointInfo {
         id: "loggers",
         path: "/loggers",
         methods: "GET, POST",
+        routes: &[
+            route("/loggers", "GET"),
+            route("/loggers/:name", "GET, POST"),
+        ],
         description: "Log levels; `POST /loggers/{name}` changes one at runtime.",
     },
     EndpointInfo {
         id: "logfile",
         path: "/logfile",
         methods: "GET",
+        routes: &[route("/logfile", "GET")],
         description: "Tail of the log file written by `logging.file.name`.",
     },
     EndpointInfo {
         id: "httpexchanges",
         path: "/httpexchanges",
         methods: "GET",
+        routes: &[route("/httpexchanges", "GET")],
         description: "Last HTTP exchanges, when `with_exchange_recording` installed a recorder.",
+    },
+    EndpointInfo {
+        id: "mappings",
+        path: "/mappings",
+        methods: "GET",
+        routes: &[route("/mappings", "GET")],
+        description: "Every path the server answers, with its methods and publisher.",
     },
     EndpointInfo {
         id: "startup",
         path: "/startup",
         methods: "GET",
+        routes: &[route("/startup", "GET")],
         description: "Startup timeline, when `with_startup_recording` installed a recorder.",
     },
     EndpointInfo {
         id: "qr",
         path: "/qr",
         methods: "GET",
+        routes: &[route("/qr", "GET")],
         description: "QR code of the address the application announces.",
     },
 ];
@@ -605,7 +659,7 @@ mod tests {
 
     #[test]
     fn the_registry_names_the_endpoints_and_their_paths() {
-        assert_eq!(ACTUATOR_ENDPOINTS.len(), 17, "one entry per endpoint");
+        assert_eq!(ACTUATOR_ENDPOINTS.len(), 18, "one entry per endpoint");
         let ids: Vec<&str> = ACTUATOR_ENDPOINTS.iter().map(|e| e.id).collect();
         assert_eq!(ids.first(), Some(&"health"), "the list opens with health");
         assert!(ids.contains(&"httpexchanges") && ids.contains(&"logfile"));
@@ -627,14 +681,51 @@ mod tests {
     }
 
     #[test]
+    fn every_endpoint_declares_its_routes_and_their_methods() {
+        for endpoint in ACTUATOR_ENDPOINTS {
+            assert!(!endpoint.routes.is_empty(), "{}", endpoint.id);
+            assert_eq!(
+                endpoint.routes[0].path, endpoint.path,
+                "{}: the endpoint path is its first route",
+                endpoint.id
+            );
+            let mut union: Vec<String> = Vec::new();
+            for route in endpoint.routes {
+                assert!(
+                    route.path.starts_with('/'),
+                    "{}: {}",
+                    endpoint.id,
+                    route.path
+                );
+                let methods = crate::split_methods(route.methods);
+                assert!(!methods.is_empty(), "{}: {}", endpoint.id, route.path);
+                for method in methods {
+                    assert!(method.chars().all(|c| c.is_ascii_uppercase()), "{method}");
+                    if !union.contains(&method) {
+                        union.push(method);
+                    }
+                }
+            }
+            union.sort();
+            let mut declared = crate::split_methods(endpoint.methods);
+            declared.sort();
+            assert_eq!(
+                union, declared,
+                "{}: the index methods are exactly the methods of its routes",
+                endpoint.id
+            );
+        }
+    }
+
+    #[test]
     fn the_index_lists_every_endpoint_with_absolute_hrefs() {
         let settings = EndpointSettings::new();
         let json = settings.index_json(Some("api.example.com:8080"), "http");
 
-        assert!(json.starts_with("{\"basePath\":\"/actuator\",\"exposed\":17,\"total\":17,"));
+        assert!(json.starts_with("{\"basePath\":\"/actuator\",\"exposed\":18,\"total\":18,"));
         assert!(json.ends_with("]}"), "{json}");
-        assert_eq!(json.matches("\"id\":").count(), 17);
-        assert_eq!(json.matches("\"enabled\":true").count(), 17);
+        assert_eq!(json.matches("\"id\":").count(), 18);
+        assert_eq!(json.matches("\"enabled\":true").count(), 18);
         assert!(json.contains(
             "{\"id\":\"health\",\"path\":\"/actuator/health\",\"href\":\"http://api.example.com:8080/actuator/health\",\"methods\":\"GET\",\"enabled\":true,\"description\":\"Aggregate health, with liveness and readiness probes under it.\"}"
         ), "{json}");
@@ -652,7 +743,7 @@ mod tests {
         ));
         let json = settings.index_json(None, "http");
 
-        assert!(json.contains("\"exposed\":1,\"total\":17"), "{json}");
+        assert!(json.contains("\"exposed\":1,\"total\":18"), "{json}");
         assert!(json.contains("\"exposure\":{\"include\":\"health,info\",\"exclude\":\"info\"}"));
         assert!(json.contains("\"id\":\"info\",\"path\":\"/actuator/info\",\"href\":\"/actuator/info\",\"methods\":\"GET\",\"enabled\":false"), "{json}");
         assert!(json.contains("\"id\":\"beans\",\"path\":\"/actuator/beans\",\"href\":\"/actuator/beans\",\"methods\":\"GET\",\"enabled\":false"), "{json}");
@@ -666,7 +757,7 @@ mod tests {
         let json = settings.index_json(None, "http");
 
         assert!(
-            json.starts_with("{\"basePath\":\"/\",\"exposed\":17"),
+            json.starts_with("{\"basePath\":\"/\",\"exposed\":18"),
             "{json}"
         );
         assert!(

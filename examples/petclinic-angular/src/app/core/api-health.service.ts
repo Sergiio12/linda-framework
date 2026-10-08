@@ -252,6 +252,35 @@ export interface StartupReport {
   steps: StartupStepReport[];
 }
 
+/** One row of `/actuator/mappings`: a path and the methods it accepts. */
+export interface MappingRowReport {
+  path: string;
+  methods: string[];
+  origin: 'application' | 'actuator';
+  /** Endpoint id that published the row, `null` for the application's own routes. */
+  endpoint: string | null;
+}
+
+/**
+ * `/actuator/mappings`: every path the backend answers.
+ *
+ * `total` counts routes (path and method) and `paths` counts rows; `returned` is
+ * how many rows this response carries, which is smaller than `paths` when the
+ * panel asked for one publisher, because `routesByOrigin` always reports both.
+ */
+export interface MappingsReport {
+  basePath: string;
+  total: number;
+  paths: number;
+  returned: number;
+  routesByOrigin: { application: number; actuator: number };
+  origin: string | null;
+  mappings: MappingRowReport[];
+}
+
+/** Which publisher the mappings panel asks for; `all` leaves the query out. */
+export type MappingOriginFilter = 'all' | 'application' | 'actuator';
+
 /** `/actuator/httpexchanges`: the recorded exchanges plus the recorder's state. */
 export interface HttpExchangesReport {
   capacity: number;
@@ -353,6 +382,12 @@ export class ApiHealthService {
   readonly startupAvailable = signal<boolean | null>(null);
   /** Whether a read of the timeline is in flight. */
   readonly loadingStartup = signal(false);
+  /** Last table read from `/actuator/mappings`; `null` before the first look. */
+  readonly mappings = signal<MappingsReport | null>(null);
+  /** Whether the backend publishes `/actuator/mappings`; `null` before the first look. */
+  readonly mappingsAvailable = signal<boolean | null>(null);
+  /** Whether a read of the route table is in flight. */
+  readonly loadingMappings = signal(false);
   /** Last index read from `/actuator`; `null` before the first look. */
   readonly endpoints = signal<EndpointsReport | null>(null);
   /** Whether the backend answers at `/actuator`; `null` before the first look. */
@@ -645,6 +680,34 @@ export class ApiHealthService {
         return of<StartupReport | null>(null);
       }),
       finalize(() => this.loadingStartup.set(false)),
+    );
+  }
+
+  /**
+   * Reads the route table for the panel.
+   *
+   * `origin` is sent to the backend instead of being filtered here: the endpoint
+   * narrows the rows with `?origin=`, and the document still reports the totals of
+   * both publishers, so the panel can say "3 of 27 rows" without a second read. A
+   * `404` means the backend does not publish the endpoint — an older build, or an
+   * exposure policy that turned it off — which is `mappingsAvailable === false`,
+   * not an error.
+   */
+  loadMappings(origin: MappingOriginFilter = 'all'): Observable<MappingsReport | null> {
+    this.loadingMappings.set(true);
+    const query = origin === 'all' ? '' : `?origin=${origin}`;
+    return this.http.get<MappingsReport>(`${this.actuatorBaseUrl}/actuator/mappings${query}`).pipe(
+      tap((report) => {
+        this.mappings.set(report);
+        this.mappingsAvailable.set(true);
+      }),
+      catchError((error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.mappingsAvailable.set(false);
+        }
+        return of<MappingsReport | null>(null);
+      }),
+      finalize(() => this.loadingMappings.set(false)),
     );
   }
 

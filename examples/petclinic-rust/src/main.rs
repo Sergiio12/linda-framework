@@ -626,7 +626,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // dashboard panel shows the last requests with their status and duration.
         .with_exchange_recording(50)
         // `/actuator/startup` serves the timeline the steps above fill.
-        .with_startup_recorder(startup.clone());
+        .with_startup_recorder(startup.clone())
+        // `/actuator/mappings` publishes these routes next to the actuator's own,
+        // so one request answers "what does this service actually answer?".
+        .with_routes(
+            PetController::linda_route_descriptions()
+                .into_iter()
+                .map(|route| linda::core::RouteMapping::new(route.path, route.method)),
+        );
     // Recorder first, then metrics: the exchange layer must see the request before
     // it is routed, and the metric layer counts every response either way.
     let router_started = std::time::Instant::now();

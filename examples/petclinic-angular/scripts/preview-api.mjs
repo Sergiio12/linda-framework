@@ -318,107 +318,178 @@ function uptimeSeconds() {
 // and descriptions the Rust registry uses — so the dashboard's Endpoints panel
 // shows real data without a Rust toolchain. A preview that described endpoints it
 // does not answer would be worse than no index at all.
+//
+// `routes` is that same registry line by line: an endpoint may answer more than
+// one route (the readiness probe beside the aggregate, the snapshot beside the
+// listing), and `/actuator/mappings` publishes one row per route. Keeping the
+// routes here too is what lets the check compare them, so the table cannot drift
+// into describing a server with three `health` paths and two real ones.
 const actuatorEndpoints = [
   {
     id: 'health',
     path: '/health',
     methods: 'GET',
+    routes: [
+      { path: '/health', methods: 'GET' },
+      { path: '/health/liveness', methods: 'GET' },
+      { path: '/health/readiness', methods: 'GET' },
+    ],
     description: 'Aggregate health, with liveness and readiness probes under it.',
   },
   {
     id: 'info',
     path: '/info',
     methods: 'GET',
+    routes: [
+      { path: '/info', methods: 'GET' },
+    ],
     description: 'Application information registered with `with_info`.',
   },
   {
     id: 'metrics',
     path: '/metrics',
     methods: 'GET',
+    routes: [
+      { path: '/metrics', methods: 'GET' },
+      { path: '/metrics/:name', methods: 'GET' },
+    ],
     description: 'Metric names, and a snapshot per metric under `/metrics/{name}`.',
   },
   {
     id: 'prometheus',
     path: '/prometheus',
     methods: 'GET',
+    routes: [
+      { path: '/prometheus', methods: 'GET' },
+    ],
     description: 'The same metrics in the Prometheus exposition format.',
   },
   {
     id: 'beans',
     path: '/beans',
     methods: 'GET',
+    routes: [
+      { path: '/beans', methods: 'GET' },
+    ],
     description: 'Beans of the attached application context.',
   },
   {
     id: 'conditions',
     path: '/conditions',
     methods: 'GET',
+    routes: [
+      { path: '/conditions', methods: 'GET' },
+    ],
     description: 'Auto-configuration decisions: what matched and what did not.',
   },
   {
     id: 'configprops',
     path: '/configprops',
     methods: 'GET',
+    routes: [
+      { path: '/configprops', methods: 'GET' },
+    ],
     description: 'Configuration prefixes bound with `#[configuration_properties]`.',
   },
   {
     id: 'env',
     path: '/env',
     methods: 'GET',
+    routes: [
+      { path: '/env', methods: 'GET' },
+    ],
     description: 'Effective configuration with the source of every value.',
   },
   {
     id: 'refresh',
     path: '/refresh',
     methods: 'POST',
+    routes: [
+      { path: '/refresh', methods: 'POST' },
+    ],
     description: 'Re-reads the configuration sources and re-binds their properties.',
   },
   {
     id: 'caches',
     path: '/caches',
     methods: 'GET, DELETE',
+    routes: [
+      { path: '/caches', methods: 'GET' },
+      { path: '/caches/:name', methods: 'DELETE' },
+    ],
     description: 'Caches with their counters; `DELETE /caches/{name}` empties one.',
   },
   {
     id: 'events',
     path: '/events',
     methods: 'GET',
+    routes: [
+      { path: '/events', methods: 'GET' },
+    ],
     description: 'Event types seen by the context bus, with their listener counts.',
   },
   {
     id: 'jobs',
     path: '/jobs',
     methods: 'GET',
+    routes: [
+      { path: '/jobs', methods: 'GET' },
+    ],
     description: 'Scheduled jobs of the context with their counters and last error.',
   },
   {
     id: 'loggers',
     path: '/loggers',
     methods: 'GET, POST',
+    routes: [
+      { path: '/loggers', methods: 'GET' },
+      { path: '/loggers/:name', methods: 'GET, POST' },
+    ],
     description: 'Log levels; `POST /loggers/{name}` changes one at runtime.',
   },
   {
     id: 'logfile',
     path: '/logfile',
     methods: 'GET',
+    routes: [
+      { path: '/logfile', methods: 'GET' },
+    ],
     description: 'Tail of the log file written by `logging.file.name`.',
   },
   {
     id: 'httpexchanges',
     path: '/httpexchanges',
     methods: 'GET',
+    routes: [
+      { path: '/httpexchanges', methods: 'GET' },
+    ],
     description: 'Last HTTP exchanges, when `with_exchange_recording` installed a recorder.',
+  },
+  {
+    id: 'mappings',
+    path: '/mappings',
+    methods: 'GET',
+    routes: [
+      { path: '/mappings', methods: 'GET' },
+    ],
+    description: 'Every path the server answers, with its methods and publisher.',
   },
   {
     id: 'startup',
     path: '/startup',
     methods: 'GET',
+    routes: [
+      { path: '/startup', methods: 'GET' },
+    ],
     description: 'Startup timeline, when `with_startup_recording` installed a recorder.',
   },
   {
     id: 'qr',
     path: '/qr',
     methods: 'GET',
+    routes: [
+      { path: '/qr', methods: 'GET' },
+    ],
     description: 'QR code of the address the application announces.',
   },
 ];
@@ -447,6 +518,21 @@ recordStartupStep('environment', microsSince(processStarted), {
   profiles: 'dev',
   sources: '4',
 });
+
+// The routes of the application, in the shape `RouteMapping::new` takes them.
+// They are the ones `PetController` of `examples/petclinic-rust` publishes, in
+// the order its metadata lists them, so both servers describe the same routes:
+// the Rust example records these with `.with_routes(...)` and the stub answers
+// them below with its own handlers.
+const APPLICATION_ROUTES = [
+  { path: '/api/v1/pets', method: 'GET' },
+  { path: '/api/v1/pets', method: 'POST' },
+  { path: '/api/v1/pets/:id', method: 'GET' },
+  { path: '/api/v1/pets/:id', method: 'PUT' },
+  { path: '/api/v1/pets/:id', method: 'PATCH' },
+  { path: '/api/v1/pets/:id', method: 'DELETE' },
+  { path: '/api/v1/pets/admin', method: 'GET' },
+];
 
 /** The index document, with the same shape `EndpointSettings::index_json` writes. */
 function indexDocument(request) {
@@ -826,6 +912,85 @@ const server = createServer(async (request, response) => {
       return problem(response, 404, 'Not Found', `no logger named \`${name}\``);
     }
     return send(response, 200, loggerReport(name));
+  }
+  if (path === '/actuator/mappings') {
+    // Same document as `Mappings::mappings_json`: one row per path and publisher,
+    // methods sorted, the actuator's own rows derived from the table above so this
+    // handler cannot forget one, and `?origin=` filtering the rows the same way
+    // the Rust endpoint does. Anything but the two known origins is a `400` that
+    // names the value instead of quietly returning everything.
+    const requested = url.searchParams.get('origin');
+    let origin = null;
+    if (requested !== null) {
+      const normalized = requested.trim().toLowerCase();
+      if (normalized !== 'application' && normalized !== 'actuator') {
+        return send(response, 400, {
+          error: 'unknown origin',
+          origin: requested,
+          expected: ['application', 'actuator'],
+        });
+      }
+      origin = normalized;
+    }
+    const routes = [
+      ...APPLICATION_ROUTES.map((route) => ({
+        path: route.path,
+        method: route.method.toUpperCase(),
+        origin: 'application',
+        endpoint: null,
+      })),
+      { path: '/actuator', method: 'GET', origin: 'actuator', endpoint: 'index' },
+      ...actuatorEndpoints.flatMap((endpoint) =>
+        endpoint.routes.flatMap((route) =>
+          route.methods.split(',').map((method) => ({
+            path: `/actuator${route.path}`,
+            method: method.trim().toUpperCase(),
+            origin: 'actuator',
+            endpoint: endpoint.id,
+          })),
+        ),
+      ),
+    ];
+    const filtered = origin === null ? routes : routes.filter((route) => route.origin === origin);
+    const grouped = new Map();
+    for (const route of filtered) {
+      const key = `${route.path}\u0000${route.origin}`;
+      const entry = grouped.get(key) ?? {
+        path: route.path,
+        methods: [],
+        origin: route.origin,
+        endpoint: route.endpoint,
+      };
+      if (!entry.methods.includes(route.method)) {
+        entry.methods.push(route.method);
+      }
+      grouped.set(key, entry);
+    }
+    const mappings = [...grouped.values()]
+      .map((entry) => ({ ...entry, methods: [...entry.methods].sort() }))
+      .sort((left, right) =>
+        left.path === right.path
+          ? left.origin === right.origin
+            ? 0
+            : left.origin === 'application'
+              ? -1
+              : 1
+          : left.path < right.path
+            ? -1
+            : 1,
+      );
+    return send(response, 200, {
+      basePath: '/actuator',
+      total: filtered.length,
+      paths: mappings.length,
+      returned: mappings.length,
+      routesByOrigin: {
+        application: routes.filter((route) => route.origin === 'application').length,
+        actuator: routes.filter((route) => route.origin === 'actuator').length,
+      },
+      origin,
+      mappings,
+    });
   }
   if (path === '/actuator/startup') {
     // Same payload as the Rust endpoint, built from the steps recorded above:

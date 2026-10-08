@@ -33,6 +33,8 @@ mod event;
 mod exchange;
 #[path = "../../crates/linda-core/src/logging.rs"]
 mod logging;
+#[path = "../../crates/linda-core/src/mappings.rs"]
+mod mappings;
 #[path = "../../crates/linda-core/src/property_sources.rs"]
 mod property_sources;
 #[path = "../../crates/linda-core/src/refresh.rs"]
@@ -45,8 +47,9 @@ pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
 pub use endpoints::{
-    normalize_base_path, EndpointError, EndpointExposure, EndpointSettings, BASE_PATH_PROPERTY,
-    DEFAULT_BASE_PATH, EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
+    normalize_base_path, EndpointError, EndpointExposure, EndpointInfo, EndpointRoute,
+    EndpointSettings, ACTUATOR_ENDPOINTS, BASE_PATH_PROPERTY, DEFAULT_BASE_PATH,
+    EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
 };
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::*;
@@ -57,6 +60,7 @@ pub use exchange::{
 // The `log_*!` macros live in `logging.rs` behind `#[macro_export]`, which places
 // them at the root of whatever crate compiles them: this one.
 pub use logging::*;
+pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
 pub use property_sources::*;
 pub use refresh::ConfigurationSources;
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};

@@ -496,7 +496,12 @@ fn scaffolds_plain_actuator_without_a_database() {
     assert!(main.contains("let startup = linda::core::StartupRecorder::new(32);"));
     assert!(main.contains("startup.record_step(\"environment\", started.elapsed());"));
     assert!(main.contains(r#"startup.record_step("context", context_started.elapsed());"#));
-    assert!(main.contains(".with_startup_recorder(startup.clone());"));
+    assert!(main.contains(".with_startup_recorder(startup.clone())"));
+    // `/actuator/mappings` publishes the routes the template registers, and the
+    // constant it reads them from is the same list the router builds.
+    assert!(main.contains("const APPLICATION_ROUTES: &[(&str, &str)] = &[(\"/\", \"GET\")];"));
+    assert!(main.contains(".with_routes("));
+    assert!(main.contains("linda::core::RouteMapping::new(*path, *method)"));
     let created = main
         .find("let startup = linda::core::StartupRecorder::new(32);")
         .expect("the timeline recorder");

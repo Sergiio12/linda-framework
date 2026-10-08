@@ -65,6 +65,22 @@ const startup = signal<{
 } | null>(null);
 const startupAvailable = signal<boolean | null>(null);
 const loadingStartup = signal(false);
+const mappings = signal<{
+  basePath: string;
+  total: number;
+  paths: number;
+  returned: number;
+  routesByOrigin: { application: number; actuator: number };
+  origin: string | null;
+  mappings: {
+    path: string;
+    methods: string[];
+    origin: 'application' | 'actuator';
+    endpoint: string | null;
+  }[];
+} | null>(null);
+const mappingsAvailable = signal<boolean | null>(null);
+const loadingMappings = signal(false);
 const endpoints = signal<{
   basePath: string;
   exposed: number;
@@ -152,12 +168,16 @@ const healthStub = {
   startup,
   startupAvailable,
   loadingStartup,
+  mappings,
+  mappingsAvailable,
+  loadingMappings,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
   loadLogFile: vi.fn(() => of(null)),
   loadExchanges: vi.fn(() => of(null)),
   loadEndpoints: vi.fn(() => of(null)),
   loadStartup: vi.fn(() => of(null)),
+  loadMappings: vi.fn(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
   clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
@@ -214,6 +234,9 @@ describe('App', () => {
     startup.set(null);
     startupAvailable.set(null);
     loadingStartup.set(false);
+    mappings.set(null);
+    mappingsAvailable.set(null);
+    loadingMappings.set(false);
     vi.clearAllMocks();
   });
 
@@ -310,6 +333,112 @@ describe('App', () => {
     expect(empty.textContent).toContain('with_startup_recording(32)');
     const summary = html.querySelector('#backend-startup .config-summary') as HTMLElement;
     expect(summary.textContent).toContain('sin grabar su arranque');
+  });
+
+  it('opens the route table and shows which side publishes every path', () => {
+    mappingsAvailable.set(true);
+    mappings.set({
+      basePath: '/actuator',
+      total: 32,
+      paths: 27,
+      returned: 27,
+      routesByOrigin: { application: 7, actuator: 25 },
+      origin: null,
+      mappings: [
+        { path: '/api/v1/pets', methods: ['GET', 'POST'], origin: 'application', endpoint: null },
+        {
+          path: '/actuator/health',
+          methods: ['GET'],
+          origin: 'actuator',
+          endpoint: 'health',
+        },
+        {
+          path: '/actuator/caches/:name',
+          methods: ['DELETE'],
+          origin: 'actuator',
+          endpoint: 'caches',
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.mappings-toggle') as HTMLButtonElement;
+    expect(html.querySelector('#backend-mappings')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(healthStub.loadMappings).toHaveBeenCalledWith('all');
+    expect(toggle.textContent).toContain('Ocultar rutas');
+    const summary = html.querySelector('#backend-mappings .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('27 rutas');
+    expect(summary.textContent).toContain('32 métodos');
+    expect(summary.textContent).toContain('7 de la aplicación');
+    expect(summary.textContent).toContain('25 del actuator');
+
+    const rows = Array.from(html.querySelectorAll('.mappings-table tbody tr'));
+    expect(rows.length).toBe(3);
+    expect(rows[0].textContent).toContain('/api/v1/pets');
+    expect(rows[0].textContent).toContain('GET, POST');
+    expect(rows[0].textContent).toContain('app');
+    expect(rows[1].textContent).toContain('health');
+    // A parameterized route keeps its `:name`, so the table shows the path the
+    // router registered instead of the one a client would build.
+    expect(rows[2].textContent).toContain('/actuator/caches/:name');
+    expect(rows[2].querySelector('.mapping-origin--app')).toBeNull();
+  });
+
+  it('asks the backend for one publisher when the filter changes', () => {
+    mappingsAvailable.set(true);
+    mappings.set({
+      basePath: '/actuator',
+      total: 32,
+      paths: 27,
+      returned: 3,
+      routesByOrigin: { application: 7, actuator: 25 },
+      origin: 'application',
+      mappings: [
+        { path: '/api/v1/pets', methods: ['GET', 'POST'], origin: 'application', endpoint: null },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    (html.querySelector('.mappings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const filters = Array.from(
+      html.querySelectorAll('.mappings-filter button'),
+    ) as HTMLButtonElement[];
+    const actuatorFilter = filters.find((button) => button.textContent.includes('Actuator'));
+    expect(actuatorFilter).toBeDefined();
+    actuatorFilter?.click();
+    fixture.detectChanges();
+
+    // The filter is the backend's `?origin=` query, not a local hide.
+    expect(healthStub.loadMappings).toHaveBeenLastCalledWith('actuator');
+    const summary = html.querySelector('#backend-mappings .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('filtrado por application');
+    expect(summary.textContent).toContain('3 filas');
+    expect(actuatorFilter?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('explains a backend that does not publish its route table', () => {
+    mappingsAvailable.set(false);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+
+    (html.querySelector('.mappings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(html.querySelector('.mappings-table')).toBeNull();
+    const empty = html.querySelector('.log-empty') as HTMLElement;
+    expect(empty.textContent).toContain('/actuator/mappings');
+    expect(empty.textContent).toContain('exposure.include');
+    const summary = html.querySelector('#backend-mappings .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('no publica /actuator/mappings');
   });
 
   it('opens the endpoints panel and marks what the backend turned off', () => {

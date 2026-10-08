@@ -1,9 +1,11 @@
 // Checks that the preview API publishes the same endpoint table as the framework.
 //
-// The dashboard's Endpoints panel is only honest while the stub's table and
-// `linda_core::endpoints::ACTUATOR_ENDPOINTS` agree: ids, paths, methods, order,
-// and descriptions. Keeping the two in sync by hand lasts until someone edits
-// one of them, so this script compares them and fails with the difference.
+// The dashboard's Endpoints panel and `/actuator/mappings` are only honest while
+// the stub's table and `linda_core::endpoints::ACTUATOR_ENDPOINTS` agree: ids,
+// paths, methods, order, descriptions, and the routes each endpoint declares —
+// the last one because the mappings panel lists routes, not endpoints. Keeping
+// the two in sync by hand lasts until someone edits one of them, so this script
+// compares them and fails with the difference.
 //
 // Usage:
 //
@@ -22,14 +24,22 @@ const stubPath = fileURLToPath(new URL('./preview-api.mjs', import.meta.url));
 const rust = readFileSync(rustPath, 'utf8');
 const stub = readFileSync(stubPath, 'utf8');
 
-/** Every `id`/`path`/`methods`/`description` group of a source, in file order. */
-function entriesOf(source, pattern) {
+/**
+ * Every `id`/`path`/`methods`/`routes`/`description` group of a source, in file
+ * order. `routes` is normalized to `path METHODS` strings, so the two languages
+ * are compared as data: indentation, quoting, and whether the list fits on one
+ * line are not part of the contract.
+ */
+function entriesOf(source, pattern, routePattern) {
   return [...source.matchAll(pattern)].map((match) =>
     JSON.stringify({
       id: match[1],
       path: match[2],
       methods: match[3],
-      description: match[4],
+      routes: [...match[4].matchAll(routePattern)].map(
+        (route) => `${route[1]} ${route[2].trim().replace(/\s+/g, ' ').toUpperCase()}`,
+      ),
+      description: match[5],
     }),
   );
 }
@@ -45,11 +55,13 @@ const stubTable = stub.slice(
 
 const rustEntries = entriesOf(
   rustTable,
-  /id: "([^"]+)",\s*path: "([^"]+)",\s*methods: "([^"]+)",\s*description: "([^"]+)",/g,
+  /id: "([^"]+)",\s*path: "([^"]+)",\s*methods: "([^"]+)",\s*routes: &\[(.*?)\],\s*description: "([^"]+)",/gs,
+  /route\("([^"]+)", "([^"]+)"\)/g,
 );
 const stubEntries = entriesOf(
   stubTable,
-  /id: '([^']+)',\s*path: '([^']+)',\s*methods: '([^']+)',\s*description: '([^']+)'/g,
+  /id: '([^']+)',\s*path: '([^']+)',\s*methods: '([^']+)',\s*routes: \[(.*?)\],\s*description: '([^']+)'/gs,
+  /\{ path: '([^']+)', methods: '([^']+)' \}/g,
 );
 
 if (rustEntries.length === 0 || stubEntries.length === 0) {
@@ -76,5 +88,5 @@ if (differences.length > 0) {
 }
 
 console.log(
-  `endpoint tables agree: ${rustEntries.length} endpoints, same ids, paths, methods, and descriptions`,
+  `endpoint tables agree: ${rustEntries.length} endpoints, same ids, paths, methods, routes, and descriptions`,
 );

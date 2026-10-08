@@ -16,6 +16,8 @@ mod event;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
 mod logging;
+/// The route mappings table behind `/actuator/mappings`.
+pub mod mappings;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
@@ -41,8 +43,9 @@ pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
 pub use endpoints::{
-    normalize_base_path, EndpointError, EndpointExposure, EndpointSettings, BASE_PATH_PROPERTY,
-    DEFAULT_BASE_PATH, EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
+    normalize_base_path, EndpointError, EndpointExposure, EndpointInfo, EndpointRoute,
+    EndpointSettings, ACTUATOR_ENDPOINTS, BASE_PATH_PROPERTY, DEFAULT_BASE_PATH,
+    EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
 };
 pub use environment::{DotenvExport, Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::{
@@ -57,6 +60,7 @@ pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
     StdoutSink, TeeSink,
 };
+pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE, MASKED_VALUE,
