@@ -1,4 +1,4 @@
-//! Background jobs with fixed-rate or fixed-delay timing.
+//! Background jobs with fixed-rate, fixed-delay, or cron timing.
 //!
 //! [`JobScheduler`] is the Rust counterpart of Spring's `@Scheduled`: register a
 //! named job with a [`JobTiming`], call [`JobScheduler::start`] to spawn it on the
@@ -27,11 +27,18 @@
 //!   overrun longer than the period runs again immediately.
 //! - `FixedDelay(delay)` waits `delay` after the previous run *finished*, which is
 //!   the safer choice for jobs that talk to shared resources.
+//! - `Cron(expression)` runs at the instants the expression names — "every weekday
+//!   at 08:30", "at 03:00 on the 1st" — which a period cannot express. After each
+//!   run the scheduler asks the expression for the next instant strictly after
+//!   *now*, so a long run skips the occurrences it missed instead of firing them
+//!   back to back, and an expression that can never fire again stops the job with
+//!   a warning instead of spinning.
 //! - `schedule_with_initial_delay` postpones the first run.
 //!
 //! Counters (`executions`, `failures`, `last_error`, `last_duration`) never reset;
 //! `/actuator/jobs` exposes them so operators can see whether work is happening.
 
+use crate::cron::{CronError, CronExpression};
 use crate::Environment;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
@@ -39,7 +46,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use thiserror::Error;
 
 pub use crate::duration::parse_duration;
@@ -50,27 +57,63 @@ pub type JobFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 type JobHandler = Arc<dyn Fn() -> JobFuture + Send + Sync>;
 
 /// How a job decides when to run again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// A cron timing carries its parsed [`CronExpression`], so the payload can echo
+/// the expression as it was written and say which instant comes next; the fixed
+/// timings carry a [`Duration`] and are cheaper to compare.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobTiming {
     /// Runs every period, measured from the start of the previous run.
     FixedRate(Duration),
     /// Runs every period, measured from the end of the previous run.
     FixedDelay(Duration),
+    /// Runs at the instants the expression names, evaluated at UTC.
+    Cron(CronExpression),
 }
 
 impl JobTiming {
-    /// The configured period, whichever variant is used.
-    pub fn period(&self) -> Duration {
+    /// Reads a cron expression: `JobTiming::cron("0 0 3 * * *")?`.
+    ///
+    /// The expression is parsed here rather than when the job runs, so a typo
+    /// fails where it is written instead of at the first occurrence.
+    pub fn cron(expression: impl AsRef<str>) -> Result<Self, CronError> {
+        CronExpression::parse(expression.as_ref()).map(Self::Cron)
+    }
+
+    /// The configured period; `None` for a cron timing, which has none.
+    pub fn period(&self) -> Option<Duration> {
         match self {
-            Self::FixedRate(period) | Self::FixedDelay(period) => *period,
+            Self::FixedRate(period) | Self::FixedDelay(period) => Some(*period),
+            Self::Cron(_) => None,
         }
     }
 
-    /// `"fixedRate"` or `"fixedDelay"`, matching the actuator payload.
+    /// `"fixedRate"`, `"fixedDelay"`, or `"cron"`, matching the actuator payload.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::FixedRate(_) => "fixedRate",
             Self::FixedDelay(_) => "fixedDelay",
+            Self::Cron(_) => "cron",
+        }
+    }
+
+    /// The expression of a cron timing, as it was written.
+    pub fn cron_expression(&self) -> Option<&CronExpression> {
+        match self {
+            Self::Cron(expression) => Some(expression),
+            _ => None,
+        }
+    }
+
+    /// The next instant this timing fires after `after`.
+    ///
+    /// For a cron timing this is the next occurrence the expression names — `None`
+    /// when it can never fire again — and for the fixed timings it is `after` plus
+    /// the period, which is the cadence they promise.
+    pub fn next_after(&self, after: SystemTime) -> Option<SystemTime> {
+        match self {
+            Self::FixedRate(period) | Self::FixedDelay(period) => after.checked_add(*period),
+            Self::Cron(expression) => expression.next_after(after),
         }
     }
 }
@@ -132,6 +175,9 @@ pub enum ScheduleError {
     /// A `scheduling.*` property could not be used.
     #[error("`{key}` is invalid: {reason}")]
     InvalidConfiguration { key: String, reason: String },
+    /// A cron expression written for a job could not be read.
+    #[error("`{expression}` is not a valid cron expression: {reason}")]
+    InvalidCron { expression: String, reason: String },
 }
 
 /// Environment-driven scheduler settings, read from `scheduling.*`.
@@ -302,6 +348,39 @@ impl JobScheduler {
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
         self.schedule_with_initial_delay(name, timing, Duration::ZERO, job)
+    }
+
+    /// Registers a job that runs at the instants `expression` names.
+    ///
+    /// The same thing as `schedule(name, JobTiming::cron(expression)?, job)` with
+    /// the expression in the error message when it does not parse:
+    ///
+    /// ```no_run
+    /// # use linda_core::JobScheduler;
+    /// # fn example() -> Result<(), linda_core::ScheduleError> {
+    /// let scheduler = JobScheduler::new();
+    /// scheduler.schedule_cron("nightly", "0 0 3 * * *", || async {
+    ///     println!("three in the morning");
+    ///     Ok(())
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn schedule_cron<F, Fut>(
+        &self,
+        name: impl Into<String>,
+        expression: &str,
+        job: F,
+    ) -> Result<(), ScheduleError>
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), String>> + Send + 'static,
+    {
+        let timing = JobTiming::cron(expression).map_err(|error| ScheduleError::InvalidCron {
+            expression: expression.to_owned(),
+            reason: error.to_string(),
+        })?;
+        self.schedule(name, timing, job)
     }
 
     /// Registers `job`, postponing its first run by `initial_delay`.
@@ -502,7 +581,7 @@ impl JobScheduler {
             }
             entry.state = JobState::Running;
             (
-                entry.timing,
+                entry.timing.clone(),
                 entry.initial_delay,
                 Arc::clone(&entry.handler),
             )
@@ -542,12 +621,36 @@ impl JobScheduler {
                 if !running.load(Ordering::SeqCst) {
                     break;
                 }
-                let period = timing.period();
-                let wait = match timing {
+                let wait = match &timing {
                     // Fixed rate measures from the start of the run, so an
                     // overrun shorter than the period keeps the cadence.
-                    JobTiming::FixedRate(_) => period.saturating_sub(elapsed),
-                    JobTiming::FixedDelay(_) => period,
+                    JobTiming::FixedRate(period) => period.saturating_sub(elapsed),
+                    JobTiming::FixedDelay(period) => *period,
+                    // Cron names instants on the calendar, so the wait is the gap
+                    // between now and the next one. Asking for the next instant
+                    // after *now* (rather than advancing the previous one) is what
+                    // makes a long run skip the occurrences it missed instead of
+                    // firing them back to back.
+                    JobTiming::Cron(expression) => {
+                        let now = SystemTime::now();
+                        match expression.next_after(now) {
+                            Some(next) => next.duration_since(now).unwrap_or(Duration::ZERO),
+                            None => {
+                                // An expression that can never fire again — the
+                                // 30th of February — stops its job instead of
+                                // spinning on a search that will find nothing.
+                                crate::log_warn!(
+                                    target: "linda::scheduling",
+                                    "job `{job_name}` stopped: `{}` has no next occurrence",
+                                    expression.expression()
+                                );
+                                if let Some(entry) = jobs.write().get_mut(&job_name) {
+                                    entry.state = JobState::Stopped;
+                                }
+                                break;
+                            }
+                        }
+                    }
                 };
                 if wait.is_zero() {
                     tokio::task::yield_now().await;
@@ -569,6 +672,83 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     const TICK: Duration = Duration::from_millis(10);
+
+    #[test]
+    fn a_cron_timing_has_no_period_and_echoes_its_expression() {
+        let nightly = JobTiming::cron("0 0 3 * * *").expect("valid expression");
+        assert_eq!(nightly.kind(), "cron");
+        assert_eq!(nightly.period(), None);
+        assert_eq!(
+            nightly
+                .cron_expression()
+                .map(|expression| expression.expression()),
+            Some("0 0 3 * * *")
+        );
+
+        let rate = JobTiming::FixedRate(Duration::from_secs(30));
+        assert_eq!(rate.kind(), "fixedRate");
+        assert_eq!(rate.period(), Some(Duration::from_secs(30)));
+        assert!(rate.cron_expression().is_none());
+
+        // A typo is rejected where it is written, with the field in the message.
+        let error = JobTiming::cron("0 99 * * * *").expect_err("minute 99");
+        assert!(error.to_string().contains("minute"), "{error}");
+    }
+
+    #[test]
+    fn the_next_run_is_the_expression_for_cron_and_the_period_for_the_rest() {
+        let base = std::time::UNIX_EPOCH + Duration::from_secs(1_791_444_700);
+        let rate = JobTiming::FixedRate(Duration::from_secs(30));
+        assert_eq!(
+            rate.next_after(base),
+            Some(base + Duration::from_secs(30)),
+            "a fixed timing promises its period"
+        );
+
+        // 07:31:40 UTC on 2026-10-08 is a Thursday; the next quarter hour is 07:45.
+        let quarter = JobTiming::cron("0 */15 * * * *").expect("valid expression");
+        let next = quarter.next_after(base).expect("an occurrence");
+        assert_eq!(
+            next.duration_since(base).expect("after"),
+            Duration::from_secs(13 * 60 + 20)
+        );
+    }
+
+    #[test]
+    fn a_cron_job_is_registered_under_its_name() {
+        let scheduler = JobScheduler::new();
+        scheduler
+            .schedule_cron("nightly", "0 0 3 * * *", || async { Ok(()) })
+            .expect("registration");
+
+        let descriptions = scheduler.descriptions();
+        assert_eq!(descriptions.len(), 1);
+        assert_eq!(descriptions[0].timing.kind(), "cron");
+        assert_eq!(
+            descriptions[0]
+                .timing
+                .cron_expression()
+                .map(|expression| expression.expression()),
+            Some("0 0 3 * * *")
+        );
+
+        // The expression that does not parse names itself and the field it broke.
+        let error = scheduler
+            .schedule_cron("broken", "0 0 3 * * FUNDAY", || async { Ok(()) })
+            .expect_err("FUNDAY is not a weekday");
+        match error {
+            ScheduleError::InvalidCron { expression, reason } => {
+                assert_eq!(expression, "0 0 3 * * FUNDAY");
+                assert!(reason.contains("day-of-week"), "{reason}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert_eq!(
+            scheduler.job_count(),
+            1,
+            "the broken job was not registered"
+        );
+    }
 
     #[test]
     fn rejects_duplicate_and_blank_names() {

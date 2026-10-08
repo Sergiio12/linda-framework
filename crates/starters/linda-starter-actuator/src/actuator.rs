@@ -864,10 +864,19 @@ struct EventsResponse {
 #[derive(Debug, Serialize)]
 struct JobDescription {
     name: String,
-    /// `fixedRate` or `fixedDelay`.
+    /// `fixedRate`, `fixedDelay`, or `cron`.
     timing: &'static str,
+    /// The period of a fixed timing; `null` for a cron job, which has none.
     #[serde(rename = "intervalMillis")]
-    interval_millis: u64,
+    interval_millis: Option<u64>,
+    /// The expression of a cron job, as it was written; `null` otherwise.
+    cron: Option<String>,
+    /// Next instant a cron job fires, ISO-8601; `null` for the fixed timings,
+    /// whose next run depends on the previous one.
+    #[serde(rename = "nextRun")]
+    next_run: Option<String>,
+    #[serde(rename = "nextRunMillis")]
+    next_run_millis: Option<u64>,
     #[serde(rename = "initialDelayMillis")]
     initial_delay_millis: u64,
     /// `scheduled`, `running`, or `stopped`.
@@ -1501,10 +1510,24 @@ async fn jobs_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
 }
 
 fn job_description(job: linda_core::JobDescription) -> JobDescription {
+    // A cron job answers "when does this run next?" with the expression's next
+    // occurrence, which is a fact about the expression rather than about the job's
+    // history; the fixed timings do not publish it, because their next run is
+    // measured from the previous one and is not known from a snapshot.
+    let next_run = job
+        .timing
+        .cron_expression()
+        .and_then(|expression| expression.next_after(std::time::SystemTime::now()));
     JobDescription {
         name: job.name,
         timing: job.timing.kind(),
-        interval_millis: job.timing.period().as_millis() as u64,
+        interval_millis: job.timing.period().map(|period| period.as_millis() as u64),
+        cron: job
+            .timing
+            .cron_expression()
+            .map(|expression| expression.expression().to_owned()),
+        next_run: next_run.map(linda_core::exchange::format_timestamp_of),
+        next_run_millis: next_run.map(linda_core::exchange::millis_of_system_time),
         initial_delay_millis: job.initial_delay.as_millis() as u64,
         state: job.state.as_str(),
         executions: job.executions,
@@ -2774,20 +2797,41 @@ mod tests {
                 || async { Ok(()) },
             )
             .expect("register delay job");
+        context
+            .scheduler()
+            .schedule_cron("nightly", "0 30 8 * * MON-FRI", || async { Ok(()) })
+            .expect("register calendar job");
         let actuator = Actuator::new().with_application_context(context);
 
         let (status, body) = get_endpoint(&actuator, "/actuator/jobs").await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            body,
-            "{\"jobs\":[{\"name\":\"cleanup\",\"timing\":\"fixedDelay\",\
-             \"intervalMillis\":120000,\"initialDelayMillis\":5000,\"state\":\"scheduled\",\
-             \"executions\":0,\"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},\
-             {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"intervalMillis\":30000,\
-             \"initialDelayMillis\":0,\"state\":\"scheduled\",\"executions\":0,\
-             \"failures\":0,\"lastDurationMillis\":null,\"lastError\":null}]}"
+        // The two fixed jobs publish their period and no cron fields; the calendar
+        // job publishes `intervalMillis: null` (it has no period), the expression as
+        // it was written, and the instant it runs next.
+        assert!(
+            body.starts_with(
+                "{\"jobs\":[{\"name\":\"cleanup\",\"timing\":\"fixedDelay\",\
+                 \"intervalMillis\":120000,\"cron\":null,\"nextRun\":null,\"nextRunMillis\":null,\
+                 \"initialDelayMillis\":5000,\"state\":\"scheduled\",\"executions\":0,\
+                 \"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},\
+                 {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"intervalMillis\":30000,\
+                 \"cron\":null,\"nextRun\":null,\"nextRunMillis\":null,\"initialDelayMillis\":0,\
+                 \"state\":\"scheduled\",\"executions\":0,\"failures\":0,\
+                 \"lastDurationMillis\":null,\"lastError\":null},"
+            ),
+            "{body}"
         );
+        let nightly = &body[body.find("\"nightly\"").expect("the calendar job")..];
+        assert!(nightly.contains("\"timing\":\"cron\""), "{nightly}");
+        assert!(nightly.contains("\"intervalMillis\":null"), "{nightly}");
+        assert!(
+            nightly.contains("\"cron\":\"0 30 8 * * MON-FRI\""),
+            "{nightly}"
+        );
+        // 08:30 on a weekday, published as both an ISO-8601 string and millis.
+        assert!(nightly.contains("T08:30:00.000Z"), "{nightly}");
+        assert!(body.ends_with("\"lastError\":null}]}"), "{body}");
     }
 
     #[tokio::test]

@@ -181,6 +181,21 @@ async fn heartbeat() {
     linda::log_debug!(target: "petclinic_rust::jobs", "heartbeat");
 }
 
+/// Generates `register_morning_round`, a calendar job counted by `/actuator/jobs`.
+///
+/// A fixed rate cannot say "every weekday at 08:30": the period knows nothing
+/// about the calendar, and a 24-hour period would drift across a weekend. The cron
+/// expression names the instants instead, and `/actuator/jobs` publishes the one
+/// that comes next.
+#[scheduled(cron = "0 30 8 * * MON-FRI", name = "morning_round")]
+async fn morning_round() -> Result<(), String> {
+    linda::log_info!(
+        target: "petclinic_rust::jobs",
+        "morning round: the clinic opens in half an hour"
+    );
+    Ok(())
+}
+
 /// Key the whole listing lives under, so the write handlers can drop it.
 const LISTING_KEY: &str = "all";
 
@@ -532,6 +547,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A macro-generated job plus a closure job: the closure captures the
     // repository, which is the escape hatch for jobs that need dependencies.
     register_heartbeat(context.scheduler())?;
+    // The calendar job above: same registrar shape, a cron timing inside.
+    register_morning_round(context.scheduler())?;
     let inventory_repository = repository.clone();
     // `None` in production, where the auto-configuration skipped the bean.
     let audit_trail = context.get_optional_named::<AuditTrail>("audit_trail");
@@ -588,7 +605,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         linda::log_info!(
             target: "petclinic_rust",
             "configuration watch every {:?}",
-            timing.period()
+            timing.period().unwrap_or_default()
         );
     }
     // Listeners observe the reload: logging levels edited in a file take effect
@@ -770,6 +787,7 @@ mod tests {
                 .expect("environment");
         let context = linda::core::ApplicationContext::new(environment);
         register_heartbeat(context.scheduler()).expect("register heartbeat");
+        register_morning_round(context.scheduler()).expect("register morning round");
         context
             .scheduler()
             .schedule(
@@ -784,13 +802,36 @@ mod tests {
         linda::tokio::time::sleep(Duration::from_millis(35)).await;
 
         let descriptions = context.scheduler().descriptions();
-        assert_eq!(descriptions.len(), 2);
+        assert_eq!(descriptions.len(), 3);
+        let morning = descriptions
+            .iter()
+            .find(|job| job.name == "morning_round")
+            .expect("the calendar job is registered");
+        assert_eq!(morning.timing.kind(), "cron");
+        // The expression is echoed as it was written, and the next occurrence is
+        // on a weekday at 08:30 — which is what a period could not promise.
+        let expression = morning
+            .timing
+            .cron_expression()
+            .expect("a cron timing carries its expression");
+        assert_eq!(expression.expression(), "0 30 8 * * MON-FRI");
+        let next = morning
+            .timing
+            .next_after(std::time::SystemTime::now())
+            .expect("a weekday morning");
+        assert!(next > std::time::SystemTime::now());
+        let next_millis = linda::core::millis_of_system_time(next) / 1_000;
+        let second_of_day = next_millis % 86_400;
+        assert_eq!(second_of_day, 8 * 3_600 + 30 * 60, "08:30:00 UTC");
+        // Monday..Friday: 1970-01-01 was a Thursday, so day 0 is 4.
+        let weekday = (next_millis / 86_400 + 4) % 7;
+        assert!((1..=5).contains(&weekday), "a weekday, not the weekend");
         let heartbeat = descriptions
             .iter()
             .find(|job| job.name == "heartbeat")
             .expect("heartbeat is registered");
         assert_eq!(heartbeat.timing.kind(), "fixedRate");
-        assert_eq!(heartbeat.timing.period(), Duration::from_secs(60));
+        assert_eq!(heartbeat.timing.period(), Some(Duration::from_secs(60)));
         assert_eq!(heartbeat.initial_delay, Duration::from_secs(10));
         assert_eq!(heartbeat.state, linda::core::JobState::Running);
         let fast = descriptions

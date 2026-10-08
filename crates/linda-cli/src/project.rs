@@ -837,6 +837,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     if has_actuator {
         source.push_str(
+            r#"/// A job on the calendar, registered by `#[scheduled(cron = ...)]`.
+///
+/// A fixed rate cannot say "every night at 03:00": the expression names the
+/// instants, and `/actuator/jobs` publishes the one that comes next.
+#[linda::scheduled(cron = "0 0 3 * * *", name = "nightly")]
+async fn nightly() {
+    linda::log_info!(target: "app::jobs", "nightly run");
+}
+
+"#,
+        );
+        source.push_str(
             r#"    startup.record_step("environment", started.elapsed());
     let context_started = std::time::Instant::now();
     let context = linda::core::ApplicationContext::new(environment.clone());
@@ -858,6 +870,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )? {
         linda::log_debug!(target: "app::diagnostics", "{}", diagnostics.describe());
     }
+    // The calendar job above: registration is explicit, like every other bean.
+    register_nightly(context.scheduler())?;
     context.start()?;
 "#,
         );

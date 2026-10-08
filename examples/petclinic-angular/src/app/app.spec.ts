@@ -81,6 +81,22 @@ const mappings = signal<{
 } | null>(null);
 const mappingsAvailable = signal<boolean | null>(null);
 const loadingMappings = signal(false);
+const jobsBoard = signal<{
+  jobs: {
+    name: string;
+    timing: string;
+    cadence: string;
+    state: string;
+    executions: number;
+    failures: number;
+    lastError: string | null;
+    nextRun: string | null;
+  }[];
+  executions: number;
+  failures: number;
+} | null>(null);
+const jobsBoardAvailable = signal<boolean | null>(null);
+const loadingJobsBoard = signal(false);
 const endpoints = signal<{
   basePath: string;
   exposed: number;
@@ -171,6 +187,9 @@ const healthStub = {
   mappings,
   mappingsAvailable,
   loadingMappings,
+  jobsBoard,
+  jobsBoardAvailable,
+  loadingJobsBoard,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
   loadLogFile: vi.fn(() => of(null)),
@@ -178,6 +197,7 @@ const healthStub = {
   loadEndpoints: vi.fn(() => of(null)),
   loadStartup: vi.fn(() => of(null)),
   loadMappings: vi.fn(() => of(null)),
+  loadJobsBoard: vi.fn(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
   clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
@@ -237,6 +257,9 @@ describe('App', () => {
     mappings.set(null);
     mappingsAvailable.set(null);
     loadingMappings.set(false);
+    jobsBoard.set(null);
+    jobsBoardAvailable.set(null);
+    loadingJobsBoard.set(false);
     vi.clearAllMocks();
   });
 
@@ -333,6 +356,84 @@ describe('App', () => {
     expect(empty.textContent).toContain('with_startup_recording(32)');
     const summary = html.querySelector('#backend-startup .config-summary') as HTMLElement;
     expect(summary.textContent).toContain('sin grabar su arranque');
+  });
+
+  it('opens the tasks panel and shows a cron cadence with its next run', () => {
+    jobsBoardAvailable.set(true);
+    jobsBoard.set({
+      executions: 12,
+      failures: 1,
+      jobs: [
+        {
+          name: 'heartbeat',
+          timing: 'fixedRate',
+          cadence: '1m',
+          state: 'running',
+          executions: 12,
+          failures: 0,
+          lastError: null,
+          nextRun: null,
+        },
+        {
+          name: 'morning_round',
+          timing: 'cron',
+          cadence: 'cron 0 30 8 * * MON-FRI',
+          state: 'running',
+          executions: 0,
+          failures: 1,
+          lastError: 'the round failed',
+          nextRun: '08:30:00',
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.jobs-toggle') as HTMLButtonElement;
+    expect(html.querySelector('#backend-jobs')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(healthStub.loadJobsBoard).toHaveBeenCalledTimes(1);
+    expect(toggle.textContent).toContain('Ocultar tareas');
+    const summary = html.querySelector('#backend-jobs .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('2 tareas');
+    expect(summary.textContent).toContain('12 ejecuciones');
+    expect(summary.textContent).toContain('1 en el calendario');
+
+    const rows = Array.from(html.querySelectorAll('.jobs-table tbody tr'));
+    expect(rows.length).toBe(2);
+    expect(rows[0].textContent).toContain('heartbeat');
+    expect(rows[0].textContent).toContain('1m');
+    // A fixed timing publishes no next run: a dash says so without inventing one.
+    expect(rows[0].textContent).toContain('—');
+    expect(rows[1].textContent).toContain('cron 0 30 8 * * MON-FRI');
+    expect(rows[1].textContent).toContain('08:30:00');
+    expect(rows[1].textContent).toContain('1 fallos');
+    expect(rows[1].querySelector('.job-cadence--cron')).not.toBeNull();
+    // Opening again reads again: the counters move with every run.
+    toggle.click();
+    fixture.detectChanges();
+    toggle.click();
+    fixture.detectChanges();
+    expect(healthStub.loadJobsBoard).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains a backend that does not publish its jobs', () => {
+    jobsBoardAvailable.set(false);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+
+    (html.querySelector('.jobs-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(html.querySelector('.jobs-table')).toBeNull();
+    const empty = html.querySelector('.log-empty') as HTMLElement;
+    expect(empty.textContent).toContain('/actuator/jobs');
+    const summary = html.querySelector('#backend-jobs .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('no publica /actuator/jobs');
   });
 
   it('opens the route table and shows which side publishes every path', () => {

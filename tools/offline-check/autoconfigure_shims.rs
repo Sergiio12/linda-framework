@@ -403,12 +403,39 @@ impl ConditionsReport {
 }
 
 /// When a job runs, mirroring the real [`JobTiming`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// The offline harness never registers a cron job — nothing it compiles parses
+/// an expression — but the variant is here all the same: a `match` over a
+/// timing must fail offline exactly where it would fail with the real crate,
+/// instead of passing because the shim forgot a case. Like the real enum since
+/// cron arrived, this one is not `Copy`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobTiming {
     /// Runs every period, measured from the start of the previous run.
     FixedRate(Duration),
     /// Runs every period, measured from the end of the previous run.
     FixedDelay(Duration),
+    /// Runs at the instants a cron expression names, evaluated at UTC.
+    Cron(CronExpression),
+}
+
+/// A cron expression, mirroring the real [`CronExpression`] only as far as its
+/// name and its text.
+///
+/// The shim deliberately carries no parser: a test that needs a real expression
+/// cannot build one here and fails to compile, which is the honest outcome —
+/// the alternative would be a second, fake parser that could disagree with the
+/// real one while the tests stayed green.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CronExpression {
+    expression: String,
+}
+
+impl CronExpression {
+    /// The expression as it was written.
+    pub fn expression(&self) -> &str {
+        &self.expression
+    }
 }
 
 /// Snapshot of one job for introspection.

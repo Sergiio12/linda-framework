@@ -476,6 +476,70 @@ describe('ApiHealthService', () => {
     expect(service.loadingStartup()).toBe(false);
   });
 
+  it('reads the jobs board with a cron cadence and its next run', async () => {
+    let report: unknown;
+    service.loadJobsBoard().subscribe((value) => (report = value));
+    http.expectOne('/actuator/jobs').flush({
+      jobs: [
+        {
+          name: 'heartbeat',
+          timing: 'fixedRate',
+          intervalMillis: 60_000,
+          cron: null,
+          nextRun: null,
+          nextRunMillis: null,
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: 3,
+          failures: 0,
+          lastDurationMillis: 0,
+          lastError: null,
+        },
+        {
+          name: 'morning_round',
+          timing: 'cron',
+          intervalMillis: null,
+          cron: '0 30 8 * * MON-FRI',
+          nextRun: '2026-10-12T08:30:00.000Z',
+          nextRunMillis: 1_791_793_800_000,
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: 0,
+          failures: 2,
+          lastDurationMillis: null,
+          lastError: 'the round failed',
+        },
+      ],
+    });
+
+    expect(report).toMatchObject({ executions: 3, failures: 2 });
+    expect(service.jobsBoardAvailable()).toBe(true);
+    expect(service.jobsBoard()?.jobs.map((job) => job.name)).toEqual([
+      'heartbeat',
+      'morning_round',
+    ]);
+    expect(service.jobsBoard()?.jobs[0].cadence).toBe('1m');
+    // A cron job has no period, so its cadence is the expression itself.
+    expect(service.jobsBoard()?.jobs[1].cadence).toBe('cron 0 30 8 * * MON-FRI');
+    expect(service.jobsBoard()?.jobs[1].nextRun).toBe('08:30:00');
+    expect(service.jobsBoard()?.jobs[1].lastError).toBe('the round failed');
+    expect(service.jobsBoard()?.jobs[0].nextRun).toBeNull();
+    expect(service.loadingJobsBoard()).toBe(false);
+  });
+
+  it('reports a backend without the jobs board instead of an empty one', async () => {
+    let report: unknown = 'pending';
+    service.loadJobsBoard().subscribe((value) => (report = value));
+    http
+      .expectOne('/actuator/jobs')
+      .flush({ message: 'unknown endpoint' }, { status: 404, statusText: 'Not Found' });
+
+    expect(report).toBeNull();
+    expect(service.jobsBoardAvailable()).toBe(false);
+    expect(service.jobsBoard()).toBeNull();
+    expect(service.loadingJobsBoard()).toBe(false);
+  });
+
   it('reads the route table with both publishers and their rows', async () => {
     let report: unknown;
     service.loadMappings().subscribe((value) => (report = value));

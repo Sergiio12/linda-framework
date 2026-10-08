@@ -309,6 +309,28 @@ function sortedPets() {
   );
 }
 
+/**
+ * Next weekday at 08:30 UTC, in the shape `/actuator/jobs` publishes for a cron
+ * job: `nextRun` (ISO-8601) and `nextRunMillis`.
+ *
+ * The Rust endpoint asks the parsed expression, which knows every rule a cron
+ * expression can carry; the stub has one fixed expression — `0 30 8 * * MON-FRI`
+ * — so it computes that single rule directly instead of shipping a second cron
+ * parser that could disagree with the one in `linda-core`.
+ */
+function nextWeekdayMorning() {
+  const at = new Date();
+  at.setUTCHours(8, 30, 0, 0);
+  if (at.getTime() <= Date.now()) {
+    at.setUTCDate(at.getUTCDate() + 1);
+  }
+  // Saturday is 6 and Sunday is 0: both move the run to Monday.
+  while (at.getUTCDay() === 0 || at.getUTCDay() === 6) {
+    at.setUTCDate(at.getUTCDate() + 1);
+  }
+  return { nextRun: at.toISOString(), nextRunMillis: at.getTime() };
+}
+
 function uptimeSeconds() {
   return Math.floor((Date.now() - startedAt) / 1000);
 }
@@ -817,15 +839,21 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === '/actuator/jobs') {
-    // Three jobs mirror the Rust example: a fast heartbeat whose run count
-    // grows with uptime (so the footer moves), an inventory job tied to CRUD,
-    // and the cache sweep the `[cache]` table schedules (`1m`).
+    // Four jobs mirror the Rust example: a fast heartbeat whose run count grows
+    // with uptime (so the footer moves), an inventory job tied to CRUD, the cache
+    // sweep the `[cache]` table schedules (`1m`), and the calendar job
+    // `#[scheduled(cron = "0 30 8 * * MON-FRI")]` registers — the one that shows
+    // the shape of a cron row, with `intervalMillis: null` (it has no period) and
+    // the instant it runs next.
     return send(response, 200, {
       jobs: [
         {
           name: 'heartbeat',
           timing: 'fixedRate',
           intervalMillis: 10000,
+          cron: null,
+          nextRun: null,
+          nextRunMillis: null,
           initialDelayMillis: 0,
           state: 'running',
           executions: Math.floor(uptimeSeconds() / 10),
@@ -837,6 +865,9 @@ const server = createServer(async (request, response) => {
           name: 'pet_inventory',
           timing: 'fixedDelay',
           intervalMillis: 30000,
+          cron: null,
+          nextRun: null,
+          nextRunMillis: null,
           initialDelayMillis: 5000,
           state: 'running',
           executions: savedPets + deletedPets,
@@ -848,11 +879,28 @@ const server = createServer(async (request, response) => {
           name: 'linda.cache-sweep',
           timing: 'fixedRate',
           intervalMillis: 60000,
+          cron: null,
+          nextRun: null,
+          nextRunMillis: null,
           initialDelayMillis: 0,
           state: 'running',
           executions: Math.floor(uptimeSeconds() / 60),
           failures: 0,
           lastDurationMillis: 0,
+          lastError: null,
+        },
+        {
+          name: 'morning_round',
+          timing: 'cron',
+          // No period: a calendar job is named by its expression, not by a gap.
+          intervalMillis: null,
+          cron: '0 30 8 * * MON-FRI',
+          ...nextWeekdayMorning(),
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: 0,
+          failures: 0,
+          lastDurationMillis: null,
           lastError: null,
         },
       ],

@@ -234,11 +234,25 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 /// register_pet_inventory(&context.scheduler())?;
 /// ```
 ///
-/// Exactly one of `fixed_rate` or `fixed_delay` is required, both as duration
-/// strings such as `"250ms"`, `"30s"` or `"2m"`; the literal is validated while
-/// expanding, so a typo fails the build. Jobs must be async, take no arguments,
-/// and return either `()` or `Result<(), E: Display>`; use
-/// `JobScheduler::schedule` directly when a job needs captured dependencies.
+/// ```ignore
+/// // …or on the calendar, with a cron expression:
+/// #[scheduled(cron = "0 30 8 * * MON-FRI", name = "morning_round")]
+/// async fn morning_round() -> Result<(), String> {
+///     println!("good morning");
+///     Ok(())
+/// }
+/// ```
+///
+/// Exactly one of `fixed_rate`, `fixed_delay`, or `cron` is required. The two
+/// durations are strings such as `"250ms"`, `"30s"` or `"2m"`, validated while
+/// expanding, so a typo fails the build; the cron expression is a string such as
+/// `"0 0 3 * * *"` (five or six fields, with `L` for the last day of the month)
+/// that is read when the job is registered, because there is exactly one cron
+/// parser and it lives in `linda-core` — a bad expression therefore fails the
+/// startup with the field that broke, and never disagrees with the one the
+/// scheduler uses. Jobs must be async, take no arguments, and return either `()`
+/// or `Result<(), E: Display>`; use `JobScheduler::schedule` directly when a job
+/// needs captured dependencies.
 #[proc_macro_attribute]
 pub fn scheduled(attributes: TokenStream, item: TokenStream) -> TokenStream {
     scheduled::expand(attributes, item)

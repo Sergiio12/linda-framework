@@ -7,6 +7,8 @@ use syn::{parse_macro_input, Expr, ExprLit, ItemFn, Lit, LitStr, Meta, ReturnTyp
 enum Timing {
     FixedRate(Duration),
     FixedDelay(Duration),
+    /// A cron expression, kept as the literal it was written as.
+    Cron(LitStr),
 }
 
 /// Expands `#[scheduled]` on an async free function.
@@ -56,18 +58,43 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         .map(|name| name.value())
         .unwrap_or_else(|| name.to_string());
     let initial_delay = options.initial_delay.unwrap_or(Duration::ZERO);
-    let rate_millis = timing.period().as_millis() as u64;
     let timing_expression = match timing {
-        Timing::FixedRate(_) => quote! {
-            ::linda::core::JobTiming::FixedRate(
-                ::std::time::Duration::from_millis(#rate_millis),
-            )
-        },
-        Timing::FixedDelay(_) => quote! {
-            ::linda::core::JobTiming::FixedDelay(
-                ::std::time::Duration::from_millis(#rate_millis),
-            )
-        },
+        Timing::FixedRate(_) => {
+            let rate_millis = timing.period().as_millis() as u64;
+            quote! {
+                ::linda::core::JobTiming::FixedRate(
+                    ::std::time::Duration::from_millis(#rate_millis),
+                )
+            }
+        }
+        Timing::FixedDelay(_) => {
+            let rate_millis = timing.period().as_millis() as u64;
+            quote! {
+                ::linda::core::JobTiming::FixedDelay(
+                    ::std::time::Duration::from_millis(#rate_millis),
+                )
+            }
+        }
+        // The expression is read when the job is registered, not when it runs:
+        // there is one cron parser and it lives in `linda-core`, so the literal
+        // travels to it unchanged and a typo fails the startup with the field that
+        // broke — instead of a second parser here that could disagree with it.
+        Timing::Cron(expression) => {
+            let literal = expression.value();
+            quote! {
+                match ::linda::core::JobTiming::cron(#literal) {
+                    ::std::result::Result::Ok(timing) => timing,
+                    ::std::result::Result::Err(error) => {
+                        return ::std::result::Result::Err(
+                            ::linda::core::ScheduleError::InvalidCron {
+                                expression: ::std::string::String::from(#literal),
+                                reason: ::std::string::ToString::to_string(&error),
+                            },
+                        )
+                    }
+                }
+            }
+        }
     };
     let initial_delay_millis = initial_delay.as_millis() as u64;
     let body = match job_body(&function) {
@@ -75,12 +102,14 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         Err(error) => return error.to_compile_error().into(),
     };
 
+    let cadence = match timing {
+        Timing::Cron(expression) => format!("cron `{}`", expression.value()),
+        _ => format!("{} every {}", timing.kind(), format_duration(timing)),
+    };
     let documentation = format!(
-        "Registers `{name}` as the `{job_name}` job ({kind} every {period}).\n\n\
+        "Registers `{name}` as the `{job_name}` job ({cadence}).\n\n\
          The job starts when the scheduler starts, which happens with \
          `ApplicationContext::start`.",
-        kind = timing.kind(),
-        period = format_duration(timing),
     );
     let visibility = &function.vis;
     let allow_dead_code = quote!(#[allow(dead_code)]);
@@ -125,6 +154,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
 
     let mut fixed_rate = None;
     let mut fixed_delay = None;
+    let mut cron = None;
     let mut initial_delay = None;
     let mut name = None;
     for entry in entries {
@@ -138,6 +168,19 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             fixed_rate = Some(duration_of(&entry.value, "fixed_rate")?);
         } else if entry.path.is_ident("fixed_delay") {
             fixed_delay = Some(duration_of(&entry.value, "fixed_delay")?);
+        } else if entry.path.is_ident("cron") {
+            match &entry.value {
+                Expr::Lit(ExprLit {
+                    lit: Lit::Str(literal),
+                    ..
+                }) => cron = Some(literal.clone()),
+                other => {
+                    return Err(syn::Error::new_spanned(
+                        other,
+                        "`cron` expects a string literal such as \"0 0 3 * * *\"",
+                    ))
+                }
+            }
         } else if entry.path.is_ident("initial_delay") {
             initial_delay = Some(duration_of(&entry.value, "initial_delay")?);
         } else if entry.path.is_ident("name") {
@@ -156,27 +199,33 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
         } else {
             return Err(syn::Error::new_spanned(
                 entry.path,
-                "unknown scheduled option; use fixed_rate, fixed_delay, initial_delay, or name",
+                "unknown scheduled option; use fixed_rate, fixed_delay, cron, initial_delay, \
+                 or name",
             ));
         }
     }
 
-    let timing = match (fixed_rate, fixed_delay) {
-        (Some(_), Some(_)) => {
-            return Err(syn::Error::new(
+    let chosen = [fixed_rate.is_some(), fixed_delay.is_some(), cron.is_some()]
+        .iter()
+        .filter(|chosen| **chosen)
+        .count();
+    if chosen > 1 {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "choose one of `fixed_rate`, `fixed_delay`, or `cron`",
+        ));
+    }
+    let timing =
+        match (fixed_rate, fixed_delay, cron) {
+            (Some(rate), None, None) => Timing::FixedRate(rate),
+            (None, Some(delay), None) => Timing::FixedDelay(delay),
+            (None, None, Some(expression)) => Timing::Cron(expression),
+            _ => return Err(syn::Error::new(
                 proc_macro2::Span::call_site(),
-                "choose either `fixed_rate` or `fixed_delay`, not both",
-            ))
-        }
-        (Some(rate), None) => Timing::FixedRate(rate),
-        (None, Some(delay)) => Timing::FixedDelay(delay),
-        (None, None) => {
-            return Err(syn::Error::new(
-                proc_macro2::Span::call_site(),
-                "scheduled jobs need `fixed_rate` or `fixed_delay`",
-            ))
-        }
-    };
+                "scheduled jobs need a timing: `fixed_rate = \"30s\"`, `fixed_delay = \"30s\"`, \
+                 or `cron = \"0 0 3 * * *\"`",
+            )),
+        };
     if matches!(timing, Timing::FixedRate(period) | Timing::FixedDelay(period) if period.is_zero())
     {
         return Err(syn::Error::new(
@@ -255,9 +304,11 @@ fn format_duration(timing: &Timing) -> String {
 }
 
 impl Timing {
+    /// The period of the fixed timings; a cron timing has none.
     fn period(&self) -> Duration {
         match self {
             Self::FixedRate(period) | Self::FixedDelay(period) => *period,
+            Self::Cron(_) => Duration::ZERO,
         }
     }
 
@@ -265,6 +316,7 @@ impl Timing {
         match self {
             Self::FixedRate(_) => "fixed rate",
             Self::FixedDelay(_) => "fixed delay",
+            Self::Cron(_) => "cron",
         }
     }
 }

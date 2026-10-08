@@ -17,6 +17,8 @@
 mod configuration;
 // The reload engine reads the same files `Environment` does, so its tests run
 // against the real thing: it needs nothing but `std` and the crate root.
+#[path = "../../crates/linda-core/src/cron.rs"]
+mod cron;
 #[path = "../../crates/linda-core/src/dependency.rs"]
 mod dependency;
 #[path = "../../crates/linda-core/src/dotenv.rs"]
@@ -43,6 +45,7 @@ mod refresh;
 mod startup;
 
 pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPropertiesError};
+pub use cron::{CronError, CronExpression, SEARCH_HORIZON_DAYS};
 pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
@@ -54,8 +57,8 @@ pub use endpoints::{
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::*;
 pub use exchange::{
-    duration_iso8601, duration_micros, format_timestamp, is_sensitive_header, masked_header_value,
-    now_millis, ExchangeRecorder, HttpExchange,
+    duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
+    masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
 };
 // The `log_*!` macros live in `logging.rs` behind `#[macro_export]`, which places
 // them at the root of whatever crate compiles them: this one.

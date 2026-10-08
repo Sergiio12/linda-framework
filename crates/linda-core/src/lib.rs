@@ -6,6 +6,8 @@ pub mod cache;
 mod conditions;
 mod configuration;
 mod context;
+/// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
+pub mod cron;
 mod dependency;
 /// `.env` files read as variables that are not exported.
 pub mod dotenv;
@@ -39,6 +41,7 @@ pub use context::{
     ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding,
     ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
 };
+pub use cron::{CronError, CronExpression, SEARCH_HORIZON_DAYS};
 pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
@@ -53,8 +56,8 @@ pub use event::{
     EventSubscription,
 };
 pub use exchange::{
-    duration_iso8601, duration_micros, format_timestamp, is_sensitive_header, masked_header_value,
-    now_millis, ExchangeRecorder, HttpExchange,
+    duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
+    masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
 };
 pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,

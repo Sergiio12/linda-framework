@@ -330,6 +330,28 @@
   vertical-align: middle;
 }
 
+.jobs-table td {
+  vertical-align: middle;
+}
+
+.job-cadence {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+}
+
+.job-cadence--cron {
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.job-error {
+  margin-left: 0.4rem;
+  color: var(--coral);
+  font-size: 0.7rem;
+}
+
 .mappings-table td {
   vertical-align: middle;
 }

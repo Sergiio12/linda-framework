@@ -121,6 +121,8 @@ export class App {
    * same query a client would use instead of hiding rows locally.
    */
   readonly mappingOrigin = signal<MappingOriginFilter>('all');
+  /** Whether the tasks panel is on screen; it starts closed. */
+  readonly jobsOpen = signal(false);
   /** Whether the configuration panel finished its first read. */
   readonly configLoaded = signal(false);
   /** Bumped whenever the backend may draw a different address. */
@@ -156,6 +158,7 @@ export class App {
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
       this.mappingsOpen.set(false);
+      this.jobsOpen.set(false);
       this.qrReload.update((token) => token + 1);
       this.apiHealth.loadQrCode().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
@@ -183,6 +186,7 @@ export class App {
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
       this.mappingsOpen.set(false);
+      this.jobsOpen.set(false);
       this.apiHealth
         .loadConfiguration()
         .pipe(takeUntilDestroyed(this.destroyRef))
@@ -218,6 +222,7 @@ export class App {
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
       this.mappingsOpen.set(false);
+      this.jobsOpen.set(false);
       this.apiHealth.loadLogFile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -244,6 +249,7 @@ export class App {
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
       this.mappingsOpen.set(false);
+      this.jobsOpen.set(false);
       this.apiHealth.loadExchanges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -275,6 +281,7 @@ export class App {
       this.exchangesOpen.set(false);
       this.startupOpen.set(false);
       this.mappingsOpen.set(false);
+      this.jobsOpen.set(false);
       this.apiHealth.loadEndpoints().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -307,6 +314,7 @@ export class App {
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
       this.mappingsOpen.set(false);
+      this.jobsOpen.set(false);
       if (!this.startupRead()) {
         this.startupRead.set(true);
         this.apiHealth.loadStartup().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
@@ -323,6 +331,76 @@ export class App {
   reloadStartup(): void {
     this.apiHealth.loadStartup().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
+
+  /**
+   * Shows or hides the tasks panel, reading the scheduler's counters when it opens.
+   *
+   * The board changes with every run, so it is read on each open and with its
+   * button, like the requests panel.
+   */
+  toggleJobs(): void {
+    const open = !this.jobsOpen();
+    this.jobsOpen.set(open);
+    if (open) {
+      // The panels share the bottom of the screen, so only one is open.
+      this.configOpen.set(false);
+      this.qrOpen.set(false);
+      this.logOpen.set(false);
+      this.exchangesOpen.set(false);
+      this.endpointsOpen.set(false);
+      this.startupOpen.set(false);
+      this.mappingsOpen.set(false);
+      this.apiHealth.loadJobsBoard().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    }
+  }
+
+  /** Closes the tasks panel. */
+  closeJobs(): void {
+    this.jobsOpen.set(false);
+  }
+
+  /** Reads the board again, without closing and reopening the panel. */
+  reloadJobs(): void {
+    this.apiHealth.loadJobsBoard().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  /** Header of the tasks panel: how many jobs there are and how they behave. */
+  readonly jobsSummary = computed(() => {
+    if (this.apiHealth.jobsBoardAvailable() === false) {
+      return 'El backend no publica /actuator/jobs: revisa su exposición';
+    }
+    const board = this.apiHealth.jobsBoard();
+    if (board === null) {
+      return this.apiHealth.loadingJobsBoard() ? 'Leyendo /actuator/jobs…' : 'Sin tareas';
+    }
+    const parts = [
+      `${board.jobs.length} ${board.jobs.length === 1 ? 'tarea' : 'tareas'}`,
+      `${board.executions} ejecuciones`,
+    ];
+    const scheduled = board.jobs.filter((job) => job.timing === 'cron').length;
+    if (scheduled > 0) {
+      parts.push(`${scheduled} en el calendario`);
+    }
+    if (board.failures > 0) {
+      parts.push(`${board.failures} fallos`);
+    }
+    return parts.join(' · ');
+  });
+
+  /** One row per job, with the cadence a reader compares. */
+  readonly jobRows = computed(() =>
+    (this.apiHealth.jobsBoard()?.jobs ?? []).map((job) => ({
+      name: job.name,
+      cadence: job.cadence,
+      // A cron row shows the hour it runs next, which is the question a calendar
+      // job raises; the fixed timings leave it empty because their next run
+      // depends on the previous one.
+      nextRun: job.nextRun ?? '—',
+      state: job.state,
+      executions: `${job.executions}${job.failures > 0 ? ` (${job.failures} fallos)` : ''}`,
+      lastError: job.lastError ?? '',
+    })),
+  );
 
   /**
    * Shows or hides the route table, reading it when it opens.
@@ -342,6 +420,7 @@ export class App {
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
       this.startupOpen.set(false);
+      this.jobsOpen.set(false);
       this.apiHealth
         .loadMappings(this.mappingOrigin())
         .pipe(takeUntilDestroyed(this.destroyRef))

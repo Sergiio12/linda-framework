@@ -58,12 +58,90 @@ interface EventsReport {
 /** One entry of the Linda extension `/actuator/jobs`. */
 interface JobDescription {
   name?: string;
+  /** `fixedRate`, `fixedDelay`, or `cron`. */
+  timing?: string;
+  /** The period of a fixed timing; `null` for a cron job, which has none. */
+  intervalMillis?: number | null;
+  /** The expression of a cron job, as it was written. */
+  cron?: string | null;
+  /** Next instant a cron job fires, ISO-8601; `null` for the fixed timings. */
+  nextRun?: string | null;
+  nextRunMillis?: number | null;
+  initialDelayMillis?: number;
+  state?: string;
   executions?: number;
   failures?: number;
+  lastDurationMillis?: number | null;
+  lastError?: string | null;
 }
 
 interface JobsReport {
   jobs?: JobDescription[];
+}
+
+/** One job of `/actuator/jobs`, as the tasks panel lists it. */
+export interface JobReport {
+  name: string;
+  timing: string;
+  /** `10s`, `2m 30s`, or `cron 0 30 8 * * MON-FRI`. */
+  cadence: string;
+  state: string;
+  executions: number;
+  failures: number;
+  lastError: string | null;
+  /** Next run of a cron job, `HH:MM:SS`; `null` for the fixed timings. */
+  nextRun: string | null;
+}
+
+/** `/actuator/jobs`: the jobs the context scheduler holds, sorted by name. */
+export interface JobsBoardReport {
+  jobs: JobReport[];
+  executions: number;
+  failures: number;
+}
+
+/** Formats a duration in milliseconds the way a reader compares cadences. */
+function formatInterval(millis: number): string {
+  if (millis % 3_600_000 === 0) return `${millis / 3_600_000}h`;
+  if (millis % 60_000 === 0) return `${millis / 60_000}m`;
+  if (millis % 1_000 === 0) return `${millis / 1_000}s`;
+  return `${millis}ms`;
+}
+
+/** Reads one job of the payload into the shape the panel renders. */
+function jobOf(job: JobDescription): JobReport {
+  const timing = job.timing ?? 'fixedRate';
+  const cadence =
+    timing === 'cron'
+      ? `cron ${job.cron ?? ''}`.trim()
+      : // A period-less fixed job would be a bug in the backend, so the fallback
+        // is the raw number rather than a fabricated cadence.
+        formatInterval(job.intervalMillis ?? 0);
+  return {
+    name: job.name ?? 'unnamed',
+    timing,
+    cadence,
+    state: job.state ?? 'unknown',
+    executions: job.executions ?? 0,
+    failures: job.failures ?? 0,
+    lastError: job.lastError ?? null,
+    // The backend publishes the instant, not the rendered hour: the panel shows
+    // the clock time of that instant, which is what someone waiting for a job
+    // wants to read.
+    nextRun:
+      typeof job.nextRun === 'string' && job.nextRun.length >= 19
+        ? job.nextRun.slice(11, 19)
+        : null,
+  };
+}
+
+function jobsBoardOf(report: JobsReport): JobsBoardReport {
+  const jobs = (report.jobs ?? []).map(jobOf);
+  return {
+    jobs,
+    executions: jobs.reduce((total, job) => total + job.executions, 0),
+    failures: jobs.reduce((total, job) => total + job.failures, 0),
+  };
 }
 
 /** `/actuator/beans`: the conditional wiring is visible as a bean count. */
@@ -388,6 +466,12 @@ export class ApiHealthService {
   readonly mappingsAvailable = signal<boolean | null>(null);
   /** Whether a read of the route table is in flight. */
   readonly loadingMappings = signal(false);
+  /** Last board read from `/actuator/jobs`; `null` before the first look. */
+  readonly jobsBoard = signal<JobsBoardReport | null>(null);
+  /** Whether the backend publishes `/actuator/jobs`; `null` before the first look. */
+  readonly jobsBoardAvailable = signal<boolean | null>(null);
+  /** Whether a read of the jobs board is in flight. */
+  readonly loadingJobsBoard = signal(false);
   /** Last index read from `/actuator`; `null` before the first look. */
   readonly endpoints = signal<EndpointsReport | null>(null);
   /** Whether the backend answers at `/actuator`; `null` before the first look. */
@@ -680,6 +764,33 @@ export class ApiHealthService {
         return of<StartupReport | null>(null);
       }),
       finalize(() => this.loadingStartup.set(false)),
+    );
+  }
+
+  /**
+   * Reads the jobs board for the panel.
+   *
+   * The scheduler's counters move with every run, so the panel reads when it opens
+   * and when its button asks. A `404` means the backend does not publish the
+   * endpoint — an exposure policy that turned it off — which is
+   * `jobsBoardAvailable === false`, not an error.
+   */
+  loadJobsBoard(): Observable<JobsBoardReport | null> {
+    this.loadingJobsBoard.set(true);
+    return this.http.get<JobsReport>(`${this.actuatorBaseUrl}/actuator/jobs`).pipe(
+      map((report) => {
+        const board = jobsBoardOf(report);
+        this.jobsBoard.set(board);
+        this.jobsBoardAvailable.set(true);
+        return board;
+      }),
+      catchError((error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.jobsBoardAvailable.set(false);
+        }
+        return of<JobsBoardReport | null>(null);
+      }),
+      finalize(() => this.loadingJobsBoard.set(false)),
     );
   }
 

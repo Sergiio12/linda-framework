@@ -107,6 +107,15 @@
     </button>
     <button
       type="button"
+      class="button button--light refresh-button jobs-toggle"
+      [attr.aria-expanded]="jobsOpen()"
+      aria-controls="backend-jobs"
+      (click)="toggleJobs()"
+    >
+      {{ jobsOpen() ? 'Ocultar tareas' : 'Tareas' }}
+    </button>
+    <button
+      type="button"
       class="button button--light refresh-button mappings-toggle"
       [attr.aria-expanded]="mappingsOpen()"
       aria-controls="backend-mappings"
@@ -180,6 +189,75 @@
           </article>
         }
       </div>
+    }
+  </section>
+}
+
+@if (jobsOpen()) {
+  <section
+    id="backend-jobs"
+    class="log-panel"
+    aria-label="Tareas programadas del backend"
+    (keydown.escape)="closeJobs()"
+  >
+    <header class="config-header">
+      <h2>Tareas programadas</h2>
+      <p class="config-summary" role="status">{{ jobsSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingJobsBoard()"
+        (click)="reloadJobs()"
+      >
+        {{ apiHealth.loadingJobsBoard() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeJobs()">
+        ×
+      </button>
+    </header>
+
+    @if (jobRows().length > 0) {
+      <table class="exchange-table jobs-table">
+        <thead>
+          <tr>
+            <th scope="col">Tarea</th>
+            <th scope="col">Cadencia</th>
+            <th scope="col">Próxima</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Ejecuciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of jobRows(); track row.name) {
+            <tr>
+              <td class="exchange-time">{{ row.name }}</td>
+              <td>
+                <span
+                  class="job-cadence"
+                  [class.job-cadence--cron]="row.cadence.startsWith('cron')"
+                >
+                  {{ row.cadence }}
+                </span>
+              </td>
+              <td>{{ row.nextRun }}</td>
+              <td>{{ row.state }}</td>
+              <td>
+                {{ row.executions }}
+                @if (row.lastError) {
+                  <span class="job-error" [title]="row.lastError">último fallo</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.jobsBoardAvailable() === false) {
+      <p class="log-empty">
+        El backend no publica <code>/actuator/jobs</code>: responde 404. Comprueba
+        <code>management.endpoints.web.exposure.include</code>.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay tareas registradas.</p>
     }
   </section>
 }

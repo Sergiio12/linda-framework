@@ -501,6 +501,11 @@ fn scaffolds_plain_actuator_without_a_database() {
     // constant it reads them from is the same list the router builds.
     assert!(main.contains("const APPLICATION_ROUTES: &[(&str, &str)] = &[(\"/\", \"GET\")];"));
     assert!(main.contains(".with_routes("));
+    // A calendar job: the template declares it with the macro and registers it
+    // explicitly, so `/actuator/jobs` publishes a cron job from the first build.
+    assert!(main.contains("#[linda::scheduled(cron = \"0 0 3 * * *\", name = \"nightly\")]"));
+    assert!(main.contains("async fn nightly()"));
+    assert!(main.contains("register_nightly(context.scheduler())?;"));
     assert!(main.contains("linda::core::RouteMapping::new(*path, *method)"));
     let created = main
         .find("let startup = linda::core::StartupRecorder::new(32);")

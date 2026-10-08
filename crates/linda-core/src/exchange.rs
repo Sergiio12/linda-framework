@@ -196,6 +196,36 @@ pub fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
+/// Milliseconds since the Unix epoch for a [`SystemTime`], saturating at the epoch.
+///
+/// A [`SystemTime`] before 1970 cannot be published as a "millis" field with the
+/// shape the rest of the payload uses, so it is reported as `0`; the ISO-8601
+/// variant keeps the real instant, because it is a string.
+pub fn millis_of_system_time(moment: std::time::SystemTime) -> u64 {
+    match moment.duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_millis().min(u64::MAX as u128) as u64,
+        Err(_) => 0,
+    }
+}
+
+/// [`format_timestamp`] for a [`SystemTime`].
+pub fn format_timestamp_of(moment: std::time::SystemTime) -> String {
+    // An instant before the epoch keeps its sign here so the string is not a
+    // different date than the one the caller passed.
+    let millis = match moment.duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_millis().min(i64::MAX as u128) as i64,
+        Err(error) => -(error.duration().as_millis().min(i64::MAX as u128) as i64),
+    };
+    if millis >= 0 {
+        format_timestamp(millis as u64)
+    } else {
+        format!(
+            "-{}",
+            format_timestamp((-millis) as u64).trim_start_matches('-')
+        )
+    }
+}
+
 /// Formats milliseconds since the Unix epoch as an ISO-8601 UTC timestamp.
 ///
 /// The shape is the one Spring Boot reports and the one every log aggregator
