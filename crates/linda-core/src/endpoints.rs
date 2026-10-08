@@ -200,6 +200,12 @@ pub const ACTUATOR_ENDPOINTS: &[EndpointInfo] = &[
         description: "Last HTTP exchanges, when `with_exchange_recording` installed a recorder.",
     },
     EndpointInfo {
+        id: "startup",
+        path: "/startup",
+        methods: "GET",
+        description: "Startup timeline, when `with_startup_recording` installed a recorder.",
+    },
+    EndpointInfo {
         id: "qr",
         path: "/qr",
         methods: "GET",
@@ -599,10 +605,11 @@ mod tests {
 
     #[test]
     fn the_registry_names_the_endpoints_and_their_paths() {
-        assert_eq!(ACTUATOR_ENDPOINTS.len(), 16, "one entry per endpoint");
+        assert_eq!(ACTUATOR_ENDPOINTS.len(), 17, "one entry per endpoint");
         let ids: Vec<&str> = ACTUATOR_ENDPOINTS.iter().map(|e| e.id).collect();
         assert_eq!(ids.first(), Some(&"health"), "the list opens with health");
         assert!(ids.contains(&"httpexchanges") && ids.contains(&"logfile"));
+        assert!(ids.contains(&"startup"), "the timeline is discoverable too");
         assert_eq!(
             ids.windows(2).filter(|pair| pair[0] == pair[1]).count(),
             0,
@@ -624,10 +631,10 @@ mod tests {
         let settings = EndpointSettings::new();
         let json = settings.index_json(Some("api.example.com:8080"), "http");
 
-        assert!(json.starts_with("{\"basePath\":\"/actuator\",\"exposed\":16,\"total\":16,"));
+        assert!(json.starts_with("{\"basePath\":\"/actuator\",\"exposed\":17,\"total\":17,"));
         assert!(json.ends_with("]}"), "{json}");
-        assert_eq!(json.matches("\"id\":").count(), 16);
-        assert_eq!(json.matches("\"enabled\":true").count(), 16);
+        assert_eq!(json.matches("\"id\":").count(), 17);
+        assert_eq!(json.matches("\"enabled\":true").count(), 17);
         assert!(json.contains(
             "{\"id\":\"health\",\"path\":\"/actuator/health\",\"href\":\"http://api.example.com:8080/actuator/health\",\"methods\":\"GET\",\"enabled\":true,\"description\":\"Aggregate health, with liveness and readiness probes under it.\"}"
         ), "{json}");
@@ -645,7 +652,7 @@ mod tests {
         ));
         let json = settings.index_json(None, "http");
 
-        assert!(json.contains("\"exposed\":1,\"total\":16"), "{json}");
+        assert!(json.contains("\"exposed\":1,\"total\":17"), "{json}");
         assert!(json.contains("\"exposure\":{\"include\":\"health,info\",\"exclude\":\"info\"}"));
         assert!(json.contains("\"id\":\"info\",\"path\":\"/actuator/info\",\"href\":\"/actuator/info\",\"methods\":\"GET\",\"enabled\":false"), "{json}");
         assert!(json.contains("\"id\":\"beans\",\"path\":\"/actuator/beans\",\"href\":\"/actuator/beans\",\"methods\":\"GET\",\"enabled\":false"), "{json}");
@@ -659,7 +666,7 @@ mod tests {
         let json = settings.index_json(None, "http");
 
         assert!(
-            json.starts_with("{\"basePath\":\"/\",\"exposed\":16"),
+            json.starts_with("{\"basePath\":\"/\",\"exposed\":17"),
             "{json}"
         );
         assert!(

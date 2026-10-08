@@ -28,6 +28,9 @@ import { fileURLToPath } from 'node:url';
 const PORT = Number(process.env.PREVIEW_API_PORT || 8080);
 const HOST = process.env.PREVIEW_API_HOST || '127.0.0.1';
 const startedAt = Date.now();
+// Monotonic clock for the startup timeline: a duration must not jump when the
+// system time does, and `performance.now()` is milliseconds from process start.
+const processStarted = performance.now();
 let requestCount = 0;
 let savedPets = 0;
 let deletedPets = 0;
@@ -407,12 +410,43 @@ const actuatorEndpoints = [
     description: 'Last HTTP exchanges, when `with_exchange_recording` installed a recorder.',
   },
   {
+    id: 'startup',
+    path: '/startup',
+    methods: 'GET',
+    description: 'Startup timeline, when `with_startup_recording` installed a recorder.',
+  },
+  {
     id: 'qr',
     path: '/qr',
     methods: 'GET',
     description: 'QR code of the address the application announces.',
   },
 ];
+
+// The startup timeline behind `/actuator/startup`, in the shape `StartupRecorder`
+// writes: every step measures work this process really did, with the duration
+// coming from the clock rather than from a table. The Rust example records
+// `environment`, `database`, `context`, and `http`; the stub has no database, so
+// its steps are the work it does have.
+const startupStartedAt = startedAt;
+const startupSteps = [];
+const microsSince = (mark) => Math.max(1, Math.round((performance.now() - mark) * 1_000));
+function recordStartupStep(name, durationMicros, details = {}) {
+  startupSteps.push({
+    name,
+    timestampMillis: Date.now(),
+    durationMicros,
+    details,
+  });
+}
+// Everything the module did to get here is the `environment` step: loading the
+// table of endpoints and the QR fixtures. The stub has no database, no context,
+// and no autoconfiguration, so its timeline is shorter than the Rust one instead
+// of inventing steps it never ran.
+recordStartupStep('environment', microsSince(processStarted), {
+  profiles: 'dev',
+  sources: '4',
+});
 
 /** The index document, with the same shape `EndpointSettings::index_json` writes. */
 function indexDocument(request) {
@@ -434,6 +468,8 @@ function indexDocument(request) {
     }),
   };
 }
+
+const httpStarted = performance.now();
 
 const server = createServer(async (request, response) => {
   requestCount += 1;
@@ -791,6 +827,37 @@ const server = createServer(async (request, response) => {
     }
     return send(response, 200, loggerReport(name));
   }
+  if (path === '/actuator/startup') {
+    // Same payload as the Rust endpoint, built from the steps recorded above:
+    // `totalDurationMicros` sums what was recorded, not the process uptime.
+    const limitParam = url.searchParams.get('limit');
+    const limit = limitParam === null ? null : Number.parseInt(limitParam, 10);
+    const steps =
+      limit === null || Number.isNaN(limit)
+        ? startupSteps
+        : startupSteps.slice(Math.max(0, startupSteps.length - Math.max(0, limit)));
+    const total = startupSteps.reduce((sum, step) => sum + step.durationMicros, 0);
+    return send(response, 200, {
+      capacity: 32,
+      recorded: startupSteps.length,
+      dropped: 0,
+      startedAt: new Date(startupStartedAt).toISOString(),
+      startedAtMillis: startupStartedAt,
+      totalDurationMicros: total,
+      totalDurationMillis: total / 1_000,
+      returned: steps.length,
+      steps: steps.map((step, index) => ({
+        index,
+        name: step.name,
+        timestamp: new Date(step.timestampMillis).toISOString(),
+        timestampMillis: step.timestampMillis,
+        durationMicros: step.durationMicros,
+        durationMillis: step.durationMicros / 1_000,
+        timeTaken: isoDuration(step.durationMicros),
+        details: step.details,
+      })),
+    });
+  }
   if (path === '/actuator/httpexchanges') {
     const requested = url.searchParams.get('limit');
     const limit = requested === null ? 50 : Math.max(0, Number(requested) || 0);
@@ -988,6 +1055,9 @@ logLine('application started with profiles [dev]');
 logLine(`configuration sources: linda.environment, .env, application-dev.toml, application.toml`);
 logLine(`log file sink: ${LOG_FILE_NAME} (rotating, 1MB, 3 backups)`);
 
+recordStartupStep('http', microsSince(httpStarted), {
+  endpoints: String(actuatorEndpoints.length),
+});
 server.listen(PORT, HOST, () => {
   console.log(`Petclinic preview API listening on http://${HOST}:${PORT}`);
 });

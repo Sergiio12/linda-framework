@@ -490,6 +490,23 @@ fn scaffolds_plain_actuator_without_a_database() {
     // The endpoints read `management.endpoints.web.*` on startup, so the base
     // path and the exposure lists come from `application.toml`.
     assert!(main.contains("with_management_environment(&context.environment())?"));
+    // The startup timeline: the recorder is created before the configuration is
+    // read, so the `environment` step measures something, and the Actuator serves
+    // the same recorder the steps are written to.
+    assert!(main.contains("let startup = linda::core::StartupRecorder::new(32);"));
+    assert!(main.contains("startup.record_step(\"environment\", started.elapsed());"));
+    assert!(main.contains(r#"startup.record_step("context", context_started.elapsed());"#));
+    assert!(main.contains(".with_startup_recorder(startup.clone());"));
+    let created = main
+        .find("let startup = linda::core::StartupRecorder::new(32);")
+        .expect("the timeline recorder");
+    assert!(
+        created
+            < main
+                .find("Environment::from_directory")
+                .expect("environment"),
+        "the recorder must exist before the environment is loaded"
+    );
     let recorded = main
         .find("record_exchanges(router)")
         .expect("recorded router");

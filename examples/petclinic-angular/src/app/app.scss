@@ -326,6 +326,17 @@
   opacity: 0.55;
 }
 
+.startup-table td {
+  vertical-align: middle;
+}
+
+.startup-details {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  word-break: break-all;
+}
+
 .log-lines {
   max-height: 22rem;
   margin: 1rem 0 0;

@@ -807,7 +807,21 @@ struct ApplicationProperties {
 
 #[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let profiles = if std::env::var_os("LINDA_PROFILE").is_some() {
+"#,
+    );
+    if has_actuator {
+        // The recorder and the first clock come before the configuration is read,
+        // so the `environment` step below measures the real cost of reading it.
+        source.push_str(
+            r#"    // The startup timeline behind `/actuator/startup`: `startup` is recorded
+    // where this function knows how long its work took.
+    let startup = linda::core::StartupRecorder::new(32);
+    let started = std::time::Instant::now();
+"#,
+        );
+    }
+    source.push_str(
+        r#"    let profiles = if std::env::var_os("LINDA_PROFILE").is_some() {
         Vec::new()
     } else {
         vec![String::from("dev")]
@@ -820,7 +834,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     if has_actuator {
         source.push_str(
-            r#"    let context = linda::core::ApplicationContext::new(environment.clone());
+            r#"    startup.record_step("environment", started.elapsed());
+    let context_started = std::time::Instant::now();
+    let context = linda::core::ApplicationContext::new(environment.clone());
     let application = context.register_configuration_properties::<ApplicationProperties>()?;
     // The standard auto-configurations: the cache manager built from `[cache]`
     // (`/actuator/caches`, swept on `cache.sweep-interval`) and the logging
@@ -828,6 +844,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `/actuator/loggers` changes at runtime. `/actuator/conditions` explains
     // both decisions, under `linda.cache` and `linda.logging`.
     linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
+    startup.record_step("context", context_started.elapsed());
     // Profile-gated beans keep development-only wiring out of production: the
     // registration returns `None` when no declared profile matches.
     if let Some(diagnostics) = context.register_named_if_profile(
@@ -930,6 +947,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => {}
     }
     if has_web {
+        if has_actuator {
+            // The `http` step times building the routes, the exchange layer, the
+            // merge, and the metric instrumentation: everything up to serving.
+            source.push_str("    let http_started = std::time::Instant::now();\n");
+        }
         source.push_str(
             r#"    let router = linda::web::Router::new()
         .route("/", linda::web::get(|| async { "Linda is ready" }));
@@ -967,10 +989,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?
         // `GET /actuator/httpexchanges` reads what this recorder holds: the last
         // requests with their status and duration.
-        .with_exchange_recording(50);
+        .with_exchange_recording(50)
+        // `/actuator/startup` serves the timeline the steps above fill.
+        .with_startup_recorder(startup.clone());
     // The exchange layer sees the request before it is routed, so it records 404s too.
     let router = actuator.record_exchanges(router);
     let router = router.merge(actuator.router());
+    startup.record(
+        linda::core::StartupStep::timed("http", http_started.elapsed())
+            .with_detail("endpoints", linda::core::endpoints::ACTUATOR_ENDPOINTS.len().to_string()),
+    );
 "#
             ));
         } else if has_actuator {
@@ -996,10 +1024,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?
         // `GET /actuator/httpexchanges` reads what this recorder holds: the last
         // requests with their status and duration.
-        .with_exchange_recording(50);
+        .with_exchange_recording(50)
+        // `/actuator/startup` serves the timeline the steps above fill.
+        .with_startup_recorder(startup.clone());
     // The exchange layer sees the request before it is routed, so it records 404s too.
     let router = actuator.record_exchanges(router);
     let router = router.merge(actuator.router());
+    startup.record(
+        linda::core::StartupStep::timed("http", http_started.elapsed())
+            .with_detail("endpoints", linda::core::endpoints::ACTUATOR_ENDPOINTS.len().to_string()),
+    );
 "#,
             );
         }

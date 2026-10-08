@@ -21,6 +21,8 @@ mod property_sources;
 pub mod qr;
 mod refresh;
 mod schedule;
+/// The startup timeline behind `/actuator/startup`.
+pub mod startup;
 
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
@@ -48,8 +50,8 @@ pub use event::{
     EventSubscription,
 };
 pub use exchange::{
-    duration_micros, is_sensitive_header, masked_header_value, now_millis, ExchangeRecorder,
-    HttpExchange,
+    duration_iso8601, duration_micros, format_timestamp, is_sensitive_header, masked_header_value,
+    now_millis, ExchangeRecorder, HttpExchange,
 };
 pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
@@ -68,3 +70,4 @@ pub use schedule::{
     JobDescription, JobFuture, JobScheduler, JobState, JobTiming, ScheduleError,
     SchedulingProperties, ShutdownReport,
 };
+pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};

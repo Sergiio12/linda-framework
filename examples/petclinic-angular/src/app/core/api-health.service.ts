@@ -221,6 +221,37 @@ export interface EndpointsReport {
   endpoints: EndpointReport[];
 }
 
+/** One step of `/actuator/startup`: what the backend did on the way up. */
+export interface StartupStepReport {
+  index: number;
+  name: string;
+  timestamp: string;
+  timestampMillis: number;
+  durationMicros: number;
+  durationMillis: number;
+  timeTaken: string;
+  details: Record<string, string>;
+}
+
+/**
+ * `/actuator/startup`: the startup timeline.
+ *
+ * `totalDurationMillis` is the sum of the recorded steps, not the time the process
+ * took to come up; the difference is the work nobody measured, which is why the
+ * panel shows it as "recorded" rather than "startup took".
+ */
+export interface StartupReport {
+  capacity: number;
+  recorded: number;
+  dropped: number;
+  startedAt: string;
+  startedAtMillis: number;
+  totalDurationMicros: number;
+  totalDurationMillis: number;
+  returned: number;
+  steps: StartupStepReport[];
+}
+
 /** `/actuator/httpexchanges`: the recorded exchanges plus the recorder's state. */
 export interface HttpExchangesReport {
   capacity: number;
@@ -316,6 +347,12 @@ export class ApiHealthService {
   readonly logFileAvailable = signal<boolean | null>(null);
   /** Whether a manual read of the log file is in flight. */
   readonly readingLogFile = signal(false);
+  /** Last timeline read from `/actuator/startup`; `null` if no recorder is installed. */
+  readonly startup = signal<StartupReport | null>(null);
+  /** Whether the backend keeps a startup timeline; `null` before the first look. */
+  readonly startupAvailable = signal<boolean | null>(null);
+  /** Whether a read of the timeline is in flight. */
+  readonly loadingStartup = signal(false);
   /** Last index read from `/actuator`; `null` before the first look. */
   readonly endpoints = signal<EndpointsReport | null>(null);
   /** Whether the backend answers at `/actuator`; `null` before the first look. */
@@ -583,6 +620,32 @@ export class ApiHealthService {
         }),
         finalize(() => this.readingLogFile.set(false)),
       );
+  }
+
+  /**
+   * Reads the startup timeline for the panel.
+   *
+   * Unlike the other panels this one is read **once per session**, on the first
+   * open: a startup timeline is a fact about the past, and re-reading it on every
+   * open would only spend a request to get the same answer. A `404` means the
+   * backend started without `with_startup_recording`, which is
+   * `startupAvailable === false`, not an error.
+   */
+  loadStartup(): Observable<StartupReport | null> {
+    this.loadingStartup.set(true);
+    return this.http.get<StartupReport>(`${this.actuatorBaseUrl}/actuator/startup`).pipe(
+      tap((report) => {
+        this.startup.set(report);
+        this.startupAvailable.set(true);
+      }),
+      catchError((error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          this.startupAvailable.set(false);
+        }
+        return of<StartupReport | null>(null);
+      }),
+      finalize(() => this.loadingStartup.set(false)),
+    );
   }
 
   /**

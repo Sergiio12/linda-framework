@@ -37,6 +37,8 @@ mod logging;
 mod property_sources;
 #[path = "../../crates/linda-core/src/refresh.rs"]
 mod refresh;
+#[path = "../../crates/linda-core/src/startup.rs"]
+mod startup;
 
 pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPropertiesError};
 pub use dependency::{DependencyError, DependencyGraph};
@@ -49,14 +51,15 @@ pub use endpoints::{
 pub use environment::{Environment, EnvironmentBuilder, EnvironmentError};
 pub use event::*;
 pub use exchange::{
-    duration_micros, is_sensitive_header, masked_header_value, now_millis, ExchangeRecorder,
-    HttpExchange,
+    duration_iso8601, duration_micros, format_timestamp, is_sensitive_header, masked_header_value,
+    now_millis, ExchangeRecorder, HttpExchange,
 };
 // The `log_*!` macros live in `logging.rs` behind `#[macro_export]`, which places
 // them at the root of whatever crate compiles them: this one.
 pub use logging::*;
 pub use property_sources::*;
 pub use refresh::ConfigurationSources;
+pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 
 #[cfg(test)]
 mod harness {

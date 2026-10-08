@@ -98,6 +98,15 @@
     </button>
     <button
       type="button"
+      class="button button--light refresh-button startup-toggle"
+      [attr.aria-expanded]="startupOpen()"
+      aria-controls="backend-startup"
+      (click)="toggleStartup()"
+    >
+      {{ startupOpen() ? 'Ocultar arranque' : 'Arranque' }}
+    </button>
+    <button
+      type="button"
       class="button button--light refresh-button clear-cache-button"
       [disabled]="apiHealth.clearingCaches()"
       (click)="clearCache()"
@@ -162,6 +171,62 @@
           </article>
         }
       </div>
+    }
+  </section>
+}
+
+@if (startupOpen()) {
+  <section
+    id="backend-startup"
+    class="log-panel"
+    aria-label="Línea de tiempo del arranque del backend"
+    (keydown.escape)="closeStartup()"
+  >
+    <header class="config-header">
+      <h2>Arranque del backend</h2>
+      <p class="config-summary" role="status">{{ startupSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingStartup()"
+        (click)="reloadStartup()"
+      >
+        {{ apiHealth.loadingStartup() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeStartup()">
+        ×
+      </button>
+    </header>
+
+    @if (startupRows().length > 0) {
+      <table class="exchange-table startup-table">
+        <thead>
+          <tr>
+            <th scope="col">Paso</th>
+            <th scope="col">Duración</th>
+            <th scope="col">Del tiempo grabado</th>
+            <th scope="col">Detalles</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of startupRows(); track row.name) {
+            <tr>
+              <td class="exchange-time">{{ row.name }}</td>
+              <td>{{ row.duration }}</td>
+              <td>{{ row.share }}</td>
+              <td class="startup-details">{{ row.details }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.startupAvailable() === false) {
+      <p class="log-empty">
+        El backend arrancó sin grabar su arranque, así que <code>/actuator/startup</code> responde
+        404. Añade <code>with_startup_recording(32)</code> al construir el <code>Actuator</code> y
+        graba pasos en el recorder con <code>record_step</code>.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay línea de tiempo que mostrar.</p>
     }
   </section>
 }

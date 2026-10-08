@@ -108,6 +108,10 @@ export class App {
   readonly exchangesOpen = signal(false);
   /** Whether the endpoints panel is on screen; it starts closed. */
   readonly endpointsOpen = signal(false);
+  /** Whether the startup panel is on screen; it starts closed. */
+  readonly startupOpen = signal(false);
+  /** Whether the timeline was read already this session. */
+  private readonly startupRead = signal(false);
   /** Whether the configuration panel finished its first read. */
   readonly configLoaded = signal(false);
   /** Bumped whenever the backend may draw a different address. */
@@ -141,6 +145,7 @@ export class App {
       this.logOpen.set(false);
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
+      this.startupOpen.set(false);
       this.qrReload.update((token) => token + 1);
       this.apiHealth.loadQrCode().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
@@ -166,6 +171,7 @@ export class App {
       this.logOpen.set(false);
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
+      this.startupOpen.set(false);
       this.apiHealth
         .loadConfiguration()
         .pipe(takeUntilDestroyed(this.destroyRef))
@@ -199,6 +205,7 @@ export class App {
       this.qrOpen.set(false);
       this.exchangesOpen.set(false);
       this.endpointsOpen.set(false);
+      this.startupOpen.set(false);
       this.apiHealth.loadLogFile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -223,6 +230,7 @@ export class App {
       this.qrOpen.set(false);
       this.logOpen.set(false);
       this.endpointsOpen.set(false);
+      this.startupOpen.set(false);
       this.apiHealth.loadExchanges().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -252,6 +260,7 @@ export class App {
       this.qrOpen.set(false);
       this.logOpen.set(false);
       this.exchangesOpen.set(false);
+      this.startupOpen.set(false);
       this.apiHealth.loadEndpoints().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
     }
   }
@@ -265,6 +274,93 @@ export class App {
   reloadEndpoints(): void {
     this.apiHealth.loadEndpoints().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
+
+  /**
+   * Shows or hides the startup panel.
+   *
+   * A startup timeline is a fact about the past, so it is read once per session:
+   * opening the panel again shows what was already read instead of asking the
+   * backend the same question. Its button can read it again on purpose.
+   */
+  toggleStartup(): void {
+    const open = !this.startupOpen();
+    this.startupOpen.set(open);
+    if (open) {
+      // The panels share the bottom of the screen, so only one is open.
+      this.configOpen.set(false);
+      this.qrOpen.set(false);
+      this.logOpen.set(false);
+      this.exchangesOpen.set(false);
+      this.endpointsOpen.set(false);
+      if (!this.startupRead()) {
+        this.startupRead.set(true);
+        this.apiHealth.loadStartup().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+      }
+    }
+  }
+
+  /** Closes the startup panel. */
+  closeStartup(): void {
+    this.startupOpen.set(false);
+  }
+
+  /** Reads the timeline again, on purpose. */
+  reloadStartup(): void {
+    this.apiHealth.loadStartup().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  /** Header of the startup panel: how much was recorded and where it went. */
+  readonly startupSummary = computed(() => {
+    if (this.apiHealth.startupAvailable() === false) {
+      return 'El backend arrancó sin grabar su arranque: activa `with_startup_recording`';
+    }
+    const report = this.apiHealth.startup();
+    if (report === null) {
+      return this.apiHealth.loadingStartup() ? 'Leyendo /actuator/startup…' : 'Sin línea de tiempo';
+    }
+    const parts = [
+      `${report.recorded} ${report.recorded === 1 ? 'paso' : 'pasos'}`,
+      `${report.totalDurationMillis.toFixed(2)} ms grabados`,
+      report.startedAt.slice(11, 19),
+    ];
+    if (report.dropped > 0) {
+      parts.push(`${report.dropped} descartados`);
+    }
+    const slowest = this.slowestStartupStep();
+    if (slowest !== null) {
+      parts.push(`el más lento: ${slowest.name}`);
+    }
+    return parts.join(' · ');
+  });
+
+  /** The step that took longest, which is the one worth looking at first. */
+  private readonly slowestStartupStep = computed(() => {
+    const steps = this.apiHealth.startup()?.steps ?? [];
+    return steps.reduce<{ name: string; durationMicros: number } | null>(
+      (slowest, step) =>
+        slowest === null || step.durationMicros > slowest.durationMicros ? step : slowest,
+      null,
+    );
+  });
+
+  /** One row per step, with its share of the recorded time. */
+  readonly startupRows = computed(() => {
+    const report = this.apiHealth.startup();
+    if (report === null) {
+      return [];
+    }
+    const total = report.totalDurationMicros || 1;
+    return report.steps.map((step) => ({
+      name: step.name,
+      // The share is of the recorded time, not of the wall clock: it answers
+      // "where did the measured startup go", which is what a reader can act on.
+      share: `${Math.round((step.durationMicros / total) * 100)} %`,
+      duration: `${step.durationMillis.toFixed(2)} ms`,
+      details: Object.entries(step.details)
+        .map(([key, value]) => `${key}=${value}`)
+        .join(' · '),
+    }));
+  });
 
   /** Header of the endpoints panel: how much of the backend is published. */
   readonly endpointsSummary = computed(() => {

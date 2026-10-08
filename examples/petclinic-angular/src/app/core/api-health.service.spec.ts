@@ -420,6 +420,62 @@ describe('ApiHealthService', () => {
     expect(service.logFile()?.path).toBe('logs/petclinic.log');
   });
 
+  it('reads the startup timeline with its steps in order', async () => {
+    let report: unknown;
+    service.loadStartup().subscribe((value) => (report = value));
+    http.expectOne('/actuator/startup').flush({
+      capacity: 32,
+      recorded: 2,
+      dropped: 0,
+      startedAt: '2026-10-08T07:31:40.000Z',
+      startedAtMillis: 1_759_908_700_000,
+      totalDurationMicros: 3_000,
+      totalDurationMillis: 3,
+      returned: 2,
+      steps: [
+        {
+          index: 0,
+          name: 'environment',
+          timestamp: '2026-10-08T07:31:40.010Z',
+          timestampMillis: 1_759_908_700_010,
+          durationMicros: 1_000,
+          durationMillis: 1,
+          timeTaken: 'PT0.001S',
+          details: { profiles: 'dev' },
+        },
+        {
+          index: 1,
+          name: 'http',
+          timestamp: '2026-10-08T07:31:40.020Z',
+          timestampMillis: 1_759_908_700_020,
+          durationMicros: 2_000,
+          durationMillis: 2,
+          timeTaken: 'PT0.002S',
+          details: { endpoints: '17' },
+        },
+      ],
+    });
+
+    expect(report).toMatchObject({ recorded: 2, totalDurationMicros: 3_000 });
+    expect(service.startupAvailable()).toBe(true);
+    expect(service.startup()?.steps.map((step) => step.name)).toEqual(['environment', 'http']);
+    expect(service.startup()?.steps[1].details['endpoints']).toBe('17');
+    expect(service.loadingStartup()).toBe(false);
+  });
+
+  it('reports a backend that does not keep a startup timeline instead of an empty one', async () => {
+    let report: unknown = 'pending';
+    service.loadStartup().subscribe((value) => (report = value));
+    http
+      .expectOne('/actuator/startup')
+      .flush({ message: 'no startup timeline' }, { status: 404, statusText: 'Not Found' });
+
+    expect(report).toBeNull();
+    expect(service.startupAvailable()).toBe(false);
+    expect(service.startup()).toBeNull();
+    expect(service.loadingStartup()).toBe(false);
+  });
+
   it('reads the endpoint index and reports what is published', async () => {
     let report: unknown;
     service.loadEndpoints().subscribe((value) => (report = value));

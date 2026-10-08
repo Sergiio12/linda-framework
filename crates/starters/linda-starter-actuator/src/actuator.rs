@@ -14,9 +14,9 @@ use linda_core::endpoints::{EndpointError, EndpointExposure, EndpointSettings};
 pub use linda_core::endpoints::{EndpointInfo, ACTUATOR_ENDPOINTS};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
-    duration_micros, json_string_literal, masked_value, ApplicationContext, BeanDefinition,
-    ConfigurationPropertiesBinding, ConfigurationSources, Environment, ExchangeRecorder,
-    HttpExchange, LogLevel, LogRegistry,
+    duration_iso8601, duration_micros, format_timestamp, json_string_literal, masked_value,
+    ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, ConfigurationSources,
+    Environment, ExchangeRecorder, HttpExchange, LogLevel, LogRegistry, StartupRecorder,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -54,6 +54,8 @@ pub struct Actuator {
     cache_manager: Option<Arc<CacheManager>>,
     /// Recorder behind `/actuator/httpexchanges`; `None` records nothing.
     exchanges: Option<ExchangeRecorder>,
+    /// Timeline behind `/actuator/startup`; `None` records nothing.
+    startup: Option<StartupRecorder>,
     /// Where the endpoints live and which of them are served.
     endpoints: EndpointSettings,
     active_profiles: Vec<String>,
@@ -196,6 +198,32 @@ impl Actuator {
     /// Whether the endpoint called `id` is served.
     pub fn exposes(&self, id: &str) -> bool {
         self.endpoints.is_exposed(id)
+    }
+
+    /// Starts keeping a startup timeline of `capacity` steps.
+    ///
+    /// The application records the steps — on the returned recorder, with
+    /// [`StartupRecorder::record_step`] where it knows the boundaries of its own
+    /// work — and `/actuator/startup` serves them. Without this call the endpoint
+    /// answers `404` saying how to turn it on, like `/actuator/httpexchanges`
+    /// without a recorder.
+    pub fn with_startup_recording(mut self, capacity: usize) -> Self {
+        self.startup = Some(StartupRecorder::new(capacity));
+        self
+    }
+
+    /// Uses `recorder` for `/actuator/startup`.
+    ///
+    /// Pass the same recorder the application writes its steps to: cloning shares
+    /// the timeline, so both see the same steps.
+    pub fn with_startup_recorder(mut self, recorder: StartupRecorder) -> Self {
+        self.startup = Some(recorder);
+        self
+    }
+
+    /// The recorder behind `/actuator/startup`, when one was installed.
+    pub fn startup_recorder(&self) -> Option<&StartupRecorder> {
+        self.startup.as_ref()
     }
 
     /// Starts recording the last `capacity` HTTP exchanges.
@@ -412,6 +440,9 @@ impl Actuator {
                 get(httpexchanges_endpoint),
             );
         }
+        if settings.is_exposed("startup") {
+            router = router.route(&settings.path_of("/startup"), get(startup_endpoint));
+        }
         if settings.is_exposed("qr") {
             router = router.route(&settings.path_of("/qr"), get(qr_endpoint));
         }
@@ -459,6 +490,90 @@ impl Actuator {
             record_http_metrics,
         )))
     }
+}
+
+/// Query of `/actuator/startup`.
+#[derive(Debug, Deserialize)]
+struct StartupQuery {
+    /// How many of the most recent steps to return; all of them when absent.
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// Serves the startup timeline, oldest step first.
+///
+/// A timeline is read forward, so the steps come in the order they happened; the
+/// endpoint's own `?limit=` selects from the end, because the last steps of a
+/// startup are the ones that decided how long it took. Each step carries its name,
+/// when it was recorded, its duration in microseconds and milliseconds, the
+/// ISO-8601 rendering, and its details as an object — keys are unique here, unlike
+/// HTTP headers, which is why `/actuator/httpexchanges` uses pairs and this does
+/// not.
+///
+/// The payload says what it is: `totalDurationMicros` is the sum of the steps that
+/// were **recorded**, not the time the process took to come up — the difference is
+/// the work nobody measured — and `dropped` counts the steps a full buffer lost.
+/// Without a recorder — no [`Actuator::with_startup_recording`] — the endpoint
+/// answers `404` explaining how to install one.
+async fn startup_endpoint(
+    State(actuator): State<Actuator>,
+    Query(query): Query<StartupQuery>,
+) -> Response {
+    let Some(recorder) = actuator.startup_recorder() else {
+        return (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "application/json")],
+            "{\"message\":\"no startup timeline: call `Actuator::with_startup_recording` and record steps on it\"}",
+        )
+            .into_response();
+    };
+    let steps = match query.limit {
+        Some(limit) => recorder.last(limit),
+        None => recorder.steps(),
+    };
+    let steps = steps
+        .into_iter()
+        .enumerate()
+        .map(|(index, step)| {
+            // Borrow what the document needs before any field is moved.
+            let timestamp = format_timestamp(step.timestamp_millis);
+            let time_taken = duration_iso8601(step.duration_micros);
+            let duration_millis = step.duration_millis();
+            let details = step
+                .details
+                .iter()
+                .cloned()
+                .collect::<BTreeMap<String, String>>();
+            serde_json::json!({
+                "index": index,
+                "name": step.name,
+                "timestamp": timestamp,
+                "timestampMillis": step.timestamp_millis,
+                "durationMicros": step.duration_micros,
+                "durationMillis": duration_millis,
+                "timeTaken": time_taken,
+                "details": details,
+            })
+        })
+        .collect::<Vec<_>>();
+    let total = recorder.total_duration_micros();
+    let started_at = recorder.started_at_millis();
+    (
+        StatusCode::OK,
+        [(CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({
+            "capacity": recorder.capacity(),
+            "recorded": recorder.len(),
+            "dropped": recorder.dropped(),
+            "startedAt": format_timestamp(started_at),
+            "startedAtMillis": started_at,
+            "totalDurationMicros": total,
+            "totalDurationMillis": total as f64 / 1_000.0,
+            "returned": steps.len(),
+            "steps": steps,
+        })),
+    )
+        .into_response()
 }
 
 /// Serves the endpoint index: what exists, where, and whether it is exposed.
@@ -2668,6 +2783,93 @@ mod tests {
             .iter()
             .find(|endpoint| endpoint["id"] == id)
             .unwrap_or_else(|| panic!("{id} is missing from the index"))
+    }
+
+    #[tokio::test]
+    async fn startup_endpoint_answers_not_found_without_a_recorder() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/startup").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(body.contains("with_startup_recording"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn startup_endpoint_serves_the_timeline_oldest_first() {
+        let recorder = StartupRecorder::new(8);
+        recorder.record(
+            StartupStep::at("environment", 1_700_000_000_000, 1_500).with_detail("profiles", "dev"),
+        );
+        recorder.record(StartupStep::at("database", 1_700_000_000_100, 9_000));
+        recorder.record(StartupStep::at("router", 1_700_000_000_200, 300));
+        let actuator = Actuator::new().with_startup_recorder(recorder.clone());
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/startup").await;
+
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["capacity"], 8);
+        assert_eq!(document["recorded"], 3);
+        assert_eq!(document["dropped"], 0);
+        assert_eq!(document["startedAtMillis"], recorder.started_at_millis());
+        assert_eq!(document["totalDurationMicros"], 10_800);
+        assert_eq!(document["totalDurationMillis"], 10.8);
+        assert_eq!(document["returned"], 3);
+
+        let steps = document["steps"].as_array().expect("steps");
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[0]["index"], 0);
+        assert_eq!(steps[0]["name"], "environment");
+        assert_eq!(steps[0]["timestamp"], "2023-11-14T22:13:20.000Z");
+        assert_eq!(steps[0]["durationMicros"], 1_500);
+        assert_eq!(steps[0]["durationMillis"], 1.5);
+        assert_eq!(steps[0]["timeTaken"], "PT0.0015S");
+        assert_eq!(steps[0]["details"]["profiles"], "dev");
+        assert_eq!(steps[1]["name"], "database", "the order is the timeline");
+        assert_eq!(steps[2]["name"], "router");
+    }
+
+    #[tokio::test]
+    async fn startup_endpoint_takes_the_last_steps_with_a_limit() {
+        let recorder = StartupRecorder::new(8);
+        for index in 0..5 {
+            recorder.record(StartupStep::at(
+                format!("step-{index}"),
+                1_700_000_000_000,
+                100,
+            ));
+        }
+        let actuator = Actuator::new().with_startup_recorder(recorder);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/startup?limit=2").await;
+
+        assert_eq!(status, StatusCode::OK);
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        assert_eq!(document["recorded"], 5, "the timeline is whole");
+        assert_eq!(document["returned"], 2);
+        let steps = document["steps"].as_array().expect("steps");
+        assert_eq!(steps[0]["name"], "step-3", "the tail, oldest first");
+        assert_eq!(steps[1]["name"], "step-4");
+        assert_eq!(
+            document["totalDurationMicros"], 500,
+            "the sum counts every step"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_startup_recorder_is_optional_and_shared() {
+        let recorder = StartupRecorder::new(4);
+        let actuator = Actuator::new().with_startup_recording(4);
+        assert!(actuator.startup_recorder().is_some());
+        assert!(Actuator::new().startup_recorder().is_none());
+
+        // The application writes on its clone and the endpoint reads it back.
+        let actuator = actuator.with_startup_recorder(recorder.clone());
+        recorder.record_step("environment", Duration::from_millis(2));
+        let (status, body) = get_endpoint(&actuator, "/actuator/startup").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"name\":\"environment\""), "{body}");
     }
 
     #[tokio::test]

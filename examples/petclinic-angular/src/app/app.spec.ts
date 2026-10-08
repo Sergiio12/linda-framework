@@ -43,6 +43,28 @@ const environmentProfiles = signal<string[]>([]);
 const caches = signal<{ caches: number; entries: number; hitRatio: number | null } | null>(null);
 const clearingCaches = signal(false);
 const cacheClearStatus = signal<string | null>(null);
+const startup = signal<{
+  capacity: number;
+  recorded: number;
+  dropped: number;
+  startedAt: string;
+  startedAtMillis: number;
+  totalDurationMicros: number;
+  totalDurationMillis: number;
+  returned: number;
+  steps: {
+    index: number;
+    name: string;
+    timestamp: string;
+    timestampMillis: number;
+    durationMicros: number;
+    durationMillis: number;
+    timeTaken: string;
+    details: Record<string, string>;
+  }[];
+} | null>(null);
+const startupAvailable = signal<boolean | null>(null);
+const loadingStartup = signal(false);
 const endpoints = signal<{
   basePath: string;
   exposed: number;
@@ -127,11 +149,15 @@ const healthStub = {
   endpoints,
   endpointsAvailable,
   loadingEndpoints,
+  startup,
+  startupAvailable,
+  loadingStartup,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
   loadLogFile: vi.fn(() => of(null)),
   loadExchanges: vi.fn(() => of(null)),
   loadEndpoints: vi.fn(() => of(null)),
+  loadStartup: vi.fn(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
   clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
@@ -185,7 +211,105 @@ describe('App', () => {
     endpoints.set(null);
     endpointsAvailable.set(null);
     loadingEndpoints.set(false);
+    startup.set(null);
+    startupAvailable.set(null);
+    loadingStartup.set(false);
     vi.clearAllMocks();
+  });
+
+  it('opens the startup panel, reads the timeline once and shows where the time went', () => {
+    startupAvailable.set(true);
+    startup.set({
+      capacity: 32,
+      recorded: 3,
+      dropped: 0,
+      startedAt: '2026-10-08T07:31:40.000Z',
+      startedAtMillis: 1_759_908_700_000,
+      totalDurationMicros: 12_000,
+      totalDurationMillis: 12,
+      returned: 3,
+      steps: [
+        {
+          index: 0,
+          name: 'environment',
+          timestamp: '2026-10-08T07:31:40.010Z',
+          timestampMillis: 1_759_908_700_010,
+          durationMicros: 2_000,
+          durationMillis: 2,
+          timeTaken: 'PT0.002S',
+          details: { profiles: 'dev' },
+        },
+        {
+          index: 1,
+          name: 'database',
+          timestamp: '2026-10-08T07:31:40.020Z',
+          timestampMillis: 1_759_908_700_020,
+          durationMicros: 9_000,
+          durationMillis: 9,
+          timeTaken: 'PT0.009S',
+          details: { engine: 'sqlite', url: 'sqlite://petclinic.db?mode=rwc' },
+        },
+        {
+          index: 2,
+          name: 'http',
+          timestamp: '2026-10-08T07:31:40.030Z',
+          timestampMillis: 1_759_908_700_030,
+          durationMicros: 1_000,
+          durationMillis: 1,
+          timeTaken: 'PT0.001S',
+          details: { endpoints: '17' },
+        },
+      ],
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.startup-toggle') as HTMLButtonElement;
+    expect(html.querySelector('#backend-startup')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(healthStub.loadStartup).toHaveBeenCalledTimes(1);
+    expect(toggle.textContent).toContain('Ocultar arranque');
+    const summary = html.querySelector('#backend-startup .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('3 pasos');
+    expect(summary.textContent).toContain('12.00 ms grabados');
+    expect(summary.textContent).toContain('07:31:40');
+    // The slowest step is named in the header: it is the one worth looking at.
+    expect(summary.textContent).toContain('el más lento: database');
+
+    const rows = Array.from(html.querySelectorAll('.startup-table tbody tr'));
+    expect(rows.length).toBe(3);
+    expect(rows[0].textContent).toContain('environment');
+    expect(rows[1].textContent).toContain('9.00 ms');
+    expect(rows[1].textContent).toContain('75 %');
+    expect(rows[1].textContent).toContain('engine=sqlite');
+    expect(rows[2].textContent).toContain('endpoints=17');
+
+    // Closing and opening again shows what was read: the timeline already
+    // happened, so the panel does not ask the backend the same question twice.
+    toggle.click();
+    fixture.detectChanges();
+    toggle.click();
+    fixture.detectChanges();
+    expect(healthStub.loadStartup).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains a backend that does not record its startup', () => {
+    startupAvailable.set(false);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+
+    (html.querySelector('.startup-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(html.querySelector('.startup-table')).toBeNull();
+    const empty = html.querySelector('.log-empty') as HTMLElement;
+    expect(empty.textContent).toContain('with_startup_recording(32)');
+    const summary = html.querySelector('#backend-startup .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('sin grabar su arranque');
   });
 
   it('opens the endpoints panel and marks what the backend turned off', () => {

@@ -451,19 +451,31 @@ impl PetController {
 
 #[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The startup timeline: each step times the work between two points in this
+    // function, so `/actuator/startup` answers where the startup went.
+    let startup = linda::core::StartupRecorder::new(32);
+    let started = std::time::Instant::now();
     let environment =
         linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])?;
+    startup.record_step("environment", started.elapsed());
+    let database_started = std::time::Instant::now();
     let database_url = environment.get_or("database.url", "sqlite://petclinic.db?mode=rwc");
     let database = SqliteDatabase::connect(&database_url, 5).await?;
     database
         .run_migrations(FilePath::new(env!("CARGO_MANIFEST_DIR")).join("migrations"))
         .await?;
+    startup.record(
+        linda::core::StartupStep::timed("database", database_started.elapsed())
+            .with_detail("engine", "sqlite")
+            .with_detail("url", database_url.clone()),
+    );
 
     // `logging.level.*` reaches the shared registry here first, so the lines the
     // startup itself writes already respect the configured levels; the standard
     // auto-configuration applies the same properties again — idempotent — and
     // registers the registry as a bean for `/actuator/loggers` and for injection.
     linda::core::LogRegistry::global().apply_environment(&environment)?;
+    let context_started = std::time::Instant::now();
     let context = linda::core::ApplicationContext::new(environment);
     let sqlite_repository = SqliteRepository::<Pet, i64>::new(database.clone())?;
     let repository = Arc::new(PetRepository::new(sqlite_repository));
@@ -499,6 +511,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `enabled = false` turns every cache into one that stores nothing without
     // touching this wiring — the name and type keep showing in `/actuator/caches`.
     linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
+    startup.record_step("context", context_started.elapsed());
     // The manager is resolved by type; the bean name belongs to the
     // auto-configuration, which is why the dependency below names it from there.
     let caches = context.get::<linda::core::CacheManager>()?;
@@ -598,7 +611,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let pets_router = PetController::linda_register_routes(Router::new(), controller);
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
         // `management.endpoints.web.*` moves the endpoints and narrows the set;
@@ -612,12 +624,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_active_profiles(context.environment().active_profiles().to_vec())
         // `GET /actuator/httpexchanges` reads what this recorder holds, and the
         // dashboard panel shows the last requests with their status and duration.
-        .with_exchange_recording(50);
+        .with_exchange_recording(50)
+        // `/actuator/startup` serves the timeline the steps above fill.
+        .with_startup_recorder(startup.clone());
     // Recorder first, then metrics: the exchange layer must see the request before
     // it is routed, and the metric layer counts every response either way.
+    let router_started = std::time::Instant::now();
+    let pets_router = PetController::linda_register_routes(Router::new(), controller);
     let router = actuator.record_exchanges(pets_router);
     let router = router.merge(actuator.router());
     let router = actuator.instrument_router(router)?;
+    startup.record(
+        linda::core::StartupStep::timed("http", router_started.elapsed())
+            .with_detail("exchanges", "50")
+            .with_detail("metrics", "http")
+            .with_detail(
+                "endpoints",
+                linda::core::endpoints::ACTUATOR_ENDPOINTS.len().to_string(),
+            ),
+    );
 
     let address: SocketAddr = context
         .environment()

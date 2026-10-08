@@ -165,17 +165,7 @@ impl HttpExchange {
     /// whole second becomes `PT1S`; that keeps the value exact rather than rounding
     /// a fast endpoint to `PT0S`.
     pub fn duration_iso8601(&self) -> String {
-        let micros = self.duration_micros;
-        let seconds = micros / 1_000_000;
-        let fraction = micros % 1_000_000;
-        if fraction == 0 {
-            return format!("PT{seconds}S");
-        }
-        let fraction = format!("{fraction:06}").trim_end_matches('0').to_owned();
-        if seconds == 0 {
-            return format!("PT0.{fraction}S");
-        }
-        format!("PT{seconds}.{fraction}S")
+        duration_iso8601(self.duration_micros)
     }
 
     /// Whether the response status is a client or server error.
@@ -383,6 +373,25 @@ impl Default for ExchangeRecorder {
 /// Turns a duration into microseconds, saturating instead of wrapping.
 ///
 /// An exchange longer than 584 000 years is not a case worth failing on.
+/// Renders a duration in microseconds as an ISO-8601 duration.
+///
+/// `1_500` becomes `PT0.0015S`, a whole second `PT1S`, and `61_000_000` `PT61S`:
+/// the smallest unit is the microsecond, so a fast step is not rounded away to
+/// `PT0S`. Both `/actuator/httpexchanges` and `/actuator/startup` report their
+/// durations this way, and they share this one function so they cannot disagree.
+pub fn duration_iso8601(micros: u64) -> String {
+    let seconds = micros / 1_000_000;
+    let fraction = micros % 1_000_000;
+    if fraction == 0 {
+        return format!("PT{seconds}S");
+    }
+    let fraction = format!("{fraction:06}").trim_end_matches('0').to_owned();
+    if seconds == 0 {
+        return format!("PT0.{fraction}S");
+    }
+    format!("PT{seconds}.{fraction}S")
+}
+
 pub fn duration_micros(duration: Duration) -> u64 {
     duration.as_micros().min(u64::MAX as u128) as u64
 }
@@ -393,6 +402,26 @@ mod tests {
 
     fn exchange(status: u16) -> HttpExchange {
         HttpExchange::at(1_700_000_000_000, "GET", "/pets", status, 1_500)
+    }
+
+    #[test]
+    fn the_iso_duration_keeps_microseconds_and_drops_trailing_zeroes() {
+        for (micros, expected) in [
+            (0, "PT0S"),
+            (1, "PT0.000001S"),
+            (1_500, "PT0.0015S"),
+            (12_345, "PT0.012345S"),
+            (100_000, "PT0.1S"),
+            (999_999, "PT0.999999S"),
+            (1_000_000, "PT1S"),
+            (1_500_000, "PT1.5S"),
+            (61_000_000, "PT61S"),
+        ] {
+            assert_eq!(duration_iso8601(micros), expected, "{micros} us");
+        }
+        // The method and the free function are the same rendering.
+        let exchange = HttpExchange::at(1, "GET", "/pets", 200, 1_500);
+        assert_eq!(exchange.duration_iso8601(), duration_iso8601(1_500));
     }
 
     #[test]
