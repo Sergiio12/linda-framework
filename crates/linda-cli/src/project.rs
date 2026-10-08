@@ -445,7 +445,7 @@ linda = {{ {linda_source}, default-features = false, features = [{feature_list}]
     );
     if let Some(backend) = database_backend {
         application_config.push_str(&format!(
-            "\n[database]\nurl = {}\n",
+            "\n[database]\nurl = \"{}\"\n",
             toml_string(backend.default_url())
         ));
     }

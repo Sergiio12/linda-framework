@@ -8,6 +8,13 @@
 //! end to end offline. The real crate remains the source of truth, and the real
 //! workspace test suite is what a normal checkout runs.
 
+// The QR encoder lives in `qr.rs`, needs nothing but `std`, and is the same code
+// the CLI, `/actuator/qr` and the dashboard draw with — so the shim links the
+// real module instead of faking a second encoder. `crates/linda-cli/src/qr.rs`
+// and the CLI's tests reach it through `linda_core::qr`.
+#[path = "../../crates/linda-core/src/qr.rs"]
+pub mod qr;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;

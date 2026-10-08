@@ -1,23 +1,52 @@
 #!/usr/bin/env bash
-# Compiles `crates/linda-cli/src/config.rs` against the stand-in core and runs
-# its tests, which needs nothing but a `rustc` with the standard library — no
-# crates.io, no cargo. `RUSTC` selects the compiler; the compiler's own `lib`
+# Compiles and runs real tests of the Linda crates with a bare `rustc`: no cargo,
+# no crates.io, no network. `RUSTC` selects the compiler; the compiler's own `lib`
 # directory must be on `LD_LIBRARY_PATH` when it ships shared libraries (the npm
 # `@rustbin` packages do).
 #
 #   RUSTC=/path/to/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
 #
-# The real workspace (`cargo test -p linda-cli`) stays the source of truth; this
-# is the fallback for sandboxes without network access.
+# Six binaries come out of this, each replacing exactly what its crate would pull
+# from the registry with a stand-in of the same name:
+#
+#   config_tests        `linda-cli`'s config module, on the core stand-in.
+#   cache_tests         `linda-core`'s cache module, on its own root stand-in.
+#   autoconfigure_tests the `linda-autoconfigure` crate, on context and logging
+#                       stand-ins.
+#   scaffold_tests      `linda-cli`'s project generator, on nothing at all.
+#   cli_tests           `linda-cli`'s whole test suite, on the core (which now
+#                       carries the real QR encoder), `tempfile`, and `toml`.
+#   shim_tests          the two registry stand-ins' own tests.
+#
+# The real workspace (`cargo test --workspace`) stays the source of truth; this is
+# the fallback for sandboxes without network access.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
 out=${OUT:-/tmp/linda-offline-check}
 RUSTC=${RUSTC:-rustc}
 mkdir -p "$out"
 
+# Stand-ins for the registry crates the CLI links, built under their real names so
+# `--extern` resolves the `use` statements without touching the sources.
 "$RUSTC" --edition 2021 --crate-type lib --crate-name linda_core \
     "$here/linda_core_shim.rs" -o "$out/liblinda_core_shim.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name tempfile \
+    "$here/shim_tempfile.rs" -o "$out/libtempfile_shim.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name toml \
+    "$here/shim_toml.rs" -o "$out/libtoml_shim.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name ctrlc \
+    "$here/shim_ctrlc.rs" -o "$out/libctrlc_shim.rlib"
+# `libc` is not a stand-in: it declares the same process calls the real crate
+# does, so the watcher's process-group handling runs against the C library.
+"$RUSTC" --edition 2021 --crate-type lib --crate-name libc \
+    "$here/shim_libc.rs" -o "$out/liblibc_shim.rlib"
+"$RUSTC" --edition 2021 --test "$here/shim_tempfile.rs" -o "$out/shim_tempfile_tests"
+"$RUSTC" --edition 2021 --test "$here/shim_toml.rs" -o "$out/shim_toml_tests"
+"$RUSTC" --edition 2021 --test "$here/shim_ctrlc.rs" -o "$out/shim_ctrlc_tests"
+"$RUSTC" --edition 2021 --test "$here/shim_libc.rs" -o "$out/shim_libc_tests"
+
 "$RUSTC" --edition 2021 --test "$here/config_tests.rs" \
     --extern "linda_core=$out/liblinda_core_shim.rlib" -o "$out/config_tests"
 
@@ -32,11 +61,28 @@ mkdir -p "$out"
 # The scaffolder of the CLI needs only `std` and its own error helper, so the
 # generated templates can be checked where the CLI itself cannot build (cargo
 # would supply the package variables its `env!` calls read).
-CARGO_MANIFEST_DIR="$(cd "$here/../.." && pwd)" \
+CARGO_MANIFEST_DIR="$root" \
     CARGO_PKG_NAME=linda-cli CARGO_PKG_VERSION=0.1.0 \
     "$RUSTC" --edition 2021 --test "$here/scaffold_tests.rs" -o "$out/scaffold_tests"
 
+# The CLI's own test suite: every module it touches is the real one, and the five
+# crates it links come from the stand-ins above.
+CARGO_MANIFEST_DIR="$root" \
+    CARGO_PKG_NAME=linda-cli CARGO_PKG_VERSION=0.1.0 \
+    "$RUSTC" --edition 2021 --test "$here/cli_tests.rs" \
+    --extern "linda_core=$out/liblinda_core_shim.rlib" \
+    --extern "tempfile=$out/libtempfile_shim.rlib" \
+    --extern "toml=$out/libtoml_shim.rlib" \
+    --extern "ctrlc=$out/libctrlc_shim.rlib" \
+    --extern "libc=$out/liblibc_shim.rlib" \
+    -o "$out/cli_tests"
+
+"$out/shim_tempfile_tests" "$@"
+"$out/shim_toml_tests" "$@"
+"$out/shim_ctrlc_tests" "$@"
+"$out/shim_libc_tests" "$@"
 "$out/config_tests" "$@"
 "$out/cache_tests" "$@"
 "$out/autoconfigure_tests" "$@"
 "$out/scaffold_tests" "$@"
+"$out/cli_tests" "$@"
