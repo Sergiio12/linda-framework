@@ -391,6 +391,12 @@ Registration is explicit and profile-aware: `context.register_if_profile`, `regi
 
 `ApplicationContext::start` spawns the registered jobs on the current Tokio runtime before flipping to `Running` — without a runtime it returns `ContextError::Scheduling` and stays configurable — and `close()` aborts them. `scheduling.enabled = false` keeps jobs registered but stopped, while `scheduling.drain-timeout = "2s"` gives a graceful shutdown room to finish: `context.shutdown().await` stops rescheduling, lets the in-flight run complete, aborts only what outlives the deadline, and reports drained versus aborted runs, the same way the web layer already drains HTTP requests on Ctrl-C. Every job counts executions, failures, the last duration, and the last error (cleared by the next success). See [Scheduled tasks](docs/tareas-programadas.md).
 
+### Caching
+
+`CacheManager` keeps one typed `Cache<V>` per name: `get` never hands back an expired entry, a full cache evicts the entry used least recently, and `get_or_insert_with` fills a miss without holding a per-key lock, so a computation may run twice and has to stay idempotent. `CacheOptions` bounds a cache with a TTL, a capacity, or both, and `statistics()` counts hits, misses, puts, evictions, expirations, removals, and clears, which is what `/actuator/caches` reports together with `hitRatio`; `DELETE /actuator/caches/{name}` empties one cache and counts the call in `linda_cache_clears_total`.
+
+`CacheProperties` reads the `[cache]` table — `enabled`, `default-ttl`, `max-entries`, `sweep-interval` — and `register_configuration_properties::<CacheProperties>()` puts it in `/actuator/configprops` and re-binds it on refresh. `enabled = false` builds caches that store nothing while still listing their name and type, which turns caching off without touching call sites. `CacheManager::purge_expired` drops the expired entries of every cache, and the application schedules it when it wants a sweep: `sweep-interval` is a reading, not an implicit timer. See [Caching](docs/cache.md).
+
 ## Verification
 
 The intended local quality gate is:

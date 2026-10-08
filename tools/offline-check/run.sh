@@ -20,4 +20,10 @@ mkdir -p "$out"
     "$here/linda_core_shim.rs" -o "$out/liblinda_core_shim.rlib"
 "$RUSTC" --edition 2021 --test "$here/config_tests.rs" \
     --extern "linda_core=$out/liblinda_core_shim.rlib" -o "$out/config_tests"
+
+# The cache module reads `cache.*` through the configuration layer, so it runs
+# against its own set of shims, which stand in for the crate root itself.
+"$RUSTC" --edition 2021 --test "$here/cache_tests.rs" -o "$out/cache_tests"
+
 "$out/config_tests" "$@"
+"$out/cache_tests" "$@"

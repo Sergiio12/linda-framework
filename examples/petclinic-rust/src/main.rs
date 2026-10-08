@@ -488,26 +488,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         register_log_pet_saved(&context),
         register_log_pet_deleted(&context),
     ];
-    // Caching is opt-in: the manager is a bean — `/actuator/caches` lists it and
-    // clears it on demand — and the typed cache is registered as well, so
-    // `#[inject]` hands it to the service. A listing is cheap to rebuild and
-    // stale quickly, hence the 30 s bound; the capacity keeps a runaway key
-    // space out of memory.
+    // Caching comes from the `[cache]` table: the struct is registered as
+    // configuration properties, so `/actuator/configprops` shows what is in use
+    // and `/actuator/refresh` re-binds it after an edit. `enabled = false` turns
+    // every cache into one that stores nothing, which disables caching without
+    // touching this wiring; the key and the type keep showing in `/actuator/caches`.
+    let cache_properties =
+        context.register_configuration_properties::<linda::core::CacheProperties>()?;
     // Named so the dependency below reads as a bean name; a single bean of a
     // type still resolves by type, which is how the service receives the cache.
     let caches = context.register_named_arc(
         "cache_manager",
         std::sync::Arc::new(
-            linda::core::CacheManager::new().with_default_options(
-                linda::core::CacheOptions::new()
-                    .with_ttl(std::time::Duration::from_secs(30))
-                    .with_max_entries(32),
-            ),
+            linda::core::CacheManager::new().with_default_options(cache_properties.options()),
         ),
         Vec::new(),
     )?;
     let pet_cache = caches.cache::<Vec<Pet>>("pets")?;
     context.register_named_arc("pet_cache", pet_cache, vec!["cache_manager".to_owned()])?;
+    // `cache.sweep-interval` is acted on here rather than in the core: a job calls
+    // `purge_expired` so a cache whose keys are looked up rarely still releases
+    // memory. `/actuator/jobs` shows it like any other job.
+    if let Some(interval) = cache_properties.sweep_interval() {
+        let sweeper = std::sync::Arc::clone(&caches);
+        context.scheduler().schedule(
+            "linda.cache-sweep",
+            linda::core::JobTiming::FixedRate(interval),
+            move || {
+                let sweeper = std::sync::Arc::clone(&sweeper);
+                async move {
+                    let dropped = sweeper.purge_expired();
+                    if dropped > 0 {
+                        linda::log_debug!(
+                            target: "petclinic_rust::cache",
+                            "cache sweep dropped {} expired entries",
+                            dropped
+                        );
+                    }
+                    Ok(())
+                }
+            },
+        )?;
+    }
     let service = Arc::new(PetService::from_context(&context)?);
     context.register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])?;
     let controller = Arc::new(PetController::from_context(&context)?);

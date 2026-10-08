@@ -7,6 +7,15 @@ address = "0.0.0.0:8080"
 [database]
 url = "sqlite://petclinic.db?mode=rwc"
 
+[cache]
+# A listing is cheap to rebuild and stale quickly: 30 s keeps it fresh without
+# hiding edits made elsewhere, and the capacity keeps a runaway key space out of
+# memory. The sweep drops entries nobody is asking for; the job is visible in
+# `/actuator/jobs` and the numbers in `/actuator/caches`.
+default-ttl = "30s"
+max-entries = 32
+sweep-interval = "1m"
+
 [scheduling]
 # Ctrl-C drains HTTP first; jobs then get this long to finish their current run.
 drain-timeout = "2s"

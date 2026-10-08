@@ -28,6 +28,7 @@
 //! each cache, and the counters are atomics, so reading statistics never blocks
 //! a lookup.
 
+use crate::{ConfigurationProperties, ConfigurationPropertiesError, Environment};
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
@@ -459,7 +460,7 @@ where
     }
 }
 
-/// What went wrong while getting a cache from the manager.
+/// What went wrong while reading the cache configuration, or getting a cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CacheError {
     /// The name is taken by a cache holding another type.
@@ -470,6 +471,15 @@ pub enum CacheError {
         existing: &'static str,
         /// Type this call asked for.
         requested: &'static str,
+    },
+    /// A `cache.*` property holds something the cache cannot use.
+    InvalidConfiguration {
+        /// Property that could not be read.
+        key: String,
+        /// Spelling found in the environment.
+        value: String,
+        /// What the property should have been.
+        expected: &'static str,
     },
 }
 
@@ -484,11 +494,201 @@ impl fmt::Display for CacheError {
                 formatter,
                 "cache `{name}` already holds `{existing}`, so it cannot be opened as `{requested}`"
             ),
+            CacheError::InvalidConfiguration {
+                key,
+                value,
+                expected,
+            } => write!(
+                formatter,
+                "cache property `{key}` must be {expected} but was `{value}`"
+            ),
+        }
+    }
+}
+
+impl CacheError {
+    /// Expresses the failure the way a configuration binding reports it.
+    fn into_configuration_error(self) -> ConfigurationPropertiesError {
+        match self {
+            CacheError::InvalidConfiguration {
+                key,
+                value,
+                expected,
+            } => ConfigurationPropertiesError::InvalidValue {
+                key,
+                value,
+                expected,
+            },
+            // Nothing else can come out of reading the environment; the arm keeps
+            // the conversion total without a panic.
+            CacheError::WrongType { name, .. } => ConfigurationPropertiesError::InvalidValue {
+                key: name,
+                value: String::new(),
+                expected: "a cache name",
+            },
         }
     }
 }
 
 impl std::error::Error for CacheError {}
+
+/// The `[cache]` table: how the caches of an application are built.
+///
+/// Every key is optional, so an application that writes nothing gets caches that
+/// never expire and grow while keys are added — the sensible default for a small
+/// fixed data set, and the wrong one for anything fed by requests. Register the
+/// struct to have `/actuator/configprops` show what is in use and
+/// `/actuator/refresh` re-bind it:
+///
+/// ```no_run
+/// # use linda_core::{ApplicationContext, CacheProperties};
+/// # fn bind(context: &ApplicationContext) -> Result<(), Box<dyn std::error::Error>> {
+/// let properties = context.register_configuration_properties::<CacheProperties>()?;
+/// # let _ = properties.options();
+/// # Ok(())
+/// # }
+/// ```
+///
+/// ```toml
+/// [cache]
+/// enabled = true
+/// default-ttl = "30s"
+/// max-entries = 32
+/// sweep-interval = "1m"
+/// ```
+///
+/// `enabled = false` turns every cache created from the properties into one that
+/// stores nothing (`max_entries = 0`), which disables caching without touching
+/// call sites or the manager's shape: `/actuator/caches` still lists the caches
+/// and their name and type, only the entries stay empty. `sweep-interval` is read
+/// here but acted on by the application — the Petclinic example schedules a job
+/// that calls [`CacheManager::purge_expired`] — because the core does not decide
+/// when a timer exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheProperties {
+    enabled: bool,
+    ttl: Option<Duration>,
+    max_entries: Option<usize>,
+    sweep_interval: Option<Duration>,
+}
+
+impl Default for CacheProperties {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            ttl: None,
+            max_entries: None,
+            sweep_interval: None,
+        }
+    }
+}
+
+impl CacheProperties {
+    /// Property that turns caching on or off.
+    pub const ENABLED_KEY: &'static str = "cache.enabled";
+    /// Property that sets how long a new cache keeps an entry fresh.
+    pub const TTL_KEY: &'static str = "cache.default-ttl";
+    /// Property that caps how many entries a new cache holds.
+    pub const MAX_ENTRIES_KEY: &'static str = "cache.max-entries";
+    /// Property suggesting how often an application sweeps expired entries.
+    pub const SWEEP_INTERVAL_KEY: &'static str = "cache.sweep-interval";
+
+    /// Reads `cache.*` from `environment`, keeping the defaults for absent keys.
+    ///
+    /// Durations use the same spelling as everywhere else in Linda — `250ms`,
+    /// `30s`, `2m`, `1h`, `1d`, or bare seconds — and a malformed value fails the
+    /// startup instead of being ignored, because a cache with an unexpected
+    /// lifetime is worse than one that refuses to start.
+    pub fn from_environment(environment: &Environment) -> Result<Self, CacheError> {
+        let mut properties = Self::default();
+        if let Some(spelling) = environment.get(Self::ENABLED_KEY) {
+            properties.enabled =
+                crate::parse_boolean(Self::ENABLED_KEY, spelling).map_err(|_| {
+                    CacheError::InvalidConfiguration {
+                        key: Self::ENABLED_KEY.to_owned(),
+                        value: spelling.to_owned(),
+                        expected: "bool",
+                    }
+                })?;
+        }
+        if let Some(spelling) = environment.get(Self::TTL_KEY) {
+            properties.ttl = Some(crate::parse_duration(spelling).map_err(|_| {
+                CacheError::InvalidConfiguration {
+                    key: Self::TTL_KEY.to_owned(),
+                    value: spelling.to_owned(),
+                    expected: "a duration like `30s`",
+                }
+            })?);
+        }
+        if let Some(spelling) = environment.get(Self::MAX_ENTRIES_KEY) {
+            properties.max_entries = Some(spelling.trim().parse::<usize>().map_err(|_| {
+                CacheError::InvalidConfiguration {
+                    key: Self::MAX_ENTRIES_KEY.to_owned(),
+                    value: spelling.to_owned(),
+                    expected: "a whole number of entries",
+                }
+            })?);
+        }
+        if let Some(spelling) = environment.get(Self::SWEEP_INTERVAL_KEY) {
+            properties.sweep_interval = Some(crate::parse_duration(spelling).map_err(|_| {
+                CacheError::InvalidConfiguration {
+                    key: Self::SWEEP_INTERVAL_KEY.to_owned(),
+                    value: spelling.to_owned(),
+                    expected: "a duration like `1m`",
+                }
+            })?);
+        }
+        Ok(properties)
+    }
+
+    /// Whether caching is enabled; `true` unless turned off.
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Time a new cache keeps an entry fresh, when one was configured.
+    pub fn ttl(&self) -> Option<Duration> {
+        self.ttl
+    }
+
+    /// Entry limit of a new cache, when one was configured.
+    pub fn max_entries(&self) -> Option<usize> {
+        self.max_entries
+    }
+
+    /// How often an application should sweep expired entries, when configured.
+    pub fn sweep_interval(&self) -> Option<Duration> {
+        self.sweep_interval
+    }
+
+    /// Options a manager starts from, with `enabled = false` meaning "store
+    /// nothing" rather than "no manager": the caches stay visible, they only
+    /// stop holding values.
+    pub fn options(&self) -> CacheOptions {
+        if self.enabled {
+            CacheOptions {
+                ttl: self.ttl,
+                max_entries: self.max_entries,
+            }
+        } else {
+            CacheOptions {
+                ttl: self.ttl,
+                max_entries: Some(0),
+            }
+        }
+    }
+}
+
+impl ConfigurationProperties for CacheProperties {
+    const PREFIX: &'static str = "cache";
+
+    fn bind_at(
+        environment: &Environment,
+        _prefix: &str,
+    ) -> Result<Self, ConfigurationPropertiesError> {
+        Self::from_environment(environment).map_err(CacheError::into_configuration_error)
+    }
+}
 
 /// One cache as `/actuator/caches` reports it.
 ///
@@ -676,6 +876,7 @@ impl CacheManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EnvironmentBuilder;
 
     #[test]
     fn stores_and_returns_values_counting_every_lookup() {
@@ -851,6 +1052,7 @@ mod tests {
                 assert_eq!(name, "shared");
                 assert_eq!(*requested, "u32");
             }
+            other => panic!("a type clash must report the two types, not {other}"),
         }
         assert!(error.to_string().contains("already holds"), "{error}");
         // The original cache is untouched and still reachable by its type.
@@ -925,6 +1127,134 @@ mod tests {
         assert_eq!(descriptions[0].ttl, None);
         assert_eq!(descriptions[0].statistics.requests(), 0);
         assert_eq!(descriptions[0].statistics.hit_ratio(), None);
+    }
+
+    #[test]
+    fn cache_properties_default_to_no_limits_and_caching_on() {
+        let properties = CacheProperties::from_environment(&Environment::new()).expect("defaults");
+
+        assert!(properties.enabled());
+        assert_eq!(properties.ttl(), None);
+        assert_eq!(properties.max_entries(), None);
+        assert_eq!(properties.sweep_interval(), None);
+        // The default options are the ones a manager would use as they are.
+        let options = properties.options();
+        assert_eq!(options.ttl(), None);
+        assert_eq!(options.max_entries(), None);
+        assert_eq!(CacheProperties::default(), properties);
+    }
+
+    #[test]
+    fn cache_properties_read_the_cache_table() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::ENABLED_KEY, "true")
+            .property(CacheProperties::TTL_KEY, "30s")
+            .property(CacheProperties::MAX_ENTRIES_KEY, "32")
+            .property(CacheProperties::SWEEP_INTERVAL_KEY, "1m")
+            .build();
+
+        let properties = CacheProperties::from_environment(&environment).expect("bound");
+
+        assert!(properties.enabled());
+        assert_eq!(properties.ttl(), Some(Duration::from_secs(30)));
+        assert_eq!(properties.max_entries(), Some(32));
+        assert_eq!(properties.sweep_interval(), Some(Duration::from_secs(60)));
+        let options = properties.options();
+        assert_eq!(options.ttl(), Some(Duration::from_secs(30)));
+        assert_eq!(options.max_entries(), Some(32));
+        // Durations accept the same spellings as everywhere else in Linda.
+        let spelled = EnvironmentBuilder::new()
+            .property(CacheProperties::TTL_KEY, "250ms")
+            .property(CacheProperties::SWEEP_INTERVAL_KEY, "2m")
+            .build();
+        let spelled = CacheProperties::from_environment(&spelled).expect("bound");
+        assert_eq!(spelled.ttl(), Some(Duration::from_millis(250)));
+        assert_eq!(spelled.sweep_interval(), Some(Duration::from_secs(120)));
+    }
+
+    #[test]
+    fn a_disabled_cache_stores_nothing_without_hiding_its_name() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::ENABLED_KEY, "off")
+            .property(CacheProperties::TTL_KEY, "30s")
+            .property(CacheProperties::MAX_ENTRIES_KEY, "32")
+            .build();
+
+        let properties = CacheProperties::from_environment(&environment).expect("bound");
+
+        assert!(!properties.enabled());
+        let options = properties.options();
+        // Disabling wins over the configured capacity: nothing is stored, while
+        // the cache itself still exists, so `/actuator/caches` keeps listing it.
+        assert_eq!(options.max_entries(), Some(0));
+        assert_eq!(options.ttl(), Some(Duration::from_secs(30)));
+        let manager = CacheManager::new().with_default_options(options);
+        let cache = manager.cache::<u32>("pets").expect("cache");
+        cache.put("all", 1);
+        assert!(cache.is_empty());
+        assert_eq!(manager.descriptions()[0].name, "pets");
+    }
+
+    #[test]
+    fn a_malformed_cache_property_names_the_key() {
+        let bad_bool = EnvironmentBuilder::new()
+            .property(CacheProperties::ENABLED_KEY, "maybe")
+            .build();
+        let error = CacheProperties::from_environment(&bad_bool).expect_err("bool");
+        assert_eq!(
+            error,
+            CacheError::InvalidConfiguration {
+                key: CacheProperties::ENABLED_KEY.to_owned(),
+                value: "maybe".to_owned(),
+                expected: "bool",
+            }
+        );
+        assert!(error.to_string().contains("cache.enabled"), "{error}");
+
+        let bad_duration = EnvironmentBuilder::new()
+            .property(CacheProperties::TTL_KEY, "soon")
+            .build();
+        let error = CacheProperties::from_environment(&bad_duration).expect_err("duration");
+        match &error {
+            CacheError::InvalidConfiguration { key, .. } => assert_eq!(key, "cache.default-ttl"),
+            other => panic!("expected an invalid duration, got {other}"),
+        }
+
+        let bad_count = EnvironmentBuilder::new()
+            .property(CacheProperties::MAX_ENTRIES_KEY, "-1")
+            .build();
+        let error = CacheProperties::from_environment(&bad_count).expect_err("count");
+        match &error {
+            CacheError::InvalidConfiguration { key, expected, .. } => {
+                assert_eq!(key, "cache.max-entries");
+                assert!(expected.contains("whole number"), "{expected}");
+            }
+            other => panic!("expected an invalid count, got {other}"),
+        }
+
+        let bad_sweep = EnvironmentBuilder::new()
+            .property(CacheProperties::SWEEP_INTERVAL_KEY, "every now and then")
+            .build();
+        assert!(CacheProperties::from_environment(&bad_sweep).is_err());
+    }
+
+    #[test]
+    fn binding_cache_properties_reports_configuration_errors() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::TTL_KEY, "later")
+            .build();
+
+        let error = CacheProperties::bind(&environment).expect_err("binding fails");
+
+        match error {
+            ConfigurationPropertiesError::InvalidValue { key, value, .. } => {
+                assert_eq!(key, "cache.default-ttl");
+                assert_eq!(value, "later");
+            }
+        }
+        assert_eq!(CacheProperties::PREFIX, "cache");
+        // A well-formed environment binds without complaint.
+        assert!(CacheProperties::bind(&Environment::new()).is_ok());
     }
 
     #[test]

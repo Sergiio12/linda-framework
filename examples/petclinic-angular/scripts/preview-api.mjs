@@ -313,6 +313,15 @@ const server = createServer(async (request, response) => {
     return send(response, 200, {
       prefixes: [
         {
+          prefix: 'cache',
+          type: 'linda_core::cache::CacheProperties',
+          properties: {
+            'cache.default-ttl': '30s',
+            'cache.max-entries': '32',
+            'cache.sweep-interval': '1m',
+          },
+        },
+        {
           prefix: 'cors',
           type: 'petclinic_rust::CorsProperties',
           properties: { 'cors.origins': '' },
@@ -349,12 +358,10 @@ const server = createServer(async (request, response) => {
           name: 'application.toml',
           properties: {
             'application.name': { value: 'petclinic-rust', origin: 'application.toml' },
-            'database.url': {
-              value: 'sqlite://petclinic.db?mode=rwc',
-              origin: 'application.toml',
-            },
-            'database.password': { value: '****', origin: 'application.toml' },
-            'server.address': { value: '0.0.0.0:8080', origin: 'application.toml' },
+            'cache.default-ttl': { value: '30s', origin: 'application.toml' },
+            'cache.max-entries': { value: '32', origin: 'application.toml' },
+            'cache.sweep-interval': { value: '1m', origin: 'application.toml' },
+            'database.url': { value: 'sqlite://petclinic.db?mode=rwc', origin: 'application.toml' },
           },
         },
       ],
@@ -398,8 +405,9 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === '/actuator/jobs') {
-    // Two jobs mirror the Rust example: a fast heartbeat whose run count grows
-    // with uptime (so the footer moves) and an inventory job tied to CRUD.
+    // Three jobs mirror the Rust example: a fast heartbeat whose run count
+    // grows with uptime (so the footer moves), an inventory job tied to CRUD,
+    // and the cache sweep the `[cache]` table schedules (`1m`).
     return send(response, 200, {
       jobs: [
         {
@@ -422,6 +430,17 @@ const server = createServer(async (request, response) => {
           executions: savedPets + deletedPets,
           failures: 0,
           lastDurationMillis: 1,
+          lastError: null,
+        },
+        {
+          name: 'linda.cache-sweep',
+          timing: 'fixedRate',
+          intervalMillis: 60000,
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: Math.floor(uptimeSeconds() / 60),
+          failures: 0,
+          lastDurationMillis: 0,
           lastError: null,
         },
       ],

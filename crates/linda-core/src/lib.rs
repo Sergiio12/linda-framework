@@ -18,7 +18,8 @@ mod refresh;
 mod schedule;
 
 pub use cache::{
-    Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheStatistics, ErasedCache,
+    Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
+    CacheStatistics, ErasedCache,
 };
 pub use conditions::{
     describe_active_profiles, describe_profiles, observe_active_profiles, ConditionEntry,

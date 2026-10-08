@@ -46,6 +46,27 @@ let listing = pets.get_or_insert_with("all", || load_pets());
 
 Una caché es `Send + Sync`: se comparte entre hilos y tareas. Varias tareas pidiendo la misma clave a la vez pueden computarla más de una vez —no hay bloqueo por clave—, así que la computación debe ser idempotente, como en cualquier caché de este estilo.
 
+## Configuración: la tabla `[cache]`
+
+`CacheProperties` es el homólogo de las propiedades de caché de Spring Boot: se registra con `register_configuration_properties::<CacheProperties>()` y entonces aparece en `/actuator/configprops`, se re-enlaza con `/actuator/refresh` y sus valores construyen el gestor.
+
+```toml
+[cache]
+enabled = true
+default-ttl = "30s"
+max-entries = 32
+sweep-interval = "1m"
+```
+
+| Clave | Efecto |
+| --- | --- |
+| `cache.enabled` | `false` convierte cada caché creada desde estas propiedades en una que **no guarda nada** (`max_entries = 0`): desactiva el caché sin tocar las llamadas ni la forma del gestor, y `/actuator/caches` sigue listando el nombre y el tipo con las entradas a cero. |
+| `cache.default-ttl` | TTL con el que nacen las cachés nuevas; acepta las duraciones de siempre (`250ms`, `30s`, `2m`, `1h`, `1d` o segundos sueltos). |
+| `cache.max-entries` | Capacidad de las cachés nuevas. |
+| `cache.sweep-interval` | Sugerencia de cada cuánto barrer lo caducado. El core no decide cuándo existe un temporizador: lo lee la aplicación y programa el trabajo. |
+
+Un valor mal formado **falla el arranque** en vez de ignorarse (`cache property `cache.default-ttl` must be a duration like `30s` but was `later``), porque una caché con una vida inesperada es peor que una que no arranca.
+
 ## Observabilidad
 
 El ejemplo Petclinic registra el gestor y la caché tipada como beans:
@@ -64,7 +85,24 @@ let pet_cache = caches.cache::<Vec<Pet>>("pets")?;
 context.register_named_arc("pet_cache", pet_cache, vec!["cache_manager".to_owned()])?;
 ```
 
-Con el gestor en el contexto, `/actuator/caches` lista cada caché y `DELETE /actuator/caches/{name}` la vacía (contando la llamada en `linda_cache_clears_total`). El servicio cachea el listado y lo invalida en cada escritura:
+Con el gestor en el contexto, `/actuator/caches` lista cada caché y `DELETE /actuator/caches/{name}` la vacía (contando la llamada en `linda_cache_clears_total`). El ejemplo construye el gestor a partir de `[cache]` y programa el barrido cuando la tabla pide uno:
+
+```rust
+let cache_properties = context.register_configuration_properties::<CacheProperties>()?;
+let caches = context.register_named_arc(
+    "cache_manager",
+    Arc::new(CacheManager::new().with_default_options(cache_properties.options())),
+    Vec::new(),
+)?;
+if let Some(interval) = cache_properties.sweep_interval() {
+    context.scheduler().schedule("linda.cache-sweep", JobTiming::FixedRate(interval), move || {
+        let sweeper = Arc::clone(&caches);
+        async move { sweeper.purge_expired(); Ok(()) }
+    })?;
+}
+```
+
+El servicio cachea el listado y lo invalida en cada escritura:
 
 ```rust
 async fn all(&self) -> Result<Vec<Pet>, RepositoryError> {
