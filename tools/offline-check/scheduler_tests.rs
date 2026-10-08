@@ -1,0 +1,735 @@
+//! Runs the real `linda-core/src/schedule.rs` without cargo.
+//!
+//! The module is compiled exactly as it ships — `mod schedule` below points at the
+//! crate's own file, `mod cron` at the parser it uses, and `mod configuration` at
+//! the real `parse_boolean` — and only the crate root is stand-in code: an
+//! `Environment` with the three lookups the scheduler reads, the `log_*!` macros
+//! (which append to a buffer a check can read), and `shim_tokio.rs`, which
+//! `run.sh` links as the `tokio` crate for this binary alone.
+//!
+//! This binary is a **runner**, not a `--test` binary, and that is a deliberate
+//! trade: `schedule.rs`'s own tests are `#[tokio::test]` and spawn real tasks, so
+//! compiling the module as a test crate would pull in tests that cannot run
+//! without the crate this sandbox cannot download. Everything that needs no
+//! runtime is checked here — registration, zones, overrides, the report — and the
+//! timing behaviour stays covered by `cargo test`, which has the real Tokio. The
+//! runner prints the same `test result:` summary line so `run.sh` and the totals
+//! in the documentation stay mechanical.
+//!
+//! What it already caught: `JobEntry::description` moving a non-`Copy` `JobTiming`
+//! out of `&self`, a compile error no other offline binary compiles.
+
+#[path = "../../crates/linda-core/src/configuration.rs"]
+mod configuration;
+#[path = "../../crates/linda-core/src/cron.rs"]
+mod cron;
+#[path = "../../crates/linda-core/src/duration.rs"]
+mod duration;
+#[path = "../../crates/linda-core/src/schedule.rs"]
+mod schedule;
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::Duration;
+
+pub use crate::configuration::{parse_boolean, ConfigurationPropertiesError};
+pub use crate::cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
+pub use crate::duration::format_duration;
+pub use crate::schedule::*;
+
+/// Values the scheduler can read, with the same lookup rules as the real one:
+/// the winning value per key, dashes and dots spelled as they are written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Environment {
+    values: BTreeMap<String, String>,
+}
+
+impl Environment {
+    /// An environment with no properties.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// An environment built from `key = value` pairs.
+    pub fn with(pairs: &[(&str, &str)]) -> Self {
+        Self {
+            values: pairs
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+        }
+    }
+
+    /// The value of `key`, if any source provides it.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
+
+    /// Every property, sorted by key.
+    pub fn properties(&self) -> &BTreeMap<String, String> {
+        &self.values
+    }
+
+    /// The value of `key`, or `default` when no source provides it.
+    pub fn get_or(&self, key: &str, default: impl Into<String>) -> String {
+        self.get(key)
+            .map(str::to_owned)
+            .unwrap_or_else(|| default.into())
+    }
+}
+
+/// Lines the scheduler logged, kept so a check can read them.
+static LOGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Appends one formatted log line; called by the macros below.
+pub fn record_log(level: &str, target: &str, message: std::fmt::Arguments<'_>) {
+    if let Ok(mut logs) = LOGS.lock() {
+        logs.push(format!("{level} {target} {message}"));
+    }
+}
+
+/// Lines logged since the last [`clear_logs`].
+pub fn logs() -> Vec<String> {
+    LOGS.lock().map(|logs| logs.clone()).unwrap_or_default()
+}
+
+/// Forgets the lines logged so far, so a check reads only its own.
+pub fn clear_logs() {
+    if let Ok(mut logs) = LOGS.lock() {
+        logs.clear();
+    }
+}
+
+/// Logs a record at `DEBUG`, the shape the real macro has.
+#[macro_export]
+macro_rules! log_debug {
+    (target: $target:expr, $($arg:tt)+) => {
+        $crate::record_log("DEBUG", $target, format_args!($($arg)+))
+    };
+    ($($arg:tt)+) => {
+        $crate::record_log("DEBUG", module_path!(), format_args!($($arg)+))
+    };
+}
+
+/// Logs a record at `INFO`, the shape the real macro has.
+#[macro_export]
+macro_rules! log_info {
+    (target: $target:expr, $($arg:tt)+) => {
+        $crate::record_log("INFO", $target, format_args!($($arg)+))
+    };
+    ($($arg:tt)+) => {
+        $crate::record_log("INFO", module_path!(), format_args!($($arg)+))
+    };
+}
+
+/// Logs a record at `WARN`, the shape the real macro has.
+#[macro_export]
+macro_rules! log_warn {
+    (target: $target:expr, $($arg:tt)+) => {
+        $crate::record_log("WARN", $target, format_args!($($arg)+))
+    };
+    ($($arg:tt)+) => {
+        $crate::record_log("WARN", module_path!(), format_args!($($arg)+))
+    };
+}
+
+/// An environment from `key = value` pairs.
+fn env(pairs: &[(&str, &str)]) -> Environment {
+    Environment::with(pairs)
+}
+
+/// The boolean a job registry hands to a handler; never called here.
+fn idle() -> std::future::Ready<Result<(), String>> {
+    std::future::ready(Ok(()))
+}
+
+/// Registers `name` with `timing` on a fresh scheduler.
+fn scheduler_with(name: &str, timing: JobTiming) -> JobScheduler {
+    let scheduler = JobScheduler::new();
+    scheduler
+        .schedule(name, timing, idle)
+        .expect("registration");
+    scheduler
+}
+
+/// The key and reason of a rejected configuration entry.
+fn invalid(error: ScheduleError) -> (String, String) {
+    match error {
+        ScheduleError::InvalidConfiguration { key, reason } => (key, reason),
+        other => panic!("expected a rejected configuration entry, got {other:?}"),
+    }
+}
+
+/// A description is a snapshot: taking one must not move the cadence out of the
+/// entry it came from, and taking a second one must see the same thing.
+fn descriptions_are_snapshots() {
+    let scheduler = scheduler_with("heartbeat", JobTiming::FixedRate(Duration::from_secs(60)));
+    let first = scheduler.descriptions();
+    let second = scheduler.descriptions();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].timing, second[0].timing);
+    assert_eq!(first[0].timing.kind(), "fixedRate");
+    assert_eq!(
+        first[0].timing.cadence(),
+        "fixedRate every 1m",
+        "{}",
+        first[0].timing.cadence()
+    );
+    assert_eq!(first[0].state, JobState::Scheduled);
+    assert!(!first[0].overridden, "no override was applied");
+    assert!(scheduler.description_of("heartbeat").is_some());
+    assert!(scheduler.description_of("ghost").is_none());
+}
+
+/// A calendar job carries its expression and the clock it was read in.
+fn cron_jobs_carry_their_expression_and_zone() {
+    let utc = JobTiming::cron("0 0 3 * * *").expect("valid expression");
+    assert_eq!(utc.kind(), "cron");
+    assert_eq!(utc.period(), None);
+    assert_eq!(utc.cadence(), "cron `0 0 3 * * *`");
+    assert!(utc.cron_expression().expect("expression").zone().is_utc());
+
+    let madrid =
+        JobTiming::cron_in("0 30 8 * * MON-FRI", "+02:00").expect("a fixed offset is accepted");
+    assert_eq!(madrid.cadence(), "cron `0 30 8 * * MON-FRI` at +02:00");
+    let expression = madrid.cron_expression().expect("expression");
+    assert_eq!(expression.expression(), "0 30 8 * * MON-FRI");
+    assert_eq!(expression.zone().offset_seconds(), 7_200);
+    assert_eq!(expression.zone().offset().as_deref(), Some("+02:00"));
+
+    let scheduler = JobScheduler::new();
+    scheduler
+        .schedule_cron_in("morning_round", "0 30 8 * * MON-FRI", "+02:00", idle)
+        .expect("registration");
+    let description = scheduler.description_of("morning_round").expect("the job");
+    assert_eq!(description.timing.kind(), "cron");
+    assert_eq!(description.timing.cadence(), madrid.cadence());
+}
+
+/// A zone that is not an offset is rejected by name, and the job is not created.
+fn a_zone_that_is_not_an_offset_is_rejected() {
+    let error = JobTiming::cron_in("0 0 3 * * *", "Europe/Madrid").expect_err("no database");
+    match error {
+        CronError::InvalidZone { zone, reason } => {
+            assert_eq!(zone, "Europe/Madrid");
+            assert!(reason.contains("named zones"), "{reason}");
+        }
+        other => panic!("expected an invalid zone, got {other:?}"),
+    }
+    // A missing sign is a typo far more often than an intent.
+    assert!(JobTiming::cron_in("0 0 3 * * *", "02:00").is_err());
+    assert!(JobTiming::cron_in("0 0 3 * * *", "+15:00").is_err());
+
+    let scheduler = JobScheduler::new();
+    let error = scheduler
+        .schedule_cron_in("broken", "0 0 3 * * *", "Europe/Madrid", idle)
+        .expect_err("a named zone cannot be honoured");
+    match error {
+        ScheduleError::InvalidZone { zone, reason } => {
+            assert_eq!(zone, "Europe/Madrid");
+            assert!(reason.contains("named zones"), "{reason}");
+        }
+        other => panic!("expected an invalid zone, got {other:?}"),
+    }
+    assert_eq!(scheduler.job_count(), 0, "nothing was registered");
+
+    // An expression is still rejected with the field that broke.
+    let error = scheduler
+        .schedule_cron("broken", "0 99 * * * *", idle)
+        .expect_err("minute 99");
+    match error {
+        ScheduleError::InvalidCron { expression, reason } => {
+            assert_eq!(expression, "0 99 * * * *");
+            assert!(reason.contains("minute"), "{reason}");
+        }
+        other => panic!("expected an invalid expression, got {other:?}"),
+    }
+    assert_eq!(scheduler.job_count(), 0);
+}
+
+/// An override replaces only the fields its table sets.
+fn an_override_replaces_only_what_it_sets() {
+    let scheduler = JobScheduler::new();
+    scheduler
+        .schedule_with_initial_delay(
+            "heartbeat",
+            JobTiming::FixedRate(Duration::from_secs(60)),
+            Duration::from_secs(5),
+            idle,
+        )
+        .expect("registration");
+    let properties = SchedulingProperties::from_environment(&env(&[(
+        "scheduling.jobs.heartbeat.fixed-rate",
+        "45s",
+    )]))
+    .expect("properties");
+
+    let reports = scheduler.apply_schedules(&properties.jobs);
+
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].name, "heartbeat");
+    assert_eq!(reports[0].outcome, ScheduleOutcome::Updated);
+    assert_eq!(reports[0].outcome.as_str(), "updated");
+    assert_eq!(reports[0].summary(), "heartbeat -> fixedRate every 45s");
+    let description = scheduler.description_of("heartbeat").expect("the job");
+    assert_eq!(
+        description.timing,
+        JobTiming::FixedRate(Duration::from_secs(45))
+    );
+    assert_eq!(
+        description.initial_delay,
+        Duration::from_secs(5),
+        "the delay was not written, so it stays"
+    );
+    assert!(
+        description.overridden,
+        "the cadence came from configuration"
+    );
+    assert_eq!(description.executions, 0, "counters survive an override");
+}
+
+/// A job registered with a period can be moved to the calendar, offset included.
+fn an_override_can_move_a_job_to_the_calendar() {
+    let scheduler = scheduler_with(
+        "morning_round",
+        JobTiming::FixedRate(Duration::from_secs(3_600)),
+    );
+    let properties = SchedulingProperties::from_environment(&env(&[
+        ("scheduling.jobs.morning_round.cron", "0 30 8 * * MON-FRI"),
+        ("scheduling.jobs.morning_round.zone", "+02:00"),
+        ("scheduling.jobs.morning_round.initial-delay", "2s"),
+    ]))
+    .expect("properties");
+
+    let reports = scheduler.apply_schedules(&properties.jobs);
+
+    assert_eq!(
+        reports[0].summary(),
+        "morning_round -> cron `0 30 8 * * MON-FRI` at +02:00"
+    );
+    let description = scheduler.description_of("morning_round").expect("the job");
+    assert_eq!(description.timing.kind(), "cron");
+    assert_eq!(description.initial_delay, Duration::from_secs(2));
+    assert!(description.overridden);
+    // The instant it names is 08:30 on the wall clock, which is 06:30 UTC: the
+    // calendar a reader compares against is the one the offset describes. The
+    // reference is 07:31:40 UTC on Thursday 2026-10-08 (2026-10-08 is a Thursday,
+    // so the weekday rule accepts it), 1h01m40s before 08:30 on that clock.
+    let expression = description
+        .timing
+        .cron_expression()
+        .expect("a cron timing carries its expression");
+    assert!(expression.matches_millis(1_791_444_700_000 - 3_700_000));
+    // The same instant is not 08:30 in UTC, so the zone is doing the work.
+    assert!(!CronExpression::parse("0 30 8 * * MON-FRI")
+        .expect("valid")
+        .matches_millis(1_791_444_700_000 - 3_700_000));
+}
+
+/// `enabled = false` cancels the job, and a stale override is reported, not fatal.
+fn disabling_removes_and_stale_names_are_reported() {
+    let scheduler = JobScheduler::new();
+    for name in ["heartbeat", "pet_inventory"] {
+        scheduler
+            .schedule(name, JobTiming::FixedRate(Duration::from_secs(30)), idle)
+            .expect("registration");
+    }
+    let properties = SchedulingProperties::from_environment(&env(&[
+        ("scheduling.jobs.heartbeat.enabled", "false"),
+        ("scheduling.jobs.ghost.fixed-rate", "5s"),
+        ("scheduling.jobs.pet_inventory.fixed-delay", "90s"),
+    ]))
+    .expect("properties");
+
+    let reports = scheduler.apply_schedules(&properties.jobs);
+
+    // Reports keep the order of the map: names sort, which is the order jobs do.
+    assert_eq!(reports.len(), 3);
+    assert_eq!(reports[0].name, "ghost");
+    assert_eq!(reports[0].outcome, ScheduleOutcome::NotRegistered);
+    assert_eq!(reports[0].summary(), "ghost -> not registered");
+    assert!(reports[0].timing.is_none());
+    assert_eq!(reports[1].name, "heartbeat");
+    assert_eq!(reports[1].outcome, ScheduleOutcome::Removed);
+    assert_eq!(reports[1].summary(), "heartbeat -> removed");
+    assert_eq!(
+        reports[2].summary(),
+        "pet_inventory -> fixedDelay every 90s"
+    );
+    assert_eq!(
+        scheduler.job_count(),
+        1,
+        "one job was removed, none created"
+    );
+    assert!(scheduler.description_of("heartbeat").is_none());
+    assert_eq!(
+        scheduler
+            .description_of("pet_inventory")
+            .expect("the job")
+            .timing,
+        JobTiming::FixedDelay(Duration::from_secs(90))
+    );
+
+    // Disabling something that is not there is not an error either.
+    let again = SchedulingProperties::from_environment(&env(&[(
+        "scheduling.jobs.heartbeat.enabled",
+        "false",
+    )]))
+    .expect("properties");
+    let reports = scheduler.apply_schedules(&again.jobs);
+    assert_eq!(reports[0].outcome, ScheduleOutcome::NotRegistered);
+}
+
+/// Rescheduling is for jobs that exist: nothing is created from an override.
+fn rescheduling_an_unknown_job_fails() {
+    let scheduler = JobScheduler::new();
+    let error = scheduler
+        .reschedule(
+            "ghost",
+            JobTiming::FixedRate(Duration::from_secs(5)),
+            Duration::ZERO,
+        )
+        .expect_err("no handler, no job");
+    assert_eq!(error, ScheduleError::UnknownJob("ghost".to_owned()));
+    assert_eq!(scheduler.job_count(), 0);
+
+    // The public entry point for an override is the same call.
+    let error = scheduler
+        .reschedule_cron("ghost", "0 0 3 * * *")
+        .expect_err("no handler, no job");
+    assert_eq!(error, ScheduleError::UnknownJob("ghost".to_owned()));
+}
+
+/// Without a runtime the scheduler reports `NoRuntime` and leaves its jobs alone.
+fn starting_without_a_runtime_is_an_error_not_a_panic() {
+    let scheduler = scheduler_with("heartbeat", JobTiming::FixedRate(Duration::from_secs(30)));
+    let error = scheduler.start().expect_err("the shim has no runtime");
+    assert_eq!(error, ScheduleError::NoRuntime);
+    assert!(!scheduler.is_running());
+    assert_eq!(
+        scheduler
+            .description_of("heartbeat")
+            .expect("the job")
+            .state,
+        JobState::Scheduled,
+        "a job that never started stays scheduled"
+    );
+    // Rescheduling it is still possible: the cadence is data, not a task.
+    scheduler
+        .reschedule(
+            "heartbeat",
+            JobTiming::FixedRate(Duration::from_secs(45)),
+            Duration::ZERO,
+        )
+        .expect("the job exists");
+    assert!(
+        scheduler
+            .description_of("heartbeat")
+            .expect("the job")
+            .overridden
+    );
+}
+
+/// Names and duplicates are refused where they are written.
+/// The `/actuator/jobs` mapping reads three things off a description: the kind,
+/// the override flag, and — through the expression — the clock. This check
+/// compiles and exercises exactly those expressions, because the actuator crate
+/// itself needs the web stack this sandbox cannot download.
+fn the_payload_reads_a_job_the_way_the_actuator_does() {
+    let scheduler = JobScheduler::new();
+    scheduler
+        .schedule(
+            "inventory",
+            JobTiming::FixedRate(Duration::from_secs(30)),
+            idle,
+        )
+        .expect("registration");
+    scheduler
+        .schedule_cron_in("madrid_nightly", "0 30 8 * * MON-FRI", "+02:00", idle)
+        .expect("registration");
+
+    // What a deployment does to the cadence, and what the payload must admit.
+    scheduler
+        .reschedule(
+            "inventory",
+            JobTiming::FixedRate(Duration::from_secs(60)),
+            Duration::ZERO,
+        )
+        .expect("reschedule");
+    let inventory = scheduler.description_of("inventory").expect("the job");
+    assert_eq!(inventory.timing.kind(), "fixedRate");
+    assert_eq!(inventory.timing.period(), Some(Duration::from_secs(60)));
+    assert!(inventory.overridden, "the cadence moved after registration");
+
+    let madrid = scheduler.description_of("madrid_nightly").expect("the job");
+    assert_eq!(madrid.timing.kind(), "cron");
+    assert!(!madrid.overridden, "registered with the cadence it has");
+    let zone = madrid
+        .timing
+        .cron_expression()
+        .and_then(|expression| expression.zone().offset());
+    assert_eq!(zone.as_deref(), Some("+02:00"));
+    let utc_zone = JobTiming::cron("0 30 8 * * MON-FRI")
+        .expect("valid expression")
+        .cron_expression()
+        .and_then(|expression| expression.zone().offset());
+    assert_eq!(
+        utc_zone, None,
+        "UTC is the absence of a zone in the payload"
+    );
+}
+
+fn names_are_validated() {
+    let scheduler = JobScheduler::new();
+    assert_eq!(
+        scheduler.schedule("   ", JobTiming::FixedRate(Duration::from_secs(1)), idle),
+        Err(ScheduleError::InvalidName)
+    );
+    scheduler
+        .schedule("report", JobTiming::FixedRate(Duration::from_secs(1)), idle)
+        .expect("registration");
+    assert_eq!(
+        scheduler.schedule(
+            "report",
+            JobTiming::FixedDelay(Duration::from_secs(1)),
+            idle
+        ),
+        Err(ScheduleError::DuplicateJob("report".to_owned()))
+    );
+    assert!(scheduler.cancel("report"));
+    assert!(!scheduler.cancel("report"), "cancelling twice is a no-op");
+    assert_eq!(scheduler.job_count(), 0);
+}
+
+/// The `scheduling.*` table is read into properties, defaults and all.
+fn properties_read_the_jobs_table() {
+    let defaults = SchedulingProperties::from_environment(&Environment::new()).expect("defaults");
+    assert_eq!(defaults, SchedulingProperties::default());
+    assert!(defaults.enabled);
+    assert!(defaults.drain_timeout.is_zero());
+    assert!(defaults.jobs.is_empty());
+
+    let properties = SchedulingProperties::from_environment(&env(&[
+        ("scheduling.enabled", "no"),
+        ("scheduling.drain-timeout", "2s"),
+        ("scheduling.jobs.heartbeat.fixed-rate", "45s"),
+        ("scheduling.jobs.linda.cache-sweep.fixed-delay", "90s"),
+        ("scheduling.jobs.morning_round.cron", "0 30 8 * * MON-FRI"),
+        ("scheduling.jobs.morning_round.zone", "+02:00"),
+        ("scheduling.jobs.legacy_report.enabled", "off"),
+    ]))
+    .expect("properties");
+
+    assert!(!properties.enabled);
+    assert_eq!(properties.drain_timeout, Duration::from_secs(2));
+    assert_eq!(properties.jobs.len(), 4);
+    assert_eq!(
+        properties.jobs["heartbeat"]
+            .timing
+            .as_ref()
+            .map(JobTiming::cadence)
+            .as_deref(),
+        Some("fixedRate every 45s")
+    );
+    // A job name with dots is not mistaken for a field: the name is everything up
+    // to the last dot, and the framework's own jobs have dots in them.
+    assert_eq!(
+        properties.jobs["linda.cache-sweep"]
+            .timing
+            .as_ref()
+            .map(JobTiming::cadence),
+        Some("fixedDelay every 90s".to_owned())
+    );
+    assert_eq!(
+        properties.jobs["morning_round"]
+            .timing
+            .as_ref()
+            .map(JobTiming::cadence),
+        Some("cron `0 30 8 * * MON-FRI` at +02:00".to_owned())
+    );
+    assert_eq!(properties.jobs["legacy_report"].enabled, Some(false));
+    assert!(properties.jobs["morning_round"].initial_delay.is_none());
+}
+
+/// A malformed or misspelled entry fails the startup naming the whole key.
+fn malformed_entries_name_their_key() {
+    let cases: [(&[(&str, &str)], &str, &str); 8] = [
+        (
+            &[("scheduling.jobs.heartbeat.freq", "45s")],
+            "scheduling.jobs.heartbeat.freq",
+            "fixed-rate",
+        ),
+        (
+            &[
+                ("scheduling.jobs.heartbeat.fixed-rate", "45s"),
+                ("scheduling.jobs.heartbeat.cron", "0 0 3 * * *"),
+            ],
+            "scheduling.jobs.heartbeat.cron",
+            "choose one of",
+        ),
+        (
+            &[("scheduling.jobs.heartbeat.zone", "+02:00")],
+            "scheduling.jobs.heartbeat.zone",
+            "applies to a `cron`",
+        ),
+        (
+            &[("scheduling.jobs.heartbeat.fixed-rate", "5w")],
+            "scheduling.jobs.heartbeat.fixed-rate",
+            "unknown unit",
+        ),
+        (
+            &[("scheduling.jobs.heartbeat.enabled", "maybe")],
+            "scheduling.jobs.heartbeat.enabled",
+            "bool",
+        ),
+        (
+            &[("scheduling.jobs.heartbeat", "1m")],
+            "scheduling.jobs.heartbeat",
+            "scheduling.jobs.<name>.<field>",
+        ),
+        (
+            &[("scheduling.jobs.heartbeat.cron", "0 99 * * * *")],
+            "scheduling.jobs.heartbeat.cron",
+            "minute",
+        ),
+        (
+            &[
+                ("scheduling.jobs.heartbeat.cron", "0 0 3 * * *"),
+                ("scheduling.jobs.heartbeat.zone", "Europe/Madrid"),
+            ],
+            "scheduling.jobs.heartbeat.zone",
+            "named zones",
+        ),
+    ];
+    for (pairs, expected_key, expected_reason) in cases {
+        let error = SchedulingProperties::from_environment(&env(pairs))
+            .expect_err("the entry should be rejected");
+        let (key, reason) = invalid(error);
+        assert_eq!(key, expected_key, "{pairs:?}");
+        assert!(
+            reason.contains(expected_reason),
+            "{pairs:?}: {reason} should mention {expected_reason}"
+        );
+    }
+
+    // An unrelated `scheduling.*` key is still just a key.
+    let properties =
+        SchedulingProperties::from_environment(&env(&[("scheduling.drain-timeout", "1s")]))
+            .expect("properties");
+    assert!(properties.jobs.is_empty());
+}
+
+/// The modules really are the crate's own files, not a copy in the tooling.
+fn the_modules_are_the_crate_sources() {
+    for file in ["cron.rs", "duration.rs", "schedule.rs", "configuration.rs"] {
+        let path = format!(
+            "{}/crates/linda-core/src/{file}",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        assert!(std::path::Path::new(&path).is_file(), "{path}");
+    }
+    assert_eq!(SEARCH_HORIZON_DAYS, 2_928);
+    assert_eq!(
+        Environment::default().get_or("scheduling.enabled", "true"),
+        "true"
+    );
+    assert_eq!(format_duration(Duration::from_secs(90)), "90s");
+    assert_eq!(parse_duration("250ms"), Ok(Duration::from_millis(250)));
+    assert_eq!(parse_boolean("enabled", "on"), Ok(true));
+    assert!(logs().is_empty(), "no check logged anything yet");
+}
+
+/// Checks in the order they run; every one is a function that panics on failure.
+const CHECKS: &[(&str, fn())] = &[
+    ("descriptions_are_snapshots", descriptions_are_snapshots),
+    (
+        "cron_jobs_carry_their_expression_and_zone",
+        cron_jobs_carry_their_expression_and_zone,
+    ),
+    (
+        "a_zone_that_is_not_an_offset_is_rejected",
+        a_zone_that_is_not_an_offset_is_rejected,
+    ),
+    (
+        "an_override_replaces_only_what_it_sets",
+        an_override_replaces_only_what_it_sets,
+    ),
+    (
+        "an_override_can_move_a_job_to_the_calendar",
+        an_override_can_move_a_job_to_the_calendar,
+    ),
+    (
+        "disabling_removes_and_stale_names_are_reported",
+        disabling_removes_and_stale_names_are_reported,
+    ),
+    (
+        "rescheduling_an_unknown_job_fails",
+        rescheduling_an_unknown_job_fails,
+    ),
+    (
+        "starting_without_a_runtime_is_an_error_not_a_panic",
+        starting_without_a_runtime_is_an_error_not_a_panic,
+    ),
+    ("names_are_validated", names_are_validated),
+    (
+        "the_payload_reads_a_job_the_way_the_actuator_does",
+        the_payload_reads_a_job_the_way_the_actuator_does,
+    ),
+    (
+        "properties_read_the_jobs_table",
+        properties_read_the_jobs_table,
+    ),
+    (
+        "malformed_entries_name_their_key",
+        malformed_entries_name_their_key,
+    ),
+    (
+        "the_modules_are_the_crate_sources",
+        the_modules_are_the_crate_sources,
+    ),
+];
+
+fn main() {
+    // An argument filters by substring, the way `cargo test <filter>` does.
+    let filter = std::env::args().nth(1);
+    let selected: Vec<&(&str, fn())> = CHECKS
+        .iter()
+        .filter(|(name, _)| match &filter {
+            Some(filter) => name.contains(filter.as_str()),
+            None => true,
+        })
+        .collect();
+
+    println!("running {} checks", selected.len());
+    let mut passed = 0;
+    let mut failed = 0;
+    for (name, check) in selected {
+        clear_logs();
+        match std::panic::catch_unwind(check) {
+            Ok(()) => {
+                println!("check {name} ... ok");
+                passed += 1;
+            }
+            Err(_) => {
+                println!("check {name} ... FAILED");
+                failed += 1;
+            }
+        }
+    }
+    println!();
+    if failed > 0 {
+        println!(
+            "test result: FAILED. {passed} passed; {failed} failed; 0 ignored; 0 measured; 0 filtered out"
+        );
+        std::process::exit(1);
+    }
+    println!(
+        "test result: ok. {passed} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    );
+}
+
+/// Lets a check assert on the lines the module logged.
+#[allow(dead_code)]
+fn logged_lines() -> Vec<String> {
+    logs()
+}

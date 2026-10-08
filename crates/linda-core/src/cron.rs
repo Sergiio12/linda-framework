@@ -34,6 +34,10 @@
 //! | `a,b,c` | A list; every form above is a list item. |
 //! | `L` | The last day of the month (day-of-month only). |
 //!
+//! A zone travels beside the expression, never inside it: `0 30 8 * * MON-FRI`
+//! plus `+02:00` is the same fields read on a Madrid wall clock, and
+//! [`CronExpression::expression`] still returns exactly what was written.
+//!
 //! Months accept `JAN`–`DEC` and weekdays `SUN`–`SAT` (three letters, any case)
 //! beside their numbers; in the day-of-week both `0` and `7` are Sunday.
 //!
@@ -47,9 +51,12 @@
 //!   a day matches if *either* does, which is what cron has always done and what
 //!   makes `0 0 0 1 * MON` mean "the 1st of the month, and every Monday". If only
 //!   one is restricted, only that one decides.
-//! - **Time is UTC.** There is no time zone database in this module, so an
-//!   expression is evaluated against the civil calendar at UTC; a job that must
-//!   follow local time should convert before comparing.
+//! - **The clock is UTC unless a zone says otherwise.** No time zone database is
+//!   vendored, so an expression is evaluated against the civil calendar at UTC;
+//!   [`CronExpression::parse_in`] takes a [`CronZone`] — a fixed offset such as
+//!   `+02:00` — when the calendar a person wrote belongs to another clock. Named
+//!   zones are rejected rather than guessed: a fixed offset is honoured all year,
+//!   and a rule that moves with summer time is the application's to change.
 //! - **Search is bounded.** [`CronExpression::next_after`] looks up to
 //!   [`SEARCH_HORIZON_DAYS`] days ahead and returns `None` when nothing matches,
 //!   which is also the answer for an expression that can never fire (`0 0 0 30 2 *`).
@@ -83,6 +90,145 @@ pub enum CronError {
         value: String,
         reason: String,
     },
+    /// A zone was written but it is not a fixed offset from UTC.
+    #[error("`{zone}` is not a UTC offset: {reason}")]
+    InvalidZone { zone: String, reason: String },
+}
+
+/// The zone a cron expression is evaluated in: a fixed offset from UTC.
+///
+/// The module carries no time zone database, so a named zone (`Europe/Madrid`)
+/// cannot be resolved and is rejected with that reason. A fixed offset is what
+/// the platform can honour exactly: the same numbers all year, no DST rule to
+/// guess, and no dependency to vendor. An application that must follow summer
+/// time changes the offset — in configuration, with `scheduling.jobs.<name>.zone`,
+/// or by re-registering the job — when the offset changes.
+///
+/// ```rust
+/// use linda_core::cron::CronZone;
+///
+/// let madrid = CronZone::parse("+02:00").expect("an offset");
+/// assert_eq!(madrid.offset_seconds(), 7_200);
+/// assert_eq!(madrid.offset().as_deref(), Some("+02:00"));
+/// assert!(CronZone::parse("UTC").expect("UTC").is_utc());
+/// assert!(CronZone::parse("Europe/Madrid").is_err());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CronZone {
+    /// Offset from UTC in seconds; positive east of Greenwich.
+    offset_seconds: i32,
+}
+
+/// An offset may not exceed this, which is the largest one in use (`+14:00`).
+const MAX_ZONE_OFFSET_SECONDS: i32 = 14 * 3_600;
+
+impl CronZone {
+    /// The default zone: UTC, the offset a bare expression is read in.
+    pub const UTC: Self = Self { offset_seconds: 0 };
+
+    /// Reads a fixed offset: `UTC`, `Z`, `+02:00`, `-0330`, or `+5`.
+    ///
+    /// A bare offset without a sign (`02:00`) is rejected rather than read as
+    /// positive, because a missing sign is far more often a typo than an intent.
+    pub fn parse(zone: impl AsRef<str>) -> Result<Self, CronError> {
+        let text = zone.as_ref().trim();
+        let rejected = |reason: &str| CronError::InvalidZone {
+            zone: zone.as_ref().trim().to_owned(),
+            reason: reason.to_owned(),
+        };
+        if text.is_empty() {
+            return Err(rejected("write an offset such as `+02:00`, or `UTC`"));
+        }
+        if text.eq_ignore_ascii_case("utc") || text.eq_ignore_ascii_case("z") {
+            return Ok(Self::UTC);
+        }
+        let (sign, digits) = match text.as_bytes()[0] {
+            b'+' => (1, &text[1..]),
+            b'-' => (-1, &text[1..]),
+            _ => {
+                return Err(CronError::InvalidZone {
+                    zone: text.to_owned(),
+                    reason: "a fixed offset starts with `+` or `-` (`+02:00`, `-03:30`);                              named zones are not supported"
+                        .to_owned(),
+                })
+            }
+        };
+        let (hours_text, minutes_text) = match digits.split_once(':') {
+            Some((hours, minutes)) => (hours, minutes),
+            // `+0230` and `+02` are the same offset with fewer separators.
+            None if digits.len() <= 2 => (digits, ""),
+            None if digits.len() == 4 => (&digits[..2], &digits[2..]),
+            None => (digits, ""),
+        };
+        let hours = parse_zone_part(hours_text)
+            .ok_or_else(|| rejected("the hours must be a number such as `02`"))?;
+        let minutes = if minutes_text.is_empty() {
+            0
+        } else {
+            parse_zone_part(minutes_text)
+                .ok_or_else(|| rejected("the minutes must be a number such as `30`"))?
+        };
+        if minutes > 59 {
+            return Err(rejected("the minutes must be below 60"));
+        }
+        let offset = sign * (hours * 3_600 + minutes * 60);
+        if offset.abs() > MAX_ZONE_OFFSET_SECONDS {
+            return Err(rejected("the largest offset is `+14:00`"));
+        }
+        Ok(Self {
+            offset_seconds: offset,
+        })
+    }
+
+    /// Offset from UTC in seconds; negative west of Greenwich.
+    pub fn offset_seconds(&self) -> i32 {
+        self.offset_seconds
+    }
+
+    /// Whether this is UTC, the zone of an expression written without `zone`.
+    pub fn is_utc(&self) -> bool {
+        self.offset_seconds == 0
+    }
+
+    /// The offset as `+HH:MM` / `-HH:MM`, or `None` for UTC.
+    ///
+    /// This is the spelling `/actuator/jobs` publishes: canonical, so two
+    /// equivalent configurations render the same, and absent for UTC, so a
+    /// reader knows an expression follows the same clock as its `nextRun`.
+    pub fn offset(&self) -> Option<String> {
+        if self.is_utc() {
+            return None;
+        }
+        let sign = if self.offset_seconds < 0 { '-' } else { '+' };
+        let absolute = self.offset_seconds.unsigned_abs();
+        Some(format!(
+            "{sign}{:02}:{:02}",
+            absolute / 3_600,
+            (absolute % 3_600) / 60
+        ))
+    }
+
+    /// The offset in milliseconds, the unit the search shifts instants by.
+    fn offset_millis(&self) -> i64 {
+        i64::from(self.offset_seconds) * 1_000
+    }
+}
+
+impl std::fmt::Display for CronZone {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.offset() {
+            Some(offset) => formatter.write_str(&offset),
+            None => formatter.write_str("UTC"),
+        }
+    }
+}
+
+/// Reads the hours or the minutes of an offset; digits only, no sign.
+fn parse_zone_part(text: &str) -> Option<i32> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
 }
 
 /// One parsed field: the values it accepts, sorted and without duplicates.
@@ -157,11 +303,22 @@ pub struct CronExpression {
     day_of_week_restricted: bool,
     /// Whether `L` appears in the day-of-month field.
     last_day_of_month: bool,
+    /// The clock the calendar is read in.
+    zone: CronZone,
 }
 
 impl CronExpression {
-    /// Reads `expression`, in five-field or six-field form.
+    /// Reads `expression` in UTC, in five-field or six-field form.
     pub fn parse(expression: &str) -> Result<Self, CronError> {
+        Self::parse_in(expression, CronZone::UTC)
+    }
+
+    /// [`CronExpression::parse`] in `zone`.
+    ///
+    /// The fields are read exactly as in UTC; what changes is which civil date
+    /// and which time of day an instant is on, so `0 30 8 * * MON-FRI` in
+    /// `+02:00` matches 06:30 UTC on a weekday.
+    pub fn parse_in(expression: &str, zone: CronZone) -> Result<Self, CronError> {
         let source = expression.trim().to_owned();
         let fields: Vec<&str> = source.split_whitespace().collect();
         let (seconds, minutes, hours, days_of_month, months, days_of_week) = match fields.len() {
@@ -195,12 +352,18 @@ impl CronExpression {
             day_of_month_restricted,
             day_of_week_restricted,
             last_day_of_month,
+            zone,
         })
     }
 
     /// The expression as it was written, trimmed.
     pub fn expression(&self) -> &str {
         &self.source
+    }
+
+    /// The clock this expression is evaluated in.
+    pub fn zone(&self) -> CronZone {
+        self.zone
     }
 
     /// Whether `moment` matches, ignoring its sub-second fraction.
@@ -212,8 +375,13 @@ impl CronExpression {
     }
 
     /// [`CronExpression::matches`] for milliseconds since the Unix epoch.
+    ///
+    /// The instant is moved into the expression's zone first, so the fields are
+    /// always compared against the civil calendar a person wrote them for.
     pub fn matches_millis(&self, millis: i64) -> bool {
-        let seconds = millis.div_euclid(1_000);
+        let seconds = millis
+            .saturating_add(self.zone.offset_millis())
+            .div_euclid(1_000);
         let day = seconds.div_euclid(SECONDS_PER_DAY);
         let second_of_day = seconds.rem_euclid(SECONDS_PER_DAY);
         let (year, month, day_of_month) = civil_from_days(day);
@@ -238,7 +406,17 @@ impl CronExpression {
     }
 
     /// [`CronExpression::next_after`] for milliseconds since the Unix epoch.
+    ///
+    /// The search runs on the local clock and the result is moved back to UTC,
+    /// so the instant returned is always an absolute one.
     pub fn next_after_millis(&self, after_millis: i64) -> Option<i64> {
+        let local = after_millis.saturating_add(self.zone.offset_millis());
+        self.next_after_local_millis(local)
+            .map(|found| found.saturating_sub(self.zone.offset_millis()))
+    }
+
+    /// [`CronExpression::next_after_millis`] on the expression's own clock.
+    fn next_after_local_millis(&self, after_millis: i64) -> Option<i64> {
         // The search starts one second later: `next_after` is strictly after, so
         // an instant that matches is not its own next occurrence.
         let after_seconds = after_millis.div_euclid(1_000);
@@ -923,6 +1101,118 @@ mod tests {
         // `*` and `?` differ in the day fields: one is restricted, the other is
         // not, so an expression that mixes them is not the same expression.
         assert_ne!(parsed("0 0 0 1 * *"), parsed("0 0 0 ? * *"));
+    }
+
+    #[test]
+    fn a_zone_moves_the_calendar_to_another_clock() {
+        let madrid = CronZone::parse("+02:00").expect("an offset");
+        let morning = CronExpression::parse_in("0 30 8 * * MON-FRI", madrid).expect("valid");
+        assert_eq!(morning.expression(), "0 30 8 * * MON-FRI");
+        assert_eq!(morning.zone().offset().as_deref(), Some("+02:00"));
+
+        // 2026-10-08 is a Thursday: 08:30 in Madrid is 06:30 UTC.
+        assert!(morning.matches(moment(at(2026, 10, 8, 6, 30, 0))));
+        assert!(!morning.matches(moment(at(2026, 10, 8, 8, 30, 0))));
+        // The next weekday morning is Friday, still 06:30 UTC.
+        let next = morning
+            .next_after(moment(at(2026, 10, 8, 9, 0, 0)))
+            .expect("an occurrence");
+        assert_eq!(next, moment(at(2026, 10, 9, 6, 30, 0)));
+        assert_eq!(
+            morning.next_after_millis(at(2026, 10, 8, 9, 0, 0)),
+            Some(at(2026, 10, 9, 6, 30, 0))
+        );
+
+        // The same fields in UTC are a different pair of instants, which is the
+        // point of the zone being honoured rather than ignored.
+        let utc = CronExpression::parse("0 30 8 * * MON-FRI").expect("valid");
+        assert!(utc.matches(moment(at(2026, 10, 8, 8, 30, 0))));
+        assert!(!utc.matches(moment(at(2026, 10, 8, 6, 30, 0))));
+    }
+
+    #[test]
+    fn an_offset_can_move_the_date_as_well_as_the_time() {
+        // Half-hour and quarter-hour offsets exist, and a far-east one turns a
+        // midnight job into the previous afternoon in UTC.
+        let kathmandu = CronZone::parse("+05:45").expect("an offset");
+        let midnight = CronExpression::parse_in("0 0 0 * * *", kathmandu).expect("valid");
+        assert!(midnight.matches(moment(at(2026, 10, 7, 18, 15, 0))));
+        assert!(!midnight.matches(moment(at(2026, 10, 8, 0, 0, 0))));
+        assert_eq!(
+            midnight.next_after(moment(at(2026, 10, 8, 0, 0, 0))),
+            Some(moment(at(2026, 10, 8, 18, 15, 0)))
+        );
+
+        // A negative offset moves the other way: 03:00 in Montevideo is 06:00 UTC.
+        let west = CronZone::parse("-03:00").expect("an offset");
+        let early = CronExpression::parse_in("0 0 3 * * *", west).expect("valid");
+        assert!(early.matches(moment(at(2026, 10, 8, 6, 0, 0))));
+        assert_eq!(early.zone().offset_seconds(), -10_800);
+        assert_eq!(early.zone().to_string(), "-03:00");
+        assert_eq!(CronZone::UTC.to_string(), "UTC");
+    }
+
+    #[test]
+    fn zone_spellings_agree_and_bad_ones_are_named() {
+        for spelling in ["UTC", "utc", "Z", "+00:00", "-00:00", "+0", "+0000"] {
+            let zone =
+                CronZone::parse(spelling).unwrap_or_else(|error| panic!("{spelling}: {error}"));
+            assert!(zone.is_utc(), "{spelling}");
+            assert_eq!(zone.offset(), None, "{spelling}");
+        }
+        for spelling in ["+02:00", "+0200", "+2"] {
+            let zone =
+                CronZone::parse(spelling).unwrap_or_else(|error| panic!("{spelling}: {error}"));
+            assert_eq!(zone.offset_seconds(), 7_200, "{spelling}");
+        }
+        assert_eq!(
+            CronZone::parse("-03:30")
+                .expect("an offset")
+                .offset_seconds(),
+            -12_600
+        );
+        assert_eq!(
+            CronZone::parse("+14:00")
+                .expect("the largest")
+                .offset_seconds(),
+            50_400
+        );
+
+        // Every rejection names what was written and what was expected.
+        let no_sign = CronZone::parse("02:00").expect_err("a sign is required");
+        assert!(no_sign.to_string().contains("02:00"), "{no_sign}");
+        assert!(no_sign.to_string().contains("starts with `+`"), "{no_sign}");
+        let named = CronZone::parse("Europe/Madrid").expect_err("no database");
+        assert!(named.to_string().contains("Europe/Madrid"), "{named}");
+        assert!(named.to_string().contains("named zones"), "{named}");
+        for (spelling, expected) in [
+            ("+15:00", "largest offset"),
+            ("+02:60", "below 60"),
+            ("+ab:00", "must be a number"),
+            ("", "write an offset"),
+        ] {
+            let error = CronZone::parse(spelling).expect_err(spelling);
+            assert!(
+                error.to_string().contains(expected),
+                "{spelling}: {error} should mention {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_zoned_expression_still_refuses_impossible_dates() {
+        let zone = CronZone::parse("+02:00").expect("an offset");
+        let impossible = CronExpression::parse_in("0 0 0 30 2 *", zone).expect("the fields parse");
+        assert_eq!(
+            impossible.next_after(moment(at(2026, 10, 8, 0, 0, 0))),
+            None
+        );
+        // A leap day is reachable from both sides of the offset.
+        let leap = CronExpression::parse_in("0 0 12 29 2 *", zone).expect("valid");
+        let next = leap
+            .next_after(moment(at(2026, 10, 8, 0, 0, 0)))
+            .expect("2028 is a leap year");
+        assert_eq!(next, moment(at(2028, 2, 29, 10, 0, 0)));
     }
 
     #[test]

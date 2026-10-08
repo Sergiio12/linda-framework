@@ -86,6 +86,32 @@ reload.environment;             // el entorno nuevo, listo para instalar
 
 ## Recarga automática
 
+## Planificador
+
+`scheduling.*` decide si los trabajos arrancan y reprograma cada uno sin tocar código:
+
+```toml
+[scheduling]
+enabled = true
+drain-timeout = "2s"
+
+[scheduling.jobs.heartbeat]
+fixed-rate = "30s"
+
+[scheduling.jobs.morning_round]
+cron = "0 30 8 * * MON-FRI"
+zone = "+02:00"              # 08:30 en Madrid
+```
+
+Cada entrada `scheduling.jobs.<nombre>.*` es parcial —los campos que no escribe
+conservan el valor registrado— y admite `fixed-rate`, `fixed-delay`, `cron`, `zone`,
+`initial-delay` y `enabled = false` para cancelar el trabajo. Un campo desconocido o un
+valor mal formado falla el arranque nombrando la clave completa; un nombre que ningún
+trabajo de este build lleva se informa como `notRegistered` sin impedir el arranque. El
+contexto aplica la tabla en `start()` y otra vez tras cada recarga, así que editar el
+fichero mueve la cadencia en caliente. Detalles en
+[Tareas programadas](tareas-programadas.md).
+
 `POST /actuator/refresh` recarga cuando alguien lo pide; `configuration.refresh-interval` deja que el propio servicio vigile sus archivos. Se declara con la misma sintaxis de duración que `scheduling.drain-timeout`:
 
 ```toml

@@ -35,10 +35,19 @@
 //!   a warning instead of spinning.
 //! - `schedule_with_initial_delay` postpones the first run.
 //!
+//! A job's cadence can be read from configuration instead of code:
+//! `[scheduling.jobs.<name>]` carries `fixed-rate`, `fixed-delay`, `cron`, `zone`,
+//! `initial-delay`, and `enabled`, and [`JobScheduler::apply_schedules`] replaces
+//! what the job was registered with, field by field, keeping its counters. That is
+//! how a deployment changes an hour without a recompilation, and how a cron
+//! expression gets its offset: `zone = "+02:00"` reads the same fields on another
+//! clock (see [`CronZone`](crate::cron::CronZone)).
+//!
 //! Counters (`executions`, `failures`, `last_error`, `last_duration`) never reset;
 //! `/actuator/jobs` exposes them so operators can see whether work is happening.
 
-use crate::cron::{CronError, CronExpression};
+use crate::cron::{CronError, CronExpression, CronZone};
+use crate::duration::format_duration;
 use crate::Environment;
 use parking_lot::RwLock;
 use std::collections::BTreeMap;
@@ -67,7 +76,8 @@ pub enum JobTiming {
     FixedRate(Duration),
     /// Runs every period, measured from the end of the previous run.
     FixedDelay(Duration),
-    /// Runs at the instants the expression names, evaluated at UTC.
+    /// Runs at the instants the expression names, read on the expression's clock
+    /// (UTC unless it was parsed in a zone).
     Cron(CronExpression),
 }
 
@@ -78,6 +88,41 @@ impl JobTiming {
     /// fails where it is written instead of at the first occurrence.
     pub fn cron(expression: impl AsRef<str>) -> Result<Self, CronError> {
         CronExpression::parse(expression.as_ref()).map(Self::Cron)
+    }
+
+    /// Reads a cron expression in `zone`: the same fields on another clock.
+    ///
+    /// `zone` is a fixed offset — `"+02:00"`, `"-03:30"`, `"UTC"` — because the
+    /// framework carries no time zone database; a named zone such as
+    /// `"Europe/Madrid"` is rejected with that reason instead of being guessed.
+    ///
+    /// ```no_run
+    /// # use linda_core::JobTiming;
+    /// # fn example() -> Result<(), linda_core::CronError> {
+    /// let mornings = JobTiming::cron_in("0 30 8 * * MON-FRI", "+02:00")?;
+    /// # let _ = mornings;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn cron_in(expression: impl AsRef<str>, zone: impl AsRef<str>) -> Result<Self, CronError> {
+        let zone = CronZone::parse(zone)?;
+        CronExpression::parse_in(expression.as_ref(), zone).map(Self::Cron)
+    }
+
+    /// How the cadence reads in a log line or an error message:
+    /// `fixedRate every 30s`, or `cron` with its expression and its offset.
+    pub fn cadence(&self) -> String {
+        match self {
+            Self::Cron(expression) => match expression.zone().offset() {
+                Some(offset) => format!("cron `{}` at {offset}", expression.expression()),
+                None => format!("cron `{}`", expression.expression()),
+            },
+            timing => format!(
+                "{} every {}",
+                timing.kind(),
+                format_duration(timing.period().unwrap_or_default())
+            ),
+        }
     }
 
     /// The configured period; `None` for a cron timing, which has none.
@@ -158,6 +203,9 @@ pub struct JobDescription {
     pub last_error: Option<String>,
     /// Wall-clock duration of the most recent run.
     pub last_duration: Option<Duration>,
+    /// Whether the cadence was replaced after registration, by a
+    /// `scheduling.jobs.<name>.*` override or by [`JobScheduler::reschedule`].
+    pub overridden: bool,
 }
 
 /// Failures reported by [`JobScheduler`].
@@ -178,6 +226,12 @@ pub enum ScheduleError {
     /// A cron expression written for a job could not be read.
     #[error("`{expression}` is not a valid cron expression: {reason}")]
     InvalidCron { expression: String, reason: String },
+    /// A zone written for a job is not a fixed offset from UTC.
+    #[error("`{zone}` is not a valid zone: {reason}")]
+    InvalidZone { zone: String, reason: String },
+    /// An override or a reschedule named a job that was never registered.
+    #[error("no job named `{0}` is registered")]
+    UnknownJob(String),
 }
 
 /// Environment-driven scheduler settings, read from `scheduling.*`.
@@ -191,12 +245,100 @@ pub enum ScheduleError {
 /// `enabled = false` keeps jobs registered — `/actuator/jobs` still lists them as
 /// `scheduled` — but [`JobScheduler::start`] is not called, so nothing runs. The
 /// drain timeout bounds how long a graceful shutdown waits for in-flight runs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// A `[scheduling.jobs.<name>]` table reprograms one job without touching code:
+/// the scheduler replaces only the fields the table sets and keeps the job's
+/// counters, so a deployment can move `heartbeat` from `1m` to `45s`, or pin the
+/// offset of a calendar job, by editing configuration.
+///
+/// ```toml
+/// [scheduling]
+/// enabled = true
+/// drain-timeout = "2s"
+///
+/// [scheduling.jobs.heartbeat]
+/// fixed-rate = "45s"
+///
+/// [scheduling.jobs.morning_round]
+/// cron = "0 30 8 * * MON-FRI"
+/// zone = "+02:00"
+///
+/// [scheduling.jobs.legacy_report]
+/// enabled = false
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchedulingProperties {
     /// Whether the context starts the scheduler (`scheduling.enabled`, `true` by default).
     pub enabled: bool,
     /// Grace period for in-flight runs (`scheduling.drain-timeout`, `0ms` by default).
     pub drain_timeout: Duration,
+    /// One override per job name, read from `scheduling.jobs.<name>.*`.
+    pub jobs: BTreeMap<String, JobSchedule>,
+}
+
+/// One job's override, read from `scheduling.jobs.<name>.*`.
+///
+/// Every field is optional: the ones a table does not set keep the value the job
+/// was registered with, so `initial-delay` can be retuned without restating the
+/// cadence, and the other way round.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct JobSchedule {
+    /// Replacement cadence; `None` leaves the registered one in place.
+    pub timing: Option<JobTiming>,
+    /// Replacement first-run delay.
+    pub initial_delay: Option<Duration>,
+    /// `false` cancels the job; `None` leaves it registered.
+    pub enabled: Option<bool>,
+}
+
+/// What applying one override did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScheduleOutcome {
+    /// The cadence, the first-run delay, or both were replaced.
+    Updated,
+    /// `enabled = false` removed the job.
+    Removed,
+    /// The override named a job that is not registered in this build.
+    NotRegistered,
+}
+
+impl ScheduleOutcome {
+    /// `"updated"`, `"removed"`, or `"notRegistered"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Updated => "updated",
+            Self::Removed => "removed",
+            Self::NotRegistered => "notRegistered",
+        }
+    }
+}
+
+/// What one entry of [`JobScheduler::apply_schedules`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScheduleReport {
+    /// The job the override named.
+    pub name: String,
+    /// What applying it did.
+    pub outcome: ScheduleOutcome,
+    /// Cadence in force after the call; `None` when no job carries that name.
+    pub timing: Option<JobTiming>,
+    /// First-run delay in force after the call.
+    pub initial_delay: Option<Duration>,
+}
+
+impl ScheduleReport {
+    /// One line for a log: `heartbeat -> fixedRate every 45s`,
+    /// `legacy_report -> removed`, `ghost -> not registered`.
+    pub fn summary(&self) -> String {
+        match self.outcome {
+            ScheduleOutcome::Removed => format!("{} -> removed", self.name),
+            ScheduleOutcome::NotRegistered => format!("{} -> not registered", self.name),
+            ScheduleOutcome::Updated => match &self.timing {
+                Some(timing) => format!("{} -> {}", self.name, timing.cadence()),
+                None => format!("{} -> updated", self.name),
+            },
+        }
+    }
 }
 
 impl Default for SchedulingProperties {
@@ -204,6 +346,7 @@ impl Default for SchedulingProperties {
         Self {
             enabled: true,
             drain_timeout: Duration::ZERO,
+            jobs: BTreeMap::new(),
         }
     }
 }
@@ -213,6 +356,8 @@ impl SchedulingProperties {
     pub const ENABLED_KEY: &'static str = "scheduling.enabled";
     /// Property that bounds a graceful shutdown.
     pub const DRAIN_TIMEOUT_KEY: &'static str = "scheduling.drain-timeout";
+    /// Prefix one job's override lives under: `scheduling.jobs.<name>.<field>`.
+    pub const JOBS_PREFIX: &'static str = "scheduling.jobs.";
 
     /// Reads `scheduling.*` from `environment`, keeping the defaults for absent keys.
     ///
@@ -237,7 +382,149 @@ impl SchedulingProperties {
                     reason,
                 })?;
         }
+        properties.jobs = Self::read_jobs(environment)?;
         Ok(properties)
+    }
+
+    /// One override per job, grouped from the `scheduling.jobs.<name>.<field>`
+    /// keys the environment carries.
+    ///
+    /// The name is everything up to the last dot, so a job called
+    /// `linda.cache-sweep` can be reprogrammed like any other.
+    fn read_jobs(
+        environment: &Environment,
+    ) -> Result<BTreeMap<String, JobSchedule>, ScheduleError> {
+        let mut fields: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        for (key, value) in environment.properties() {
+            let Some(rest) = key.strip_prefix(Self::JOBS_PREFIX) else {
+                continue;
+            };
+            let Some((name, field)) = rest.rsplit_once('.') else {
+                return Err(ScheduleError::InvalidConfiguration {
+                    key: key.clone(),
+                    reason: "a job override is written `scheduling.jobs.<name>.<field>`".to_owned(),
+                });
+            };
+            if name.trim().is_empty() || field.trim().is_empty() {
+                return Err(ScheduleError::InvalidConfiguration {
+                    key: key.clone(),
+                    reason: "a job override is written `scheduling.jobs.<name>.<field>`".to_owned(),
+                });
+            }
+            fields
+                .entry(name.to_owned())
+                .or_default()
+                .insert(field.to_owned(), value.clone());
+        }
+        let mut jobs = BTreeMap::new();
+        for (name, fields) in fields {
+            jobs.insert(name.clone(), JobSchedule::read(&name, &fields)?);
+        }
+        Ok(jobs)
+    }
+}
+
+impl JobSchedule {
+    /// Field names one override accepts.
+    pub const FIXED_RATE_FIELD: &'static str = "fixed-rate";
+    pub const FIXED_DELAY_FIELD: &'static str = "fixed-delay";
+    pub const CRON_FIELD: &'static str = "cron";
+    pub const ZONE_FIELD: &'static str = "zone";
+    pub const INITIAL_DELAY_FIELD: &'static str = "initial-delay";
+    pub const ENABLED_FIELD: &'static str = "enabled";
+
+    /// Reads one job's override from the fields found under its prefix.
+    ///
+    /// Unknown fields and malformed values fail the startup naming the whole key,
+    /// the same way `scheduling.drain-timeout` does: a typo in configuration is
+    /// reported where it is written rather than silently keeping a cadence the
+    /// deployment did not ask for.
+    fn read(name: &str, fields: &BTreeMap<String, String>) -> Result<Self, ScheduleError> {
+        let key = |field: &str| format!("{}{name}.{field}", SchedulingProperties::JOBS_PREFIX);
+        let invalid = |field: &str, reason: String| ScheduleError::InvalidConfiguration {
+            key: key(field),
+            reason,
+        };
+        for field in fields.keys() {
+            let known = matches!(
+                field.as_str(),
+                Self::FIXED_RATE_FIELD
+                    | Self::FIXED_DELAY_FIELD
+                    | Self::CRON_FIELD
+                    | Self::ZONE_FIELD
+                    | Self::INITIAL_DELAY_FIELD
+                    | Self::ENABLED_FIELD
+            );
+            if !known {
+                return Err(invalid(
+                    field,
+                    "a job override sets fixed-rate, fixed-delay, cron, zone, initial-delay, or \
+                     enabled"
+                        .to_owned(),
+                ));
+            }
+        }
+        let fixed_rate = fields.get(Self::FIXED_RATE_FIELD);
+        let fixed_delay = fields.get(Self::FIXED_DELAY_FIELD);
+        let cron = fields.get(Self::CRON_FIELD);
+        let zone = fields.get(Self::ZONE_FIELD);
+        let cadences = [fixed_rate.is_some(), fixed_delay.is_some(), cron.is_some()];
+        if cadences.iter().filter(|chosen| **chosen).count() > 1 {
+            return Err(invalid(
+                Self::CRON_FIELD,
+                "choose one of `fixed-rate`, `fixed-delay`, or `cron`".to_owned(),
+            ));
+        }
+        if zone.is_some() && cron.is_none() {
+            return Err(invalid(
+                Self::ZONE_FIELD,
+                "`zone` applies to a `cron` expression; a fixed period has no calendar".to_owned(),
+            ));
+        }
+        let timing = match (fixed_rate, fixed_delay, cron) {
+            (Some(spelling), _, _) => {
+                let period = parse_duration(spelling)
+                    .map_err(|reason| invalid(Self::FIXED_RATE_FIELD, reason))?;
+                Some(JobTiming::FixedRate(period))
+            }
+            (_, Some(spelling), _) => {
+                let period = parse_duration(spelling)
+                    .map_err(|reason| invalid(Self::FIXED_DELAY_FIELD, reason))?;
+                Some(JobTiming::FixedDelay(period))
+            }
+            (_, _, Some(expression)) => {
+                let zone = match zone {
+                    Some(spelling) => CronZone::parse(spelling)
+                        .map_err(|error| invalid(Self::ZONE_FIELD, error.to_string()))?,
+                    None => CronZone::UTC,
+                };
+                let parsed = CronExpression::parse_in(expression, zone)
+                    .map_err(|error| invalid(Self::CRON_FIELD, error.to_string()))?;
+                Some(JobTiming::Cron(parsed))
+            }
+            (None, None, None) => None,
+        };
+        let initial_delay = match fields.get(Self::INITIAL_DELAY_FIELD) {
+            Some(spelling) => {
+                let delay = parse_duration(spelling)
+                    .map_err(|reason| invalid(Self::INITIAL_DELAY_FIELD, reason))?;
+                Some(delay)
+            }
+            None => None,
+        };
+        let enabled = match fields.get(Self::ENABLED_FIELD) {
+            Some(spelling) => {
+                let enabled = crate::parse_boolean(&key(Self::ENABLED_FIELD), spelling)
+                    .map_err(|error| invalid(Self::ENABLED_FIELD, error.to_string()))?;
+                Some(enabled)
+            }
+            None => None,
+        };
+        Ok(Self {
+            timing,
+            initial_delay,
+            enabled,
+        })
     }
 }
 
@@ -288,19 +575,25 @@ struct JobEntry {
     last_duration: Option<Duration>,
     handler: JobHandler,
     abort: Option<tokio::task::AbortHandle>,
+    /// Set by [`JobScheduler::reschedule`]; reported by `/actuator/jobs` so a
+    /// cadence that came from configuration is not mistaken for the one in code.
+    overridden: bool,
 }
 
 impl JobEntry {
     fn description(&self, name: &str) -> JobDescription {
         JobDescription {
             name: name.to_owned(),
-            timing: self.timing,
+            // Cloned, not moved: the entry keeps its cadence, and the snapshot is
+            // free to outlive the borrow.
+            timing: self.timing.clone(),
             initial_delay: self.initial_delay,
             state: self.state,
             executions: self.executions,
             failures: self.failures,
             last_error: self.last_error.clone(),
             last_duration: self.last_duration,
+            overridden: self.overridden,
         }
     }
 }
@@ -376,11 +669,51 @@ impl JobScheduler {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
-        let timing = JobTiming::cron(expression).map_err(|error| ScheduleError::InvalidCron {
-            expression: expression.to_owned(),
-            reason: error.to_string(),
-        })?;
+        let timing = Self::cron_timing(expression, None)?;
         self.schedule(name, timing, job)
+    }
+
+    /// [`JobScheduler::schedule_cron`] in `zone`, a fixed offset from UTC.
+    ///
+    /// ```no_run
+    /// # use linda_core::JobScheduler;
+    /// # fn example() -> Result<(), linda_core::ScheduleError> {
+    /// let scheduler = JobScheduler::new();
+    /// scheduler.schedule_cron_in("morning_round", "0 30 8 * * MON-FRI", "+02:00", || async {
+    ///     Ok(())
+    /// })?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn schedule_cron_in<F, Fut>(
+        &self,
+        name: impl Into<String>,
+        expression: &str,
+        zone: &str,
+        job: F,
+    ) -> Result<(), ScheduleError>
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), String>> + Send + 'static,
+    {
+        let timing = Self::cron_timing(expression, Some(zone))?;
+        self.schedule(name, timing, job)
+    }
+
+    /// Reads a cron timing, carrying the zone and the expression into the error so
+    /// the message tells which of the two could not be read.
+    fn cron_timing(expression: &str, zone: Option<&str>) -> Result<JobTiming, ScheduleError> {
+        let parsed = match zone {
+            Some(zone) => JobTiming::cron_in(expression, zone),
+            None => JobTiming::cron(expression),
+        };
+        parsed.map_err(|error| match error {
+            CronError::InvalidZone { zone, reason } => ScheduleError::InvalidZone { zone, reason },
+            other => ScheduleError::InvalidCron {
+                expression: expression.to_owned(),
+                reason: other.to_string(),
+            },
+        })
     }
 
     /// Registers `job`, postponing its first run by `initial_delay`.
@@ -419,6 +752,7 @@ impl JobScheduler {
                 last_duration: None,
                 handler,
                 abort: None,
+                overridden: false,
             },
         );
         drop(jobs);
@@ -551,6 +885,157 @@ impl JobScheduler {
         true
     }
 
+    /// Replaces the cadence of a registered job, keeping its counters.
+    ///
+    /// The job keeps its name, executions, failures, last error, and last
+    /// duration. A running job is stopped and spawned again with the new timing,
+    /// so the change applies from the next cycle; a job that has not started gets
+    /// the new cadence in place. An unknown name fails with
+    /// [`ScheduleError::UnknownJob`] — nothing is created here, because a job
+    /// without a handler would never do anything.
+    ///
+    /// ```no_run
+    /// # use linda_core::{JobScheduler, JobTiming};
+    /// # use std::time::Duration;
+    /// # fn example() -> Result<(), linda_core::ScheduleError> {
+    /// let scheduler = JobScheduler::new();
+    /// scheduler.schedule("heartbeat", JobTiming::FixedRate(Duration::from_secs(60)), || async {
+    ///     Ok(())
+    /// })?;
+    /// // A deployment moves it to every 45 seconds without a recompilation.
+    /// scheduler.reschedule("heartbeat", JobTiming::FixedRate(Duration::from_secs(45)), Duration::ZERO)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn reschedule(
+        &self,
+        name: &str,
+        timing: JobTiming,
+        initial_delay: Duration,
+    ) -> Result<(), ScheduleError> {
+        let was_running = {
+            let mut jobs = self.jobs.write();
+            let Some(entry) = jobs.get_mut(name) else {
+                return Err(ScheduleError::UnknownJob(name.to_owned()));
+            };
+            entry.timing = timing;
+            entry.initial_delay = initial_delay;
+            entry.overridden = true;
+            // The running task holds the cadence it was spawned with, so it is
+            // aborted and respawned; its counters live in the entry and survive.
+            match entry.abort.take() {
+                Some(abort) => {
+                    abort.abort();
+                    entry.state = JobState::Scheduled;
+                    true
+                }
+                None => false,
+            }
+        };
+        if was_running {
+            self.spawn(name)?;
+        }
+        Ok(())
+    }
+
+    /// [`JobScheduler::reschedule`] for a cron expression, read in UTC.
+    ///
+    /// The first-run delay is the one the job already had: moving a job to the
+    /// calendar should not silently reset how long it waits before its first run.
+    /// An unknown name fails with [`ScheduleError::UnknownJob`] before the
+    /// expression is even read.
+    pub fn reschedule_cron(&self, name: &str, expression: &str) -> Result<(), ScheduleError> {
+        self.reschedule_cron_in_or_utc(name, expression, None)
+    }
+
+    /// [`JobScheduler::reschedule_cron`] in `zone`, a fixed offset from UTC.
+    pub fn reschedule_cron_in(
+        &self,
+        name: &str,
+        expression: &str,
+        zone: &str,
+    ) -> Result<(), ScheduleError> {
+        self.reschedule_cron_in_or_utc(name, expression, Some(zone))
+    }
+
+    fn reschedule_cron_in_or_utc(
+        &self,
+        name: &str,
+        expression: &str,
+        zone: Option<&str>,
+    ) -> Result<(), ScheduleError> {
+        let Some(current) = self.description_of(name) else {
+            return Err(ScheduleError::UnknownJob(name.to_owned()));
+        };
+        let timing = Self::cron_timing(expression, zone)?;
+        self.reschedule(name, timing, current.initial_delay)
+    }
+
+    /// Applies one override per job, reporting what each did.
+    ///
+    /// Fields an entry does not set keep the value the job was registered with,
+    /// so a table that only retunes `initial-delay` leaves the cadence alone. An
+    /// entry with `enabled = false` cancels the job, and a name that is not
+    /// registered is reported as
+    /// [`NotRegistered`](ScheduleOutcome::NotRegistered) instead of failing: the
+    /// job may belong to another build, and a stale override should not stop an
+    /// application from starting. The report is in name order, which is the order
+    /// `/actuator/jobs` lists jobs in.
+    pub fn apply_schedules(
+        &self,
+        schedules: &BTreeMap<String, JobSchedule>,
+    ) -> Vec<ScheduleReport> {
+        let mut reports = Vec::with_capacity(schedules.len());
+        for (name, schedule) in schedules {
+            if schedule.enabled == Some(false) {
+                reports.push(ScheduleReport {
+                    name: name.clone(),
+                    outcome: if self.cancel(name) {
+                        ScheduleOutcome::Removed
+                    } else {
+                        ScheduleOutcome::NotRegistered
+                    },
+                    timing: None,
+                    initial_delay: None,
+                });
+                continue;
+            }
+            let Some(current) = self.description_of(name) else {
+                reports.push(ScheduleReport {
+                    name: name.clone(),
+                    outcome: ScheduleOutcome::NotRegistered,
+                    timing: None,
+                    initial_delay: None,
+                });
+                continue;
+            };
+            let timing = schedule.timing.clone().unwrap_or(current.timing);
+            let initial_delay = schedule.initial_delay.unwrap_or(current.initial_delay);
+            let outcome = match self.reschedule(name, timing, initial_delay) {
+                Ok(()) => ScheduleOutcome::Updated,
+                // The job disappeared between the two locks; not registered is
+                // the honest answer.
+                Err(_) => ScheduleOutcome::NotRegistered,
+            };
+            let after = self.description_of(name);
+            reports.push(ScheduleReport {
+                name: name.clone(),
+                outcome,
+                timing: after.as_ref().map(|job| job.timing.clone()),
+                initial_delay: after.map(|job| job.initial_delay),
+            });
+        }
+        reports
+    }
+
+    /// Snapshot of one job, or `None` when no job carries that name.
+    pub fn description_of(&self, name: &str) -> Option<JobDescription> {
+        self.jobs
+            .read()
+            .get(name)
+            .map(|entry| entry.description(name))
+    }
+
     /// Whether `start` has been called and `shutdown` has not.
     pub fn is_running(&self) -> bool {
         self.running.load(Ordering::SeqCst)
@@ -571,6 +1056,12 @@ impl JobScheduler {
     }
 
     fn spawn(&self, name: &str) -> Result<(), ScheduleError> {
+        // Spawning needs a runtime; checking here — and not only in `start` —
+        // keeps `reschedule` and a late `schedule` from panicking when they are
+        // called after the runtime is gone.
+        if tokio::runtime::Handle::try_current().is_err() {
+            return Err(ScheduleError::NoRuntime);
+        }
         let handler = {
             let mut jobs = self.jobs.write();
             let Some(entry) = jobs.get_mut(name) else {
@@ -597,7 +1088,27 @@ impl JobScheduler {
             if !initial_delay.is_zero() {
                 tokio::time::sleep(initial_delay).await;
             }
+            let mut first_cycle = true;
             while running.load(Ordering::SeqCst) {
+                // A calendar job waits for its next instant before the first run:
+                // the expression names the instants, and starting the process at
+                // 14:00 does not make 03:00 "now". The fixed timings keep running
+                // immediately, which is what a period means when it has no origin
+                // on the calendar; `initial_delay` was already applied above.
+                if first_cycle {
+                    first_cycle = false;
+                    if let JobTiming::Cron(expression) = &timing {
+                        let Some(wait) = wait_until_next(expression) else {
+                            stop_without_next_occurrence(&jobs, &job_name, expression);
+                            break;
+                        };
+                        if wait.is_zero() {
+                            tokio::task::yield_now().await;
+                        } else {
+                            tokio::time::sleep(wait).await;
+                        }
+                    }
+                }
                 let started = Instant::now();
                 let result = {
                     let _run = InFlightRun::start(Arc::clone(&in_flight));
@@ -631,26 +1142,13 @@ impl JobScheduler {
                     // after *now* (rather than advancing the previous one) is what
                     // makes a long run skip the occurrences it missed instead of
                     // firing them back to back.
-                    JobTiming::Cron(expression) => {
-                        let now = SystemTime::now();
-                        match expression.next_after(now) {
-                            Some(next) => next.duration_since(now).unwrap_or(Duration::ZERO),
-                            None => {
-                                // An expression that can never fire again — the
-                                // 30th of February — stops its job instead of
-                                // spinning on a search that will find nothing.
-                                crate::log_warn!(
-                                    target: "linda::scheduling",
-                                    "job `{job_name}` stopped: `{}` has no next occurrence",
-                                    expression.expression()
-                                );
-                                if let Some(entry) = jobs.write().get_mut(&job_name) {
-                                    entry.state = JobState::Stopped;
-                                }
-                                break;
-                            }
+                    JobTiming::Cron(expression) => match wait_until_next(expression) {
+                        Some(wait) => wait,
+                        None => {
+                            stop_without_next_occurrence(&jobs, &job_name, expression);
+                            break;
                         }
-                    }
+                    },
                 };
                 if wait.is_zero() {
                     tokio::task::yield_now().await;
@@ -663,6 +1161,32 @@ impl JobScheduler {
             entry.abort = Some(handle.abort_handle());
         }
         Ok(())
+    }
+}
+
+/// The gap between now and the expression's next instant; `None` when the
+/// expression has no next occurrence at all.
+fn wait_until_next(expression: &CronExpression) -> Option<Duration> {
+    let now = SystemTime::now();
+    expression
+        .next_after(now)
+        .map(|next| next.duration_since(now).unwrap_or(Duration::ZERO))
+}
+
+/// Marks a job stopped because its expression can never fire again — the 30th of
+/// February — instead of spinning on a search that will find nothing.
+fn stop_without_next_occurrence(
+    jobs: &RwLock<BTreeMap<String, JobEntry>>,
+    job_name: &str,
+    expression: &CronExpression,
+) {
+    crate::log_warn!(
+        target: "linda::scheduling",
+        "job `{job_name}` stopped: `{}` has no next occurrence",
+        expression.expression()
+    );
+    if let Some(entry) = jobs.write().get_mut(job_name) {
+        entry.state = JobState::Stopped;
     }
 }
 
@@ -747,6 +1271,225 @@ mod tests {
             scheduler.job_count(),
             1,
             "the broken job was not registered"
+        );
+    }
+
+    #[test]
+    fn a_zone_moves_a_calendar_job_to_another_clock() {
+        let madrid = JobTiming::cron_in("0 30 8 * * MON-FRI", "+02:00").expect("an offset");
+        assert_eq!(madrid.kind(), "cron");
+        assert_eq!(madrid.period(), None);
+        assert_eq!(madrid.cadence(), "cron `0 30 8 * * MON-FRI` at +02:00");
+        let expression = madrid.cron_expression().expect("expression");
+        assert_eq!(expression.zone().offset_seconds(), 7_200);
+        assert_eq!(expression.zone().offset().as_deref(), Some("+02:00"));
+        // 07:31:40 UTC on Thursday 2026-10-08 is 1h01m40s after 06:30, which is
+        // 08:30 on a +02:00 clock — the instant the expression names.
+        assert!(expression.matches_millis(1_791_444_700_000 - 3_700_000));
+        // The same instant is not 08:30 in UTC, so the zone is doing the work.
+        assert!(!CronExpression::parse("0 30 8 * * MON-FRI")
+            .expect("valid")
+            .matches_millis(1_791_444_700_000 - 3_700_000));
+
+        let scheduler = JobScheduler::new();
+        scheduler
+            .schedule_cron_in("morning_round", "0 30 8 * * MON-FRI", "+02:00", || async {
+                Ok(())
+            })
+            .expect("registration");
+        assert_eq!(
+            scheduler
+                .description_of("morning_round")
+                .expect("the job")
+                .timing
+                .cadence(),
+            madrid.cadence()
+        );
+
+        // A zone that is not a fixed offset cannot be honoured, and says so with
+        // its own error instead of being read as UTC.
+        let error = scheduler
+            .schedule_cron_in("broken", "0 0 3 * * *", "Europe/Madrid", || async {
+                Ok(())
+            })
+            .expect_err("no time zone database");
+        match error {
+            ScheduleError::InvalidZone { zone, reason } => {
+                assert_eq!(zone, "Europe/Madrid");
+                assert!(reason.contains("named zones"), "{reason}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert_eq!(
+            scheduler.job_count(),
+            1,
+            "the broken job was not registered"
+        );
+    }
+
+    #[test]
+    fn an_override_replaces_only_the_fields_it_sets() {
+        use crate::EnvironmentBuilder;
+
+        let scheduler = JobScheduler::new();
+        scheduler
+            .schedule_with_initial_delay(
+                "heartbeat",
+                JobTiming::FixedRate(Duration::from_secs(60)),
+                Duration::from_secs(5),
+                || async { Ok(()) },
+            )
+            .expect("registration");
+        let properties = SchedulingProperties::from_environment(
+            &EnvironmentBuilder::new()
+                .property("scheduling.jobs.heartbeat.fixed-rate", "45s")
+                .property("scheduling.jobs.ghost.fixed-rate", "5s")
+                .build(),
+        )
+        .expect("properties");
+
+        let reports = scheduler.apply_schedules(&properties.jobs);
+
+        // Reports follow the map's order, which is the order jobs are listed in.
+        assert_eq!(reports.len(), 2);
+        assert_eq!(reports[0].name, "ghost");
+        assert_eq!(reports[0].outcome, ScheduleOutcome::NotRegistered);
+        assert_eq!(reports[0].summary(), "ghost -> not registered");
+        assert_eq!(reports[1].summary(), "heartbeat -> fixedRate every 45s");
+
+        // The cadence moved, the first-run delay did not, and the counters are the
+        // job's own: an override reprograms, it does not re-register.
+        let description = scheduler.description_of("heartbeat").expect("the job");
+        assert_eq!(
+            description.timing,
+            JobTiming::FixedRate(Duration::from_secs(45))
+        );
+        assert_eq!(description.initial_delay, Duration::from_secs(5));
+        assert!(description.overridden);
+        assert_eq!(description.executions, 0);
+        assert!(description.failures == 0);
+    }
+
+    #[test]
+    fn disabling_removes_the_job_and_missing_names_are_reported() {
+        use crate::EnvironmentBuilder;
+
+        let scheduler = JobScheduler::new();
+        for name in ["heartbeat", "pet_inventory"] {
+            scheduler
+                .schedule(
+                    name,
+                    JobTiming::FixedRate(Duration::from_secs(30)),
+                    || async { Ok(()) },
+                )
+                .expect("registration");
+        }
+        let properties = SchedulingProperties::from_environment(
+            &EnvironmentBuilder::new()
+                .property("scheduling.jobs.heartbeat.enabled", "off")
+                .property("scheduling.jobs.linda.cache-sweep.fixed-delay", "90s")
+                .build(),
+        )
+        .expect("properties");
+
+        let reports = scheduler.apply_schedules(&properties.jobs);
+
+        assert_eq!(
+            reports[0].summary(),
+            "heartbeat -> removed",
+            "a name with no dot before the field is still a job name"
+        );
+        assert_eq!(reports[0].outcome, ScheduleOutcome::Removed);
+        assert_eq!(reports[1].summary(), "linda.cache-sweep -> not registered");
+        assert!(!scheduler.cancel("heartbeat"), "it was already cancelled");
+        assert_eq!(scheduler.job_count(), 1);
+        assert_eq!(
+            scheduler
+                .description_of("pet_inventory")
+                .expect("the job")
+                .timing,
+            JobTiming::FixedRate(Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn reads_the_jobs_table_and_refuses_malformed_entries() {
+        use crate::EnvironmentBuilder;
+
+        let environment = EnvironmentBuilder::new()
+            .property("scheduling.jobs.heartbeat.fixed-rate", "45s")
+            .property("scheduling.jobs.morning_round.cron", "0 30 8 * * MON-FRI")
+            .property("scheduling.jobs.morning_round.zone", "+02:00")
+            .property("scheduling.jobs.legacy_report.enabled", "false")
+            .build();
+        let properties = SchedulingProperties::from_environment(&environment).expect("properties");
+        assert_eq!(properties.jobs.len(), 3);
+        assert_eq!(
+            properties.jobs["morning_round"]
+                .timing
+                .as_ref()
+                .map(JobTiming::cadence),
+            Some("cron `0 30 8 * * MON-FRI` at +02:00".to_owned())
+        );
+        assert_eq!(properties.jobs["legacy_report"].enabled, Some(false));
+
+        // A malformed entry fails the startup naming the whole key, the same way
+        // `scheduling.drain-timeout` does.
+        for (pair, expected_key, expected_reason) in [
+            (
+                ("scheduling.jobs.heartbeat.freq", "45s"),
+                "scheduling.jobs.heartbeat.freq",
+                "fixed-rate",
+            ),
+            (
+                ("scheduling.jobs.heartbeat.zone", "+02:00"),
+                "scheduling.jobs.heartbeat.zone",
+                "applies to a `cron`",
+            ),
+            (
+                ("scheduling.jobs.heartbeat.cron", "0 99 * * * *"),
+                "scheduling.jobs.heartbeat.cron",
+                "minute",
+            ),
+            (
+                ("scheduling.jobs.heartbeat", "1m"),
+                "scheduling.jobs.heartbeat",
+                "scheduling.jobs.<name>.<field>",
+            ),
+        ] {
+            let error = SchedulingProperties::from_environment(
+                &EnvironmentBuilder::new().property(pair.0, pair.1).build(),
+            )
+            .expect_err("the entry should be rejected");
+            match error {
+                ScheduleError::InvalidConfiguration { key, reason } => {
+                    assert_eq!(key, expected_key);
+                    assert!(reason.contains(expected_reason), "{reason}");
+                }
+                other => panic!("unexpected error: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn rescheduling_needs_the_job_to_exist() {
+        let scheduler = JobScheduler::new();
+        assert_eq!(
+            scheduler.reschedule(
+                "ghost",
+                JobTiming::FixedRate(Duration::from_secs(5)),
+                Duration::ZERO
+            ),
+            Err(ScheduleError::UnknownJob("ghost".to_owned()))
+        );
+        assert_eq!(
+            scheduler.reschedule_cron("ghost", "0 0 3 * * *"),
+            Err(ScheduleError::UnknownJob("ghost".to_owned()))
+        );
+        assert_eq!(
+            scheduler.job_count(),
+            0,
+            "nothing is created from an override"
         );
     }
 
@@ -837,6 +1580,40 @@ mod tests {
         assert_eq!(scheduler.start(), Err(ScheduleError::NoRuntime));
         assert!(!scheduler.is_running());
         assert_eq!(scheduler.descriptions()[0].state, JobState::Scheduled);
+    }
+
+    #[tokio::test]
+    async fn a_calendar_job_waits_for_its_instant_instead_of_running_at_boot() {
+        let scheduler = JobScheduler::new();
+        // The 29th of February at 03:00 is years away, so the first cycle is a wait
+        // and not a run; an expression one minute away would race the test.
+        scheduler
+            .schedule_cron("leap_night", "0 0 3 29 2 *", || async { Ok(()) })
+            .expect("registration");
+        // An expression that can never fire stops its job before the first run.
+        scheduler
+            .schedule_cron("impossible", "0 0 0 30 2 *", || async { Ok(()) })
+            .expect("registration");
+
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK * 2).await;
+
+        let leap = scheduler.description_of("leap_night").expect("the job");
+        assert_eq!(leap.executions, 0, "the calendar decides when it runs");
+        assert_eq!(
+            leap.state,
+            JobState::Running,
+            "it is scheduled, not stopped"
+        );
+        let impossible = scheduler.description_of("impossible").expect("the job");
+        assert_eq!(impossible.executions, 0);
+        assert_eq!(
+            impossible.state,
+            JobState::Stopped,
+            "nothing can match, so the job stops instead of spinning"
+        );
+
+        scheduler.shutdown();
     }
 
     #[tokio::test]

@@ -241,6 +241,12 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 ///     println!("good morning");
 ///     Ok(())
 /// }
+///
+/// // …on another clock, when the deployment is not in UTC:
+/// #[scheduled(cron = "0 30 8 * * MON-FRI", zone = "+02:00", name = "local_morning")]
+/// async fn local_morning() {
+///     println!("still good morning");
+/// }
 /// ```
 ///
 /// Exactly one of `fixed_rate`, `fixed_delay`, or `cron` is required. The two
@@ -250,9 +256,12 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 /// that is read when the job is registered, because there is exactly one cron
 /// parser and it lives in `linda-core` — a bad expression therefore fails the
 /// startup with the field that broke, and never disagrees with the one the
-/// scheduler uses. Jobs must be async, take no arguments, and return either `()`
-/// or `Result<(), E: Display>`; use `JobScheduler::schedule` directly when a job
-/// needs captured dependencies.
+/// scheduler uses. `zone = "+02:00"` reads the same fields on another clock and
+/// only applies to `cron`; the offset travels to the core's zone parser, so a
+/// named zone is rejected with that reason instead of being guessed. Jobs must be
+/// async, take no arguments, and return either `()` or `Result<(), E: Display>`;
+/// use `JobScheduler::schedule` (or `schedule_cron`) directly when a job needs
+/// captured dependencies.
 #[proc_macro_attribute]
 pub fn scheduled(attributes: TokenStream, item: TokenStream) -> TokenStream {
     scheduled::expand(attributes, item)

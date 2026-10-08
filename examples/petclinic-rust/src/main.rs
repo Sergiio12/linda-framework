@@ -196,6 +196,18 @@ async fn morning_round() -> Result<(), String> {
     Ok(())
 }
 
+/// Generates `register_local_morning`, the same weekday rule on the clinic's own
+/// clock.
+///
+/// `zone = "+02:00"` reads the fields in that fixed offset, so 08:30 there is
+/// 06:30 UTC and stays 06:30 UTC — a named zone such as `Europe/Madrid` would
+/// need a time zone database the framework does not carry, and is rejected with
+/// that reason. `/actuator/jobs` publishes the offset next to the instant.
+#[scheduled(cron = "0 30 8 * * MON-FRI", zone = "+02:00", name = "local_morning")]
+async fn local_morning() {
+    linda::log_debug!(target: "petclinic_rust::jobs", "local morning round");
+}
+
 /// Key the whole listing lives under, so the write handlers can drop it.
 const LISTING_KEY: &str = "all";
 
@@ -547,8 +559,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A macro-generated job plus a closure job: the closure captures the
     // repository, which is the escape hatch for jobs that need dependencies.
     register_heartbeat(context.scheduler())?;
-    // The calendar job above: same registrar shape, a cron timing inside.
+    // The calendar jobs above: same registrar shape, a cron timing inside; the
+    // second one reads its fields on the clinic's clock.
     register_morning_round(context.scheduler())?;
+    register_local_morning(context.scheduler())?;
     let inventory_repository = repository.clone();
     // `None` in production, where the auto-configuration skipped the bean.
     let audit_trail = context.get_optional_named::<AuditTrail>("audit_trail");
@@ -788,6 +802,7 @@ mod tests {
         let context = linda::core::ApplicationContext::new(environment);
         register_heartbeat(context.scheduler()).expect("register heartbeat");
         register_morning_round(context.scheduler()).expect("register morning round");
+        register_local_morning(context.scheduler()).expect("register local morning round");
         context
             .scheduler()
             .schedule(
@@ -802,7 +817,7 @@ mod tests {
         linda::tokio::time::sleep(Duration::from_millis(35)).await;
 
         let descriptions = context.scheduler().descriptions();
-        assert_eq!(descriptions.len(), 3);
+        assert_eq!(descriptions.len(), 4);
         let morning = descriptions
             .iter()
             .find(|job| job.name == "morning_round")
@@ -826,12 +841,37 @@ mod tests {
         // Monday..Friday: 1970-01-01 was a Thursday, so day 0 is 4.
         let weekday = (next_millis / 86_400 + 4) % 7;
         assert!((1..=5).contains(&weekday), "a weekday, not the weekend");
+        // The same fields on the clinic's clock: `local_morning` reads `+02:00`, so
+        // its next run is 08:30 there — 06:30 UTC — and it says which clock it
+        // follows instead of leaving the payload ambiguous.
+        let local = descriptions
+            .iter()
+            .find(|job| job.name == "local_morning")
+            .expect("the local calendar job is registered");
+        assert_eq!(local.timing.kind(), "cron");
+        let local_expression = local
+            .timing
+            .cron_expression()
+            .expect("a cron timing carries its expression");
+        assert_eq!(local_expression.zone().offset().as_deref(), Some("+02:00"));
+        let local_next = local
+            .timing
+            .next_after(std::time::SystemTime::now())
+            .expect("a weekday morning");
+        let local_millis = linda::core::millis_of_system_time(local_next) / 1_000;
+        assert_eq!(local_millis % 86_400, 6 * 3_600 + 30 * 60, "06:30:00 UTC");
+        // Monday..Friday, like the UTC job: the offset moves the hour, not the day.
+        let local_weekday = (local_millis / 86_400 + 4) % 7;
+        assert!((1..=5).contains(&local_weekday));
         let heartbeat = descriptions
             .iter()
             .find(|job| job.name == "heartbeat")
             .expect("heartbeat is registered");
         assert_eq!(heartbeat.timing.kind(), "fixedRate");
-        assert_eq!(heartbeat.timing.period(), Some(Duration::from_secs(60)));
+        // `application.toml` retunes the cadence without a recompilation, and the
+        // description admits it: 30s, not the 60s the macro wrote.
+        assert_eq!(heartbeat.timing.period(), Some(Duration::from_secs(30)));
+        assert!(heartbeat.overridden, "the rate came from configuration");
         assert_eq!(heartbeat.initial_delay, Duration::from_secs(10));
         assert_eq!(heartbeat.state, linda::core::JobState::Running);
         let fast = descriptions

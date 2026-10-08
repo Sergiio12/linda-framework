@@ -193,7 +193,7 @@ async fn heartbeat() {
 register_heartbeat(context.scheduler())?;
 ```
 
-Exige exactamente una de `fixed_rate`, `fixed_delay` o `cron` —`#[scheduled(cron = "0 30 8 * * MON-FRI")]` ejecuta el trabajo en cada instante que acepta la expresión, en UTC—, acepta `initial_delay` y `name`, y valida durante la expansión tanto el literal de duración (`"250ms"`, `"30s"`, `"2m"`, `"1h"`, `"1d"` o segundos sueltos) como el de cron, que pasa por el mismo parser que usa el planificador. Rechaza funciones no `async`, genéricas, con argumentos o con un retorno distinto de `()` / `Result<(), E: Display>`. Para trabajos que necesitan dependencias, registra una closure con `JobScheduler::schedule` o `JobScheduler::schedule_cron`. Detalles en [Tareas programadas](tareas-programadas.md).
+Exige exactamente una de `fixed_rate`, `fixed_delay` o `cron` —`#[scheduled(cron = "0 30 8 * * MON-FRI")]` ejecuta el trabajo en cada instante que acepta la expresión, en UTC, y `#[scheduled(cron = "0 30 8 * * MON-FRI", zone = "+02:00")]` lee los mismos campos en ese huso fijo (solo acompaña a `cron`)—, acepta `initial_delay` y `name`, y valida durante la expansión tanto el literal de duración (`"250ms"`, `"30s"`, `"2m"`, `"1h"`, `"1d"` o segundos sueltos) como el de cron, que pasa por el mismo parser que usa el planificador. Rechaza funciones no `async`, genéricas, con argumentos o con un retorno distinto de `()` / `Result<(), E: Display>`. Para trabajos que necesitan dependencias, registra una closure con `JobScheduler::schedule` o `JobScheduler::schedule_cron`. Detalles en [Tareas programadas](tareas-programadas.md).
 
 ## `#[transactional]`
 

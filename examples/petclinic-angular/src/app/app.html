@@ -240,7 +240,17 @@
                 </span>
               </td>
               <td>{{ row.nextRun }}</td>
-              <td>{{ row.state }}</td>
+              <td>
+                {{ row.state }}
+                @if (row.overridden) {
+                  <span
+                    class="job-override"
+                    title="La cadencia en vigor la fijó la configuración o una reprogramación"
+                  >
+                    reprogramada
+                  </span>
+                }
+              </td>
               <td>
                 {{ row.executions }}
                 @if (row.lastError) {

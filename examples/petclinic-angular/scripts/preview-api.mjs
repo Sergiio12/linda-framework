@@ -310,17 +310,17 @@ function sortedPets() {
 }
 
 /**
- * Next weekday at 08:30 UTC, in the shape `/actuator/jobs` publishes for a cron
- * job: `nextRun` (ISO-8601) and `nextRunMillis`.
+ * Next weekday at `hour:minute` UTC, in the shape `/actuator/jobs` publishes for
+ * a cron job: `nextRun` (ISO-8601) and `nextRunMillis`.
  *
  * The Rust endpoint asks the parsed expression, which knows every rule a cron
  * expression can carry; the stub has one fixed expression — `0 30 8 * * MON-FRI`
  * — so it computes that single rule directly instead of shipping a second cron
  * parser that could disagree with the one in `linda-core`.
  */
-function nextWeekdayMorning() {
+function nextWeekdayMorning(hour = 8, minute = 30) {
   const at = new Date();
-  at.setUTCHours(8, 30, 0, 0);
+  at.setUTCHours(hour, minute, 0, 0);
   if (at.getTime() <= Date.now()) {
     at.setUTCDate(at.getUTCDate() + 1);
   }
@@ -850,13 +850,17 @@ const server = createServer(async (request, response) => {
         {
           name: 'heartbeat',
           timing: 'fixedRate',
-          intervalMillis: 10000,
+          // `application.toml` retunes the cadence, so the row says the rate in
+          // force is not the one the job was registered with.
+          overridden: true,
+          intervalMillis: 30000,
           cron: null,
+          zone: null,
           nextRun: null,
           nextRunMillis: null,
           initialDelayMillis: 0,
           state: 'running',
-          executions: Math.floor(uptimeSeconds() / 10),
+          executions: Math.floor(uptimeSeconds() / 30),
           failures: 0,
           lastDurationMillis: 0,
           lastError: null,
@@ -864,8 +868,10 @@ const server = createServer(async (request, response) => {
         {
           name: 'pet_inventory',
           timing: 'fixedDelay',
+          overridden: false,
           intervalMillis: 30000,
           cron: null,
+          zone: null,
           nextRun: null,
           nextRunMillis: null,
           initialDelayMillis: 5000,
@@ -878,8 +884,10 @@ const server = createServer(async (request, response) => {
         {
           name: 'linda.cache-sweep',
           timing: 'fixedRate',
+          overridden: false,
           intervalMillis: 60000,
           cron: null,
+          zone: null,
           nextRun: null,
           nextRunMillis: null,
           initialDelayMillis: 0,
@@ -893,9 +901,12 @@ const server = createServer(async (request, response) => {
           name: 'morning_round',
           timing: 'cron',
           // No period: a calendar job is named by its expression, not by a gap.
+          // `application.toml` moved it to `+02:00`, so 08:30 there is 06:30 UTC.
+          overridden: true,
           intervalMillis: null,
           cron: '0 30 8 * * MON-FRI',
-          ...nextWeekdayMorning(),
+          zone: '+02:00',
+          ...nextWeekdayMorning(6, 30),
           initialDelayMillis: 0,
           state: 'running',
           executions: 0,

@@ -41,7 +41,7 @@ pub use context::{
     ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding,
     ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
 };
-pub use cron::{CronError, CronExpression, SEARCH_HORIZON_DAYS};
+pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use dependency::{DependencyError, DependencyGraph};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
@@ -74,7 +74,7 @@ pub use refresh::{
     RefreshProperties, RefreshReport, Reload, SourceStamp, WatchedRefresh,
 };
 pub use schedule::{
-    JobDescription, JobFuture, JobScheduler, JobState, JobTiming, ScheduleError,
-    SchedulingProperties, ShutdownReport,
+    JobDescription, JobFuture, JobSchedule, JobScheduler, JobState, JobTiming, ScheduleError,
+    ScheduleOutcome, ScheduleReport, SchedulingProperties, ShutdownReport,
 };
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};

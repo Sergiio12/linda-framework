@@ -79,11 +79,28 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         // there is one cron parser and it lives in `linda-core`, so the literal
         // travels to it unchanged and a typo fails the startup with the field that
         // broke — instead of a second parser here that could disagree with it.
+        // The same holds for `zone`: the literal travels to the core's zone parser.
         Timing::Cron(expression) => {
             let literal = expression.value();
+            let read = match &options.zone {
+                Some(zone) => {
+                    let zone = zone.value();
+                    quote! {
+                        ::linda::core::JobTiming::cron_in(#literal, #zone)
+                    }
+                }
+                None => quote! { ::linda::core::JobTiming::cron(#literal) },
+            };
             quote! {
-                match ::linda::core::JobTiming::cron(#literal) {
+                match #read {
                     ::std::result::Result::Ok(timing) => timing,
+                    ::std::result::Result::Err(
+                        ::linda::core::CronError::InvalidZone { zone, reason },
+                    ) => {
+                        return ::std::result::Result::Err(
+                            ::linda::core::ScheduleError::InvalidZone { zone, reason },
+                        )
+                    }
                     ::std::result::Result::Err(error) => {
                         return ::std::result::Result::Err(
                             ::linda::core::ScheduleError::InvalidCron {
@@ -103,7 +120,10 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
     };
 
     let cadence = match timing {
-        Timing::Cron(expression) => format!("cron `{}`", expression.value()),
+        Timing::Cron(expression) => match &options.zone {
+            Some(zone) => format!("cron `{}` at {}", expression.value(), zone.value()),
+            None => format!("cron `{}`", expression.value()),
+        },
         _ => format!("{} every {}", timing.kind(), format_duration(timing)),
     };
     let documentation = format!(
@@ -140,6 +160,8 @@ struct Options {
     timing: Timing,
     initial_delay: Option<Duration>,
     name: Option<LitStr>,
+    /// A fixed offset from UTC for a `cron` timing (`zone = "+02:00"`).
+    zone: Option<LitStr>,
 }
 
 fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
@@ -157,6 +179,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
     let mut cron = None;
     let mut initial_delay = None;
     let mut name = None;
+    let mut zone = None;
     for entry in entries {
         let Meta::NameValue(entry) = entry else {
             return Err(syn::Error::new_spanned(
@@ -181,6 +204,19 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
                     ))
                 }
             }
+        } else if entry.path.is_ident("zone") {
+            match &entry.value {
+                Expr::Lit(ExprLit {
+                    lit: Lit::Str(literal),
+                    ..
+                }) => zone = Some(literal.clone()),
+                other => {
+                    return Err(syn::Error::new_spanned(
+                        other,
+                        "`zone` expects a string literal such as \"+02:00\"",
+                    ))
+                }
+            }
         } else if entry.path.is_ident("initial_delay") {
             initial_delay = Some(duration_of(&entry.value, "initial_delay")?);
         } else if entry.path.is_ident("name") {
@@ -199,8 +235,8 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
         } else {
             return Err(syn::Error::new_spanned(
                 entry.path,
-                "unknown scheduled option; use fixed_rate, fixed_delay, cron, initial_delay, \
-                 or name",
+                "unknown scheduled option; use fixed_rate, fixed_delay, cron, zone, \
+                 initial_delay, or name",
             ));
         }
     }
@@ -233,10 +269,17 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             "the period must be greater than zero",
         ));
     }
+    if zone.is_some() && !matches!(timing, Timing::Cron(_)) {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "`zone` applies to `cron`; a fixed period has no calendar to read",
+        ));
+    }
     Ok(Options {
         timing,
         initial_delay,
         name,
+        zone,
     })
 }
 

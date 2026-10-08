@@ -86,6 +86,7 @@ const jobsBoard = signal<{
     name: string;
     timing: string;
     cadence: string;
+    overridden: boolean;
     state: string;
     executions: number;
     failures: number;
@@ -367,7 +368,8 @@ describe('App', () => {
         {
           name: 'heartbeat',
           timing: 'fixedRate',
-          cadence: '1m',
+          cadence: '30s',
+          overridden: true,
           state: 'running',
           executions: 12,
           failures: 0,
@@ -377,7 +379,8 @@ describe('App', () => {
         {
           name: 'morning_round',
           timing: 'cron',
-          cadence: 'cron 0 30 8 * * MON-FRI',
+          cadence: 'cron 0 30 8 * * MON-FRI @ +02:00',
+          overridden: false,
           state: 'running',
           executions: 0,
           failures: 1,
@@ -401,14 +404,18 @@ describe('App', () => {
     expect(summary.textContent).toContain('2 tareas');
     expect(summary.textContent).toContain('12 ejecuciones');
     expect(summary.textContent).toContain('1 en el calendario');
+    expect(summary.textContent).toContain('1 reprogramada por configuración');
 
     const rows = Array.from(html.querySelectorAll('.jobs-table tbody tr'));
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain('heartbeat');
-    expect(rows[0].textContent).toContain('1m');
+    expect(rows[0].textContent).toContain('30s');
+    // A cadence the deployment moved says so; the one the code registered does not.
+    expect(rows[0].querySelector('.job-override')?.textContent).toContain('reprogramada');
+    expect(rows[1].querySelector('.job-override')).toBeNull();
     // A fixed timing publishes no next run: a dash says so without inventing one.
     expect(rows[0].textContent).toContain('—');
-    expect(rows[1].textContent).toContain('cron 0 30 8 * * MON-FRI');
+    expect(rows[1].textContent).toContain('cron 0 30 8 * * MON-FRI @ +02:00');
     expect(rows[1].textContent).toContain('08:30:00');
     expect(rows[1].textContent).toContain('1 fallos');
     expect(rows[1].querySelector('.job-cadence--cron')).not.toBeNull();

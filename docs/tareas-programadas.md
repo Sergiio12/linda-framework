@@ -5,7 +5,9 @@ Linda incluye un planificador de trabajos en `linda-core`: el equivalente Rust d
 `ApplicationContext::start` los lanza en el runtime Tokio actual y
 `ApplicationContext::close` los cancela. La cadencia es un periodo fijo
 (`fixed_rate`/`fixed_delay`) o una regla de calendario escrita como expresión cron
-(`cron = "0 30 8 * * MON-FRI"`, evaluada en UTC).
+(`cron = "0 30 8 * * MON-FRI"`, en UTC o en un huso fijo como `zone = "+02:00"`).
+Cada trabajo puede reprogramarse desde configuración con `scheduling.jobs.<nombre>.*`,
+sin recompilar.
 
 ## Cuándo usarlo
 
@@ -43,6 +45,7 @@ Opciones del atributo:
 | `fixed_rate = "30s"` | una de las tres | Se ejecuta cada periodo, medido desde el **inicio** de la ejecución anterior. |
 | `fixed_delay = "30s"` | una de las tres | Espera el periodo tras **terminar** la ejecución anterior. |
 | `cron = "0 30 8 * * MON-FRI"` | una de las tres | Se ejecuta en cada instante del calendario que acepta la expresión, en UTC. |
+| `zone = "+02:00"` | no | Lee la expresión en ese huso: los mismos campos, otro reloj. Solo acompaña a `cron`; un periodo fijo no tiene calendario que leer. |
 | `initial_delay = "5s"` | no | Retrasa la primera ejecución; vale para las tres cadencias. Por defecto el trabajo arranca de inmediato. |
 | `name = "inventory"` | no | Nombre visible en `/actuator/jobs`; por defecto, el de la función. |
 
@@ -86,9 +89,13 @@ Semántica que conviene tener presente:
 - **Los días se suman.** Con día-del-mes y día-de-la-semana restringidos, un día vale
   si cumple *cualquiera* de los dos, que es lo que cron ha hecho siempre: `0 0 0 1 * MON`
   es «el día 1 del mes y todos los lunes». Si solo uno está restringido, decide ese.
-- **La hora es UTC.** El módulo no lleva base de datos de zonas horarias, así que la
-  expresión se evalúa sobre el calendario civil en UTC; un trabajo que deba seguir la
-  hora local tiene que convertir antes de comparar.
+- **El reloj se elige al registrar.** Sin `zone` la expresión se lee en UTC; con
+  `zone = "+02:00"` se leen los mismos campos en ese huso fijo, así que
+  `0 30 8 * * MON-FRI` a `+02:00` es `06:30` UTC y lo es toda la temporada, sin reglas
+  de verano. El módulo no lleva base de datos de zonas horarias: un nombre como
+  `Europe/Madrid` se rechaza con ese motivo en lugar de adivinarse (`CronZone::parse`,
+  `ScheduleError::InvalidZone`), porque el offset de un nombre cambia con el calendario
+  político y el del huso se escribe a mano en configuración.
 - **La búsqueda está acotada.** `next_after` mira hasta `SEARCH_HORIZON_DAYS`
   (2 928 días) y devuelve `None` si nada encaja, que es también la respuesta para una
   expresión imposible como `0 0 0 30 2 *`.
@@ -111,12 +118,40 @@ let next = nightly.next_after(std::time::SystemTime::now());
 context.scheduler().schedule_cron("nightly", "0 0 3 * * *", || async {
     Ok(())
 })?;
+
+// El mismo calendario en otro reloj: las 08:30 de Madrid son las 06:30 UTC.
+let local = JobTiming::cron_in("0 30 8 * * MON-FRI", "+02:00")?;
+assert_eq!(local.cron_expression().unwrap().zone().offset_seconds(), 7_200);
+context.scheduler().schedule_cron_in(
+    "morning_round",
+    "0 30 8 * * MON-FRI",
+    "+02:00",
+    || async { Ok(()) },
+)?;
+
+// Reprogramar en marcha: el primer ciclo espera la nueva cadencia.
+context.scheduler().reschedule("nightly", JobTiming::FixedRate(Duration::from_secs(90)), Duration::ZERO)?;
+context.scheduler().reschedule_cron("nightly", "0 0 4 * * *")?;              // en UTC
+context.scheduler().reschedule_cron_in("local", "0 30 8 * * *", "+01:00")?; // en invierno
 ```
+
+`reschedule` recibe el `initial_delay` explícito; las dos variantes de cron conservan
+el que el trabajo ya tenía, porque mover un trabajo al calendario no debería reiniciar
+cuánto espera antes de su primera ejecución. Reprogramar marca el trabajo como
+`overridden`, y una ejecución en curso se aborta y se relanza con la cadencia nueva:
+los contadores viven en la entrada del trabajo y sobreviven.
 
 `JobTiming::next_after(instant)` es la única pregunta que hace el bucle de ejecución:
 para un periodo fijo contesta `instant + periodo` y para un cron, la siguiente
 ocurrencia. Una expresión inválida llega como
 `ScheduleError::InvalidCron { expression, reason }`.
+
+Un trabajo cron **no se ejecuta al arrancar**: su primer ciclo espera la primera
+ocurrencia. La expresión nombra instantes del calendario, y arrancar el proceso a las
+14:00 no convierte las 03:00 en «ahora». Los periodos fijos sí empiezan de inmediato,
+que es lo que significa un periodo sin origen en el calendario. Si la expresión no
+puede volver a encajar nunca (`0 0 0 30 2 *`), el trabajo pasa a `stopped` con un aviso
+en el log en lugar de girar sobre una búsqueda que no encontrará nada.
 
 ## Trabajos que necesitan dependencias
 
@@ -171,6 +206,51 @@ drain-timeout = "2s"
 | --- | --- | --- |
 | `scheduling.enabled` | `true` | Con `false` los trabajos se registran y siguen visibles en `/actuator/jobs` como `scheduled`, pero no arrancan. |
 | `scheduling.drain-timeout` | `0ms` | Plazo que espera un apagado suave a la ejecución en curso antes de abortarla. |
+| `scheduling.jobs.<nombre>.fixed-rate` | — | Reprograma el trabajo a ese periodo, medido desde el inicio de cada ejecución. |
+| `scheduling.jobs.<nombre>.fixed-delay` | — | Reprograma el trabajo a ese periodo tras terminar cada ejecución. |
+| `scheduling.jobs.<nombre>.cron` | — | Mueve el trabajo al calendario con esa expresión. |
+| `scheduling.jobs.<nombre>.zone` | `UTC` | Huso fijo (`"+02:00"`, `"-03:30"`, `"UTC"`) en el que se lee la expresión de ese trabajo. |
+| `scheduling.jobs.<nombre>.initial-delay` | — | Retraso de la primera ejecución; se puede retocar sin tocar la cadencia. |
+| `scheduling.jobs.<nombre>.enabled` | — | `false` cancela el trabajo; `true` no hace nada, porque un trabajo solo está registrado si el código lo registró. |
+
+```toml
+[scheduling]
+enabled = true
+drain-timeout = "2s"
+
+[scheduling.jobs.heartbeat]
+fixed-rate = "30s"          # en vez de cada minuto
+
+[scheduling.jobs.morning_round]
+cron = "0 30 8 * * MON-FRI"
+zone = "+02:00"             # 08:30 en Madrid, 06:30 UTC
+
+[scheduling.jobs.pet_inventory]
+initial-delay = "0s"        # se queda con su fixed-delay de 30s
+
+[scheduling.jobs.legacy_report]
+enabled = false             # cancela un trabajo del build
+```
+
+Cada entrada es **parcial**: los campos que no escribe conservan el valor con el que el
+trabajo se registró, así que una tabla puede retocar solo `initial-delay` sin reafirmar
+la cadencia, y al revés. Un campo desconocido, dos cadencias en la misma entrada, un
+`zone` sin `cron` o un valor mal formado **fallan el arranque** nombrando la clave
+completa (`scheduling.jobs.heartbeat.freq`). Un nombre que ningún trabajo de este build
+lleva **no** es un error: se informa como `notRegistered`, porque una entrada obsoleta
+no debe impedir que la aplicación arranque.
+
+El contexto aplica la tabla en `start()` —antes de lanzar nada, así que la cadencia en
+vigor es la de configuración desde el primer ciclo— y también después de cada recarga:
+`/actuator/refresh` y el vigilante de `configuration.refresh-interval` vuelven a
+aplicarla, de modo que editar `scheduling.jobs.*` en un fichero mueve la cadencia en
+caliente. A mano, `context.apply_schedules()` devuelve un informe por entrada:
+
+```rust
+for report in context.apply_schedules()? {
+    println!("{}", report.summary());   // `heartbeat -> fixedRate every 30s`
+}
+```
 
 Las duraciones usan la misma sintaxis que `#[scheduled(fixed_rate = "5s")]` (`250ms`,
 `30s`, `2m`, `1h`, `1d` o segundos sueltos) y un valor inválido **falla el arranque**
@@ -214,8 +294,10 @@ limpia con el siguiente éxito). `JobScheduler::descriptions()` los expone y el 
     {
       "name": "heartbeat",
       "timing": "fixedRate",
-      "intervalMillis": 60000,
+      "overridden": true,
+      "intervalMillis": 30000,
       "cron": null,
+      "zone": null,
       "nextRun": null,
       "nextRunMillis": null,
       "initialDelayMillis": 10000,
@@ -230,8 +312,11 @@ limpia con el siguiente éxito). `JobScheduler::descriptions()` los expone y el 
 ```
 
 Un trabajo cron publica `"timing": "cron"` con `intervalMillis: null`, la expresión
-tal como se escribió en `cron` y la siguiente ocurrencia en `nextRun` (ISO-8601) y
-`nextRunMillis`; los trabajos de periodo fijo dejan esos tres en `null`. Sin contexto
+tal como se escribió en `cron`, su huso en `zone` (`null` cuando lee UTC) y la siguiente
+ocurrencia en `nextRun` (ISO-8601) y `nextRunMillis`; los trabajos de periodo fijo dejan
+esos cuatro en `null`. `overridden` dice si la cadencia en vigor no es la del
+registro —la movió un override o un `reschedule`—, que es la diferencia entre «así se
+escribió» y «así se desplegó». Sin contexto
 adjunto el endpoint responde `{"jobs":[]}`. El estado es `scheduled`, `running`,
 `draining` o `stopped`. El frontend de Petclinic suma las ejecuciones en el footer
 (`N ejecuciones`) y su panel **Tareas** pinta una fila por trabajo con la cadencia, la
@@ -250,22 +335,31 @@ próxima ejecución del calendario y el último fallo, si lo hay.
 
 ## Ejemplo completo: Petclinic
 
-`examples/petclinic-rust/src/main.rs` combina las tres vías: dos trabajos generados por
-macro (`heartbeat`, `fixed_rate = "1m"`, `initial_delay = "10s"`, y `morning_round`,
-`cron = "0 30 8 * * MON-FRI"`), un trabajo con closure que captura el repositorio
+`examples/petclinic-rust/src/main.rs` combina todas las vías: tres trabajos generados
+por macro —`heartbeat` (`fixed_rate = "1m"`, `initial_delay = "10s"`), `morning_round`
+(`cron = "0 30 8 * * MON-FRI"`, en UTC) y `local_morning` (la misma regla con
+`zone = "+02:00"`, o sea 06:30 UTC)—, un trabajo con closure que captura el repositorio
 (`pet_inventory`, `fixed_delay = "30s"`) y el barrido de caché que registra la
 auto-configuración. Todos aparecen en `/actuator/jobs` y en el test del ejemplo, que
-comprueba las tres descripciones, que el cron publica su expresión y su próxima
-ocurrencia —un día laborable a las 08:30 UTC— y que el apagado detuvo el planificador.
+comprueba las descripciones, que cada trabajo de calendario publica su expresión y su
+próxima ocurrencia —08:30 UTC y 06:30 UTC, ambas en día laborable—, que el huso viaja
+en la expresión, y que el apagado detuvo el planificador.
 
-`application.toml` fija `scheduling.drain-timeout = "2s"`, así que al recibir Ctrl-C la
-aplicación drena primero las peticiones HTTP, después deja terminar la ejecución de
-`heartbeat` o `pet_inventory` que esté en curso y cierra el contexto, informando en el
-log de cuántas ejecuciones se drenaron y cuántas se abortaron.
+`application.toml` demuestra la tabla de overrides y el drenaje: fija
+`scheduling.drain-timeout = "2s"` y reprograma el despliegue con
+`[scheduling.jobs.heartbeat] fixed-rate = "30s"` —el test comprueba que el periodo en
+vigor es 30s y que el trabajo aparece como `overridden`— y
+`[scheduling.jobs.pet_inventory] initial-delay = "0s"`, que retoca la primera ejecución
+sin tocar la cadencia. Al recibir Ctrl-C la aplicación drena primero las peticiones
+HTTP, después deja terminar la ejecución de `heartbeat` o `pet_inventory` que esté en
+curso y cierra el contexto, informando en el log de cuántas ejecuciones se drenaron y
+cuántas se abortaron.
 
 ## Límites actuales
 
-- Sin zonas horarias: las expresiones cron se evalúan en UTC.
+- Husos por offset, no por nombre: `zone = "+02:00"` se honra exacto, pero
+  `Europe/Madrid` no se resuelve (haría falta una base de datos de zonas y sus reglas
+  de verano cambian; el offset sí se puede escribir en configuración).
 - Sin reintentos, backoff, prioridades, límites de concurrencia ni ejecución
   garantizada una sola vez.
 - Sin persistencia: los trabajos viven en el proceso y se pierden al parar.

@@ -381,6 +381,10 @@ export class App {
     if (scheduled > 0) {
       parts.push(`${scheduled} en el calendario`);
     }
+    const moved = board.jobs.filter((job) => job.overridden).length;
+    if (moved > 0) {
+      parts.push(`${moved} ${moved === 1 ? 'reprogramada' : 'reprogramadas'} por configuración`);
+    }
     if (board.failures > 0) {
       parts.push(`${board.failures} fallos`);
     }
@@ -392,6 +396,9 @@ export class App {
     (this.apiHealth.jobsBoard()?.jobs ?? []).map((job) => ({
       name: job.name,
       cadence: job.cadence,
+      // The panel marks a cadence a deployment moved: the same row with and
+      // without the chip is the difference between the code and the deployment.
+      overridden: job.overridden,
       // A cron row shows the hour it runs next, which is the question a calendar
       // job raises; the fixed timings leave it empty because their next run
       // depends on the previous one.

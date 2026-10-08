@@ -2,7 +2,7 @@ use crate::{
     ApplicationClosed, ApplicationStarted, ConfigurationProperties, ConfigurationPropertiesError,
     ConfigurationSources, ConfigurationWatcher, DependencyError, DependencyGraph, Environment,
     EventBus, EventSubscription, JobScheduler, JobTiming, RebindReport, RefreshProperties,
-    RefreshReport, Reload, WatchedRefresh,
+    RefreshReport, Reload, ScheduleReport, SchedulingProperties, WatchedRefresh,
 };
 use parking_lot::{Mutex, RwLock};
 use std::any::{type_name, Any, TypeId};
@@ -649,6 +649,35 @@ impl ApplicationContext {
         ConfigurationRefresh { report, rebinds }
     }
 
+    /// Applies the `scheduling.jobs.*` overrides to the registered jobs.
+    ///
+    /// The context applies them on its own in [`ApplicationContext::start`], so an
+    /// application that only configures jobs through `application.toml` never calls
+    /// this. Calling it explicitly is what a reload needs — and what a runtime that
+    /// reprogrammed a job wants to undo: the table is the source of truth again.
+    ///
+    /// Returns one report per entry, in name order (see
+    /// [`JobScheduler::apply_schedules`]). A malformed table fails with
+    /// [`crate::ScheduleError::InvalidConfiguration`] naming the whole key, and a
+    /// table that is fine but names jobs this build does not have reports them as
+    /// not registered rather than failing.
+    ///
+    /// ```no_run
+    /// # fn example(context: linda_core::ApplicationContext) -> Result<(), linda_core::ScheduleError> {
+    /// for report in context.apply_schedules()? {
+    ///     println!("{}", report.summary());
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn apply_schedules(&self) -> Result<Vec<ScheduleReport>, crate::ScheduleError> {
+        let properties = SchedulingProperties::from_environment(&self.environment())?;
+        self.inner
+            .scheduler
+            .set_drain_timeout(properties.drain_timeout);
+        Ok(self.inner.scheduler.apply_schedules(&properties.jobs))
+    }
+
     /// Starts watching `sources` and reloading when their files change.
     ///
     /// The poll period comes from `configuration.refresh-interval` (see
@@ -676,9 +705,11 @@ impl ApplicationContext {
         let watcher = Arc::new(Mutex::new(ConfigurationWatcher::new(sources)?));
         let timing = JobTiming::FixedDelay(interval);
         let context = self.clone();
+        // The cadence is registered as a copy: the caller gets the timing back and
+        // the running job keeps its own.
         self.inner
             .scheduler
-            .schedule(CONFIGURATION_WATCH_JOB, timing, move || {
+            .schedule(CONFIGURATION_WATCH_JOB, timing.clone(), move || {
                 let context = context.clone();
                 let watcher = watcher.clone();
                 async move {
@@ -701,6 +732,27 @@ impl ApplicationContext {
                                 target: "linda::context",
                                 "configuration reloaded by watch: {summary}"
                             );
+                            // A reload can reprogram jobs, which is how an edit to
+                            // `scheduling.jobs.*` moves a cadence without a
+                            // restart. A table that cannot be read does not undo
+                            // the reload: it is warned about and the cadences in
+                            // place keep running.
+                            match context.apply_schedules() {
+                                Ok(reports) if !reports.is_empty() => crate::log_info!(
+                                    target: "linda::context",
+                                    "scheduling overrides applied: {}",
+                                    reports
+                                        .iter()
+                                        .map(ScheduleReport::summary)
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                ),
+                                Ok(_) => {}
+                                Err(error) => crate::log_warn!(
+                                    target: "linda::context",
+                                    "scheduling overrides could not be applied: {error}"
+                                ),
+                            }
                         }
                     }
                     Ok(())
@@ -776,6 +828,16 @@ impl ApplicationContext {
         self.inner
             .scheduler
             .set_drain_timeout(scheduling.drain_timeout);
+        // `scheduling.jobs.*` replaces what jobs were registered with before any of
+        // them runs, so a deployment's cadence is the one in force from the first
+        // cycle.
+        for report in self.inner.scheduler.apply_schedules(&scheduling.jobs) {
+            crate::log_debug!(
+                target: "linda::context",
+                "scheduling override {}",
+                report.summary()
+            );
+        }
         // Start jobs before flipping the phase: a missing Tokio runtime leaves
         // the context configurable instead of half-started.
         if scheduling.enabled
@@ -1365,6 +1427,69 @@ mod tests {
             context.scheduler().descriptions()[0].state,
             crate::JobState::Stopped
         );
+    }
+
+    #[tokio::test]
+    async fn start_applies_the_job_overrides_from_configuration() {
+        let environment = EnvironmentBuilder::new()
+            .property("scheduling.jobs.report.fixed-rate", "45s")
+            .property("scheduling.jobs.ghost.fixed-rate", "5s")
+            .build();
+        let context = ApplicationContext::new(environment);
+        context
+            .scheduler()
+            .schedule(
+                "report",
+                crate::JobTiming::FixedRate(std::time::Duration::from_millis(10)),
+                || async { Ok(()) },
+            )
+            .expect("register job");
+
+        context.start().expect("start");
+
+        // The cadence in force is the one configuration wrote, and the job knows
+        // it was reprogrammed rather than registered that way.
+        let description = context
+            .scheduler()
+            .description_of("report")
+            .expect("the job");
+        assert_eq!(
+            description.timing,
+            crate::JobTiming::FixedRate(std::time::Duration::from_secs(45))
+        );
+        assert!(description.overridden);
+        // The override was applied before the job was spawned, so the 10 ms
+        // cadence it was registered with never ran a single cycle.
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert_eq!(
+            context
+                .scheduler()
+                .description_of("report")
+                .unwrap()
+                .executions,
+            0
+        );
+
+        // Calling it again reports the same table, including the name no job has.
+        let reports = context.apply_schedules().expect("overrides");
+        assert_eq!(reports.len(), 2);
+        assert_eq!(reports[0].summary(), "ghost -> not registered");
+        assert_eq!(reports[1].summary(), "report -> fixedRate every 45s");
+
+        // A malformed table is an error, not a silent no-op.
+        let broken = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("scheduling.jobs.report.fixed-rate", "5w")
+                .build(),
+        );
+        match broken.apply_schedules() {
+            Err(crate::ScheduleError::InvalidConfiguration { key, .. }) => {
+                assert_eq!(key, "scheduling.jobs.report.fixed-rate");
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
+
+        context.close();
     }
 
     #[tokio::test]

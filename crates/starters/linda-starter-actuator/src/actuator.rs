@@ -866,11 +866,19 @@ struct JobDescription {
     name: String,
     /// `fixedRate`, `fixedDelay`, or `cron`.
     timing: &'static str,
+    /// Whether the cadence in force is not the one the job was registered with,
+    /// because a `scheduling.jobs.<name>.*` override or a reschedule moved it.
+    overridden: bool,
     /// The period of a fixed timing; `null` for a cron job, which has none.
     #[serde(rename = "intervalMillis")]
     interval_millis: Option<u64>,
     /// The expression of a cron job, as it was written; `null` otherwise.
     cron: Option<String>,
+    /// The clock a calendar job reads as `+HH:MM`; `null` when it reads UTC and
+    /// for the fixed timings, which have no calendar. `nextRun` is an instant
+    /// either way, so the offset is what says which wall clock matches the
+    /// fields — without it, `0 30 8 * * MON-FRI` is ambiguous.
+    zone: Option<String>,
     /// Next instant a cron job fires, ISO-8601; `null` for the fixed timings,
     /// whose next run depends on the previous one.
     #[serde(rename = "nextRun")]
@@ -1521,11 +1529,16 @@ fn job_description(job: linda_core::JobDescription) -> JobDescription {
     JobDescription {
         name: job.name,
         timing: job.timing.kind(),
+        overridden: job.overridden,
         interval_millis: job.timing.period().map(|period| period.as_millis() as u64),
         cron: job
             .timing
             .cron_expression()
             .map(|expression| expression.expression().to_owned()),
+        zone: job
+            .timing
+            .cron_expression()
+            .and_then(|expression| expression.zone().offset()),
         next_run: next_run.map(linda_core::exchange::format_timestamp_of),
         next_run_millis: next_run.map(linda_core::exchange::millis_of_system_time),
         initial_delay_millis: job.initial_delay.as_millis() as u64,
@@ -2801,30 +2814,60 @@ mod tests {
             .scheduler()
             .schedule_cron("nightly", "0 30 8 * * MON-FRI", || async { Ok(()) })
             .expect("register calendar job");
+        context
+            .scheduler()
+            .schedule_cron_in("madrid_nightly", "0 30 8 * * MON-FRI", "+02:00", || async {
+                Ok(())
+            })
+            .expect("register local calendar job");
+        // A deployment retunes a cadence without a recompilation; the payload says
+        // so instead of pretending the job was registered that way.
+        context
+            .scheduler()
+            .reschedule(
+                "inventory",
+                JobTiming::FixedRate(Duration::from_secs(60)),
+                Duration::ZERO,
+            )
+            .expect("retune the rate job");
         let actuator = Actuator::new().with_application_context(context);
 
         let (status, body) = get_endpoint(&actuator, "/actuator/jobs").await;
 
         assert_eq!(status, StatusCode::OK);
-        // The two fixed jobs publish their period and no cron fields; the calendar
-        // job publishes `intervalMillis: null` (it has no period), the expression as
-        // it was written, and the instant it runs next.
+        // The fixed jobs publish their period and no cron fields; the calendar jobs
+        // publish `intervalMillis: null` (they have no period), the expression as it
+        // was written, and the instant they run next. Jobs are listed by name.
         assert!(
             body.starts_with(
                 "{\"jobs\":[{\"name\":\"cleanup\",\"timing\":\"fixedDelay\",\
-                 \"intervalMillis\":120000,\"cron\":null,\"nextRun\":null,\"nextRunMillis\":null,\
-                 \"initialDelayMillis\":5000,\"state\":\"scheduled\",\"executions\":0,\
-                 \"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},\
-                 {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"intervalMillis\":30000,\
-                 \"cron\":null,\"nextRun\":null,\"nextRunMillis\":null,\"initialDelayMillis\":0,\
+                 \"overridden\":false,\"intervalMillis\":120000,\"cron\":null,\"zone\":null,\
+                 \"nextRun\":null,\"nextRunMillis\":null,\"initialDelayMillis\":5000,\
                  \"state\":\"scheduled\",\"executions\":0,\"failures\":0,\
-                 \"lastDurationMillis\":null,\"lastError\":null},"
+                 \"lastDurationMillis\":null,\"lastError\":null},\
+                 {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"overridden\":true,\
+                 \"intervalMillis\":60000,\"cron\":null,\"zone\":null,\"nextRun\":null,\
+                 \"nextRunMillis\":null,\"initialDelayMillis\":0,\"state\":\"scheduled\",\
+                 \"executions\":0,\"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},"
             ),
             "{body}"
         );
-        let nightly = &body[body.find("\"nightly\"").expect("the calendar job")..];
+        // The same fields on another clock: `madrid_nightly` reads `+02:00`, so its
+        // next run is 08:30 there, which is 06:30 Z — the instant, not a local time.
+        let madrid = &body[body
+            .find("\"name\":\"madrid_nightly\"")
+            .expect("the local job")..];
+        assert!(madrid.contains("\"zone\":\"+02:00\""), "{madrid}");
+        assert!(
+            madrid.contains("\"cron\":\"0 30 8 * * MON-FRI\""),
+            "{madrid}"
+        );
+        assert!(madrid.contains("T06:30:00.000Z"), "{madrid}");
+        let nightly = &body[body.find("\"name\":\"nightly\"").expect("the calendar job")..];
         assert!(nightly.contains("\"timing\":\"cron\""), "{nightly}");
         assert!(nightly.contains("\"intervalMillis\":null"), "{nightly}");
+        // UTC is the absence of an offset, so `nextRun` and the fields agree.
+        assert!(nightly.contains("\"zone\":null"), "{nightly}");
         assert!(
             nightly.contains("\"cron\":\"0 30 8 * * MON-FRI\""),
             "{nightly}"

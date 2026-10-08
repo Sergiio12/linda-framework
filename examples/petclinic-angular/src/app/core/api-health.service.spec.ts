@@ -225,7 +225,13 @@ describe('ApiHealthService', () => {
       {},
       { measurements: [{ statistic: 'COUNT', value: 1 }] },
       { events: [] },
-      { jobs: [{ name: 'heartbeat', executions: 5 }, { name: 'idle' }] },
+      {
+        jobs: [
+          { name: 'heartbeat', executions: 5 },
+          // A job whose cadence the deployment moved, with no counters yet.
+          { name: 'idle', overridden: true, timing: 'cron', cron: '0 0 3 * * *', zone: 'UTC' },
+        ],
+      },
     );
 
     expect(service.jobCount()).toBe(2);
@@ -500,6 +506,7 @@ describe('ApiHealthService', () => {
           timing: 'cron',
           intervalMillis: null,
           cron: '0 30 8 * * MON-FRI',
+          zone: null,
           nextRun: '2026-10-12T08:30:00.000Z',
           nextRunMillis: 1_791_793_800_000,
           initialDelayMillis: 0,
@@ -509,6 +516,22 @@ describe('ApiHealthService', () => {
           lastDurationMillis: null,
           lastError: 'the round failed',
         },
+        {
+          name: 'local_morning',
+          timing: 'cron',
+          overridden: true,
+          intervalMillis: null,
+          cron: '0 30 8 * * MON-FRI',
+          zone: '+02:00',
+          nextRun: '2026-10-12T06:30:00.000Z',
+          nextRunMillis: 1_791_786_600_000,
+          initialDelayMillis: 0,
+          state: 'running',
+          executions: 0,
+          failures: 0,
+          lastDurationMillis: null,
+          lastError: null,
+        },
       ],
     });
 
@@ -517,6 +540,7 @@ describe('ApiHealthService', () => {
     expect(service.jobsBoard()?.jobs.map((job) => job.name)).toEqual([
       'heartbeat',
       'morning_round',
+      'local_morning',
     ]);
     expect(service.jobsBoard()?.jobs[0].cadence).toBe('1m');
     // A cron job has no period, so its cadence is the expression itself.
@@ -524,6 +548,12 @@ describe('ApiHealthService', () => {
     expect(service.jobsBoard()?.jobs[1].nextRun).toBe('08:30:00');
     expect(service.jobsBoard()?.jobs[1].lastError).toBe('the round failed');
     expect(service.jobsBoard()?.jobs[0].nextRun).toBeNull();
+    expect(service.jobsBoard()?.jobs[0].overridden).toBe(false);
+    // The zone travels in the cadence and moves the clock the instant is read in:
+    // 06:30 UTC is 08:30 in the offset the expression was written for.
+    expect(service.jobsBoard()?.jobs[2].cadence).toBe('cron 0 30 8 * * MON-FRI @ +02:00');
+    expect(service.jobsBoard()?.jobs[2].nextRun).toBe('08:30:00');
+    expect(service.jobsBoard()?.jobs[2].overridden).toBe(true);
     expect(service.loadingJobsBoard()).toBe(false);
   });
 

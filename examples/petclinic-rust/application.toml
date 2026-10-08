@@ -28,3 +28,13 @@ sync = true
 [scheduling]
 # Ctrl-C drains HTTP first; jobs then get this long to finish their current run.
 drain-timeout = "2s"
+
+# Cadences a deployment retunes without a recompilation. Every entry is partial:
+# the fields it does not write keep the value the job was registered with, and
+# `/actuator/jobs` publishes `overridden: true` for a cadence that moved.
+[scheduling.jobs.heartbeat]
+fixed-rate = "30s"
+
+[scheduling.jobs.pet_inventory]
+# The inventory can start as soon as the context does; its 30s cadence stays.
+initial-delay = "0s"

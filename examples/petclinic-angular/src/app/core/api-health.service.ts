@@ -64,6 +64,10 @@ interface JobDescription {
   intervalMillis?: number | null;
   /** The expression of a cron job, as it was written. */
   cron?: string | null;
+  /** The clock of a cron job as `+HH:MM`; `null` when it reads UTC. */
+  zone?: string | null;
+  /** `true` when the cadence in force is not the one the job was registered with. */
+  overridden?: boolean;
   /** Next instant a cron job fires, ISO-8601; `null` for the fixed timings. */
   nextRun?: string | null;
   nextRunMillis?: number | null;
@@ -83,8 +87,10 @@ interface JobsReport {
 export interface JobReport {
   name: string;
   timing: string;
-  /** `10s`, `2m 30s`, or `cron 0 30 8 * * MON-FRI`. */
+  /** `10s`, `2m 30s`, or `cron 0 30 8 * * MON-FRI @ +02:00`. */
   cadence: string;
+  /** Whether the cadence in force was moved after registration. */
+  overridden: boolean;
   state: string;
   executions: number;
   failures: number;
@@ -108,12 +114,38 @@ function formatInterval(millis: number): string {
   return `${millis}ms`;
 }
 
+/** The offset of a `+HH:MM` zone in minutes; `null` when it is not one. */
+function zoneMinutes(zone: string | null | undefined): number | null {
+  const match = /^([+-])(\d{2}):(\d{2})$/.exec(zone ?? '');
+  if (!match) return null;
+  const minutes = Number(match[2]) * 60 + Number(match[3]);
+  return match[1] === '-' ? -minutes : minutes;
+}
+
+/**
+ * The wall-clock time of an instant in the job's zone.
+ *
+ * `nextRun` is published as an absolute instant in UTC; a reader of
+ * `cron 0 30 8 * * MON-FRI @ +02:00` expects `08:30`, not `06:30`, so the offset
+ * is added before slicing the clock. Without a zone — or with one the backend
+ * could not have produced — the instant is shown as UTC.
+ */
+function clockOf(instant: string, zone: string | null | undefined): string {
+  const parsed = Date.parse(instant);
+  if (Number.isNaN(parsed)) return '';
+  const shifted = new Date(parsed + (zoneMinutes(zone) ?? 0) * 60_000);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}:${pad(
+    shifted.getUTCSeconds(),
+  )}`;
+}
+
 /** Reads one job of the payload into the shape the panel renders. */
 function jobOf(job: JobDescription): JobReport {
   const timing = job.timing ?? 'fixedRate';
   const cadence =
     timing === 'cron'
-      ? `cron ${job.cron ?? ''}`.trim()
+      ? `cron ${job.cron ?? ''}${job.zone ? ` @ ${job.zone}` : ''}`.trim()
       : // A period-less fixed job would be a bug in the backend, so the fallback
         // is the raw number rather than a fabricated cadence.
         formatInterval(job.intervalMillis ?? 0);
@@ -121,6 +153,7 @@ function jobOf(job: JobDescription): JobReport {
     name: job.name ?? 'unnamed',
     timing,
     cadence,
+    overridden: job.overridden === true,
     state: job.state ?? 'unknown',
     executions: job.executions ?? 0,
     failures: job.failures ?? 0,
@@ -130,7 +163,7 @@ function jobOf(job: JobDescription): JobReport {
     // wants to read.
     nextRun:
       typeof job.nextRun === 'string' && job.nextRun.length >= 19
-        ? job.nextRun.slice(11, 19)
+        ? clockOf(job.nextRun, job.zone)
         : null,
   };
 }
