@@ -272,7 +272,7 @@ exposure.include = "health,info,metrics,prometheus"
 exposure.exclude = "metrics"
 ```
 
-Con esa configuración el backend sirve salud e info bajo `/manage` (`/manage/health`, `/manage/info`), `metrics` queda apagado aunque aparezca en la inclusión, y `/manage` —el índice— sigue contando la historia: lista los 16 endpoints con su ruta, sus métodos, una línea de qué sirve cada uno y `enabled: false` en los que no se sirven. Ese índice es la forma de descubrir un backend sin leer su código fuente, y el panel **Endpoints** del dashboard lo muestra tal cual.
+Con esa configuración el backend sirve salud e info bajo `/manage` (`/manage/health`, `/manage/info`), `metrics` queda apagado aunque aparezca en la inclusión, y `/manage` —el índice— sigue contando la historia: lista los 17 endpoints con su ruta, sus métodos, una línea de qué sirve cada uno y `enabled: false` en los que no se sirven. Ese índice es la forma de descubrir un backend sin leer su código fuente, y el panel **Endpoints** del dashboard lo muestra tal cual.
 
 `Actuator::with_management_environment(&environment)` lee las tres; `with_management_base_path` y `with_endpoint_exposure` las fijan a mano (por ejemplo en un test). Los proyectos generados por la CLI ya llaman al primero, y su `application.toml` trae el bloque comentado con un ejemplo.
 
