@@ -17,11 +17,12 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Autenticación de bearer JWT, autorización RBAC, hashing Argon2 y helpers OAuth2 PKCE.
 - Endpoints de health, readiness/liveness, métricas Prometheus e introspección de beans, configuración enlazada, entorno, eventos y trabajos programados.
 - Eventos de aplicación tipados: bus compartido en el contexto, eventos de ciclo de vida y macro `#[event_listener]`.
-- Tareas programadas con `#[scheduled]` o registradas por closure, con contadores y cancelación ligados al ciclo de vida del contexto.
+- Tareas programadas con `#[scheduled]` o registradas por closure, con periodo fijo o expresión cron de cinco/seis campos (`L`, `?`, rangos, pasos, listas y nombres), próxima ocurrencia calculada, contadores y cancelación ligados al ciclo de vida del contexto.
 - Beans condicionales por perfil con `#[profile]` y `register_*_if_profile`, además de condiciones de propiedad y de componente en `linda-autoconfigure`.
 - Autoconfiguraciones con `AutoConfiguration` + `apply` y un informe de condiciones (`/actuator/conditions`) que explica cada decisión; `linda-autoconfigure` incluye `CacheAutoConfiguration` y `LoggingAutoConfiguration`, y `standard()`/`apply_all` aplican el conjunto.
 - Logging con niveles por target y herencia jerárquica, configurable por `logging.level.*` y cambiable en runtime desde `/actuator/loggers`, más el registro en archivo con rotación por tamaño (`logging.file.*`).
 - Planificador configurable desde el entorno (`scheduling.enabled`, `scheduling.drain-timeout`) y apagado ordenado con drenaje de las ejecuciones en curso.
+- `/actuator/jobs` publica cada trabajo con su cadencia (`fixedRate`/`fixedDelay`/`cron`), la próxima ejecución del calendario y el último fallo.
 - Caché en memoria por nombre (`CacheManager`/`Cache<V>`) con TTL, capacidad, LRU, vuelo único (`sync`) para que los fallos simultáneos de una clave calculen una vez, estadísticas de aciertos, configuración tipada por la tabla `[cache]` (`CacheProperties`, con overrides por nombre en `[cache.names.<nombre>]`) y arranque automático con `CacheAutoConfiguration`.
 - Recarga de configuración en caliente, a petición (`POST /actuator/refresh`) o vigilando los archivos con `configuration.refresh-interval`.
 - Línea de tiempo del arranque (`StartupRecorder` + `/actuator/startup`) con la duración de cada paso, el total grabado y los detalles de cada uno.

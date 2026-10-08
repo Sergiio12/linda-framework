@@ -83,9 +83,9 @@ No hay reflexión general, escaneo del classpath ni inyección de campos en runt
 
 ## Trabajos programados
 
-`JobScheduler` guarda trabajos con nombre y su `JobTiming` (`FixedRate` mide desde el inicio de la ejecución anterior; `FixedDelay` desde el final). `ApplicationContext::start` arranca el planificador **antes** de pasar la fase a `Running`: si no hay runtime Tokio devuelve `ContextError::Scheduling` y el contexto sigue en `Configuring`, de modo que puede reintentarse en lugar de quedar a medio arrancar. `close()` aborta los trabajos y conserva los contadores.
+`JobScheduler` guarda trabajos con nombre y su `JobTiming`: `FixedRate` mide desde el inicio de la ejecución anterior, `FixedDelay` desde el final y `Cron` guarda una expresión ya analizada por `cron.rs` (cinco o seis campos, `L`, `?`, nombres de mes y día, rangos, pasos y listas) cuyo siguiente instante se busca en UTC con `next_after`. `ApplicationContext::start` arranca el planificador **antes** de pasar la fase a `Running`: si no hay runtime Tokio devuelve `ContextError::Scheduling` y el contexto sigue en `Configuring`, de modo que puede reintentarse en lugar de quedar a medio arrancar. `close()` aborta los trabajos y conserva los contadores.
 
-Cada trabajo acumula ejecuciones, fallos, duración y último error, que `/actuator/jobs` publica. El macro `#[scheduled]` valida el literal de duración durante la expansión y emite milisegundos, así que no hay parseo en runtime. Detalles y límites en [Tareas programadas](tareas-programadas.md).
+Cada trabajo acumula ejecuciones, fallos, duración y último error, que `/actuator/jobs` publica. El macro `#[scheduled]` valida el literal de duración durante la expansión y emite milisegundos, así que no hay parseo en runtime, y un literal cron se valida con el mismo parser que el planificador usará después: `cron.rs` es el único sitio donde vive la gramática. Detalles y límites en [Tareas programadas](tareas-programadas.md).
 
 ## Perfiles y beans condicionales
 
@@ -134,7 +134,7 @@ Las operaciones que necesitan atomicidad crean una transacción interna; las var
 - SQLx ofrece pools y repositories JSON `Repository<T, Id>` para SQLite, PostgreSQL y MySQL; el mapping relacional columnado incluido sigue siendo SQLite. No hay ORM ni generación implícita de esquema relacional.
 - No hay contenedor de DI con scopes transitorios/request, hooks de destrucción ni autoescaneo.
 - El bus de eventos es síncrono y en proceso: sin jerarquía de tipos, prioridades, reintentos ni persistencia.
-- El planificador no tiene cron, reintentos, límites de concurrencia ni ejecución única distribuida; vive en el proceso.
+- El planificador no tiene reintentos, límites de concurrencia ni ejecución única distribuida; vive en el proceso.
 - El logging escribe a consola y, con `logging.file.*`, a un archivo con rotación por tamaño, pero el formato no es configurable y no hay appenders arbitrarios.
 - La línea de tiempo del arranque también vive en el proceso y se apaga por defecto: sus pasos los graba la aplicación (el framework no instrumenta el ciclo de vida por su cuenta) y no hay exportación a un colector externo.
 - El registro de intercambios vive en memoria y en el proceso: capacidad acotada, descartes contados y ningún envío a un colector externo ni persistencia entre ejecuciones.
