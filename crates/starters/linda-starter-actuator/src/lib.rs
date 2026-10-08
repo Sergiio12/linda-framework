@@ -16,9 +16,17 @@ pub use actuator::{
     init_tracing, Actuator, HTTP_REQUESTS_TOTAL_METRIC, HTTP_REQUEST_DURATION_SECONDS_METRIC,
 };
 pub use health::{
-    ComponentHealth, HealthCheck, HealthError, HealthRegistry, HealthReport, HealthStatus,
+    group_report, ComponentHealth, HealthCheck, HealthError, HealthRegistry, HealthReport,
+    HealthStatus,
 };
+// The groups and their configuration live in `linda-core`, so the actuator and an
+// application read the same types; they are re-exported here to keep the starter's
+// public surface in one place.
 pub use info::{InfoEntry, InfoError, InfoRegistry};
+pub use linda_core::health::{
+    HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
+    LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
+};
 pub use metrics::{
     MetricBucket, MetricError, MetricKind, MetricMeasurement, MetricSnapshot, MetricsRegistry,
 };

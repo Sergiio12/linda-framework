@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use linda_core::health::HealthGroup;
 use parking_lot::RwLock;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -168,6 +169,32 @@ impl HealthRegistry {
     }
 }
 
+/// Narrows a report to the indicators one health group reports.
+///
+/// The status is decided by the group's own components, not by the aggregate: a
+/// group that reports nothing — `liveness` — is `UP` while the process answers,
+/// which is exactly the difference between a probe that restarts a container and
+/// one that takes it out of the load balancer. A component the group names but the
+/// registry does not have is simply absent; the registry a deployment runs with is
+/// not known when its configuration is written.
+pub fn group_report(group: &HealthGroup, report: &HealthReport) -> HealthReport {
+    let components = report
+        .components
+        .iter()
+        .filter(|(name, _)| group.selects(name.as_str()))
+        .map(|(name, component)| (name.clone(), component.clone()))
+        .collect::<BTreeMap<String, ComponentHealth>>();
+    let status = if components
+        .values()
+        .any(|component| component.status == HealthStatus::Down)
+    {
+        HealthStatus::Down
+    } else {
+        HealthStatus::Up
+    };
+    HealthReport { status, components }
+}
+
 /// Registry-level health configuration errors.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum HealthError {
@@ -296,6 +323,65 @@ mod tests {
             report.components["panicking"].details.as_deref(),
             Some("health check task failed")
         );
+    }
+
+    #[test]
+    fn a_group_report_holds_only_what_the_group_selects() {
+        let report = HealthReport {
+            status: HealthStatus::Down,
+            components: [
+                (
+                    "sqlite".to_owned(),
+                    ComponentHealth {
+                        status: HealthStatus::Up,
+                        details: None,
+                    },
+                ),
+                (
+                    "cache".to_owned(),
+                    ComponentHealth {
+                        status: HealthStatus::Down,
+                        details: Some("offline".to_owned()),
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        };
+
+        // Everything, which is what `readiness` reports.
+        let readiness = group_report(&HealthGroup::new("readiness").with_everything(), &report);
+        assert_eq!(readiness.status, HealthStatus::Down);
+        assert_eq!(readiness.components.len(), 2);
+
+        // Nothing, which is `liveness`: up while the process answers, whatever a
+        // dependency is doing.
+        let liveness = group_report(&HealthGroup::new("liveness"), &report);
+        assert_eq!(liveness.status, HealthStatus::Up);
+        assert!(liveness.components.is_empty());
+
+        // One dependency, which is what a probe of its own asks for: the group is
+        // up because the component it reports is up, and the details travel with it
+        // for whoever asked.
+        let database = group_report(
+            &HealthGroup::new("database").with_include("sqlite"),
+            &report,
+        );
+        assert_eq!(database.status, HealthStatus::Up);
+        assert_eq!(database.components.len(), 1);
+        assert!(database.components.contains_key("sqlite"));
+
+        // A dependency that is down decides the group, and a name nobody
+        // registered is simply not there.
+        let cache = group_report(&HealthGroup::new("cache").with_include("cache"), &report);
+        assert_eq!(cache.status, HealthStatus::Down);
+        assert_eq!(
+            cache.components["cache"].details.as_deref(),
+            Some("offline")
+        );
+        let ghost = group_report(&HealthGroup::new("ghost").with_include("ghost"), &report);
+        assert_eq!(ghost.status, HealthStatus::Up);
+        assert!(ghost.components.is_empty());
     }
 
     #[tokio::test]

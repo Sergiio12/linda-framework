@@ -1,6 +1,6 @@
 use crate::{
-    HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry, MetricError,
-    MetricsRegistry,
+    group_report, HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry,
+    MetricError, MetricsRegistry,
 };
 use axum::extract::{Path, Query, Request, State};
 use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HOST};
@@ -12,6 +12,7 @@ use axum::{Json, Router};
 use linda_core::cache::{CacheDescription, CacheManager};
 use linda_core::endpoints::{EndpointError, EndpointExposure, EndpointSettings};
 pub use linda_core::endpoints::{EndpointInfo, ACTUATOR_ENDPOINTS};
+use linda_core::health::{HealthGroup, HealthGroupError, HealthGroups, HealthSettings};
 use linda_core::mappings::{MappingOrigin, Mappings, RouteMapping};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
@@ -62,7 +63,8 @@ pub struct Actuator {
     /// Where the endpoints live and which of them are served.
     endpoints: EndpointSettings,
     active_profiles: Vec<String>,
-    expose_health_details: bool,
+    /// The health groups and what a health report shows.
+    health_settings: HealthSettings,
 }
 
 impl Actuator {
@@ -222,8 +224,34 @@ impl Actuator {
 
     /// The mappings table this actuator publishes: the application's routes plus
     /// its own exposed endpoints.
+    ///
+    /// The health rows are the groups: the endpoint table declares the aggregate and
+    /// the two standard probes, and a group added in configuration is one route more
+    /// — so the rows are rebuilt from the group table instead of trusting a table
+    /// fixed at compile time. The document answers «what does this server answer?»,
+    /// and a configured probe is one of the answers.
     pub fn mappings(&self) -> Mappings {
-        Mappings::from_routes(self.routes.clone()).with_actuator_endpoints(&self.endpoints)
+        let mappings =
+            Mappings::from_routes(self.routes.clone()).with_actuator_endpoints(&self.endpoints);
+        if !self.endpoints.is_exposed("health") {
+            return mappings;
+        }
+        // The health routes are the groups: the table declares the aggregate and the
+        // two standard probes, and a deployment that replaced its group set would
+        // leave those rows describing paths nobody answers — so the rows are rebuilt
+        // from the groups this application actually serves. A group added in
+        // configuration is one more row of the `health` endpoint, because this
+        // document answers what the server responds and the server responds it.
+        mappings.without_endpoint("health").with_routes(
+            std::iter::once(self.endpoints.path_of("/health"))
+                .chain(
+                    self.health_settings
+                        .group_names()
+                        .into_iter()
+                        .map(|name| self.endpoints.path_of(&format!("/health/{name}"))),
+                )
+                .map(|path| RouteMapping::from_actuator(path, "GET", "health")),
+        )
     }
 
     /// Starts keeping a startup timeline of `capacity` steps.
@@ -354,14 +382,51 @@ impl Actuator {
         Ok(self)
     }
 
-    /// Controls whether `/actuator/health` includes diagnostic error messages.
+    /// Controls whether the health reports include diagnostic error messages.
     ///
     /// Details are hidden by default because health-check errors may contain
     /// internal addresses or secrets. Enable them only when endpoint access is
-    /// restricted to trusted clients.
+    /// restricted to trusted clients. A group may override this for itself with
+    /// [`HealthGroup::with_show_details`].
     pub fn expose_health_details(mut self, expose: bool) -> Self {
-        self.expose_health_details = expose;
+        self.health_settings = self.health_settings.with_show_details(expose);
         self
+    }
+
+    /// Uses `settings` for the health endpoint: its groups and what a report shows.
+    ///
+    /// The defaults are the two probes — `liveness`, which reports nothing, and
+    /// `readiness`, which reports every indicator — with details hidden and
+    /// components listed.
+    pub fn with_health_settings(mut self, settings: HealthSettings) -> Self {
+        self.health_settings = settings;
+        self
+    }
+
+    /// Reads `management.endpoint.health.*` from `environment`.
+    ///
+    /// The groups and the two switches live there, so a deployment can add a probe
+    /// for its own dependencies — `[management.endpoint.health.group.database]
+    /// include = "sqlite"` becomes `/actuator/health/database` — and decide what a
+    /// report shows without a recompilation. A malformed value fails the startup
+    /// with the key that carried it.
+    pub fn with_health_environment(
+        mut self,
+        environment: &Environment,
+    ) -> Result<Self, HealthGroupError> {
+        self.health_settings = HealthSettings::from_environment(environment)?;
+        Ok(self)
+    }
+
+    /// Adds one health group, refusing a name that is already taken.
+    pub fn with_health_group(mut self, group: HealthGroup) -> Result<Self, HealthGroupError> {
+        self.health_settings = self.health_settings.with_group(group)?;
+        Ok(self)
+    }
+
+    /// The health groups and switches in effect.
+    pub fn health_settings(&self) -> &HealthSettings {
+        &self.health_settings
     }
 
     /// Sets the timeout applied independently to each registered health check.
@@ -401,13 +466,21 @@ impl Actuator {
         };
         let mut router = Router::new().route(&index, get(index_endpoint));
         if settings.is_exposed("health") {
-            router = router
-                .route(&settings.path_of("/health"), get(health_endpoint))
-                .route(
-                    &settings.path_of("/health/liveness"),
-                    get(liveness_endpoint),
-                )
-                .route(&settings.path_of("/health/readiness"), get(health_endpoint));
+            router = router.route(&settings.path_of("/health"), get(health_endpoint));
+            // One static route per group, so the paths stay literal — the two probes
+            // included — and a request for a group nobody configured falls through to
+            // the router's own `404` like any other path that is not a route.
+            for name in self.health_settings.group_names() {
+                let group = name.to_owned();
+                let path = settings.path_of(&format!("/health/{group}"));
+                router = router.route(
+                    &path,
+                    get(move |State(actuator): State<Actuator>| {
+                        let group = group.clone();
+                        async move { health_group_endpoint(actuator, &group).await }
+                    }),
+                );
+            }
         }
         if settings.is_exposed("info") {
             router = router.route(&settings.path_of("/info"), get(info_endpoint));
@@ -751,29 +824,89 @@ async fn record_http_metrics(
     response
 }
 
-async fn liveness_endpoint() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        Json(HealthReport {
-            status: HealthStatus::Up,
-            components: Default::default(),
-        }),
-    )
+/// The aggregate report: every indicator, and `503` when one of them is down.
+///
+/// This is what `/actuator/health` has always answered. A probe asks a narrower
+/// question, which is what the groups under it are for, so this document also
+/// names them: the probes are routes, and a client that wants to read them should
+/// not have to guess their paths. The field is additive — a reader that only
+/// looks at `status` keeps working — and it is what the dashboard footer uses to
+/// show one chip per probe.
+async fn health_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let settings = actuator.health_settings();
+    let mut report: HealthReport = actuator.health.report().await;
+    let status = health_status_code(report.status);
+    let groups = settings.group_names();
+    shape_report(
+        &mut report,
+        settings.show_details(),
+        settings.show_components(),
+    );
+    let mut payload = match serde_json::to_value(&report) {
+        Ok(payload) => payload,
+        // The shape is fixed strings and strings, so this arm is for a report that
+        // cannot be serialized at all: it is answered with the status alone instead
+        // of an empty body.
+        Err(_) => serde_json::json!({ "status": report.status }),
+    };
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("groups".to_owned(), serde_json::json!(groups));
+    }
+    (status, Json(payload))
 }
 
-async fn health_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
-    let mut report: HealthReport = actuator.health.report().await;
-    let status = if report.status == HealthStatus::Up {
+/// One health group: the indicators it reports, and `503` when one of them is down.
+///
+/// `liveness` reports nothing, so it stays `UP` while the process answers — the
+/// difference between a probe that restarts a container and one that takes it out of
+/// the load balancer. The route only exists for a configured group, so the not-found
+/// branch is a guard against a table that changed under the router rather than a
+/// path a client can reach by guessing.
+async fn health_group_endpoint(actuator: Actuator, name: &str) -> Response {
+    let settings = actuator.health_settings();
+    let Some(group) = settings.group(name) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": format!("no health group named `{name}` is registered"),
+                "groups": settings.group_names(),
+            })),
+        )
+            .into_response();
+    };
+    let report = group_report(group, &actuator.health_registry().report().await);
+    let status = health_status_code(report.status);
+    let mut report = report;
+    shape_report(
+        &mut report,
+        settings.details_of(group),
+        settings.show_components(),
+    );
+    (status, Json(report)).into_response()
+}
+
+/// `503` for anything but `UP`, which is what a probe acts on.
+fn health_status_code(status: HealthStatus) -> StatusCode {
+    if status == HealthStatus::Up {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
-    };
-    if !actuator.expose_health_details {
+    }
+}
+
+/// Applies what the endpoint shows: diagnostics and the component list.
+///
+/// Both are decided by configuration, so they are applied to the copy a response
+/// serializes instead of to the registry's own report.
+fn shape_report(report: &mut HealthReport, show_details: bool, show_components: bool) {
+    if !show_details {
         for component in report.components.values_mut() {
             component.details = None;
         }
     }
-    (status, Json(report))
+    if !show_components {
+        report.components.clear();
+    }
 }
 
 /// Names response of `/actuator/metrics`.
@@ -1932,6 +2065,20 @@ mod tests {
         }
     }
 
+    /// The other half of a group: an indicator that answers `UP`.
+    struct HealthyCache;
+
+    #[async_trait::async_trait]
+    impl HealthCheck for HealthyCache {
+        fn name(&self) -> &'static str {
+            "cache"
+        }
+
+        async fn check(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
     async fn get_health(actuator: &Actuator) -> (StatusCode, String) {
         get_endpoint(actuator, "/actuator/health").await
     }
@@ -2093,6 +2240,101 @@ mod tests {
         assert_eq!(liveness_status, StatusCode::OK);
         assert!(liveness_body.contains("\"status\":\"UP\""));
         assert_eq!(readiness_status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn the_aggregate_announces_the_groups_named_under_it() {
+        let (status, body) = get_health(&Actuator::new()).await;
+
+        assert_eq!(status, StatusCode::OK);
+        // The two standard probes, so the names of the routes a client can read
+        // travel with the report itself instead of being guessed.
+        assert!(
+            body.contains("\"groups\":[\"liveness\",\"readiness\"]"),
+            "{body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_group_reports_only_the_indicators_it_includes() {
+        let actuator = Actuator::new()
+            .with_health_check(HealthyCache)
+            .expect("register cache health check")
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            .with_health_group(HealthGroup::new("cache").with_include("cache"))
+            .expect("register cache group");
+
+        let (aggregate_status, aggregate_body) = get_health(&actuator).await;
+        let (group_status, group_body) = get_endpoint(&actuator, "/actuator/health/cache").await;
+
+        // The application as a whole is down because of the database, and the probe
+        // that only asks about the cache is not.
+        assert_eq!(aggregate_status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(aggregate_body.contains("\"database\""));
+        assert_eq!(group_status, StatusCode::OK);
+        assert!(group_body.contains("\"status\":\"UP\""));
+        assert!(group_body.contains("\"cache\""));
+        assert!(!group_body.contains("\"database\""), "{group_body}");
+    }
+
+    #[tokio::test]
+    async fn a_group_broken_by_one_of_its_indicators_answers_503() {
+        let actuator = Actuator::new()
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            .with_health_group(HealthGroup::new("database").with_include("database"))
+            .expect("register database group");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/health/database").await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body.contains("\"status\":\"DOWN\""));
+    }
+
+    #[tokio::test]
+    async fn a_group_keeps_its_details_hidden_until_they_are_enabled() {
+        let actuator = Actuator::new()
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            .with_health_group(
+                HealthGroup::new("database")
+                    .with_include("database")
+                    .with_show_details(true),
+            )
+            .expect("register database group");
+
+        let (_, detailed) = get_endpoint(&actuator, "/actuator/health/database").await;
+        let (_, aggregate) = get_health(&actuator).await;
+
+        // A probe may show its diagnostics even when the aggregate hides them, which
+        // is the point of deciding it per group.
+        assert!(detailed.contains("private-db.internal:5432"), "{detailed}");
+        assert!(!aggregate.contains("private-db.internal:5432"));
+    }
+
+    #[tokio::test]
+    async fn a_group_without_components_shows_nothing_but_its_status() {
+        let actuator = Actuator::new()
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            // The switches come first: `with_health_settings` replaces the whole
+            // configuration, groups included.
+            .with_health_settings(HealthSettings::default().with_show_components(false))
+            .with_health_group(HealthGroup::new("database").with_include("database"))
+            .expect("register database group");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/health/database").await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body, "{\"status\":\"DOWN\",\"components\":{}}");
+    }
+
+    #[tokio::test]
+    async fn a_group_nobody_configured_is_not_a_route() {
+        let (status, _) = get_endpoint(&Actuator::new(), "/actuator/health/ghost").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
@@ -3336,6 +3578,52 @@ mod tests {
             .iter()
             .any(|entry| entry["path"] == "/actuator" && entry["endpoint"] == "index"));
         assert!(mappings.iter().any(|entry| entry["endpoint"] == "mappings"));
+    }
+
+    #[tokio::test]
+    async fn a_health_group_is_a_row_of_the_route_table() {
+        let actuator = Actuator::new()
+            .with_health_group(HealthGroup::new("database").with_include("sqlite"))
+            .expect("register database group");
+
+        let (_, body) = get_endpoint(&actuator, "/actuator/mappings").await;
+
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        let mappings = document["mappings"].as_array().expect("mappings");
+        let probe = mappings
+            .iter()
+            .find(|entry| entry["path"] == "/actuator/health/database")
+            .expect("the configured probe is a row of the server's routes");
+        assert_eq!(probe["methods"], serde_json::json!(["GET"]));
+        assert_eq!(probe["origin"], "actuator");
+        assert_eq!(probe["endpoint"], "health");
+        // The two standard probes keep their rows: a group added in configuration
+        // extends the set instead of replacing it.
+        assert!(mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health/liveness"));
+    }
+
+    #[tokio::test]
+    async fn a_group_set_without_the_standard_probes_publishes_no_row_for_them() {
+        let actuator = Actuator::new()
+            .with_health_settings(HealthSettings::default().with_groups(HealthGroups::empty()));
+
+        let (_, body) = get_endpoint(&actuator, "/actuator/mappings").await;
+
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        let mappings = document["mappings"].as_array().expect("mappings");
+        // The document describes what the server answers, so a probe that is not
+        // served is not in it; the aggregate is, because that route is still there.
+        assert!(mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health"));
+        assert!(!mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health/liveness"));
+        assert!(!mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health/readiness"));
     }
 
     #[tokio::test]

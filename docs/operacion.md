@@ -7,9 +7,10 @@ La feature `actuator` activa el starter de operaciones. `actuator-sqlx`, `actuat
 | Ruta | Comportamiento |
 | --- | --- |
 | `/actuator` | El índice de endpoints: `{"basePath":"/actuator","exposed":16,"total":16,"exposure":{"include":null,"exclude":null},"endpoints":[{"id","path","href","methods","enabled","description"}]}`. Lista **todos** los endpoints conocidos —también los que la exposición desactivó, con `"enabled":false`— y siempre responde, incluso con la exposición vacía. |
-| `/actuator/health` | Agrega todos los indicadores registrados; HTTP 200 si están `UP`, HTTP 503 si alguno falla. |
-| `/actuator/health/liveness` | Liveness independiente de dependencias; devuelve `UP` y 200. |
-| `/actuator/health/readiness` | Usa el mismo reporte que health agregado; devuelve 503 si una dependencia no está sana. |
+| `/actuator/health` | Agrega todos los indicadores registrados; HTTP 200 si están `UP`, HTTP 503 si alguno falla. El documento anuncia además en `groups` los nombres de las sondas que publica debajo, para que un cliente no tenga que adivinar sus rutas. |
+| `/actuator/health/liveness` | Sonda de vida, independiente de dependencias: no selecciona ningún indicador, así que devuelve `UP` y 200 mientras el proceso responda. |
+| `/actuator/health/readiness` | Sonda de disponibilidad: reporta todos los indicadores y devuelve 503 si alguno no está sano. |
+| `/actuator/health/{grupo}` | La sonda de un grupo configurado: solo los indicadores que su `include`/`exclude` selecciona, con 200 si están `UP` y 503 si alguno no lo está. Un nombre que nadie configuró no es una ruta y recibe el 404 del enrutador. |
 | `/actuator/info` | Árbol JSON con las entradas registradas; `{}` si no hay ninguna. |
 | `/actuator/caches` | `{"caches":[{"name","valueType","entries","ttlSeconds","maxEntries","statistics":{...}}]}` con las cachés del `CacheManager` del contexto; `DELETE /actuator/caches/{name}` la vacía (`204`) y suma a `linda_cache_clears_total`. |
 | `/actuator/beans` | `{"beans":[{"name","type","scope","dependencies"}]}` con los beans del contexto adjunto, ordenados por nombre. |
@@ -43,6 +44,38 @@ let router = api_router.merge(actuator.router());
 `SqliteHealthCheck` realiza un `SELECT 1` mediante `SqliteDatabase::ping()` y devuelve un detalle genérico si SQLite no responde. Se puede renombrar con `.with_name("catalog")`.
 
 `UptimeHealthCheck` es el indicador integrado de proceso: `Actuator::with_uptime_health_check()` registra el componente `uptime`, que siempre responde `UP` porque un proceso recién arrancado no está enfermo por ser joven. El mismo dato viaja en `/actuator/info` como `spring.uptime`; `format_uptime(Duration)` produce el texto compacto (`1d 02h 03m 04s`, `2m 05s`, `750ms`) que usan logs y frontends. `UptimeHealthCheck::since(Instant)` permite contar desde un arranque anterior al Actuator.
+
+## Grupos de salud (estilo Spring Boot)
+
+El health agregado responde «¿está sana la aplicación?»; una sonda responde una pregunta más estrecha —«¿puede este proceso tomar tráfico?», «¿responde la base de datos?»— y no debería caer por un indicador que no le importa. Eso son los grupos: cada uno es una ruta propia bajo el health agregado con su selección de indicadores. Los dos estándar existen siempre: `liveness` no selecciona ninguno y `readiness` los selecciona todos. La configuración añade los suyos y ajusta los estándar sin recompilar:
+
+| Clave | Efecto |
+| --- | --- |
+| `management.endpoint.health.show-details` | `true`/`false`/`always`/`never`: incluye el detalle de error de cada componente en la respuesta. Oculto por defecto, porque un diagnóstico puede nombrar una dirección interna; `when-authorized` requeriría un control de acceso que Linda deja al despliegue, así que se rechaza al arrancar en vez de fingirlo. |
+| `management.endpoint.health.show-components` | `false` deja la respuesta en `{"status":"UP"}` y nada más. |
+| `management.endpoint.health.group.<nombre>.include` | Patrones separados por comas de los indicadores que la sonda reporta. `*` es «todos»; una sonda con `include` vacío no reporta ninguno, que es exactamente lo que hace `liveness`. |
+| `management.endpoint.health.group.<nombre>.exclude` | Patrones que la sonda deja fuera. Gana sobre `include`: un indicador excluido no viaja aunque un patrón de inclusión lo nombre. |
+| `management.endpoint.health.group.<nombre>.show-details` | Sobrescribe para ese grupo la visibilidad de los detalles, así que un sondeo interno puede decir por qué falla mientras el agregado sigue callado. |
+
+Un grupo escrito en la configuración **extiende** el grupo por defecto de su nombre en vez de sustituirlo: `[management.endpoint.health.group.readiness] exclude = "uptime"` sigue reportando todos los indicadores menos `uptime`. El nombre es un segmento de ruta, así que `[management.endpoint.health.group.database]` registra `/actuator/health/database` —una ruta estática, no un patrón— y aparece en `/actuator/mappings` como una fila más del endpoint `health` (las filas de `health` se reconstruyen desde los grupos que la aplicación sirve, así que la tabla no describe nunca un sondeo que nadie responde). Un grupo cuya `include`/`exclude` no casa con ningún indicador registrado no es un error: reporta menos componentes, porque el registro con el que corre un despliegue no se conoce cuando se escribe su configuración. Sí fallan el arranque, nombrando la clave, un campo desconocido dentro de un grupo (`management.endpoint.health.group.database.show_detail`), un valor booleano que no se entiende, y un nombre que no puede ser segmento de ruta. Las demás claves del prefijo que Linda no implementa (`roles`, `status.*`, `probes.*`) se ignoran, para que una configuración escrita para Spring Boot siga arrancando.
+
+```rust
+let actuator = Actuator::new()
+    // Lee `management.endpoint.health.*`: los grupos y los dos conmutadores.
+    .with_health_environment(&context.environment())?
+    .with_health_check(SqliteHealthCheck::new(database.clone()))?;
+let router = api_router.merge(actuator.router());
+```
+
+```rust
+// O en código: un grupo propio, con sus indicadores y sus detalles.
+Actuator::new()
+    .with_health_check(SqliteHealthCheck::new(database.clone()))?
+    .with_health_group(HealthGroup::new("database").with_include("sqlite").with_show_details(true))?
+    .with_health_settings(HealthSettings::default().with_show_components(false));
+```
+
+`HealthGroup::with_everything()` es una sonda de todos los indicadores y `selects(component)` resuelve la selección para un nombre, que es lo que aplica `group_report(group, &report)`: filtra los componentes y deja el estado en `UP` solo si ninguno de los que quedan está `DOWN`. El agregado publica los nombres en `groups`, y esa lista es la que el footer del dashboard convierte en un chip por sonda: la interfaz muestra los grupos que el backend dice servir en vez de mantener su propia copia.
 
 ## Info
 
@@ -119,7 +152,7 @@ let actuator = Actuator::new().with_qr_url("https://petclinic.example.com");
 
 `/actuator/startup` responde a la pregunta que nadie puede contestar sin instrumentar: **¿en qué se fue el arranque?** La aplicación crea un `StartupRecorder` al principio de `main` y graba un paso donde conoce los límites de su propio trabajo —cargar el entorno, abrir la base de datos, crear el contexto y aplicar las auto-configuraciones, montar el router—; el endpoint los sirve en orden cronológico (una línea de tiempo se lee hacia delante), con la duración de cada uno en micros, en milisegundos y en ISO-8601, y sus detalles como objeto. El payload dice lo que es: `totalDurationMicros` suma **los pasos grabados**, no el tiempo que tardó el proceso en levantar, y `dropped` cuenta lo que perdió un búfer lleno — la diferencia es el trabajo que nadie midió. Nada se graba solo: como `BufferingApplicationStartup` en Spring Boot, la línea de tiempo se enciende a propósito (`Actuator::with_startup_recording(32)`, o `with_startup_recorder` con el mismo recorder al que la aplicación escribe), y sin ella el endpoint responde `404` explicando cómo activarla. Los proyectos generados por la CLI y Petclinic ya la traen.
 
-`/actuator/mappings` responde a **¿qué responde este servidor?** sin abrir el código: una fila por ruta y publicador, con los métodos que acepta, y quién la registró. Linda tiene dos publicadores y el documento no los mezcla: `application` para las rutas que la aplicación registra —`Actuator::with_routes(PetController::linda_route_descriptions().into_iter().map(|route| RouteMapping::new(route.path, route.method)))` convierte la metadata que un controlador ya publica para OpenAPI en filas del mapa— y `actuator` para los endpoints de gestión, que se derivan de `ACTUATOR_ENDPOINTS` en vez de escribirse a mano: un endpoint que la exposición apagó no está registrado en el enrutador, así que tampoco aparece; el índice del base-path aparece como `index`, y cada ruta se publica con el id de su endpoint (`/actuator/health/readiness` es de `health`, `/actuator/caches/:name` de `caches`). Las filas se agrupan por ruta **exacta** —`/pets` y `/pets/:id` son filas distintas, y un mismo path servido por la aplicación y por el actuator son dos filas—, con los métodos ordenados, de modo que el mismo servicio publica siempre el mismo documento; `total` cuenta rutas, `paths` cuenta filas, `returned` las que trae esta respuesta y `routesByOrigin` reparte el total entre los dos publicadores **siempre completo**, incluso cuando `?origin=` filtró las filas: quien filtra necesita saber qué se dejó fuera. El panel **Rutas** del dashboard lo muestra con su filtro. Ver [Funcionalidades](funcionalidades.md).
+`/actuator/mappings` responde a **¿qué responde este servidor?** sin abrir el código: una fila por ruta y publicador, con los métodos que acepta, y quién la registró. Linda tiene dos publicadores y el documento no los mezcla: `application` para las rutas que la aplicación registra —`Actuator::with_routes(PetController::linda_route_descriptions().into_iter().map(|route| RouteMapping::new(route.path, route.method)))` convierte la metadata que un controlador ya publica para OpenAPI en filas del mapa— y `actuator` para los endpoints de gestión, que se derivan de `ACTUATOR_ENDPOINTS` en vez de escribirse a mano: un endpoint que la exposición apagó no está registrado en el enrutador, así que tampoco aparece; el índice del base-path aparece como `index`, y cada ruta se publica con el id de su endpoint (`/actuator/health/readiness` es de `health`, `/actuator/caches/:name` de `caches`); una sonda de grupo configurada añade su propia fila `GET /actuator/health/<grupo>`, también de `health`, porque es una ruta que el servidor responde y este documento contesta exactamente eso. Las filas se agrupan por ruta **exacta** —`/pets` y `/pets/:id` son filas distintas, y un mismo path servido por la aplicación y por el actuator son dos filas—, con los métodos ordenados, de modo que el mismo servicio publica siempre el mismo documento; `total` cuenta rutas, `paths` cuenta filas, `returned` las que trae esta respuesta y `routesByOrigin` reparte el total entre los dos publicadores **siempre completo**, incluso cuando `?origin=` filtró las filas: quien filtra necesita saber qué se dejó fuera. El panel **Rutas** del dashboard lo muestra con su filtro. Ver [Funcionalidades](funcionalidades.md).
 
 El prefijo de todos los endpoints no está fijado en el código: `management.endpoints.web.base-path` lo mueve (por defecto `/actuator`, y `"/"` los deja en la raíz), y `management.endpoints.web.exposure.include`/`exclude` deciden **cuáles se sirven**, con `*` como comodín y la exclusión ganando a la inclusión, igual que Spring Boot. Un endpoint excluido no se registra: responde `404` desde el enrutador. El índice, en la raíz del base-path, es la excepción — se sirve siempre y publica la tabla entera con `enabled` por endpoint, porque un `404` deja al cliente sin saber si el endpoint no existe o está apagado. Un `base-path` que no puede prefijar una ruta (espacios, `?`, `#`, `..`) falla el arranque con el valor en el mensaje en vez de mover los endpoints a un sitio impredecible.
 

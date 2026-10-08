@@ -154,6 +154,10 @@ const logFile = signal<{
 } | null>(null);
 const logFileAvailable = signal<boolean | null>(null);
 const readingLogFile = signal(false);
+const healthGroups = signal<
+  { name: string; status: 'UP' | 'DOWN' | 'UNKNOWN'; failing: string[] }[]
+>([]);
+const healthGroupsAvailable = signal<boolean | null>(null);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -183,6 +187,8 @@ const healthStub = {
   logFile,
   logFileAvailable,
   readingLogFile,
+  healthGroups,
+  healthGroupsAvailable,
   exchanges,
   exchangesAvailable,
   loadingExchanges,
@@ -269,6 +275,8 @@ describe('App', () => {
     loadingStartup.set(false);
     mappings.set(null);
     mappingsAvailable.set(null);
+    healthGroups.set([]);
+    healthGroupsAvailable.set(null);
     loadingMappings.set(false);
     jobsBoard.set(null);
     jobsBoardAvailable.set(null);
@@ -1042,6 +1050,37 @@ describe('App', () => {
 
     expect(stats).toContain('1 entrada en caché');
     expect(stats).toContain('50% aciertos');
+  });
+
+  it('shows one chip per health probe the backend announces', () => {
+    healthGroups.set([
+      { name: 'liveness', status: 'UP', failing: [] },
+      { name: 'database', status: 'DOWN', failing: ['sqlite: locked'] },
+      { name: 'cache', status: 'UNKNOWN', failing: [] },
+    ]);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const chips = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.probe-chip'),
+    );
+
+    expect(chips.map((chip) => chip.textContent)).toEqual(['liveness', 'database', 'cache']);
+    // The colour is the answer: healthy, failing, or without a reading at all.
+    expect(chips.map((chip) => chip.className)).toEqual([
+      'probe-chip probe-chip--up',
+      'probe-chip probe-chip--down',
+      'probe-chip probe-chip--unknown',
+    ]);
+    // The chip is a name and a colour; the sentence behind it says what failed.
+    expect(chips[1].getAttribute('title')).toBe('Sonda database: no sana — sqlite: locked');
+    expect(chips[2].getAttribute('title')).toContain('sin respuesta');
+  });
+
+  it('leaves the footer without chips when the backend announces no probes', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.probe-chips')).toBeNull();
   });
 
   it('offers to empty the caches and shows the outcome', () => {

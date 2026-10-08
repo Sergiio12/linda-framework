@@ -1,8 +1,8 @@
 //! Runs the real configuration modules of `linda-core` without cargo.
 //!
 //! `property_sources.rs`, `duration.rs`, `configuration.rs`, `dotenv.rs`,
-//! `environment.rs`, `dependency.rs`, `event.rs`, `exchange.rs`, `logging.rs` and
-//! `refresh.rs`
+//! `environment.rs`, `dependency.rs`, `event.rs`, `exchange.rs`, `health.rs`,
+//! `logging.rs` and `refresh.rs`
 //! are compiled as they are; the crate root only re-exports the names they expect
 //! from it (`crate::parse_boolean`, `crate::parse_duration`, `crate::Environment`,
 //! the property-source constants, and the `log_*!` macros that `logging.rs`
@@ -33,6 +33,8 @@ mod environment;
 mod event;
 #[path = "../../crates/linda-core/src/exchange.rs"]
 mod exchange;
+#[path = "../../crates/linda-core/src/health.rs"]
+mod health;
 #[path = "../../crates/linda-core/src/logging.rs"]
 mod logging;
 #[path = "../../crates/linda-core/src/mappings.rs"]
@@ -59,6 +61,10 @@ pub use event::*;
 pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
     masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
+};
+pub use health::{
+    HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
+    LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
 };
 // The `log_*!` macros live in `logging.rs` behind `#[macro_export]`, which places
 // them at the root of whatever crate compiles them: this one.

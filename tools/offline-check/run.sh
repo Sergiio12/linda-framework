@@ -20,8 +20,9 @@
 #   core_env_tests      `linda-core`'s configuration and runtime layer as it
 #                       ships: `property_sources`, `duration`, `configuration`,
 #                       `dotenv`, `environment`, `dependency`, `event`, `exchange`,
-#                       `logging`, `mappings`, `endpoints`, `refresh`, and
-#                       `startup`, on `thiserror`, `parking_lot`, and `tempfile`.
+#                       `health`, `logging`, `mappings`, `endpoints`, `refresh`,
+#                       and `startup`, on `thiserror`, `parking_lot`, and
+#                       `tempfile`.
 #   scheduler_tests     `linda-core`'s scheduler, run as a runner because its own
 #                       tests need a real Tokio runtime: registration, zones,
 #                       overrides, and the reports, on the `tokio` stand-in.

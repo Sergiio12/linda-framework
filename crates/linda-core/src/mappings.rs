@@ -160,6 +160,19 @@ impl Mappings {
         self
     }
 
+    /// Drops every route published by management endpoint `endpoint`.
+    ///
+    /// The table derives an endpoint's routes from [`ACTUATOR_ENDPOINTS`], which is
+    /// fixed at compile time; an endpoint whose registered routes are decided at
+    /// runtime — the health groups — rebuilds its own rows with this, so the
+    /// document never describes a path nobody answers. Routes of the application
+    /// and of other endpoints are untouched.
+    pub fn without_endpoint(mut self, endpoint: &str) -> Self {
+        self.routes
+            .retain(|route| route.endpoint.as_deref() != Some(endpoint));
+        self
+    }
+
     /// Adds the routes of every management endpoint the settings expose.
     ///
     /// The index — the document at the base path, which is not an entry of
@@ -341,6 +354,52 @@ mod tests {
 
     fn application(path: &str, method: &str) -> RouteMapping {
         RouteMapping::new(path, method)
+    }
+
+    #[test]
+    fn an_endpoint_can_take_its_rows_back_to_publish_them_again() {
+        let settings = EndpointSettings::new();
+        let mappings =
+            Mappings::from_routes([application("/pets", "GET")]).with_actuator_endpoints(&settings);
+        let before = mappings.len();
+        let health_rows = mappings
+            .routes()
+            .iter()
+            .filter(|route| route.endpoint.as_deref() == Some("health"))
+            .count();
+        assert!(health_rows > 0, "the table declares the health routes");
+
+        let rebuilt = mappings
+            .without_endpoint("health")
+            .with_route(RouteMapping::from_actuator(
+                settings.path_of("/health"),
+                "GET",
+                "health",
+            ));
+
+        // The application's row and every other endpoint survived, the health rows
+        // of the table are gone, and the one that was put back is there.
+        assert_eq!(rebuilt.len(), before - health_rows + 1);
+        assert!(rebuilt
+            .routes()
+            .iter()
+            .any(|route| route.origin == MappingOrigin::Application && route.path == "/pets"));
+        assert!(rebuilt
+            .routes()
+            .iter()
+            .any(|route| route.endpoint.as_deref() == Some("info")));
+        assert_eq!(
+            rebuilt
+                .routes()
+                .iter()
+                .filter(|route| route.endpoint.as_deref() == Some("health"))
+                .count(),
+            1
+        );
+        assert!(!rebuilt
+            .routes()
+            .iter()
+            .any(|route| route.path == settings.path_of("/health/liveness")));
     }
 
     #[test]

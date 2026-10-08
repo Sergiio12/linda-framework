@@ -8,7 +8,12 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { ApiHealthService, JobAction, MappingOriginFilter } from './core/api-health.service';
+import {
+  ApiHealthService,
+  HealthGroupProbeReport,
+  JobAction,
+  MappingOriginFilter,
+} from './core/api-health.service';
 
 /** Formats whole seconds as `1d 02h` / `2h 05m` / `3m 07s` / `42s`. */
 export function formatUptime(seconds: number): string {
@@ -419,6 +424,26 @@ export class App {
     return row.lastRuns.length > 0
       ? `${header}Últimas ejecuciones:\n${row.lastRuns}`
       : `${header}Sin ejecuciones registradas`;
+  }
+
+  /**
+   * What a probe chip explains when the pointer rests on it.
+   *
+   * The chip is a name and a colour because the footer is a summary; the sentence
+   * says what the probe asked and, when it answered no, which components failed —
+   * which is the whole reason the backend groups its indicators.
+   */
+  probeTitle(probe: HealthGroupProbeReport): string {
+    const group = `Sonda ${probe.name}`;
+    if (probe.status === 'UP') {
+      return `${group}: sana`;
+    }
+    if (probe.status === 'UNKNOWN') {
+      return `${group}: sin respuesta — el sondeo no obtuvo un informe de salud`;
+    }
+    const failing =
+      probe.failing.length > 0 ? probe.failing.join('; ') : 'sin componentes que detallen el fallo';
+    return `${group}: no sana — ${failing}`;
   }
 
   /** What the limit chip explains when the pointer rests on it. */

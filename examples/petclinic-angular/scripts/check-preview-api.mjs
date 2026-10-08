@@ -208,6 +208,36 @@ const detail = await request('GET', `/actuator/jobs/${encodeURIComponent(parked.
 if (JSON.stringify(detail.body) !== JSON.stringify(parked)) {
   failures.push(`GET /actuator/jobs/${parked.name} disagrees with the row the listing publishes`);
 }
+// The aggregate names the probes it serves, and every name in that list is a chip
+// the dashboard draws: a group announced with no route behind it would show up as
+// `UNKNOWN` in the footer, which is the same as a lie told politely.
+const aggregate = await get('/actuator/health');
+const announcedGroups = Array.isArray(aggregate.groups) ? aggregate.groups : [];
+if (announcedGroups.length === 0) {
+  failures.push('GET /actuator/health announces no health group to probe');
+}
+for (const group of announcedGroups) {
+  const probe = await request('GET', `/actuator/health/${encodeURIComponent(group)}`);
+  // A probe that says no answers `503` with its report, which is a reading and not
+  // a failure; anything else without a report is.
+  if (probe.status !== 200 && probe.status !== 503) {
+    failures.push(
+      `GET /actuator/health/${group} answered ${probe.status}: ${probe.text.slice(0, 120)}`,
+    );
+    continue;
+  }
+  if (probe.body?.status !== 'UP' && probe.body?.status !== 'DOWN') {
+    failures.push(
+      `GET /actuator/health/${group} does not answer a health report: ${probe.text.slice(0, 120)}`,
+    );
+  }
+}
+
+// The aggregate names the health groups it serves, and each of those names is a
+// chip in the dashboard footer: a group announced with no route behind it would
+// show up as an unanswered probe, which is the failure the table check cannot see
+// because the groups are dynamic routes and not rows of the table.
+
 const ghost = await request('GET', '/actuator/jobs/ghost');
 if (ghost.status !== 404 || ghost.body?.error !== 'no job named `ghost` is registered') {
   failures.push(`GET /actuator/jobs/ghost answered ${ghost.status}: ${ghost.text.slice(0, 120)}`);
@@ -223,6 +253,7 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `preview API answers all ${answered} declared routes, and the single-job read ` +
-    'matches the row the listing publishes',
+  `preview API answers all ${answered} declared routes, its ${announcedGroups.length} ` +
+    'announced health groups report, and the single-job read matches the row the ' +
+    'listing publishes',
 );

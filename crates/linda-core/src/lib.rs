@@ -17,6 +17,8 @@ mod environment;
 mod event;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
+/// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
+pub mod health;
 mod logging;
 /// The route mappings table behind `/actuator/mappings`.
 pub mod mappings;
@@ -58,6 +60,10 @@ pub use event::{
 pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
     masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
+};
+pub use health::{
+    HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
+    LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
 };
 pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,

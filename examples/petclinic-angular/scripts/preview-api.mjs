@@ -708,6 +708,19 @@ const APPLICATION_ROUTES = [
   { path: '/api/v1/pets/admin', method: 'GET' },
 ];
 
+/**
+ * The health probes this stub serves, mirroring what `application.toml` configures
+ * in the Rust example: the two standard groups plus the `database` group the table
+ * adds, which reports only the SQLite indicator. The aggregate announces this list,
+ * so the dashboard footer turns it into chips without a hard-coded copy, and the
+ * groups are routes of their own — dynamic, which is why they are not rows of the
+ * endpoint table above but a block of their own in `/actuator/mappings`.
+ */
+const HEALTH_GROUPS = ['database', 'liveness', 'readiness'];
+
+/** The standard probes, whose routes the endpoint table already declares. */
+const STANDARD_HEALTH_GROUPS = ['liveness', 'readiness'];
+
 /** The index document, with the same shape `EndpointSettings::index_json` writes. */
 function indexDocument(request) {
   const scheme = request.headers['x-forwarded-proto'] ?? 'http';
@@ -759,10 +772,30 @@ const server = createServer(async (request, response) => {
     return send(response, 200, indexDocument(request));
   }
   if (path === '/actuator/health') {
-    return send(response, 200, { status: 'UP', components: { uptime: { status: 'UP' } } });
+    // The aggregate names the probes under it, exactly like the Rust endpoint does:
+    // the dashboard footer turns that list into one chip per group instead of
+    // keeping a copy of the group names on its side. It reports every indicator,
+    // because that is the question it answers.
+    return send(response, 200, {
+      status: 'UP',
+      components: { sqlite: { status: 'UP' }, uptime: { status: 'UP' } },
+      groups: HEALTH_GROUPS,
+    });
   }
-  if (path === '/actuator/health/liveness' || path === '/actuator/health/readiness') {
+  if (path === '/actuator/health/liveness') {
+    // A probe reports nothing: it answers whether the process is alive, and the
+    // process is answering.
     return send(response, 200, { status: 'UP', components: {} });
+  }
+  if (path === '/actuator/health/readiness') {
+    // Readiness is the aggregate's question without the indicator the example
+    // excludes (`group.readiness.exclude = "uptime"`), so the probe that decides
+    // whether the instance takes traffic does not depend on how long it has been up.
+    return send(response, 200, { status: 'UP', components: { sqlite: { status: 'UP' } } });
+  }
+  if (path === '/actuator/health/database') {
+    // The group the table configures: one dependency, one answer.
+    return send(response, 200, { status: 'UP', components: { sqlite: { status: 'UP' } } });
   }
   if (path === '/actuator/qr') {
     // `?format=png` is the raster image, `format=json` (or `Accept:
@@ -1127,6 +1160,15 @@ const server = createServer(async (request, response) => {
         endpoint: null,
       })),
       { path: '/actuator', method: 'GET', origin: 'actuator', endpoint: 'index' },
+      // The health groups are routes decided at runtime, so the Rust actuator
+      // rebuilds the `health` rows from the groups it serves; the same rows are
+      // spelled here, next to the ones the table declares.
+      ...HEALTH_GROUPS.filter((group) => !STANDARD_HEALTH_GROUPS.includes(group)).map((group) => ({
+        path: `/actuator/health/${group}`,
+        method: 'GET',
+        origin: 'actuator',
+        endpoint: 'health',
+      })),
       ...actuatorEndpoints.flatMap((endpoint) =>
         endpoint.routes.flatMap((route) =>
           route.methods.split(',').map((method) => ({

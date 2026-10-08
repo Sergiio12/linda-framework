@@ -30,14 +30,16 @@ pub use linda_starter_security::{
 
 #[cfg(feature = "actuator")]
 pub use linda_starter_actuator as actuator;
-#[cfg(feature = "actuator")]
-pub use linda_starter_actuator::Actuator;
 #[cfg(feature = "actuator-mysql")]
 pub use linda_starter_actuator::MySqlHealthCheck;
 #[cfg(feature = "actuator-postgres")]
 pub use linda_starter_actuator::PostgresHealthCheck;
 #[cfg(feature = "actuator-sqlx")]
 pub use linda_starter_actuator::SqliteHealthCheck;
+#[cfg(feature = "actuator")]
+pub use linda_starter_actuator::{
+    group_report, Actuator, ComponentHealth, HealthReport, HealthStatus,
+};
 
 #[cfg(feature = "test")]
 pub use linda_starter_test as test;
