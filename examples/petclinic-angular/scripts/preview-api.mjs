@@ -321,12 +321,18 @@ const server = createServer(async (request, response) => {
   if (!path.startsWith('/actuator/logfile')) {
     logLine(`handling ${method} ${path}`);
   }
-  pendingExchange = {
-    started: Date.now(),
-    method,
-    uri: `${path}${url.search}`,
-    headers: recordedHeaders(request),
-  };
+  // The Rust example applies `record_exchanges` to the application router before
+  // merging the actuator router, so the actuator's own endpoints are not part of
+  // the record. Copying that here keeps the panel from filling up with the
+  // dashboard's 30 s poll instead of the traffic a reader wants to see.
+  pendingExchange = path.startsWith('/actuator/')
+    ? null
+    : {
+        started: Date.now(),
+        method,
+        uri: `${path}${url.search}`,
+        headers: recordedHeaders(request),
+      };
 
   if (path === '/actuator/health') {
     return send(response, 200, { status: 'UP', components: { uptime: { status: 'UP' } } });
