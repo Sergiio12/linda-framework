@@ -1,0 +1,47 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/linda-core",
+    "crates/linda-macros",
+    "crates/linda-autoconfigure",
+    "crates/linda-autoconfigure-macros",
+    "crates/starters/linda-starter-web",
+    "crates/starters/linda-starter-data",
+    "crates/starters/linda-starter-security",
+    "crates/starters/linda-starter-actuator",
+    "crates/starters/linda-starter-test",
+    "crates/starters/linda-starter-validation",
+    "crates/linda",
+    "crates/linda-cli",
+    "examples/petclinic-rust",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.88"
+
+[workspace.dependencies]
+async-trait = "0.1"
+argon2 = { version = "0.5", features = ["std"] }
+axum = { version = "0.7", features = ["macros"] }
+http = "1"
+http-body-util = "0.1"
+jsonwebtoken = "9"
+oauth2 = { version = "4.4", default-features = false, features = ["reqwest", "rustls-tls"] }
+parking_lot = "0.12"
+proc-macro2 = "1"
+quote = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "migrate"] }
+syn = { version = "2", features = ["full", "extra-traits"] }
+thiserror = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+toml = "0.8"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.5", features = ["cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2"

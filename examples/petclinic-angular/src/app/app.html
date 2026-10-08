@@ -1,0 +1,670 @@
+<a class="skip-link" href="#main-content">Saltar al contenido</a>
+
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" routerLink="/pets" aria-label="Petclinic, ir al inicio">
+      <span class="brand-mark" aria-hidden="true">✳</span>
+      <span class="brand-copy">
+        <strong>petclinic</strong>
+        <span>cuidado con cariño</span>
+      </span>
+    </a>
+
+    <nav class="main-nav" aria-label="Navegación principal">
+      <a routerLink="/pets" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">
+        Mascotas
+      </a>
+      <a href="/openapi.json" target="_blank" rel="noreferrer">API</a>
+    </nav>
+
+    <div class="header-actions">
+      <span class="api-indicator" [class]="'api-indicator ' + apiHealth.state()" role="status">
+        <span class="api-dot" aria-hidden="true"></span>
+        <span>{{ healthLabel }}</span>
+      </span>
+      <a class="button button--dark header-add" routerLink="/pets/new">
+        <span aria-hidden="true">+</span>
+        <span>Añadir mascota</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main-content" class="main-content">
+  <router-outlet />
+</main>
+
+<footer class="site-footer">
+  <span>Hecho para quienes siempre mueven la cola.</span>
+  @if (backendLabel(); as backend) {
+    <span class="backend-stats" role="status">{{ backend }}</span>
+  }
+  <span class="footer-actions">
+    @if (refreshLabel(); as refresh) {
+      <span class="refresh-status" role="status">{{ refresh }}</span>
+    }
+    <button
+      type="button"
+      class="button button--light refresh-button"
+      [disabled]="apiHealth.refreshing()"
+      (click)="reloadConfiguration()"
+    >
+      {{ apiHealth.refreshing() ? 'Recargando…' : 'Recargar configuración' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button qr-toggle"
+      [attr.aria-expanded]="qrOpen()"
+      aria-controls="backend-qr"
+      (click)="toggleQr()"
+    >
+      {{ qrOpen() ? 'Ocultar QR' : 'Código QR' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button config-toggle"
+      [attr.aria-expanded]="configOpen()"
+      aria-controls="backend-config"
+      (click)="toggleConfig()"
+    >
+      {{ configOpen() ? 'Ocultar configuración' : 'Configuración' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button log-toggle"
+      [attr.aria-expanded]="logOpen()"
+      aria-controls="backend-log"
+      (click)="toggleLog()"
+    >
+      {{ logOpen() ? 'Ocultar log' : 'Log' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button exchanges-toggle"
+      [attr.aria-expanded]="exchangesOpen()"
+      aria-controls="backend-exchanges"
+      (click)="toggleExchanges()"
+    >
+      {{ exchangesOpen() ? 'Ocultar peticiones' : 'Peticiones' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button endpoints-toggle"
+      [attr.aria-expanded]="endpointsOpen()"
+      aria-controls="backend-endpoints"
+      (click)="toggleEndpoints()"
+    >
+      {{ endpointsOpen() ? 'Ocultar endpoints' : 'Endpoints' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button startup-toggle"
+      [attr.aria-expanded]="startupOpen()"
+      aria-controls="backend-startup"
+      (click)="toggleStartup()"
+    >
+      {{ startupOpen() ? 'Ocultar arranque' : 'Arranque' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button jobs-toggle"
+      [attr.aria-expanded]="jobsOpen()"
+      aria-controls="backend-jobs"
+      (click)="toggleJobs()"
+    >
+      {{ jobsOpen() ? 'Ocultar tareas' : 'Tareas' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button mappings-toggle"
+      [attr.aria-expanded]="mappingsOpen()"
+      aria-controls="backend-mappings"
+      (click)="toggleMappings()"
+    >
+      {{ mappingsOpen() ? 'Ocultar rutas' : 'Rutas' }}
+    </button>
+    <button
+      type="button"
+      class="button button--light refresh-button clear-cache-button"
+      [disabled]="apiHealth.clearingCaches()"
+      (click)="clearCache()"
+    >
+      {{ apiHealth.clearingCaches() ? 'Vaciando…' : 'Vaciar caché' }}
+    </button>
+    @if (cacheClearLabel; as cacheStatus) {
+      <span class="cache-status" role="status">{{ cacheStatus }}</span>
+    }
+  </span>
+  <span class="footer-brand">PETCLINIC <i>×</i> LINDA</span>
+</footer>
+
+@if (configOpen()) {
+  <section
+    id="backend-config"
+    class="config-panel"
+    aria-label="Configuración efectiva del backend"
+    (keydown.escape)="closeConfig()"
+  >
+    <header class="config-header">
+      <h2>Configuración efectiva</h2>
+      <p class="config-summary" role="status">{{ configSummary() }}</p>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeConfig()">
+        ×
+      </button>
+    </header>
+
+    @if (apiHealth.sources().length > 0) {
+      <div class="config-grid">
+        @for (source of apiHealth.sources(); track source.name) {
+          <article class="config-card">
+            <h3>{{ source.name }}</h3>
+            <dl>
+              @for (property of source.properties; track property.key) {
+                <dt>{{ property.key }}</dt>
+                <dd>{{ property.value }}</dd>
+              }
+            </dl>
+          </article>
+        }
+      </div>
+    }
+
+    @if (apiHealth.boundPrefixes().length > 0) {
+      <h3 class="config-section">Prefijos con `#[configuration_properties]`</h3>
+      <div class="config-grid">
+        @for (prefix of apiHealth.boundPrefixes(); track prefix.prefix) {
+          <article class="config-card config-card--bound">
+            <h3>
+              <code>{{ prefix.prefix }}</code>
+              @if (prefix.type) {
+                <span class="config-type">{{ prefix.type }}</span>
+              }
+            </h3>
+            <dl>
+              @for (property of prefix.properties; track property.key) {
+                <dt>{{ property.key }}</dt>
+                <dd>{{ property.value }}</dd>
+              }
+            </dl>
+          </article>
+        }
+      </div>
+    }
+  </section>
+}
+
+@if (jobsOpen()) {
+  <section
+    id="backend-jobs"
+    class="log-panel"
+    aria-label="Tareas programadas del backend"
+    (keydown.escape)="closeJobs()"
+  >
+    <header class="config-header">
+      <h2>Tareas programadas</h2>
+      <p class="config-summary" role="status">{{ jobsSummary() }}</p>
+      @if (apiHealth.jobControlStatus(); as control) {
+        <p class="config-summary job-control-status" role="status">{{ control }}</p>
+      }
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingJobsBoard()"
+        (click)="reloadJobs()"
+      >
+        {{ apiHealth.loadingJobsBoard() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeJobs()">
+        ×
+      </button>
+    </header>
+
+    @if (jobRows().length > 0) {
+      <table class="exchange-table jobs-table">
+        <thead>
+          <tr>
+            <th scope="col">Tarea</th>
+            <th scope="col">Cadencia</th>
+            <th scope="col">Próxima</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Ejecuciones</th>
+            <th scope="col">Control</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of jobRows(); track row.name) {
+            <tr>
+              <td class="exchange-time">{{ row.name }}</td>
+              <td>
+                <span
+                  class="job-cadence"
+                  [class.job-cadence--cron]="row.cadence.startsWith('cron')"
+                >
+                  {{ row.cadence }}
+                </span>
+                @if (row.attempts > 1) {
+                  <span class="job-retry" [title]="retryTitle(row)"> ×{{ row.attempts }} </span>
+                }
+                @if (row.timeout) {
+                  <span class="job-timeout" [title]="timeoutTitle(row)"> ⏱{{ row.timeout }} </span>
+                }
+              </td>
+              <td>{{ row.nextRun }}</td>
+              <td>
+                <span class="job-state" [class.job-state--paused]="row.parked">
+                  {{ row.state }}
+                </span>
+                @if (row.overridden) {
+                  <span
+                    class="job-override"
+                    title="La cadencia en vigor la fijó la configuración o una reprogramación"
+                  >
+                    reprogramada
+                  </span>
+                }
+              </td>
+              <td [title]="runsTitle(row)">
+                {{ row.executions }}
+                @if (row.running) {
+                  <span class="job-running" title="Una ejecución de esta tarea está en curso">
+                    en curso
+                  </span>
+                }
+                @if (row.lastError) {
+                  <span class="job-error" [title]="row.lastError">último fallo</span>
+                }
+              </td>
+              <td class="job-controls">
+                <button
+                  type="button"
+                  class="button button--light job-action"
+                  title="Ejecuta la tarea ahora, sin sacarla de su cadencia"
+                  [disabled]="apiHealth.controllingJob() !== null"
+                  (click)="controlJob(row.name, 'run')"
+                >
+                  {{ isControlling(row.name, 'run') ? '…' : 'Ejecutar' }}
+                </button>
+                @if (row.parked) {
+                  <button
+                    type="button"
+                    class="button button--light job-action"
+                    title="Devuelve la tarea a su cadencia"
+                    [disabled]="apiHealth.controllingJob() !== null"
+                    (click)="controlJob(row.name, 'resume')"
+                  >
+                    {{ isControlling(row.name, 'resume') ? '…' : 'Reanudar' }}
+                  </button>
+                } @else {
+                  <button
+                    type="button"
+                    class="button button--light job-action"
+                    title="Detiene la cadencia sin perder el contador; la tarea sigue visible"
+                    [disabled]="apiHealth.controllingJob() !== null"
+                    (click)="controlJob(row.name, 'pause')"
+                  >
+                    {{ isControlling(row.name, 'pause') ? '…' : 'Pausar' }}
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.jobsBoardAvailable() === false) {
+      <p class="log-empty">
+        El backend no publica <code>/actuator/jobs</code>: responde 404. Comprueba
+        <code>management.endpoints.web.exposure.include</code>.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay tareas registradas.</p>
+    }
+  </section>
+}
+
+@if (mappingsOpen()) {
+  <section
+    id="backend-mappings"
+    class="log-panel"
+    aria-label="Mapa de rutas del backend"
+    (keydown.escape)="closeMappings()"
+  >
+    <header class="config-header">
+      <h2>Mapa de rutas</h2>
+      <p class="config-summary" role="status">{{ mappingsSummary() }}</p>
+      <span class="mappings-filter" role="group" aria-label="Filtrar por publicador">
+        <button
+          type="button"
+          class="button button--light refresh-button"
+          [class.is-active]="mappingOrigin() === 'all'"
+          [attr.aria-pressed]="mappingOrigin() === 'all'"
+          (click)="filterMappings('all')"
+        >
+          Todas
+        </button>
+        <button
+          type="button"
+          class="button button--light refresh-button"
+          [class.is-active]="mappingOrigin() === 'application'"
+          [attr.aria-pressed]="mappingOrigin() === 'application'"
+          (click)="filterMappings('application')"
+        >
+          Aplicación
+        </button>
+        <button
+          type="button"
+          class="button button--light refresh-button"
+          [class.is-active]="mappingOrigin() === 'actuator'"
+          [attr.aria-pressed]="mappingOrigin() === 'actuator'"
+          (click)="filterMappings('actuator')"
+        >
+          Actuator
+        </button>
+      </span>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingMappings()"
+        (click)="reloadMappings()"
+      >
+        {{ apiHealth.loadingMappings() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeMappings()">
+        ×
+      </button>
+    </header>
+
+    @if (mappingRows().length > 0) {
+      <table class="exchange-table mappings-table">
+        <thead>
+          <tr>
+            <th scope="col">Ruta</th>
+            <th scope="col">Métodos</th>
+            <th scope="col">Publica</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of mappingRows(); track row.path + ' ' + row.publisher) {
+            <tr>
+              <td class="exchange-time">{{ row.path }}</td>
+              <td>{{ row.methods }}</td>
+              <td>
+                <span
+                  class="mapping-origin"
+                  [class.mapping-origin--app]="row.origin === 'application'"
+                >
+                  {{ row.publisher }}
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.mappingsAvailable() === false) {
+      <p class="log-empty">
+        El backend no publica <code>/actuator/mappings</code>: responde 404. Comprueba
+        <code>management.endpoints.web.exposure.include</code> o la versión del starter.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay rutas que mostrar.</p>
+    }
+  </section>
+}
+
+@if (startupOpen()) {
+  <section
+    id="backend-startup"
+    class="log-panel"
+    aria-label="Línea de tiempo del arranque del backend"
+    (keydown.escape)="closeStartup()"
+  >
+    <header class="config-header">
+      <h2>Arranque del backend</h2>
+      <p class="config-summary" role="status">{{ startupSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingStartup()"
+        (click)="reloadStartup()"
+      >
+        {{ apiHealth.loadingStartup() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeStartup()">
+        ×
+      </button>
+    </header>
+
+    @if (startupRows().length > 0) {
+      <table class="exchange-table startup-table">
+        <thead>
+          <tr>
+            <th scope="col">Paso</th>
+            <th scope="col">Duración</th>
+            <th scope="col">Del tiempo grabado</th>
+            <th scope="col">Detalles</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of startupRows(); track row.name) {
+            <tr>
+              <td class="exchange-time">{{ row.name }}</td>
+              <td>{{ row.duration }}</td>
+              <td>{{ row.share }}</td>
+              <td class="startup-details">{{ row.details }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.startupAvailable() === false) {
+      <p class="log-empty">
+        El backend arrancó sin grabar su arranque, así que <code>/actuator/startup</code> responde
+        404. Añade <code>with_startup_recording(32)</code> al construir el <code>Actuator</code> y
+        graba pasos en el recorder con <code>record_step</code>.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay línea de tiempo que mostrar.</p>
+    }
+  </section>
+}
+
+@if (endpointsOpen()) {
+  <section
+    id="backend-endpoints"
+    class="log-panel"
+    aria-label="Endpoints que publica el backend"
+    (keydown.escape)="closeEndpoints()"
+  >
+    <header class="config-header">
+      <h2>Endpoints del backend</h2>
+      <p class="config-summary" role="status">{{ endpointsSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingEndpoints()"
+        (click)="reloadEndpoints()"
+      >
+        {{ apiHealth.loadingEndpoints() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button
+        type="button"
+        class="qr-close"
+        aria-label="Cerrar el panel"
+        (click)="closeEndpoints()"
+      >
+        ×
+      </button>
+    </header>
+
+    @if (endpointRows().length > 0) {
+      <table class="exchange-table endpoint-table">
+        <thead>
+          <tr>
+            <th scope="col">Id</th>
+            <th scope="col">Ruta</th>
+            <th scope="col">Qué sirve</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of endpointRows(); track row.id) {
+            <tr [class.endpoint-disabled]="!row.enabled">
+              <td class="exchange-time">{{ row.id }}</td>
+              <td class="exchange-uri">
+                {{ row.path }}
+                <span class="endpoint-methods">{{ row.methods }}</span>
+                @if (!row.enabled) {
+                  <span class="endpoint-badge">desactivado</span>
+                }
+              </td>
+              <td>{{ row.description }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.endpointsAvailable() === false) {
+      <p class="log-empty">
+        El backend no responde en <code>/actuator</code>, así que no hay índice que leer. Suele ser
+        que <code>management.endpoints.web.base-path</code> movió los endpoints a otro prefijo.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay índice que mostrar.</p>
+    }
+  </section>
+}
+
+@if (exchangesOpen()) {
+  <section
+    id="backend-exchanges"
+    class="log-panel"
+    aria-label="Peticiones atendidas por el backend"
+    (keydown.escape)="closeExchanges()"
+  >
+    <header class="config-header">
+      <h2>Peticiones recientes</h2>
+      <p class="config-summary" role="status">{{ exchangesSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.loadingExchanges()"
+        (click)="reloadExchanges()"
+      >
+        {{ apiHealth.loadingExchanges() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button
+        type="button"
+        class="qr-close"
+        aria-label="Cerrar el panel"
+        (click)="closeExchanges()"
+      >
+        ×
+      </button>
+    </header>
+
+    @if (exchangeRows().length > 0) {
+      <table class="exchange-table">
+        <thead>
+          <tr>
+            <th scope="col">Hora</th>
+            <th scope="col">Método</th>
+            <th scope="col">Ruta</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Duración</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of exchangeRows(); track $index) {
+            <tr [class.exchange-error]="row.error">
+              <td class="exchange-time">{{ row.timestamp }}</td>
+              <td>{{ row.method }}</td>
+              <td class="exchange-uri">{{ row.uri }}</td>
+              <td>{{ row.status }}</td>
+              <td>{{ row.duration }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    } @else if (apiHealth.exchangesAvailable() === false) {
+      <p class="log-empty">
+        El backend arrancó sin grabar intercambios, así que
+        <code>/actuator/httpexchanges</code> responde 404. Añade
+        <code>with_exchange_recording(50)</code> al construir el <code>Actuator</code> y aplica
+        <code>record_exchanges</code> al router.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay peticiones que mostrar.</p>
+    }
+  </section>
+}
+
+@if (logOpen()) {
+  <section
+    id="backend-log"
+    class="log-panel"
+    aria-label="Archivo de log del backend"
+    (keydown.escape)="closeLog()"
+  >
+    <header class="config-header">
+      <h2>Archivo de log</h2>
+      <p class="config-summary" role="status">{{ logSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.readingLogFile()"
+        (click)="reloadLog()"
+      >
+        {{ apiHealth.readingLogFile() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeLog()">
+        ×
+      </button>
+    </header>
+
+    @if (logLines().length > 0) {
+      <pre class="log-lines">{{ logLines().join('\n') }}</pre>
+    } @else if (apiHealth.logFileAvailable() === false) {
+      <p class="log-empty">
+        El backend arrancó sin <code>logging.file.name</code> (ni <code>logging.file.path</code>),
+        así que <code>/actuator/logfile</code> responde 404. Añade la clave a
+        <code>application.toml</code> y el archivo aparecerá aquí.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay líneas que mostrar.</p>
+    }
+  </section>
+}
+
+@if (qrOpen()) {
+  <section
+    id="backend-qr"
+    class="qr-panel"
+    aria-label="Código QR del backend"
+    (keydown.escape)="closeQr()"
+  >
+    <img
+      class="qr-image"
+      [src]="qrImage()"
+      width="174"
+      height="174"
+      alt="Código QR con la dirección del backend"
+    />
+    <div class="qr-copy">
+      <strong>Escanea para abrir el backend</strong>
+      @if (qrStatus(); as status) {
+        <p class="qr-address" role="status">{{ status }}</p>
+      } @else {
+        <p class="qr-address" role="status">Consultando <code>/actuator/qr</code>…</p>
+      }
+      <p>
+        El símbolo lo dibuja el servidor Linda y lo sirve <code>/actuator/qr</code>: el mismo que
+        imprime <code>cargo linda run --qr</code>, listo para un móvil en la misma red.
+      </p>
+      <span class="qr-links">
+        <a class="qr-link" [href]="qrImage()" target="_blank" rel="noreferrer">
+          Abrir el SVG en una pestaña
+        </a>
+        <a class="qr-link" [href]="qrPngImage()" target="_blank" rel="noreferrer"> Abrir el PNG </a>
+      </span>
+    </div>
+    <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeQr()">
+      ×
+    </button>
+  </section>
+}

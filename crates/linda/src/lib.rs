@@ -1,0 +1,50 @@
+//! Linda's feature-gated facade crate.
+
+pub use linda_autoconfigure as autoconfigure;
+pub use linda_autoconfigure_macros::{conditional_on_missing_component, conditional_on_property};
+pub use linda_core as core;
+pub use linda_core::*;
+pub use linda_core::{log_debug, log_error, log_info, log_trace, log_warn};
+pub use linda_macros::{
+    bean, component, configuration, configuration_properties, delete, event_listener, get,
+    linda_application, linda_data_test, linda_web_test, patch, post, pre_authorize, profile, put,
+    rest_controller, scheduled, transactional, Repository, Validate,
+};
+pub use tokio;
+
+#[cfg(feature = "web")]
+pub use linda_starter_web as web;
+#[cfg(feature = "web")]
+pub use linda_starter_web::{HttpResponse, WebApplication};
+
+#[cfg(feature = "data")]
+pub use linda_starter_data as data;
+
+#[cfg(feature = "security")]
+pub use linda_starter_security as security;
+#[cfg(feature = "security")]
+pub use linda_starter_security::{
+    jwt_auth, jwt_rbac_auth, Claims, CorsPolicy, JwtRbacPolicy, OAuth2Error, OAuth2Flow,
+    OAuth2Tokens, PasswordService, PendingAuthorization, Rbac, TokenService,
+};
+
+#[cfg(feature = "actuator")]
+pub use linda_starter_actuator as actuator;
+#[cfg(feature = "actuator")]
+pub use linda_starter_actuator::Actuator;
+#[cfg(feature = "actuator-mysql")]
+pub use linda_starter_actuator::MySqlHealthCheck;
+#[cfg(feature = "actuator-postgres")]
+pub use linda_starter_actuator::PostgresHealthCheck;
+#[cfg(feature = "actuator-sqlx")]
+pub use linda_starter_actuator::SqliteHealthCheck;
+
+#[cfg(feature = "test")]
+pub use linda_starter_test as test;
+
+#[cfg(feature = "validation")]
+pub use linda_starter_validation as validation;
+#[cfg(feature = "validation")]
+pub use linda_starter_validation::{
+    ProblemDetails, ValidatedJson, ValidationErrors, ValidationViolation,
+};

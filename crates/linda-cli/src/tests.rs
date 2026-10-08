@@ -1,0 +1,819 @@
+use super::dev::source_signature;
+#[cfg(unix)]
+use super::dev::{configure_process_group, terminate_child_tree};
+use super::dev::{logged_url, parse_arguments, RunOptions};
+use super::error::input_error;
+use super::migration::{create_migration_file, sqlx_cli_spawn_error};
+use super::project::{
+    local_linda_package_path, parse_starters, scaffold_project, scaffold_project_with_metadata,
+    scaffold_project_with_options, toml_string, validate_project_metadata, validate_project_name,
+    validate_rust_edition, validate_server_port,
+};
+use linda_core::qr::{ErrorCorrection, QrRequest};
+use std::ffi::OsStr;
+use std::fs;
+use std::io;
+use std::path::Path;
+#[cfg(unix)]
+use std::process::Command;
+#[cfg(unix)]
+use std::thread;
+#[cfg(unix)]
+use std::time::Duration;
+
+#[test]
+fn migration_versions_are_unique_and_existing_files_are_preserved() {
+    let directory = tempfile::tempdir().expect("temporary migrations directory");
+    let first = create_migration_file(directory.path(), "add_users", 1_000)
+        .expect("create first migration");
+    let first_contents = fs::read(&first).expect("read first migration");
+    let second = create_migration_file(directory.path(), "add_posts", 1_000)
+        .expect("create second migration");
+    let third = create_migration_file(directory.path(), "add_users", 1_000)
+        .expect("create another migration with the same name");
+
+    let migration_version = |path: &Path| {
+        path.file_stem()
+            .and_then(OsStr::to_str)
+            .and_then(|stem| stem.split_once('_'))
+            .and_then(|(version, _)| version.parse::<u128>().ok())
+            .expect("numeric SQLx migration version")
+    };
+    assert_ne!(migration_version(&first), migration_version(&second));
+    assert_ne!(migration_version(&first), migration_version(&third));
+    assert_ne!(first, third);
+    assert_eq!(
+        fs::read(&first).expect("read original migration"),
+        first_contents
+    );
+}
+
+#[test]
+fn parses_starters_and_deduplicates_them() {
+    assert_eq!(
+        parse_starters("web,data-sqlx,web").expect("starters"),
+        vec![String::from("web"), String::from("data-sqlx")]
+    );
+    assert_eq!(
+        parse_starters("actuator-sqlx").expect("SQLx actuator starter"),
+        vec![String::from("actuator-sqlx")]
+    );
+    assert_eq!(
+        parse_starters("data-postgres,actuator-postgres").expect("PostgreSQL starters"),
+        vec![
+            String::from("data-postgres"),
+            String::from("actuator-postgres")
+        ]
+    );
+    assert_eq!(
+        parse_starters("data-mysql").expect("MySQL starter"),
+        vec![String::from("data-mysql")]
+    );
+    assert!(parse_starters("data-postgres,data-mysql").is_err());
+    assert!(parse_starters("actuator-sqlx,data-postgres").is_err());
+    assert_eq!(
+        parse_starters("validation").expect("validation starter"),
+        vec![String::from("validation")]
+    );
+    assert!(parse_starters("web,unknown").is_err());
+}
+
+#[test]
+fn reports_how_to_install_sqlx_cli_when_it_is_missing() {
+    let error = sqlx_cli_spawn_error(io::Error::new(
+        io::ErrorKind::NotFound,
+        "executable was not found",
+    ));
+
+    assert!(error.to_string().contains("cargo linda migrate run"));
+    assert!(error
+        .to_string()
+        .contains("cargo install sqlx-cli --no-default-features --features sqlite,postgres,mysql"));
+}
+
+#[test]
+fn input_error_preserves_invalid_input_kind_when_boxed() {
+    let error = input_error("invalid input");
+
+    assert_eq!(error.to_string(), "invalid input");
+    assert_eq!(
+        error
+            .downcast_ref::<io::Error>()
+            .expect("input error type")
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+}
+
+#[test]
+fn validates_project_names_without_path_traversal() {
+    assert!(validate_project_name("petclinic-rust").is_ok());
+    assert!(validate_project_name("../outside").is_err());
+    assert!(validate_project_name("").is_err());
+}
+
+#[test]
+fn hot_reload_tracks_sources_and_lockfiles_but_ignores_target() {
+    let directory = tempfile::tempdir().expect("temporary project directory");
+    let root = directory.path();
+    fs::create_dir_all(root.join("src")).expect("source directory");
+    fs::write(root.join("Cargo.toml"), "[package]\n").expect("manifest");
+    fs::write(root.join("Cargo.lock"), "version = 3\n").expect("lockfile");
+    fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("source");
+    let initial_signature = source_signature(root).expect("initial signature");
+
+    fs::create_dir_all(root.join("target")).expect("target directory");
+    fs::write(root.join("target/ignored.rs"), "changed\n").expect("build artifact");
+    assert_eq!(
+        source_signature(root).expect("signature after build artifact"),
+        initial_signature
+    );
+
+    fs::write(root.join("Cargo.lock"), "version = 4\n").expect("updated lockfile");
+    let lock_signature = source_signature(root).expect("signature after lockfile change");
+    assert_ne!(lock_signature, initial_signature);
+
+    fs::write(
+        root.join("src/main.rs"),
+        "fn main() { println!(\"reload\"); }\n",
+    )
+    .expect("updated source");
+    assert_ne!(
+        source_signature(root).expect("signature after source change"),
+        lock_signature
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn terminate_child_tree_kills_processes_that_ignore_sigterm() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let ready = directory.path().join("ready");
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "trap '' TERM; : > \"$1\"; sleep 4 & wait", "sh"])
+        .arg(&ready);
+    configure_process_group(&mut command);
+    let mut child = command
+        .spawn()
+        .expect("spawn signal-ignoring process group");
+    let readiness_deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while !ready.is_file() && std::time::Instant::now() < readiness_deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(ready.is_file(), "child process did not become ready");
+
+    let started = std::time::Instant::now();
+    terminate_child_tree(&mut child);
+
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn hot_reload_detects_same_size_content_changes_without_mtime_changes() {
+    let directory = tempfile::tempdir().expect("temporary project directory");
+    let source = directory.path().join("main.rs");
+    fs::write(&source, "fn first() {}\n").expect("initial source");
+    let modified = fs::metadata(&source)
+        .expect("source metadata")
+        .modified()
+        .expect("source modification time");
+    let initial_signature = source_signature(directory.path()).expect("initial signature");
+
+    fs::write(&source, "fn other() {}\n").expect("updated source");
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&source)
+        .expect("open source for timestamp update")
+        .set_times(std::fs::FileTimes::new().set_modified(modified))
+        .expect("restore source modification time");
+    let updated_metadata = fs::metadata(&source).expect("updated source metadata");
+    assert_eq!(updated_metadata.len(), 14);
+    assert_eq!(
+        updated_metadata.modified().expect("modification time"),
+        modified
+    );
+
+    assert_ne!(
+        source_signature(directory.path()).expect("updated signature"),
+        initial_signature
+    );
+}
+
+#[test]
+fn rejects_an_empty_project_destination_before_writing_to_the_working_directory() {
+    let error = scaffold_project("unsafe", Path::new(""), &["web".to_owned()])
+        .expect_err("empty project destination should be rejected");
+
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+}
+
+#[test]
+fn scaffolds_a_working_web_application() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("demo-app");
+    let starters = ["web".to_owned(), "data-sqlx".to_owned()];
+    scaffold_project("demo-app", &project_path, &starters).expect("scaffold");
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    assert!(manifest.contains("features = [\"web\", \"data-sqlx\"]"));
+    assert!(manifest.contains("[workspace]"));
+    if let Some(linda_path) = local_linda_package_path() {
+        let linda_path = linda_path.to_string_lossy().replace('\\', "/");
+        assert!(manifest.contains(&format!("path = \"{linda_path}\"")));
+    } else {
+        assert!(manifest.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
+    }
+    assert!(main.contains("WebApplication::from_router"));
+    assert!(main.contains("Environment::from_directory"));
+    assert!(main.contains("var_os(\"LINDA_PROFILE\")"));
+    let address_setting = "get_or(\"server.address\", \"0.0.0.0:8080\")";
+    assert!(main.contains(address_setting));
+    // Without Actuator there is no context, so the generated code binds the
+    // configuration struct directly.
+    assert!(main.contains("ApplicationProperties::from_environment(&environment)"));
+    assert!(!main.contains("with_application_context"));
+    // Profile-gated beans are registered through a context, so the context-less
+    // template neither declares nor registers them.
+    assert!(!main.contains("register_named_if_profile"));
+    assert!(!main.contains("DevelopmentDiagnostics"));
+    // Logging lives in linda-core, so even this variant configures the registry
+    // and logs through it instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!"));
+    assert!(!main.contains("println!(\"{} listening on http://"));
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    // Without a context there is nothing to drain, and nothing watches the
+    // configuration either: the dev profile stays without an interval.
+    assert!(!main.contains("context.shutdown()"));
+    assert!(!main.contains("watch_configuration"));
+    let application_dev =
+        fs::read_to_string(project_path.join("application-dev.toml")).expect("development config");
+    assert!(!application_dev.contains("configuration.refresh-interval"));
+    // The `.env` template ships the names the project reads, commented out, and
+    // the README says where they come from: copying it must not change anything
+    // until the reader uncomments a line.
+    let dotenv_example =
+        fs::read_to_string(project_path.join(".env.example")).expect("`.env` example");
+    assert!(dotenv_example.contains("#LINDA_PROFILE=dev"));
+    assert!(dotenv_example.contains("#LINDA_SERVER_ADDRESS=0.0.0.0:8080"));
+    assert!(!dotenv_example.contains("\nLINDA_"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains(".env.example"));
+    assert!(scaffold_project("demo-app", &project_path, &[]).is_err());
+}
+
+#[test]
+fn generated_project_metadata_is_written_and_escaped_in_the_manifest() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("metadata-app");
+    let description = "Linda's \"fast\" API\\ for teams";
+    scaffold_project_with_metadata(
+        "metadata-app",
+        &project_path,
+        &["web".to_owned()],
+        "2.4.6",
+        description,
+    )
+    .expect("scaffold project with metadata");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let parsed: toml::Table = toml::from_str(&manifest).expect("valid generated TOML");
+    let package = parsed
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .expect("package metadata");
+    assert_eq!(
+        package.get("version").and_then(toml::Value::as_str),
+        Some("2.4.6")
+    );
+    assert_eq!(
+        package.get("edition").and_then(toml::Value::as_str),
+        Some("2024")
+    );
+    assert_eq!(
+        package.get("description").and_then(toml::Value::as_str),
+        Some(description)
+    );
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains(description));
+}
+
+#[test]
+fn project_metadata_validation_rejects_invalid_versions_and_multiline_descriptions() {
+    assert!(validate_project_metadata("1.2", "Valid description").is_err());
+    assert!(validate_project_metadata("01.2.3", "Valid description").is_err());
+    assert!(validate_project_metadata("1.02.3", "Valid description").is_err());
+    assert!(validate_project_metadata("1.2.3-beta", "Valid description").is_err());
+    assert!(validate_project_metadata(&format!("{}.0.0", "1".repeat(31)), "").is_err());
+    assert!(validate_project_metadata("1.2.3", "two lines\nnot allowed").is_err());
+    assert!(validate_project_metadata("1.2.3", &"x".repeat(201)).is_err());
+    assert!(validate_rust_edition("2021").is_ok());
+    assert!(validate_rust_edition("2024").is_ok());
+    assert!(validate_rust_edition("2030").is_err());
+}
+
+#[test]
+fn validates_the_generated_http_server_port() {
+    assert!(validate_server_port(0).is_err());
+    assert!(validate_server_port(1).is_ok());
+    assert!(validate_server_port(u16::MAX).is_ok());
+}
+
+#[test]
+fn custom_server_port_is_written_to_configuration_and_generated_fallback() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("custom-port-app");
+    scaffold_project_with_options(
+        "custom-port-app",
+        &project_path,
+        &["web".to_owned()],
+        "0.1.0",
+        "",
+        "2021",
+        9091,
+    )
+    .expect("scaffold app with custom port");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let application_config =
+        fs::read_to_string(project_path.join("application.toml")).expect("application config");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(manifest.contains("edition = \"2021\""));
+    assert!(application_config.contains("address = \"0.0.0.0:9091\""));
+    assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:9091\")"));
+    assert!(readme.contains("0.0.0.0:9091"));
+    // The README rendered by the template is one continuous sentence, file sink
+    // included: a broken continuation would show up as a stray space or a break.
+    assert!(readme.contains(
+        "Con `logging.file.name` (y `logging.file.max-size`, `max-files`) cada línea se copia además a un archivo que rota por tamaño."
+    ));
+    // The example follows the port the project was scaffolded with.
+    let dotenv_example =
+        fs::read_to_string(project_path.join(".env.example")).expect("`.env` example");
+    assert!(dotenv_example.contains("#LINDA_SERVER_ADDRESS=0.0.0.0:9091"));
+}
+
+#[test]
+fn scaffolds_non_web_application_with_file_environment() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("worker-app");
+    scaffold_project("worker-app", &project_path, &["security".to_owned()]).expect("scaffold");
+
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(main.contains("Environment::from_directory"));
+    assert!(main.contains("ApplicationContext::new(environment)"));
+    assert!(!main.contains("linda::web::Router"));
+    // Without an actuator the context is created here and only here: the
+    // generated main must not bind `application` twice.
+    assert_eq!(main.matches("let application =").count(), 1);
+    assert_eq!(main.matches("let context =").count(), 1);
+    assert!(main.contains("linda::log_info!"));
+    assert!(!readme.contains("El servidor HTTP usa"));
+    // Without an actuator there is no context for the auto-configurations to run
+    // on, so the generated project does not pretend to have one: no cache table
+    // and no `apply_all`.
+    assert!(!main.contains("apply_all"));
+    let application_config =
+        fs::read_to_string(project_path.join("application.toml")).expect("application config");
+    assert!(!application_config.contains("[cache]"));
+    assert!(!application_config.contains("management.endpoints.web"));
+}
+
+#[test]
+fn test_starter_generates_an_in_process_http_integration_test() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("test-app");
+    scaffold_project("test-app", &project_path, &["test".to_owned()]).expect("scaffold");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let integration_test =
+        fs::read_to_string(project_path.join("tests/generated_app.rs")).expect("integration test");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+
+    assert!(manifest.contains("features = [\"test\"]"));
+    assert!(main.contains("WebApplication::from_router"));
+    assert!(integration_test.contains("#[linda::linda_web_test]"));
+    assert!(integration_test.contains("TestClient::new(application.router())"));
+    assert!(integration_test.contains("assert_status(&response, StatusCode::OK)"));
+    assert!(integration_test.contains("response_text(response).await?"));
+}
+
+#[test]
+fn scaffolds_sqlx_actuator_health_check_without_a_separate_actuator_flag() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("sqlite-app");
+    scaffold_project("sqlite-app", &project_path, &["actuator-sqlx".to_owned()]).expect("scaffold");
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"actuator-sqlx\"]"));
+    assert!(!manifest.contains("serde = "));
+    assert!(readme.contains("LINDA_DATABASE_URL"));
+    assert!(readme.contains("database.url"));
+    assert!(readme.contains("sqlite::memory:"));
+    assert!(readme.contains("SqliteRepository"));
+    let application = fs::read_to_string(project_path.join("application.toml"))
+        .expect("application configuration");
+    assert!(application.contains("[database]"));
+    assert!(application.contains("url = \"sqlite::memory:\""));
+    let dotenv_example =
+        fs::read_to_string(project_path.join(".env.example")).expect("`.env` example");
+    assert!(dotenv_example.contains("#LINDA_DATABASE__URL=sqlite::memory:"));
+    let database_url_setting = "environment.get_or(\"database.url\", \"sqlite::memory:\")";
+    assert!(main.contains(database_url_setting));
+    assert!(main.contains("SqliteDatabase::connect"));
+    assert!(main.contains("run_migrations(\"migrations\")"));
+    assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
+    assert!(main.contains("SqliteHealthCheck::new(database.clone())"));
+    assert!(main.contains("register_configuration_properties::<ApplicationProperties>()"));
+    assert!(main.contains("with_application_context(context.clone())"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("DevelopmentDiagnostics::PROFILES"));
+    assert!(main.contains("register_named_if_profile"));
+    assert!(main.contains("router.merge(actuator.router())"));
+    assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
+    assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The interval in `application-dev.toml` is wired by `watch_configuration`,
+    // so the watch is a job like any other and stops with the context.
+    let application_dev =
+        fs::read_to_string(project_path.join("application-dev.toml")).expect("development config");
+    assert!(application_dev.contains("configuration.refresh-interval = \"5s\""));
+    assert!(main.contains("context.watch_configuration(configuration_sources.clone())"));
+    assert!(main.contains("configuration watch enabled"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
+    assert!(!main.contains("println!(\"{} listening on http://"));
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated relational schema migration");
+    assert!(migration.contains("CREATE TABLE generated_records"));
+    assert!(migration.contains("id INTEGER PRIMARY KEY"));
+}
+
+#[test]
+fn scaffolds_plain_actuator_without_a_database() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("actuator-app");
+    scaffold_project("actuator-app", &project_path, &["actuator".to_owned()])
+        .expect("scaffold actuator app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let _: toml::Table = toml::from_str(&manifest).expect("valid actuator manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+
+    assert!(manifest.contains("features = [\"actuator\"]"));
+    assert!(!main.contains("Database"));
+    assert!(main.contains("#[linda::configuration_properties(prefix = \"application\")]"));
+    assert!(main.contains("register_configuration_properties::<ApplicationProperties>()"));
+    assert!(main.contains("with_application_context(context.clone())"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("register_named_if_profile"));
+    assert!(main.contains("linda::Actuator::new()"));
+    assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
+    assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The generated app records its exchanges, so `/actuator/httpexchanges` has
+    // something to serve: the layer goes on before the actuator routes are merged.
+    assert!(main.contains("with_exchange_recording(50)"));
+    // The endpoints read `management.endpoints.web.*` on startup, so the base
+    // path and the exposure lists come from `application.toml`.
+    assert!(main.contains("with_management_environment(&context.environment())?"));
+    // The startup timeline: the recorder is created before the configuration is
+    // read, so the `environment` step measures something, and the Actuator serves
+    // the same recorder the steps are written to.
+    assert!(main.contains("let startup = linda::core::StartupRecorder::new(32);"));
+    assert!(main.contains("startup.record_step(\"environment\", started.elapsed());"));
+    assert!(main.contains(r#"startup.record_step("context", context_started.elapsed());"#));
+    assert!(main.contains(".with_startup_recorder(startup.clone())"));
+    // `/actuator/mappings` publishes the routes the template registers, and the
+    // constant it reads them from is the same list the router builds.
+    assert!(main.contains("const APPLICATION_ROUTES: &[(&str, &str)] = &[(\"/\", \"GET\")];"));
+    assert!(main.contains(".with_routes("));
+    // A calendar job: the template declares it with the macro and registers it
+    // explicitly, so `/actuator/jobs` publishes a cron job from the first build.
+    assert!(main.contains("#[linda::scheduled(cron = \"0 0 3 * * *\", name = \"nightly\")]"));
+    assert!(main.contains("async fn nightly()"));
+    assert!(main.contains("register_nightly(context.scheduler())?;"));
+    assert!(main.contains("linda::core::RouteMapping::new(*path, *method)"));
+    let created = main
+        .find("let startup = linda::core::StartupRecorder::new(32);")
+        .expect("the timeline recorder");
+    assert!(
+        created
+            < main
+                .find("Environment::from_directory")
+                .expect("environment"),
+        "the recorder must exist before the environment is loaded"
+    );
+    let recorded = main
+        .find("record_exchanges(router)")
+        .expect("recorded router");
+    assert!(recorded < main.find("router.merge(actuator.router())").expect("merge"));
+    // The interval in `application-dev.toml` is wired by `watch_configuration`,
+    // so the watch is a job like any other and stops with the context.
+    let application_dev =
+        fs::read_to_string(project_path.join("application-dev.toml")).expect("development config");
+    assert!(application_dev.contains("configuration.refresh-interval = \"5s\""));
+    assert!(main.contains("context.watch_configuration(configuration_sources.clone())"));
+    assert!(main.contains("configuration watch enabled"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
+    assert!(!main.contains("println!(\"{} listening on http://"));
+    assert!(main.contains("router.merge(actuator.router())"));
+    // The standard auto-configurations run on the context this variant creates,
+    // so `[cache]` has somewhere to land and `/actuator/conditions` explains it.
+    assert!(main
+        .contains("linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)"));
+    let application_config =
+        fs::read_to_string(project_path.join("application.toml")).expect("application config");
+    let _: toml::Table = toml::from_str(&application_config).expect("valid application config");
+    assert!(application_config.contains("[cache]"));
+    assert!(application_config.contains("default-ttl = \"30s\""));
+    assert!(application_config.contains("max-entries = 64"));
+    // The management endpoints block ships commented out: the defaults are the
+    // ones the app already runs with, and the comments say how to narrow them.
+    assert!(application_config.contains("[management.endpoints.web]"));
+    assert!(application_config.contains("exposure.include = \"health,info,metrics,prometheus\""));
+    assert!(!application_config.contains("\n[management.endpoints.web]"));
+    // The scheduling block too: `nightly` is already registered by the template,
+    // and the comments say how a deployment moves it without a recompilation.
+    assert!(application_config.contains("[scheduling.jobs.nightly]"));
+    assert!(application_config.contains("zone = \"+02:00\""));
+    assert!(application_config.contains("max-attempts = 3"));
+    assert!(application_config.contains("backoff = \"1m\""));
+    assert!(!application_config.contains("\n[scheduling]"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains("/actuator/caches"));
+    assert!(readme.contains("linda.cache"));
+}
+
+#[test]
+fn scaffolds_data_starter_with_an_in_memory_repository_sample() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("memory-data-app");
+    scaffold_project("memory-data-app", &project_path, &["data".to_owned()]).expect("scaffold");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"data\"]"));
+    assert!(main.contains("InMemoryRepository::<GeneratedRecord, i64>::new()"));
+    assert!(main.contains(".save(GeneratedRecord"));
+    assert!(main.contains("repository.find_all().await"));
+    assert!(!main.contains("SqliteDatabase"));
+    assert!(readme.contains("repositorio en memoria"));
+    assert!(!project_path.join("migrations").exists());
+}
+
+#[test]
+fn scaffolds_data_sqlx_repository_without_actuator() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("data-app");
+    scaffold_project("data-app", &project_path, &["data-sqlx".to_owned()]).expect("scaffold");
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"data-sqlx\"]"));
+    assert!(!manifest.contains("serde = "));
+    assert!(main.contains("SqliteDatabase::connect"));
+    assert!(main.contains("run_migrations(\"migrations\")"));
+    assert!(main.contains("SqliteRepository::<GeneratedRecord, i64>"));
+    assert!(main.contains("repository.find_all().await"));
+    assert!(!main.contains("Actuator"));
+    assert!(readme.contains("SqliteRepository"));
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated relational schema migration");
+    assert!(migration.contains("CREATE TABLE generated_records"));
+}
+
+#[test]
+fn scaffolds_postgresql_pool_migrations_compose_and_health_check() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("postgres-app");
+    scaffold_project(
+        "postgres-app",
+        &project_path,
+        &["actuator-postgres".to_owned()],
+    )
+    .expect("scaffold PostgreSQL app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let _: toml::Table = toml::from_str(&manifest).expect("valid PostgreSQL manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let application = fs::read_to_string(project_path.join("application.toml"))
+        .expect("application configuration");
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated PostgreSQL migration");
+    let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
+
+    assert!(manifest.contains("features = [\"actuator-postgres\"]"));
+    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
+    assert!(main.contains("PostgresDatabase::connect"));
+    assert!(main.contains("PostgresJsonRepository::<GeneratedRecord, i64>"));
+    assert!(main.contains("#[linda::transactional]"));
+    assert!(main.contains("delete_all_by_id_in_transaction(&mut transaction"));
+    assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
+    assert!(main.contains("run_migrations(\"migrations\")"));
+    assert!(main.contains("PostgresHealthCheck::new(database.clone())"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
+    assert!(!main.contains("println!(\"{} listening on http://"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("register_named_if_profile"));
+    assert!(main.contains("router.merge(actuator.router())"));
+    assert!(main.contains("with_info(\"app.name\", env!(\"CARGO_PKG_NAME\"))"));
+    assert!(application.contains("postgres://linda:linda@localhost:5432/linda"));
+    assert!(migration.contains("id VARCHAR(512) COLLATE \"C\" NOT NULL PRIMARY KEY"));
+    assert!(compose.contains("image: postgres:17-alpine"));
+    assert!(compose.contains("pg_isready"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains("LINDA_DATABASE_URL"));
+    assert!(readme.contains("PostgresJsonRepository"));
+}
+
+#[test]
+fn scaffolds_mysql_pool_migrations_compose_and_health_check() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("mysql-app");
+    scaffold_project(
+        "mysql-app",
+        &project_path,
+        &["data-mysql".to_owned(), "actuator-mysql".to_owned()],
+    )
+    .expect("scaffold MySQL app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let _: toml::Table = toml::from_str(&manifest).expect("valid MySQL manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let application = fs::read_to_string(project_path.join("application.toml"))
+        .expect("application configuration");
+    let migration =
+        fs::read_to_string(project_path.join("migrations/1_create_generated_records.sql"))
+            .expect("generated MySQL migration");
+    let compose = fs::read_to_string(project_path.join("compose.yaml")).expect("compose file");
+
+    assert!(manifest.contains("features = [\"data-mysql\", \"actuator-mysql\"]"));
+    assert!(manifest.contains("serde = { version = \"1\", features = [\"derive\"] }"));
+    assert!(main.contains("MySqlDatabase::connect"));
+    assert!(main.contains("MySqlJsonRepository::<GeneratedRecord, i64>"));
+    assert!(main.contains("#[linda::transactional]"));
+    assert!(main.contains("delete_all_by_id_in_transaction(&mut transaction"));
+    assert!(main.contains("save_all_in_transaction(&mut transaction, records)"));
+    assert!(main.contains("MySqlHealthCheck::new(database.clone())"));
+    assert!(main.contains("#[linda::profile(\"dev\")]"));
+    assert!(main.contains("register_named_if_profile"));
+    assert!(main.contains("with_info(\"app.version\", env!(\"CARGO_PKG_VERSION\"))"));
+    // The generated app configures the registry from `logging.level.*` and logs
+    // through it (the diagnostics bean included) instead of using println!.
+    assert!(main.contains("LogRegistry::global().apply_environment(&environment)"));
+    assert!(main.contains("linda::log_info!(target: \"app\""));
+    assert!(main.contains("linda::log_debug!(target: \"app::diagnostics\""));
+    // Escaped placeholders in the template must render as the generated
+    // `log_info!` call, and the served app drains its scheduler on Ctrl-C.
+    assert!(main.contains(r#""{} listening on http://{address}", application.name"#));
+    assert!(main.contains("context.shutdown().await"));
+    assert!(main.contains("context closed: {drained} job run(s) drained, {aborted} aborted"));
+    assert!(!main.contains("println!(\"{} listening on http://"));
+    assert!(application.contains("mysql://linda:linda@localhost:3306/linda"));
+    assert!(migration.contains("id VARBINARY(512) NOT NULL PRIMARY KEY"));
+    assert!(compose.contains("image: mysql:8.4"));
+    assert!(compose.contains("mysqladmin ping"));
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+    assert!(readme.contains("LINDA_DATABASE_URL"));
+    assert!(readme.contains("MySqlJsonRepository"));
+}
+
+#[test]
+fn validation_starter_enables_http_and_documents_validation_apis() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let project_path = directory.path().join("validated-app");
+    scaffold_project("validated-app", &project_path, &["validation".to_owned()])
+        .expect("scaffold validation app");
+
+    let manifest = fs::read_to_string(project_path.join("Cargo.toml")).expect("manifest");
+    let main = fs::read_to_string(project_path.join("src/main.rs")).expect("main");
+    let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
+
+    assert!(manifest.contains("features = [\"validation\"]"));
+    assert!(main.contains("WebApplication::from_router"));
+    assert!(readme.contains("ValidatedJson"));
+    assert!(!project_path.join("migrations").exists());
+}
+
+#[test]
+fn toml_string_escapes_paths_and_control_characters_for_round_trip() {
+    let value = "C:\\Linda \"workspace\"\nline\tone\r\u{0001}";
+    let document = format!("path = \"{}\"", toml_string(value));
+    let parsed: toml::Table = toml::from_str(&document).expect("valid TOML string");
+
+    assert_eq!(
+        parsed.get("path").and_then(toml::Value::as_str),
+        Some(value)
+    );
+}
+
+#[test]
+fn run_arguments_split_qr_flags_from_cargo_arguments() {
+    let arguments = [
+        "--qr",
+        "--ec",
+        "H",
+        "--qr-invert",
+        "--no-watch",
+        "--",
+        "--features",
+        "extra",
+    ]
+    .map(str::to_string);
+    let options = parse_arguments(&arguments).expect("parse run arguments");
+
+    assert_eq!(
+        options,
+        RunOptions {
+            watch: false,
+            cargo_arguments: vec![
+                "--".to_string(),
+                "--features".to_string(),
+                "extra".to_string(),
+            ],
+            qr: QrRequest {
+                enabled: true,
+                ascii: false,
+                inverted: Some(true),
+                error_correction: ErrorCorrection::High,
+            },
+        }
+    );
+}
+
+#[test]
+fn run_arguments_accept_the_inline_error_correction_level() {
+    let arguments = ["--qr", "--ec=quartile"].map(str::to_string);
+    let options = parse_arguments(&arguments).expect("parse run arguments");
+
+    assert!(options.qr.enabled);
+    assert_eq!(options.qr.error_correction, ErrorCorrection::Quartile);
+    assert_eq!(options.qr.inverted, None);
+    assert!(options.cargo_arguments.is_empty());
+}
+
+#[test]
+fn run_arguments_reject_a_missing_or_unknown_error_correction_level() {
+    let arguments = ["--qr", "--ec", "extra"].map(str::to_string);
+    let error = parse_arguments(&arguments).expect_err("unknown level");
+    assert!(error
+        .to_string()
+        .contains("unknown error-correction level `extra`"));
+
+    let arguments = ["--ec"].map(str::to_string);
+    let error = parse_arguments(&arguments).expect_err("missing level");
+    assert!(error
+        .to_string()
+        .contains("requires an error-correction level"));
+}
+
+#[test]
+fn the_application_address_is_read_from_the_listening_line() {
+    assert_eq!(
+        logged_url("petclinic listening on http://127.0.0.1:8080"),
+        Some("http://127.0.0.1:8080".to_string())
+    );
+    assert_eq!(
+        logged_url("  app listening on https://localhost:8443,"),
+        Some("https://localhost:8443".to_string())
+    );
+    assert_eq!(logged_url("listening on 127.0.0.1:8080"), None);
+    assert_eq!(logged_url("nothing to see here"), None);
+}

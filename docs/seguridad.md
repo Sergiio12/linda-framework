@@ -1,0 +1,83 @@
+# Seguridad
+
+El starter `linda-starter-security` contiene primitives reutilizables, no una plataforma completa de identidad. Deben instalarse explícitamente en el router y complementarse con almacenamiento de usuarios, sesiones y políticas de operación propias.
+
+## JWT HS256
+
+`TokenService::new(secret)` requiere al menos 32 bytes, firma/verifica HS256 y exige `exp`; por defecto no concede margen de reloj. `new_with_leeway(secret, duration)` configura ese margen explícitamente. `issue(subject, roles, lifetime)` emite claims `sub`, `exp` y `roles`; la duración debe tener al menos un segundo completo.
+
+`jwt_auth` exige exactamente un header `Authorization` con forma `Bearer <token>`, valida el JWT y coloca `Claims` en request extensions. El esquema `Bearer` no distingue mayúsculas; un token ausente, inválido o headers duplicados producen `401 Unauthorized`.
+
+```rust
+let tokens = Arc::new(TokenService::new(secret)?);
+let router = Router::new()
+    .route("/api/private", get(private_handler))
+    .route_layer(axum::middleware::from_fn_with_state(
+        Arc::clone(&tokens),
+        jwt_auth,
+    ));
+```
+
+El middleware no crea un endpoint de login ni obtiene la identidad de un usuario: la aplicación debe decidir quién puede recibir un token, con qué roles y durante cuánto tiempo. Mantén el secreto fuera del repositorio y define rotación/almacenamiento seguro según el despliegue.
+
+## RBAC
+
+`Rbac::require_any([...])` concede acceso si el usuario tiene **al menos uno** de los roles requeridos. Una política vacía deniega. `jwt_rbac_auth` combina verificación JWT y autorización por roles:
+
+```rust
+let policy = JwtRbacPolicy::new(
+    Arc::clone(&tokens),
+    Rbac::require_any(["admin", "editor"]),
+);
+let router = Router::new()
+    .route("/admin", get(admin_handler))
+    .route_layer(axum::middleware::from_fn_with_state(policy, jwt_rbac_auth));
+```
+
+Si se usa `jwt_auth` sin política RBAC, cualquier token válido pasa esa capa; la autorización por operación es responsabilidad adicional de la aplicación.
+
+`#[pre_authorize("admin,editor")]` en un método de un `#[rest_controller] impl` genera una comprobación OR por roles. El wrapper recibe opcionalmente `Extension<Claims>`: sin claims devuelve 401; sin rol coincidente devuelve 403. **No verifica la firma del JWT**: instala `jwt_auth` o `jwt_rbac_auth` para producir claims verificadas. El mecanismo OpenAPI `.bearer_auth()` solo documenta el contrato y tampoco instala middleware.
+
+## Hashing de contraseñas
+
+`PasswordService::hash` usa Argon2 con parámetros por defecto y salt aleatorio por contraseña; devuelve un hash en formato PHC. `verify` compara el texto con ese hash: contraseña incorrecta da `Ok(false)`, hash malformado o algoritmo no soportado da error. La aplicación debe imponer requisitos de contraseña, controlar intentos, proteger cambios/reset y almacenar el hash en una base de datos.
+
+## OAuth2 Authorization Code + PKCE
+
+`OAuth2Flow` prepara Authorization Code con PKCE S256, solicita tokens de forma asíncrona y usa 10 segundos de timeout por defecto. Acepta URLs HTTPS; HTTP solo en hosts loopback durante desarrollo. `new_public` sirve para clientes públicos sin secret.
+
+Flujo recomendado:
+
+1. `begin(scopes)` genera URL, `state` aleatorio y PKCE verifier.
+2. Vincula state/verifier a la sesión servidor del usuario y redirige al navegador.
+3. En el callback, recupera los valores de esa misma sesión y llama `exchange_code(expected_state, returned_state, code, verifier)`.
+4. El método rechaza state vacío o distinto en tiempo constante antes de enviar la solicitud; al finalizar, descarta valores de sesión.
+
+`OAuth2Tokens` devuelve access token, refresh token opcional, expiración opcional y tipo. El helper no implementa sesión HTTP, almacenamiento de refresh tokens, revocación, userinfo ni gestión de cuentas; la app debe integrarlos.
+
+## CORS
+
+`CorsPolicy::new()` deniega por defecto porque comienza sin origins permitidos. Acepta únicamente origins HTTP/HTTPS exactos; rechaza comodines, path, query, fragmento y userinfo. Normaliza una barra final. Métodos por defecto: GET, POST, PUT, PATCH, DELETE y OPTIONS. Headers por defecto: `Authorization` y `Content-Type`. Credenciales de navegador se desactivan por defecto.
+
+```rust
+let cors = CorsPolicy::new()
+    .allow_origin("http://localhost:4200")?
+    .layer();
+let app = WebApplication::new()
+    .get("/api/health", || async { "ok" })
+    .with_openapi()
+    .map_router(|router| router.layer(cors));
+```
+
+En producción añade solo el origen HTTPS del frontend. CORS no bloquea clientes no navegador ni sustituye auth. Usa `allow_credentials(true)` solo si de verdad envías cookies/credenciales de navegador; con bearer token en `Authorization` normalmente no hace falta. Consulta [Integración Angular](angular-integration.md).
+
+## Límites y checklist
+
+El starter no incluye usuarios, login/registro, recuperación de cuentas, sesiones, refresh-token rotation, cierre/revocación de JWT, limitación de peticiones ni un store de secretos. Tampoco impone autorización global ni protege automáticamente todos los endpoints. Antes de producción:
+
+- verifica los permisos en cada handler/servicio del lado servidor;
+- no confíes en guards Angular como frontera de seguridad;
+- limita y protege health/metrics en redes públicas;
+- almacena secretos fuera del código y define rotación;
+- valida inputs, errores, políticas de contraseñas y rate limiting;
+- define estrategia ante robo/expiración/revocación de token y protección CSRF si usas cookies.

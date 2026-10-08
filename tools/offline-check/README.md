@@ -1,0 +1,53 @@
+# Comprobación offline del workspace
+
+`run.sh` compila y ejecuta tests reales de los crates de Linda con un `rustc`
+suelto: sin cargo, sin crates.io y sin red. Es la red de seguridad para entornos
+sin registro, no la comprobación de verdad —`cargo test --workspace` sigue
+siéndolo—, y sale con **14 binarios** y **436 tests** cuando todo está en orden
+(el recuento por binario está en `docs/testing-y-desarrollo.md`).
+
+```sh
+RUSTC=/ruta/a/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
+```
+
+Si el `rustc` trae bibliotecas compartidas (los paquetes `@rustbin` de npm, por
+ejemplo), exporta antes su directorio `lib` en `LD_LIBRARY_PATH`.
+
+## Qué compila
+
+Cada crate de la lista reemplaza solo lo que vendría del registro por un doble
+del mismo nombre, y el doble se prueba a sí mismo (`shim_*_tests`), porque un
+shim roto no debe hacer pasar el test que lo usa:
+
+- `config_tests`, `scaffold_tests` y `cli_tests`: la CLI completa —su módulo de
+  configuración, el generador de proyectos (con `project.rs` y `tests.rs`
+  reales, plantillas incluidas) y su suite— contra `linda_core_shim.rs`,
+  `tempfile`, `toml`, `ctrlc` y `libc`.
+- `cache_tests` y `autoconfigure_tests`: el módulo `cache` real y el crate
+  `linda-autoconfigure` entero, sobre dobles del crate root.
+- `core_env_tests`: la capa de configuración y runtime del core tal y como se
+  publica (14 módulos reales, `cron.rs` entre ellos), con `thiserror`,
+  `parking_lot` y `tempfile` de doble.
+- `scheduler_tests` y `context_tests`: **runners**, no binarios `--test`. El
+  planificador y el contexto tienen tests `#[tokio::test]` que lanzan tareas
+  reales, así que compilarlos como crate de test arrastraría tests que aquí no
+  pueden correr; los runners compilan los módulos como biblioteca y ejecutan a
+  mano la mitad que no necesita runtime (registro, husos por offset, la tabla
+  `scheduling.jobs.*` con su `timeout` y su `paused`, informes —incluido el de un
+  trabajo que se aparca—, el arranque sin runtime, el registro de un trabajo ya
+  aparcado, la pausa/reanudación/`run_now` que no llegan a lanzar tarea, y el job
+  de vigilancia de la configuración). Imprimen la misma línea `test result:` para que los
+  totales sigan siendo mecánicos, y aceptan un argumento como filtro, igual que
+  `cargo test <filtro>`.
+
+## Qué ha encontrado
+
+- `scaffold_tests` destapó un `format!` con llaves sin escapar en el código
+  generado (error de compilación latente en `linda-cli`).
+- `cli_tests` encontró que la línea `[database] url` se escribía sin comillas:
+  TOML inválido en **todos** los proyectos con `data-*` o `actuator-*`.
+- `scheduler_tests` destapó que `JobEntry::description` movía un `JobTiming` no
+  `Copy` fuera de `&self`.
+- `context_tests` destapó que el vigilante de configuración movía su `timing` al
+  registrar el job y lo devolvía después (`use of moved value`), algo que ningún
+  otro arnés compila.

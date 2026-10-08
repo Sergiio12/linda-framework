@@ -1,0 +1,35 @@
+[package]
+name = "linda"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["web"]
+web = ["dep:linda-starter-web"]
+data = ["dep:linda-starter-data"]
+data-sqlx = ["data", "linda-starter-data/sqlx"]
+data-postgres = ["data", "linda-starter-data/postgres"]
+data-mysql = ["data", "linda-starter-data/mysql"]
+security = ["dep:linda-starter-security"]
+actuator = ["dep:linda-starter-actuator", "web"]
+actuator-sqlx = ["actuator", "data-sqlx", "linda-starter-actuator/sqlx"]
+actuator-postgres = ["actuator", "data-postgres", "linda-starter-actuator/postgres"]
+actuator-mysql = ["actuator", "data-mysql", "linda-starter-actuator/mysql"]
+test = ["dep:linda-starter-test", "web", "data"]
+validation = ["dep:linda-starter-validation", "web"]
+all = ["web", "data", "security", "actuator", "test", "validation"]
+
+[dependencies]
+linda-core = { path = "../linda-core" }
+linda-macros = { path = "../linda-macros" }
+linda-autoconfigure = { path = "../linda-autoconfigure" }
+linda-autoconfigure-macros = { path = "../linda-autoconfigure-macros" }
+linda-starter-web = { path = "../starters/linda-starter-web", optional = true }
+linda-starter-data = { path = "../starters/linda-starter-data", optional = true }
+linda-starter-security = { path = "../starters/linda-starter-security", optional = true }
+linda-starter-actuator = { path = "../starters/linda-starter-actuator", optional = true }
+linda-starter-test = { path = "../starters/linda-starter-test", optional = true }
+linda-starter-validation = { path = "../starters/linda-starter-validation", optional = true }
+tokio.workspace = true

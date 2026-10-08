@@ -1,0 +1,187 @@
+# Datos, repositorios y transacciones
+
+## Contrato `Repository<T, Id>`
+
+`linda-starter-data` define una interfaz asíncrona independiente del motor. `T` debe ser `Send + Sync`; el adaptador concreto puede imponer límites adicionales. `Entity<Id>` expone la clave mediante `id()`.
+
+| Método | Semántica |
+| --- | --- |
+| `find_by_id(&id)` | Entidad opcional por clave. |
+| `exists_by_id(&id)` | Existencia; el default carga `find_by_id`, los adapters SQLx consultan la clave sin decodificar la entidad. |
+| `exists_all_by_id(ids)` | Un booleano por ID, en el orden solicitado; los faltantes son `false`, los repetidos también producen resultados repetidos. |
+| `exists_any_by_id(ids)` | `true` si algún ID existe; lista vacía `false`; el default evalúa en orden y corta al primer match. |
+| `find_all()` | Todos los elementos; el orden depende del adapter. |
+| `find_all_by_id(ids)` | Elementos encontrados en el orden solicitado; omite faltantes y repeticiones de ID conservan repeticiones de resultado. |
+| `count()` | Cantidad de elementos. |
+| `find_page(PageRequest)` | Página, total, offset, limit e indicadores de página anterior/siguiente. |
+| `save(entity)` | Inserta o reemplaza, según adapter. |
+| `save_all(entities)` | Guarda varios elementos; los defaults iteran `save` y pueden dejar escrituras parciales ante error. SQLite y los repositories JSON PostgreSQL/MySQL lo hacen transaccional y agrupan los upserts en lotes acotados; el adapter relacional SQLite valida todas las filas antes de escribir pero emite una sentencia por entidad. |
+| `delete_by_id(&id)` | Elimina y devuelve si existía. |
+| `delete_all()` | Elimina todo y devuelve el número eliminado. |
+| `delete_all_by_id(ids)` | Elimina claves y cuenta solo eliminaciones reales; IDs repetidos/faltantes no incrementan el resultado. |
+
+`RepositoryError` distingue `Storage(String)` y `NotFound(String)`; el contrato no convierte automáticamente todos los misses de búsqueda en error. `find_by_id` retorna `Ok(None)` cuando no encuentra una entidad.
+
+Los defaults tienen coste intencionado: `count` y `find_page` pueden cargar toda la colección; lotes pueden convertirse en una llamada por elemento; `delete_all` puede iterar. Los adapters deben sobrescribirlos cuando necesiten operaciones eficientes o atomicidad.
+
+## Adapter en memoria y sustitución del backend
+
+`InMemoryRepository<T, Id>` usa `HashMap` protegido por `RwLock`; el ID necesita las cotas de hash/igualdad y clonación que requiere el mapa y el trait (`Eq + Hash + Clone`). Es útil en pruebas y ejemplos; no persiste. El orden de `find_all` no es una garantía, porque procede de la iteración de `HashMap`.
+
+`RepositoryHandle<T, Id>` guarda `Arc<dyn Repository<T, Id>>`. Un servicio puede depender del mismo tipo de handle y recibir un repositorio de memoria, SQLite, PostgreSQL, MySQL o mock. La implementación reenvía métodos de lote/paginación al adapter para preservar optimizaciones. Las variantes PostgreSQL/MySQL incluidas almacenan documentos JSON; para esquemas relacionales de dominio se usa SQLx directamente.
+
+```rust
+#[derive(Clone, linda::Repository)]
+struct Registro {
+    id: i64,
+    valor: String,
+}
+
+let repositorio = linda::data::InMemoryRepository::<Registro, i64>::new();
+repositorio.save(Registro { id: 1, valor: "uno".into() }).await?;
+```
+
+El derive selecciona el campo `id`; `#[id]` permite otro campo. Para tuple structs, usa el primer campo por defecto o uno marcado `#[id]`. El tipo de ID debe implementar `Clone`; enum y unit structs no son compatibles.
+
+## Pools SQLx, configuración y migraciones
+
+Los drivers son opcionales y se compilan solo al activar su feature: `data-sqlx` para SQLite, `data-postgres` para PostgreSQL y `data-mysql` para MySQL. Los aliases de los crates starter son `linda-starter-data/sqlx` (SQLite), `linda-starter-data/postgres` y `linda-starter-data/mysql`. Todos usan SQLx con Tokio y Rustls.
+
+`SqliteDatabase::connect(url, max_connections)` crea un pool; limita las URLs de base en memoria a una conexión persistente (cada conexión privada tendría una DB distinta), mientras que los archivos usan al menos una y hasta `max_connections` conexiones. Para desarrollo local persistente usa, por ejemplo, `sqlite://service.db?mode=rwc`; `sqlite::memory:` no conserva datos al cerrar la aplicación.
+
+`PostgresDatabase::connect(url, max_connections)` y `MySqlDatabase::connect(url, max_connections)` conectan a servidores locales o remotos. El límite de conexiones se ajusta al menos a uno. Sus métodos `pool()`, `ping()`, `begin()`, `execute()`, `run_migrations(dir)` y `close()` tienen el mismo propósito que en SQLite; `from_pool(pool)` permite envolver un pool SQLx configurado por la aplicación. Guarda credenciales en el entorno/gestor de secretos, no en el código: Linda combina `database.url` con el override `LINDA_DATABASE_URL`.
+
+```rust
+use linda::data::{sqlx, PostgresDatabase};
+
+let database_url = environment.get_or(
+    "database.url",
+    "postgres://user:password@db.example:5432/app",
+);
+let database = PostgresDatabase::connect(&database_url, 10).await?;
+database.run_migrations("migrations").await?;
+let _row = sqlx::query("SELECT 1").fetch_one(database.pool()).await?;
+```
+
+Para MySQL cambia el tipo a `MySqlDatabase` y usa un URL `mysql://...`; `linda::data::sqlx` expone la API SQLx correspondiente al driver habilitado. PostgreSQL y MySQL también incluyen `PostgresJsonRepository<T, Id>` y `MySqlJsonRepository<T, Id>`, adapters de documentos que implementan `Repository<T, Id>`. Aún no hay un adapter relacional column-mapped para esos motores; los esquemas relacionales se consultan con SQLx.
+
+Las migraciones son propiedad de la aplicación y se aplican por el migrator de SQLx; ejecutarlas varias veces omite versiones ya aplicadas. Los starters de base de datos no inventan ni alteran esquemas relacionales implícitamente. Los adapters JSON son una excepción deliberada: crean su tabla key/payload al construir el repository.
+
+## Repositories JSON para PostgreSQL y MySQL
+
+Los features `postgres` y `mysql` activan también Serde y ofrecen `PostgresJsonRepository<T, Id>` y `MySqlJsonRepository<T, Id>`. Ambas implementan el mismo `Repository<T, Id>` que el adapter en memoria/SQLite y se pueden envolver en `RepositoryHandle`. Añade Serde a las dependencias de tu aplicación:
+
+```toml
+serde = { version = "1", features = ["derive"] }
+```
+
+```rust
+use linda::data::{PostgresDatabase, PostgresJsonRepository, Repository};
+
+#[derive(linda::Repository, serde::Serialize, serde::Deserialize)]
+struct Account {
+    id: i64,
+    email: String,
+}
+
+let repository = PostgresJsonRepository::<Account, i64>::new(
+    database.clone(),
+    "accounts",
+)
+.await?;
+repository
+    .save(Account { id: 1, email: "ada@example.test".into() })
+    .await?;
+let account = repository.find_by_id(&1).await?;
+```
+
+Para MySQL usa `MySqlJsonRepository` con un `MySqlDatabase`. El constructor crea una tabla simple con clave primaria y payload JSON (`TEXT` en PostgreSQL, `LONGTEXT` en MySQL); no ejecuta migraciones ni es un ORM. Las columnas del payload no son indexables ni consultables directamente desde `Repository`; para filtros, joins, relaciones y constraints de dominio usa una tabla propia, migraciones y `linda::data::sqlx`.
+
+Los nombres de tabla aceptan únicamente identificadores ASCII seguros: hasta 63 bytes en PostgreSQL (sin el prefijo reservado `pg_`) y 64 caracteres en MySQL. La representación `ToString` del ID debe ser estable y única, con un límite de 512 bytes; MySQL la guarda como clave binaria para conservar mayúsculas y bytes exactos. `find_all` y `find_page` ordenan por esa clave. `count` y paginación usan SQL; `save_all` y `delete_all_by_id` son transaccionales. Los repositories JSON PostgreSQL/MySQL optimizan `find_all_by_id`, `exists_all_by_id` y `exists_any_by_id` mediante consultas en lotes de hasta 500 IDs; conservan orden y duplicados donde corresponde. Su `save_all` agrupa upserts multi-fila en lotes del mismo tamaño, colapsando IDs repetidos dentro de un lote (gana el último payload) y manteniendo la transacción única; su `delete_all_by_id` emite `DELETE ... WHERE id IN (...)` por lote, de modo que IDs repetidos o ausentes no inflan el total. Los defaults no sobrescritos pueden hacer una consulta por ID.
+
+## Adapters SQLx disponibles
+
+### `SqliteJsonRepository<T, Id>`
+
+- Requiere `Entity<Id> + Serialize + DeserializeOwned`.
+- `new(database, table_name)` crea una tabla de documentos con `id TEXT PRIMARY KEY` y `payload TEXT`.
+- Serializa el registro como JSON y la ID con `ToString`; esa representación debe ser estable y sin colisiones.
+- El nombre de tabla se valida como identificador ASCII y se rechaza el prefijo reservado `sqlite_`.
+- `find_all` y paginación ordenan la clave textual con `COLLATE BINARY`.
+- Es apropiado para documentos simples; usa `SqliteDatabase::pool()` para joins/SQL específico.
+
+### `PostgresJsonRepository<T, Id>` y `MySqlJsonRepository<T, Id>`
+
+Los adapters externos implementan el contrato `Repository<T, Id>` y usan una tabla propia `id`/`payload` que se crea en `new`. La clave se obtiene de `Entity::id()` y el entity completo se serializa a JSON. PostgreSQL conserva una clave de texto con collation determinista; MySQL usa `VARBINARY(512)` para comparación exacta. Ambos imponen el máximo de 512 bytes sobre la ID para mantener la misma semántica. Están pensados para persistencia sencilla y tests; no mapean columnas de una entidad a campos SQL.
+
+### `SqliteRepository<T, Id>` relacional
+
+Implementa `Repository` sobre una tabla **existente**, cuya propiedad y esquema pertenecen a las migraciones de la aplicación. El tipo implementa `SqliteRecord<Id>`:
+
+```rust
+use linda::data::{SqliteRecord, SqliteRow, SqliteRowExt, SqliteValue, SqlxError};
+
+#[derive(linda::Repository)]
+struct Pet {
+    id: i64,
+    name: String,
+    species: String,
+}
+
+impl SqliteRecord<i64> for Pet {
+    const TABLE_NAME: &'static str = "pets";
+    const COLUMNS: &'static [&'static str] = &["name", "species"];
+
+    fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
+        Ok(Self {
+            id: row.try_get("id")?,
+            name: row.try_get("name")?,
+            species: row.try_get("species")?,
+        })
+    }
+
+    fn sqlite_values(&self) -> Vec<SqliteValue> {
+        vec![self.name.clone().into(), self.species.clone().into()]
+    }
+}
+```
+
+`COLUMNS` y `sqlite_values()` deben tener idéntica longitud y orden. `ID_COLUMN` es `"id"` por defecto. `new(database)` valida los identificadores y el mapping, pero no crea la tabla. `SqliteValue` cubre `NULL`, entero signed, real, texto y blob, con conversiones habituales y `Option<T>`.
+
+Los IDs relacionales también se envían mediante `ToString`; la representación tiene que ser estable y unívoca para los datos persistidos. Los nombres de tabla/columnas se restringen a identificadores ASCII seguros.
+
+## Lotes, orden y paginación SQLite
+
+Las consultas masivas de lectura/existencia y los borrados por ID se dividen en lotes de 400 IDs, por debajo del límite habitual de parámetros SQLite. Los adapters usan queries key-only para operaciones de existencia. `exists_any_by_id` evalúa chunks en orden y deja de consultar al encontrar uno con match. Las lecturas por ID preservan orden y duplicados a través de la posición solicitada, y `delete_all_by_id` emite un `DELETE ... WHERE id IN (...)` por lote, de modo que IDs repetidos o ausentes no inflan el total. El adapter JSON agrupa además `save_all` en `INSERT ... VALUES (...), (...) ON CONFLICT` por lote: dentro de un mismo enunciado los IDs repetidos terminan con el último payload escrito.
+
+`PageRequest::new(offset, limit)` rechaza `limit == 0`; `Page` incluye `items`, `total`, `offset`, `limit`, `has_next()` y `has_previous()`. SQLite aplica `LIMIT/OFFSET` y ordena por clave; el adapter en memoria pagina el resultado del `find_all` del mapa.
+
+## Atomicidad y transacciones
+
+Los adapters SQLite hacen atómicos `save_all`, `delete_all`, `delete_all_by_id` y otras operaciones que necesitan más de una sentencia. Los adapters JSON PostgreSQL/MySQL también hacen atómicos `save_all` y `delete_all_by_id`. Los cuatro adapters SQLx exponen la misma superficie `*_in_transaction` (`find_by_id`, `find_all`, `find_all_by_id`, `exists_by_id`, `exists_all_by_id`, `exists_any_by_id`, `count`, `find_page`, `save`, `save_all`, `delete_by_id`, `delete_all`, `delete_all_by_id`) para combinar lecturas y escrituras en una transacción del llamador; el llamador es responsable de commit/rollback.
+
+`#[transactional]` envuelve un método async de un `impl` con una transacción del motor elegido. El parámetro puede ser `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`; en los tres casos el cuerpo usa las operaciones `*_in_transaction` sobre el binding `transaction`:
+
+```rust
+impl PetService {
+    #[transactional]
+    async fn crear(
+        &self,
+        database: &PostgresDatabase,
+        pet: Pet,
+    ) -> Result<Pet, RepositoryError> {
+        self.repository
+            .save_in_transaction(&mut transaction, pet)
+            .await
+    }
+}
+```
+
+El método debe retornar `Result<T, E>` con `E: From<linda::data::sqlx::Error>`; `RepositoryError` cumple esa conversión y además convierte el envoltorio `SqlxError` que devuelven los adapters, así que sirve como tipo de error sin código extra. La macro abre la transacción con el binding local `transaction`, commitea ante `Ok`, hace rollback ante `Err`; `#[transactional(transaction = "tx")]` renombra el binding. Dentro del método se deben usar las operaciones `*_in_transaction`, no los métodos ordinarios que vuelven a usar el pool. Los proyectos generados con `data-postgres`/`data-mysql` usan esta macro en su servicio de ejemplo.
+
+## Errores y límites
+
+- Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción. `RepositoryError` implementa `From<SqlxError>` (envoltorio de los adapters) y `From<sqlx::Error>` (error crudo de SQLx), de modo que sirve tanto para `?` sobre operaciones de repositorio como sobre `begin`/`commit`/`rollback`; `SqlxError::into_inner()` devuelve el error SQLx envuelto.
+- Los límites de filas, conteos y offsets se comprueban al convertir entre `i64`, `u64` y `usize`.
+- SQLite incluye adapters JSON y relacional `Repository`; PostgreSQL/MySQL incluyen pools, migraciones y adapters JSON `Repository`, pero aún no un adapter relacional column-mapped ni una capa ORM.
+- Las transacciones de los adapters no reemplazan un diseño de aislamiento/concurrencia adecuado al dominio.

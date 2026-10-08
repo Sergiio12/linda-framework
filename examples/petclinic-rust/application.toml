@@ -1,0 +1,53 @@
+[application]
+name = "petclinic-rust"
+
+[server]
+address = "0.0.0.0:8080"
+
+[database]
+url = "sqlite://petclinic.db?mode=rwc"
+
+[cache]
+# House rules for every cache: the capacity keeps a runaway key space out of
+# memory and the sweep drops entries nobody is asking for — the job shows up in
+# `/actuator/jobs`, the numbers in `/actuator/caches`, and the whole table in
+# `/actuator/configprops`.
+default-ttl = "30s"
+max-entries = 32
+sweep-interval = "1m"
+
+[cache.names.pets]
+# The listing is the one cache whose lifetime matters: it is cheap to rebuild
+# and goes stale the moment someone else edits a pet, so it gets 5 s instead of
+# the 30 s everyone else inherits. `sync` makes a cold listing compute once even
+# when several requests miss it at the same instant — the others wait for that
+# one query and count a hit.
+ttl = "5s"
+sync = true
+
+[scheduling]
+# Ctrl-C drains HTTP first; jobs then get this long to finish their current run.
+drain-timeout = "2s"
+
+# Cadences a deployment retunes without a recompilation. Every entry is partial:
+# the fields it does not write keep the value the job was registered with, and
+# `/actuator/jobs` publishes `overridden: true` for a cadence that moved.
+[scheduling.jobs.heartbeat]
+fixed-rate = "30s"
+
+# A job the deployment starts parked: it is registered, listed and counted, and it
+# does not cycle until someone resumes it — which is what the tests do, and what
+# `POST /actuator/jobs/pet_inventory/resume` is for in production.
+[scheduling.jobs.pet_inventory]
+paused = true
+# The inventory can start as soon as the context does; its 30s cadence stays. A
+# run that fails (the database was busy, say) is attempted twice more, waiting
+# two seconds and then four, and every attempt counts in `/actuator/jobs`.
+initial-delay = "0s"
+max-attempts = 3
+backoff = "2s"
+backoff-multiplier = 2
+# A report join is a slow query on a busy day, and 15 s is as long as the clinic
+# wants to wait for one. The limit is per attempt: a query that outlives it is
+# cut, counted as a failure, and retried like any other.
+timeout = "15s"

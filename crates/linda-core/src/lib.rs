@@ -1,0 +1,81 @@
+//! Core primitives for Linda: a type-keyed singleton container, application
+//! lifecycle, dependency validation, and layered configuration.
+
+/// Named caches with time-to-live, capacity limits, and statistics.
+pub mod cache;
+mod conditions;
+mod configuration;
+mod context;
+/// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
+pub mod cron;
+mod dependency;
+/// `.env` files read as variables that are not exported.
+pub mod dotenv;
+mod duration;
+pub mod endpoints;
+mod environment;
+mod event;
+/// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
+pub mod exchange;
+mod logging;
+/// The route mappings table behind `/actuator/mappings`.
+pub mod mappings;
+mod property_sources;
+/// QR codes for development URLs (encoder, terminal and SVG renderers).
+pub mod qr;
+mod refresh;
+mod schedule;
+/// The startup timeline behind `/actuator/startup`.
+pub mod startup;
+
+pub use cache::{
+    Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
+    CacheStatistics, ErasedCache,
+};
+pub use conditions::{
+    describe_active_profiles, describe_profiles, observe_active_profiles, ConditionEntry,
+    ConditionsReport,
+};
+pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPropertiesError};
+pub use context::{
+    ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding,
+    ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
+};
+pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
+pub use dependency::{DependencyError, DependencyGraph};
+pub use dotenv::DotEnvError;
+pub use duration::{format_duration, parse_duration};
+pub use endpoints::{
+    normalize_base_path, EndpointError, EndpointExposure, EndpointInfo, EndpointRoute,
+    EndpointSettings, ACTUATOR_ENDPOINTS, BASE_PATH_PROPERTY, DEFAULT_BASE_PATH,
+    EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
+};
+pub use environment::{DotenvExport, Environment, EnvironmentBuilder, EnvironmentError};
+pub use event::{
+    ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
+    EventSubscription,
+};
+pub use exchange::{
+    duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
+    masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
+};
+pub use logging::{
+    parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
+    StdoutSink, TeeSink,
+};
+pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
+pub use property_sources::{
+    collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
+    PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE, MASKED_VALUE,
+};
+pub use refresh::{
+    ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,
+    FileStamp, PropertyChange, PropertyChangeKind, RebindReport, RefreshError, RefreshOutcome,
+    RefreshProperties, RefreshReport, Reload, SourceStamp, WatchedRefresh,
+};
+pub use schedule::{
+    JobDescription, JobFuture, JobRun, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,
+    RetryPolicy, ScheduleError, ScheduleOutcome, ScheduleReport, SchedulingProperties,
+    ShutdownReport,
+};
+pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};

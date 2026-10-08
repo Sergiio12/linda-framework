@@ -1,0 +1,153 @@
+<section class="pets-page">
+  <div class="welcome-banner">
+    <div class="welcome-copy">
+      <p class="eyebrow"><span class="eyebrow-line"></span> CLÍNICA VETERINARIA · MADRID</p>
+      <h1>Los mejores días<br />son <em>juntos.</em></h1>
+      <p class="welcome-description">
+        Cada mascota tiene una historia. Aquí cuidamos de quienes hacen la tuya un poco más feliz.
+      </p>
+      <a class="button button--dark welcome-cta" routerLink="/pets/new">
+        Registrar una mascota <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+
+    <div class="welcome-art" aria-hidden="true">
+      <span class="art-sun"></span>
+      <span class="art-ring art-ring--one"></span>
+      <span class="art-ring art-ring--two"></span>
+      <span class="art-paw paw-one">✳</span>
+      <span class="art-paw paw-two">✳</span>
+      <div class="art-note">
+        <span class="art-note-icon">{{ pets().length > 0 ? '♥' : '✦' }}</span>
+        <span
+          ><strong>{{ pets().length }}</strong
+          ><small>historias en la clínica</small></span
+        >
+      </div>
+      <div class="art-sticker">{{ pets().length > 0 ? '¡Qué alegría verte!' : 'Bienvenidos' }}</div>
+    </div>
+  </div>
+
+  <div class="section-heading">
+    <div>
+      <p class="eyebrow">NUESTRA COMUNIDAD</p>
+      <h2>
+        Pequeños pacientes <span>({{ pets().length }})</span>
+      </h2>
+    </div>
+    <p class="section-note">Un espacio para cada patita, pluma y bigote.</p>
+  </div>
+
+  <div class="pet-toolbar">
+    <label class="search-control">
+      <span class="search-icon" aria-hidden="true">⌕</span>
+      <span class="visually-hidden">Buscar por nombre, especie o número</span>
+      <input
+        type="search"
+        [value]="searchQuery()"
+        (input)="onSearch($event)"
+        placeholder="Busca una mascota…"
+        autocomplete="off"
+      />
+    </label>
+
+    <label class="filter-control">
+      <span class="visually-hidden">Filtrar por especie</span>
+      <select [value]="speciesFilter()" (change)="onSpeciesChange($event)">
+        <option value="all">Todas las especies</option>
+        @for (species of speciesOptions(); track species) {
+          <option [value]="species">{{ label(species) }}</option>
+        }
+      </select>
+      <span class="select-chevron" aria-hidden="true">⌄</span>
+    </label>
+
+    @if (hasFilters()) {
+      <button class="text-button clear-filters" type="button" (click)="clearFilters()">
+        Limpiar filtros
+      </button>
+    }
+
+    <button
+      class="icon-button refresh-button"
+      type="button"
+      [disabled]="loading()"
+      aria-label="Actualizar lista de mascotas"
+      title="Actualizar"
+      (click)="loadPets()"
+    >
+      <span [class.spinning]="loading()" aria-hidden="true">↻</span>
+    </button>
+  </div>
+
+  @if (error()) {
+    <section class="state-panel state-panel--error" role="alert">
+      <div class="state-icon" aria-hidden="true">!</div>
+      <div>
+        <h3>No pudimos cargar la clínica</h3>
+        <p>{{ error() }}</p>
+      </div>
+      <button class="button button--light" type="button" (click)="loadPets()">Reintentar</button>
+    </section>
+  } @else if (loading()) {
+    <div class="pet-grid" aria-label="Cargando mascotas" aria-busy="true">
+      @for (item of [1, 2, 3, 4]; track item) {
+        <div class="pet-skeleton">
+          <div class="skeleton-art"></div>
+          <div class="skeleton-line skeleton-line--short"></div>
+          <div class="skeleton-line"></div>
+        </div>
+      }
+    </div>
+  } @else if (pets().length === 0) {
+    <section class="state-panel state-panel--empty">
+      <div class="state-icon state-icon--paw" aria-hidden="true">🐾</div>
+      <div>
+        <h3>La primera historia empieza aquí</h3>
+        <p>Añade la primera mascota y deja que nos ocupemos del resto.</p>
+      </div>
+      <a class="button button--dark" routerLink="/pets/new">Registrar mascota</a>
+    </section>
+  } @else if (filteredPets().length === 0) {
+    <section class="state-panel state-panel--empty">
+      <div class="state-icon state-icon--paw" aria-hidden="true">⌕</div>
+      <div>
+        <h3>No encontramos coincidencias</h3>
+        <p>Prueba con otro nombre o quita algún filtro.</p>
+      </div>
+      <button class="button button--light" type="button" (click)="clearFilters()">
+        Limpiar búsqueda
+      </button>
+    </section>
+  } @else {
+    <div class="pet-grid" aria-live="polite">
+      @for (pet of filteredPets(); track pet.id) {
+        <article class="pet-card">
+          <a class="pet-card-main" [routerLink]="['/pets', pet.id]">
+            <div class="pet-art" [class]="'pet-art tone-' + tone(pet.species)">
+              <span class="pet-number">N.º {{ pet.id.toString().padStart(3, '0') }}</span>
+              <span class="pet-emoji" aria-hidden="true">{{ emoji(pet.species) }}</span>
+              <span class="pet-art-sparkle sparkle-one" aria-hidden="true">✦</span>
+              <span class="pet-art-sparkle sparkle-two" aria-hidden="true">✧</span>
+            </div>
+            <div class="pet-card-copy">
+              <span class="species-pill" [class]="'species-pill tone-pill-' + tone(pet.species)">
+                {{ label(pet.species) }}
+              </span>
+              <h3>{{ pet.name }}</h3>
+              <span class="card-link">Ver ficha <span aria-hidden="true">↗</span></span>
+            </div>
+          </a>
+          <a
+            class="card-edit-link"
+            [routerLink]="['/pets', pet.id, 'edit']"
+            [attr.aria-label]="'Editar ficha de ' + pet.name"
+            title="Editar"
+          >
+            <span aria-hidden="true">↗</span>
+          </a>
+        </article>
+      }
+    </div>
+  }
+</section>

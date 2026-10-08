@@ -1,0 +1,620 @@
+//! Stand-in for `linda_core`, just enough to compile and test the `config`
+//! module of `linda-cli` where crates.io is unreachable.
+//!
+//! This is not the library. It mirrors the shape of the handful of items
+//! `config.rs` uses — an [`Environment`] with property history and sources, its
+//! builder, and the masking and JSON helpers — over a small TOML reader of its
+//! own, so the CLI's argument parsing, file editing and diffing can be exercised
+//! end to end offline. The real crate remains the source of truth, and the real
+//! workspace test suite is what a normal checkout runs.
+
+// The QR encoder lives in `qr.rs`, needs nothing but `std`, and is the same code
+// the CLI, `/actuator/qr` and the dashboard draw with — so the shim links the
+// real module instead of faking a second encoder. `crates/linda-cli/src/qr.rs`
+// and the CLI's tests reach it through `linda_core::qr`.
+#[path = "../../crates/linda-core/src/qr.rs"]
+pub mod qr;
+// The real `.env` reader: it has no dependencies, so the CLI's tests exercise the
+// same parsing the application gets.
+#[path = "../../crates/linda-core/src/dotenv.rs"]
+pub mod dotenv;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Mirrors the real error type closely enough for `?` conversions.
+#[derive(Debug)]
+pub enum EnvironmentError {
+    InvalidProfile {
+        profile: String,
+    },
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    Toml {
+        path: PathBuf,
+        source: String,
+    },
+    /// A `.env` file that could not be read; the inner error is the real one, so
+    /// its message and line number travel unchanged.
+    DotEnv {
+        path: PathBuf,
+        source: dotenv::DotEnvError,
+    },
+}
+
+impl fmt::Display for EnvironmentError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EnvironmentError::InvalidProfile { profile } => {
+                write!(formatter, "invalid profile name `{profile}`")
+            }
+            EnvironmentError::Io { path, source } => {
+                write!(
+                    formatter,
+                    "failed to read configuration file `{path:?}`: {source}"
+                )
+            }
+            EnvironmentError::Toml { path, source } => {
+                write!(
+                    formatter,
+                    "invalid TOML in configuration file `{path:?}`: {source}"
+                )
+            }
+            EnvironmentError::DotEnv { path, source } => {
+                write!(formatter, "invalid `.env` file `{path:?}`: {source}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for EnvironmentError {}
+
+/// One value inside a source.
+#[derive(Clone, Default)]
+pub struct PropertyValue {
+    pub value: String,
+}
+
+/// One layer of the environment, as `/actuator/env` reports it.
+#[derive(Clone, Default)]
+pub struct PropertySource {
+    pub name: String,
+    pub properties: BTreeMap<String, PropertyValue>,
+}
+
+/// Every layer with the values it provides, highest precedence first.
+#[derive(Clone, Default)]
+pub struct PropertySources {
+    sources: Vec<PropertySource>,
+}
+
+impl PropertySources {
+    /// Layers in order of precedence, highest first.
+    pub fn sources(&self) -> &[PropertySource] {
+        &self.sources
+    }
+
+    /// Whether any layer provides a value at all.
+    pub fn is_empty(&self) -> bool {
+        self.sources
+            .iter()
+            .all(|source| source.properties.is_empty())
+    }
+
+    /// Winning value of `key`, whichever layer provides it.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.sources
+            .iter()
+            .find_map(|source| source.properties.get(key).map(|value| value.value.as_str()))
+    }
+
+    /// The payload `/actuator/env` serves, credentials masked.
+    pub fn to_json(&self, profiles: &[String]) -> String {
+        let profile_list = profiles
+            .iter()
+            .map(|profile| json_string_literal(profile))
+            .collect::<Vec<_>>()
+            .join(",");
+        let mut sources = Vec::new();
+        for source in &self.sources {
+            let mut properties = Vec::new();
+            for (key, value) in &source.properties {
+                properties.push(format!(
+                    "{}:{{\"value\":{},\"origin\":{}}}",
+                    json_string_literal(key),
+                    json_string_literal(&masked_value(key, &value.value)),
+                    json_string_literal(&source.name)
+                ));
+            }
+            sources.push(format!(
+                "{{\"name\":{},\"properties\":{{{}}}}}",
+                json_string_literal(&source.name),
+                properties.join(",")
+            ));
+        }
+        format!(
+            "{{\"activeProfiles\":[{profile_list}],\"propertySources\":[{}]}}",
+            sources.join(",")
+        )
+    }
+}
+
+/// The effective configuration: the winning values plus where they came from.
+#[derive(Clone, Default)]
+pub struct Environment {
+    /// Layers in application order, lowest precedence first.
+    layers: Vec<(String, BTreeMap<String, String>)>,
+    profiles: Vec<String>,
+    values: BTreeMap<String, String>,
+    history: BTreeMap<String, Vec<(String, String)>>,
+}
+
+impl Environment {
+    /// An environment with no values.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Loads `application.toml`, its profile files, and `LINDA_*` variables.
+    pub fn from_directory(
+        directory: impl AsRef<Path>,
+        profiles: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Result<Self, EnvironmentError> {
+        Self::from_directory_with_variables(
+            directory.as_ref(),
+            profiles,
+            std::env::vars().collect(),
+        )
+    }
+
+    /// [`Environment::from_directory`] with an explicit variable list.
+    pub fn from_directory_with_variables(
+        directory: &Path,
+        profiles: impl IntoIterator<Item = impl Into<String>>,
+        variables: Vec<(String, String)>,
+    ) -> Result<Self, EnvironmentError> {
+        let mut builder = EnvironmentBuilder::new();
+        for profile in profiles {
+            builder = builder.profile(profile);
+        }
+        if let Some((_, list)) = variables.iter().find(|(name, _)| name == "LINDA_PROFILE") {
+            for profile in list
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                builder = builder.profile(profile);
+            }
+        }
+        // `.env` first, because its `LINDA_PROFILE` selects profile files too; a
+        // real variable still wins over it, exactly like the real loader.
+        let dotenv_path = directory.join(".env");
+        let dotenv =
+            dotenv::read_if_exists(&dotenv_path).map_err(|source| EnvironmentError::DotEnv {
+                path: dotenv_path.clone(),
+                source,
+            })?;
+        if !variables.iter().any(|(name, _)| name == "LINDA_PROFILE") {
+            if let Some(list) = dotenv.get("LINDA_PROFILE") {
+                for profile in list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                    builder = builder.profile(profile);
+                }
+            }
+        }
+        builder = builder.load_if_exists(directory.join("application.toml"))?;
+        for profile in builder.profiles.clone() {
+            validate_profile(&profile)?;
+            builder =
+                builder.load_if_exists(directory.join(format!("application-{profile}.toml")))?;
+        }
+        let mut environment = builder.build();
+        let mut from_dotenv = BTreeMap::new();
+        for (name, value) in &dotenv {
+            if name == "LINDA_PROFILE" || variables.iter().any(|(other, _)| other == name) {
+                continue;
+            }
+            if let Some(key) = name.strip_prefix("LINDA_") {
+                from_dotenv.insert(property_from_variable(key), value.clone());
+            }
+        }
+        if !from_dotenv.is_empty() {
+            environment
+                .layers
+                .push((DOTENV_SOURCE.to_owned(), from_dotenv));
+            environment.recompute();
+        }
+        let mut from_variables = BTreeMap::new();
+        for (name, value) in variables {
+            let Some(key) = name.strip_prefix("LINDA_") else {
+                continue;
+            };
+            if key == "PROFILE" {
+                continue;
+            }
+            from_variables.insert(property_from_variable(key), value);
+        }
+        if !from_variables.is_empty() {
+            environment
+                .layers
+                .push(("linda.environment".to_owned(), from_variables));
+            environment.recompute();
+        }
+        Ok(environment)
+    }
+
+    /// Winning value of `key`.
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
+
+    /// Source that provided the winning value.
+    pub fn origin(&self, key: &str) -> Option<&str> {
+        self.history
+            .get(key)
+            .and_then(|entries| entries.last())
+            .map(|(source, _)| source.as_str())
+    }
+
+    /// Every value `key` had, lowest precedence first.
+    pub fn value_history(&self, key: &str) -> &[(String, String)] {
+        self.history.get(key).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Winning values, ordered by name.
+    pub fn properties(&self) -> &BTreeMap<String, String> {
+        &self.values
+    }
+
+    /// Active profiles, in the order they were selected.
+    pub fn active_profiles(&self) -> &[String] {
+        &self.profiles
+    }
+
+    /// Layers with their values, highest precedence first.
+    pub fn property_sources(&self) -> PropertySources {
+        let mut sources = Vec::new();
+        for (name, properties) in self.layers.iter().rev() {
+            if properties.is_empty() {
+                continue;
+            }
+            sources.push(PropertySource {
+                name: name.clone(),
+                properties: properties
+                    .iter()
+                    .map(|(key, value)| {
+                        (
+                            key.clone(),
+                            PropertyValue {
+                                value: value.clone(),
+                            },
+                        )
+                    })
+                    .collect(),
+            });
+        }
+        PropertySources { sources }
+    }
+
+    /// The `LINDA_*` variable that sets `property`, mirroring the real rule.
+    pub fn variable_name_for(property: &str) -> Option<String> {
+        let first = property.chars().next()?;
+        let representable = first.is_ascii_lowercase()
+            && property.chars().all(|character| {
+                character.is_ascii_lowercase()
+                    || character.is_ascii_digit()
+                    || character == '.'
+                    || character == '-'
+            });
+        if !representable || property == "profile" {
+            return None;
+        }
+        Some(format!(
+            "LINDA_{}",
+            property.replace('.', "__").to_ascii_uppercase()
+        ))
+    }
+
+    /// The effective configuration as `.env` lines that reproduce it.
+    pub fn to_dotenv(&self, include_secrets: bool) -> DotenvExport {
+        let mut content = String::new();
+        let mut skipped = Vec::new();
+        let mut masked = Vec::new();
+        for (key, value) in &self.values {
+            let Some(name) = Self::variable_name_for(key) else {
+                skipped.push(key.clone());
+                continue;
+            };
+            let value = if is_sensitive(key) && !include_secrets {
+                masked.push(key.clone());
+                "****"
+            } else {
+                value.as_str()
+            };
+            content.push_str(&name);
+            content.push('=');
+            content.push_str(&dotenv::quote(value));
+            content.push('\n');
+        }
+        DotenvExport {
+            content,
+            skipped,
+            masked,
+        }
+    }
+
+    /// Rebuilds the winning values and the history from the layers.
+    fn recompute(&mut self) {
+        self.values.clear();
+        self.history.clear();
+        for (name, properties) in &self.layers {
+            for (key, value) in properties {
+                self.values.insert(key.clone(), value.clone());
+                self.history
+                    .entry(key.clone())
+                    .or_default()
+                    .push((name.clone(), value.clone()));
+            }
+        }
+    }
+}
+
+/// Builds an [`Environment`] layer by layer.
+#[derive(Clone, Default)]
+pub struct EnvironmentBuilder {
+    layers: Vec<(String, BTreeMap<String, String>)>,
+    profiles: Vec<String>,
+}
+
+impl EnvironmentBuilder {
+    /// A builder with no layers and no profiles.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a file from its contents.
+    pub fn load_str(
+        mut self,
+        path: impl Into<String>,
+        contents: &str,
+    ) -> Result<Self, EnvironmentError> {
+        let name = path.into();
+        let values = parse_toml(contents).map_err(|source| EnvironmentError::Toml {
+            path: PathBuf::from(&name),
+            source,
+        })?;
+        self.layers.push((name, values));
+        Ok(self)
+    }
+
+    /// Adds a file when it exists.
+    pub fn load_if_exists(self, path: impl AsRef<Path>) -> Result<Self, EnvironmentError> {
+        let path = path.as_ref();
+        match fs::read_to_string(path) {
+            Ok(contents) => self.load_str(path.to_string_lossy().into_owned(), &contents),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(self),
+            Err(source) => Err(EnvironmentError::Io {
+                path: path.to_path_buf(),
+                source,
+            }),
+        }
+    }
+
+    /// Adds one value from code, on the `linda.programmatic` layer.
+    pub fn property(mut self, key: impl Into<String>, value: impl ToString) -> Self {
+        if let Some((name, properties)) = self
+            .layers
+            .iter_mut()
+            .find(|(name, _)| name == "linda.programmatic")
+        {
+            let _ = name;
+            properties.insert(key.into(), value.to_string());
+        } else {
+            let mut properties = BTreeMap::new();
+            properties.insert(key.into(), value.to_string());
+            self.layers
+                .push(("linda.programmatic".to_owned(), properties));
+        }
+        self
+    }
+
+    /// Selects a profile, in increasing precedence.
+    pub fn profile(mut self, profile: impl Into<String>) -> Self {
+        self.profiles.push(profile.into());
+        self
+    }
+
+    /// Freezes the layers into an [`Environment`].
+    pub fn build(self) -> Environment {
+        let mut environment = Environment {
+            layers: self.layers,
+            profiles: self.profiles,
+            values: BTreeMap::new(),
+            history: BTreeMap::new(),
+        };
+        environment.recompute();
+        environment
+    }
+}
+
+/// Rejects a profile name TOML could not name a file after.
+fn validate_profile(profile: &str) -> Result<(), EnvironmentError> {
+    let valid = !profile.is_empty()
+        && profile
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character));
+    if valid {
+        Ok(())
+    } else {
+        Err(EnvironmentError::InvalidProfile {
+            profile: profile.to_owned(),
+        })
+    }
+}
+
+/// What an exported `.env` could not express, mirroring the real report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DotenvExport {
+    pub content: String,
+    pub skipped: Vec<String>,
+    pub masked: Vec<String>,
+}
+
+impl DotenvExport {
+    /// Whether the document reproduces the environment exactly.
+    pub fn is_lossless(&self) -> bool {
+        self.skipped.is_empty() && self.masked.is_empty()
+    }
+
+    /// Number of exported properties.
+    pub fn exported(&self) -> usize {
+        self.content.lines().count()
+    }
+}
+
+/// Source reported for properties that came from a `.env` file.
+pub const DOTENV_SOURCE: &str = ".env";
+
+/// Maps a `LINDA_` name to the property it sets, like the real loader does.
+fn property_from_variable(name: &str) -> String {
+    name.to_ascii_lowercase()
+        .replace("__", ".")
+        .replace('_', ".")
+}
+
+/// Masks a value when its key looks like a credential.
+pub fn masked_value(key: &str, value: &str) -> String {
+    if is_sensitive(key) {
+        "****".to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+/// Whether a key looks like it carries a credential.
+pub fn is_sensitive(key: &str) -> bool {
+    const MARKERS: [&str; 7] = [
+        "password",
+        "secret",
+        "token",
+        "credential",
+        "api-key",
+        "api_key",
+        "private-key",
+    ];
+    let key = key.to_lowercase();
+    MARKERS.iter().any(|marker| key.contains(marker))
+}
+
+/// Quotes `value` as a JSON string.
+pub fn json_string_literal(value: &str) -> String {
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// Reads the TOML subset the tests use: tables, dotted keys, strings, numbers,
+/// booleans and arrays, flattened the way the real core flattens them.
+fn parse_toml(text: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut values = BTreeMap::new();
+    let mut table: Option<String> = None;
+    for (index, raw) in text.lines().enumerate() {
+        let line = strip_comment(raw).trim().to_owned();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') {
+            let name = line.trim_matches(|character| character == '[' || character == ']');
+            let name = name.trim();
+            if name.is_empty() {
+                return Err(format!("line {}: empty table name", index + 1));
+            }
+            table = Some(name.to_owned());
+            continue;
+        }
+        let Some(equals) = line.find('=') else {
+            return Err(format!("line {}: missing `=`", index + 1));
+        };
+        let key = parse_key(line[..equals].trim(), index + 1)?;
+        let value = parse_value(line[equals + 1..].trim(), index + 1)?;
+        let flat = match &table {
+            Some(table) => format!("{table}.{key}"),
+            None => key,
+        };
+        values.insert(flat, value);
+    }
+    Ok(values)
+}
+
+/// Drops a trailing comment, respecting quoted text.
+fn strip_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    for (index, character) in line.char_indices() {
+        match quote {
+            Some(opening) if character == opening => quote = None,
+            Some(_) => {}
+            None => match character {
+                '"' | '\'' => quote = Some(character),
+                '#' => return &line[..index],
+                _ => {}
+            },
+        }
+    }
+    line
+}
+
+/// Reads a TOML key.
+///
+/// A quoted key — `"cache.names.pets.sync"` — is one key whose name holds dots, as
+/// the real parser reads it; a bare key keeps its dots, which the real loader then
+/// splits when it flattens nested tables, giving the same flat name.
+fn parse_key(raw: &str, line: usize) -> Result<String, String> {
+    if let Some(rest) = raw.strip_prefix('"') {
+        let Some(end) = rest.rfind('"') else {
+            return Err(format!("line {line}: unterminated quoted key"));
+        };
+        return Ok(rest[..end].replace("\\\"", "\"").replace("\\\\", "\\"));
+    }
+    Ok(raw.to_owned())
+}
+
+/// Reads one TOML value, keeping the text the way the real core does.
+fn parse_value(value: &str, line: usize) -> Result<String, String> {
+    if let Some(rest) = value.strip_prefix('"') {
+        let Some(end) = rest.rfind('"') else {
+            return Err(format!("line {line}: unterminated string"));
+        };
+        return Ok(rest[..end]
+            .replace("\\\"", "\"")
+            .replace("\\n", "\n")
+            .replace("\\t", "\t")
+            .replace("\\\\", "\\"));
+    }
+    if let Some(rest) = value.strip_prefix('\'') {
+        let Some(end) = rest.rfind('\'') else {
+            return Err(format!("line {line}: unterminated string"));
+        };
+        return Ok(rest[..end].to_owned());
+    }
+    if value.starts_with('[') {
+        return Ok(value.to_owned());
+    }
+    if value.is_empty() {
+        return Err(format!("line {line}: missing value"));
+    }
+    Ok(value.to_owned())
+}

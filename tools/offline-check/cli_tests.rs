@@ -1,0 +1,81 @@
+//! Runs the real test suite of `linda-cli` offline.
+//!
+//! Every module the tests touch is the real one — `project.rs` generates
+//! projects, `config.rs` edits configuration, `migration.rs` writes migrations,
+//! `qr.rs` and `dev.rs` do their own work — and the three things the crate would
+//! otherwise pull from crates.io are shims linked under their own names:
+//!
+//! - `linda_core` (the stand-in used by `config_tests`, which now also carries
+//!   the **real** QR encoder, because `qr.rs` needs nothing but `std`);
+//! - `tempfile`, for the temporary directories the tests scaffold into;
+//! - `toml`, a reader with the nested model the tests ask for.
+//!
+//! Run with `run.sh`, which builds all three and then executes this binary. What
+//! it cannot do is check the workspace crates the CLI *drives*: `cargo` remains
+//! the source of truth, and the point of this binary is that the CLI's own
+//! generators, editors and flags are exercised where no toolchain can be
+//! downloaded.
+
+#[path = "../../crates/linda-cli/src/error.rs"]
+mod error;
+
+#[path = "../../crates/linda-cli/src/project.rs"]
+mod project;
+
+#[path = "../../crates/linda-cli/src/config.rs"]
+mod config;
+
+#[path = "../../crates/linda-cli/src/migration.rs"]
+mod migration;
+
+#[path = "../../crates/linda-cli/src/qr.rs"]
+mod qr;
+
+#[path = "../../crates/linda-cli/src/dev.rs"]
+mod dev;
+
+/// Last, so its `use super::…` resolves against the modules above exactly as it
+/// does in the CLI's own crate root.
+#[path = "../../crates/linda-cli/src/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+mod harness {
+    //! Checks for the parts of the harness itself that the CLI's tests would
+    //! otherwise take on faith.
+
+    use linda_core::qr::{
+        default_inverted_for_terminal, encode_with_options, terminal_panel, ErrorCorrection,
+        QrOptions, QrRequest,
+    };
+
+    #[test]
+    fn the_core_shim_carries_the_real_qr_encoder() {
+        // Encoded by hand, the way the CLI's `--qr` does, so the harness proves
+        // the real encoder is linked rather than something that merely compiles.
+        let options = QrOptions {
+            error_correction: ErrorCorrection::Low,
+            ..QrOptions::default()
+        };
+        let code = encode_with_options("http://localhost:4200", options).expect("encodable");
+        assert_eq!(code.size, 4 * code.version as usize + 17);
+        assert!(code.dark_modules() > 0);
+        assert!(code.to_svg(4, false).starts_with("<svg"));
+        assert!(code.to_png(4, false).starts_with(&[0x89, b'P', b'N', b'G']));
+        let panel = terminal_panel(
+            "http://localhost:4200",
+            options,
+            default_inverted_for_terminal(),
+            true,
+        )
+        .expect("panel");
+        assert!(panel.contains("http://localhost:4200"), "{panel}");
+        // The flags the CLI parses reach this type unchanged.
+        let request = QrRequest {
+            enabled: true,
+            ascii: true,
+            ..QrRequest::default()
+        };
+        assert!(request.enabled && request.ascii);
+    }
+}

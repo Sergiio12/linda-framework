@@ -1,0 +1,67 @@
+mod config;
+mod dev;
+mod error;
+mod migration;
+mod project;
+mod qr;
+mod ui;
+
+#[cfg(test)]
+mod tests;
+
+use std::error::Error;
+use std::process::ExitCode;
+
+const USAGE: &str = "cargo-linda — Linda project tools\n\n\
+USAGE:\n\
+  cargo linda new <name> [--starters lista] [--path <dir>]\n\
+  Starters: web,data,data-sqlx,data-postgres,data-mysql,security,\n\
+             actuator,actuator-sqlx,actuator-postgres,actuator-mysql,validation,test\n\
+  cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr]\n\
+  cargo linda run [--no-watch] [--qr] [-- <cargo run arguments>]\n\
+  QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
+  cargo linda config <show|get|set|unset|diff> [options]\n\
+             Sources, one value, an edit, or what differs from another project\n\
+  cargo linda migrate add <name>\n\
+  cargo linda migrate run\n\
+  cargo linda --version\n";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run_cli(std::env::args().skip(1).collect()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("cargo-linda: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
+    // Cargo plugin invocation normally strips the subcommand, while direct
+    // `cargo-linda linda ...` invocation may pass it through.
+    if arguments
+        .first()
+        .is_some_and(|argument| argument == "linda")
+    {
+        arguments.remove(0);
+    }
+    match arguments.first().map(String::as_str) {
+        Some("new") => project::create_project_command(&arguments[1..]),
+        Some("ui") => ui::run_command(&arguments[1..]).await,
+        Some("run") => dev::run_command(&arguments[1..]),
+        Some("config") => config::run_command(&arguments[1..]),
+        Some("migrate") => migration::migrate_command(&arguments[1..]),
+        Some("--version") | Some("-V") | Some("version") => {
+            println!("cargo-linda {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Some("help") | Some("--help") | Some("-h") | None => {
+            print!("{USAGE}");
+            Ok(())
+        }
+        Some(command) => Err(error::input_error(format!(
+            "unknown command `{command}`\n\n{USAGE}"
+        ))),
+    }
+}

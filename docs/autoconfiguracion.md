@@ -1,0 +1,209 @@
+# Autoconfiguración y condiciones
+
+Linda aplica configuración condicional en **runtime**: cada condición se evalúa
+contra el entorno y los beans ya registrados, y el resultado queda anotado en el
+contexto para que `/actuator/conditions` explique qué se aplicó y qué se omitió.
+
+## Condiciones disponibles
+
+| Condición | Requisito |
+| --- | --- |
+| `PropertyCondition::equals(name, value)` | La propiedad existe y vale exactamente `value`. |
+| `PropertyCondition::present(name)` | La propiedad existe (con cualquier valor). |
+| `PropertyCondition::equals(..).match_if_missing(true)` | La ausencia cuenta como coincidencia. |
+| `ProfileCondition::any([..])` | Alguna expresión de perfil coincide (OR, como `@Profile`). |
+| `ProfileCondition::all([..])` | Todas coinciden (AND). |
+| `ProfileCondition::not("prod")` | El perfil no está activo. |
+| `MissingComponentCondition::<T>::new()` | No hay ningún bean de tipo `T` todavía. |
+
+Todas tienen `matches(&context)` y se pueden usar directamente:
+
+```rust
+use linda::autoconfigure::{Condition, PropertyCondition};
+
+let condition = PropertyCondition::equals("feature.cache", "true");
+assert!(condition.matches(&context));
+```
+
+Guardada como `Box<dyn DescribedCondition>` —la vista object-safe que usan las `AutoConfiguration`— la misma condición responde a `evaluate`, `describe` y `observe`. El espejo no reutiliza los nombres de `Condition` a propósito: un tipo concreto implementa los dos traits, así que `condition.matches(&context)` con ambos en alcance sería ambiguo.
+
+Las condiciones también **se explican**: `description()` devuelve el requisito
+(``property `cache.enabled` equals `true` ``) y `observation(&context)` el estado
+observado (``property `cache.enabled` is `false` ``), que es lo que alimenta el
+informe. Una condición propia hereda descripciones genéricas (el nombre del tipo)
+si no las sobrescribe, así que sigue siendo utilizable sin trabajo extra.
+
+## Aplicar configuración condicional
+
+`configure_if` evalúa, registra el resultado y solo entonces ejecuta el closure:
+
+```rust
+use linda::autoconfigure::{configure_if, ProfileCondition};
+
+let applied = configure_if(&ProfileCondition::any(["dev"]), &context, |context| {
+    context.register(String::from("dev bean"))?;
+    Ok(())
+})?;
+assert!(applied);
+```
+
+La entrada del informe se etiqueta con el tipo de la condición
+(`ProfileCondition`). Cuando quieras un nombre propio —el de la
+auto-configuración, un bean, o cualquier etiqueta estable— usa
+`configure_if_named(nombre, ..)`.
+
+## Auto-configuraciones
+
+Una `AutoConfiguration` agrupa nombre, condiciones y registro, y
+`linda::autoconfigure::apply` la ejecuta:
+
+```rust
+use linda::autoconfigure::{apply, AutoConfiguration, DescribedCondition, ProfileCondition};
+use linda::core::{ApplicationContext, ContextError};
+
+struct AuditTrail;
+
+impl AutoConfiguration for AuditTrail {
+    fn name(&self) -> &'static str {
+        "petclinic.audit-trail"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(ProfileCondition::any(["dev"]))]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), ContextError> {
+        context.register(String::from("audit trail"))?;
+        Ok(())
+    }
+}
+
+let applied = apply(&AuditTrail, &context)?;   // true en `dev`, false en `prod`
+```
+
+`apply` exige que **todas** las condiciones se cumplan, registra una entrada por
+condición bajo `name()`, y llama a `configure` solo cuando coinciden. Una
+auto-configuración sin condiciones siempre se aplica y se anota como
+«no condition; always applied», así que el informe nunca miente por omisión. Si
+`configure` falla, la traza queda escrita igualmente.
+
+## Auto-configuraciones incluidas
+
+`linda-autoconfigure` trae las que un proyecto necesita casi siempre; aplicarlas es una línea y cada una se explica sola en el informe.
+
+| Auto-configuración | Se aplica cuando | Qué registra |
+| --- | --- | --- |
+| `CacheAutoConfiguration` | No hay ningún `CacheManager` en el contexto. | Enlaza `CacheProperties` (la tabla `[cache]`), registra el gestor bajo `cache_manager` y, si `cache.sweep-interval` está puesto, programa `linda.cache-sweep` llamando a `CacheManager::purge_expired`. |
+| `LoggingAutoConfiguration` | No hay ningún `LogRegistry` en el contexto. | Aplica `logging.level.*` al registro global —el mismo que usan las macros y `/actuator/loggers`— y registra esa instancia como bean, así que quien la inyecte ve exactamente los mismos niveles. |
+
+```rust
+use linda::autoconfigure::{apply, CacheAutoConfiguration, LoggingAutoConfiguration};
+
+apply(&CacheAutoConfiguration, &context)?;
+apply(&LoggingAutoConfiguration, &context)?;
+let caches = context.get::<linda::core::CacheManager>()?;   // cache_manager
+let loggers = context.get::<linda::core::LogRegistry>()?;   // el registro global
+```
+
+### El conjunto estándar
+
+`standard()` devuelve las dos en orden, y `apply_all` las aplica devolviendo qué se aplicó:
+
+```rust
+use linda::autoconfigure::{apply_all, standard};
+
+let applied = apply_all(&standard(), &context)?;   // vec![true, true] con un contexto limpio
+```
+
+`apply_all` se detiene en el primer fallo, dejando el informe escrito y lo anterior aplicado; aplicar el conjunto dos veces devuelve `vec![false, false]`, porque la segunda vez ya existen los beans y la condición «falta el componente» no se cumple. Esa es la propiedad que hace seguro tenerlo en el arranque: nada se sobrescribe.
+
+Tres decisiones la hacen predecible: la condición es «falta el componente», así que **un gestor propio gana** y nada se sobrescribe; un trabajo ya programado con el nombre `linda.cache-sweep` conserva su cadencia; y las overrides `[cache.names.<nombre>]` viajan con el gestor, de modo que la tabla y lo que el gestor crea no pueden divergir. Si el enlace de la tabla falla —`cache.default-ttl = "luego"`—, `apply` devuelve el error con la clave, y la entrada del informe ya está escrita. `CacheAutoConfiguration::MANAGER_BEAN_NAME` y `SWEEP_JOB_NAME` son las constantes con los dos nombres, para no repetirlos como literales.
+
+## El informe
+
+`ApplicationContext::conditions()` devuelve un `ConditionsReport` compartido por
+todos los clones del contexto:
+
+| Método | Devuelve |
+| --- | --- |
+| `entries()` | Todas las evaluaciones, en orden de configuración. |
+| `positive_matches()` / `negative_matches()` | Solo las que coincidieron / no coincidieron. |
+| `len()` / `is_empty()` | Número de evaluaciones. |
+| `record(name, condition, matched, message)` | Añade una evaluación a mano. |
+| `clear()` | Vacía el informe (tests y recargas). |
+
+Cada `ConditionEntry` tiene `name` (qué se evaluó), `condition` (el requisito),
+`matched` y `message` (lo observado); `report()` prefiere el mensaje y cae en el
+requisito cuando no hay ninguno. `describe_profiles` y `describe_active_profiles`
+producen esos textos y son públicas, para que el código de aplicación los reutilice.
+
+Las dos vías de registro condicional alimentan el mismo informe: además de
+`configure_if`, `configure_if_named` y `apply`, los helpers
+`register_if_profile`, `register_named_if_profile` y
+`register_named_arc_if_profile` anotan cada intento (nombre del bean o tipo,
+requisito `profile any([...])` y perfiles activos), también cuando el bean se
+omite. Registres como registres, `/actuator/conditions` cuenta la misma historia,
+y las descripciones coinciden literalmente porque ambos caminos usan
+`linda_core::describe_profiles`.
+
+## Reportar sin condición
+
+`record_unconditional(nombre, &context)` anota una configuración que siempre se
+aplica; es el equivalente a las clases sin condiciones de Spring y mantiene el
+informe completo.
+
+## Endpoint
+
+`/actuator/conditions` publica el informe con la forma de Spring Boot:
+
+```json
+{
+  "contexts": {
+    "application": {
+      "positiveMatches": {
+        "petclinic.audit-trail": [
+          { "condition": "profile any([\"dev\"])", "message": "active profiles are [dev]" },
+          { "condition": "missing component `petclinic_rust::AuditTrail`",
+            "message": "component `petclinic_rust::AuditTrail` is not registered" }
+        ]
+      },
+      "negativeMatches": {
+        "demo.cache": [
+          { "condition": "property `cache.enabled` equals `true`",
+            "message": "property `cache.enabled` is not set" }
+        ],
+        "demo_dataset": [
+          { "condition": "profile any([\"dev\", \"!prod\"])",
+            "message": "active profiles are [prod]" }
+        ]
+      },
+      "unconditionalClasses": []
+    }
+  }
+}
+```
+
+`unconditionalClasses` queda siempre vacío: en Linda toda evaluación registrada
+pasó por una condición, y las configuraciones sin condiciones aparecen como
+coincidencia positiva sin requisito. Sin contexto adjunto, el endpoint responde
+las tres colecciones vacías. Ver [Operación](operacion.md) para el resto de
+endpoints.
+
+## Compile time
+
+`#[conditional_on_property(...)]` y `#[conditional_on_missing_component(...)]`
+(reexportadas por la fachada) deciden en tiempo de compilación y por eso **no**
+aparecen en el informe: consultan variables del proceso de compilación
+(`LINDA_` + nombre normalizado, `LINDA_COMPONENT_<NOMBRE>`,
+`LINDA_COMPONENTS`). Elige runtime cuando la decisión deba cambiar sin recompilar;
+elige compile time cuando quieras eliminar código por completo.
+
+## Límites
+
+- El informe se llena solo: nada lo poda, y vive mientras viva el contexto.
+- No hay jerarquía de condiciones (`@ConditionalOnXxx` compuestas) ni orden
+  garantizado entre auto-configuraciones más allá del orden en que las apliques.
+- Las condiciones de perfil y de propiedad leen la **foto** del entorno del
+  arranque; cambiar una propiedad después no reevalúa nada.
+- `/actuator/conditions` puede revelar rutas y nombres de beans internos:
+  protégelo como el resto del actuator.

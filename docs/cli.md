@@ -1,0 +1,193 @@
+# CLI, generador y starters
+
+`cargo-linda` se instala como subcomando de Cargo y se invoca como `cargo linda`. También acepta la forma binaria `cargo-linda`. Incluye `cargo linda ui`, una interfaz gráfica web local al estilo Initializr para configurar y descargar proyectos ZIP.
+
+## Comandos
+
+```text
+cargo linda new <nombre> [--starters lista] [--path directorio]
+cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr]
+cargo linda run [--no-watch] [--qr] [-- argumentos-de-cargo-run]
+cargo linda migrate add <nombre>
+cargo linda migrate run
+cargo linda --version
+cargo linda --help
+```
+
+### `run`
+
+`cargo linda run` arranca la aplicación con el watcher (o una sola vez con `--no-watch`), muestra el QR del arranque con `--qr` y le pasa las variables de `./.env`: las que el proceso del CLI ya exporta se respetan, así que `LINDA_DATABASE_URL=... cargo linda run` sigue ganando al archivo. Un `.env` con una línea ilegible detiene el arranque con el número de línea en vez de dejar a la aplicación con media configuración. El watcher vigila Rust, TOML, SQL, `Cargo.lock` y `.env`: editarlo reinicia la aplicación igual que editar `application.toml`.
+
+Los proyectos generados traen `.env.example` (el `.env` real está en `.gitignore`) con los nombres comentados: perfil, dirección del servidor y, cuando el proyecto usa base de datos, la cadena de conexión.
+
+### `config`
+
+`cargo linda config` es el homólogo en terminal de `/actuator/env`: usa el mismo `Environment` que la aplicación al arrancar, así que la CLI y el servicio no pueden discrepar sobre qué valor gana.
+
+- `cargo linda config show` lista las fuentes de mayor a menor prioridad con los valores que aporta cada una —también los que quedaron anulados— y enmascara las claves con aspecto de credencial.
+- `cargo linda config show --json` imprime el payload de `/actuator/env` (`activeProfiles` y `propertySources` con `value` y `origin`), útil para scripts y diffs.
+- `cargo linda config get <clave>` imprime el valor ganador con su origen y, si hubo anulaciones, la lista de valores que quedaron por debajo, de menor a mayor prioridad.
+- `cargo linda config set <clave> <valor>` escribe el valor en el archivo que debe poseerlo (ver más abajo) sin tocar el resto del archivo: comentarios, líneas en blanco y claves vecinas quedan como estaban. Los enteros y los booleanos se escriben tal cual, el resto entre comillas —así `server.address = "0.0.0.0:8080"` no rompe el TOML—, y `--raw` respeta lo que ya venga en TOML (`--raw '["https://app.example.com"]'`). Al terminar recarga con el mismo lector que la aplicación y muestra el valor ganador; si otra fuente (`LINDA_*`, otro archivo) lo tapa, lo dice en vez de dar el cambio por hecho. `--dry-run` imprime el archivo resultante sin escribirlo.
+- `cargo linda config unset <clave>` elimina la clave y, si la tabla se queda sin ninguna, también su cabecera. Si la clave no está en ese archivo, lo reporta en vez de fingir que la quitó.
+- `cargo linda config export` vuelca la configuración efectiva como un documento que la aplicación vuelve a leer: `--format env` (por defecto) escribe un `.env` con una línea `LINDA_*` por propiedad, y `--format toml` un documento plano de claves punteadas con todos los valores entre comillas. Las credenciales salen enmascaradas salvo `--include-secrets`; las claves que no tienen nombre de variable (`logging.max_size`) se omiten y se listan, tanto en el aviso de stderr como en una línea `# skipped:` dentro del documento. `--output <archivo>` lo escribe en lugar de imprimirlo y se niega a pisar un archivo existente sin `--force`.
+- `cargo linda config diff [<directorio>]` compara dos entornos: `-` lo que solo está a la izquierda, `+` lo que solo está a la derecha y `~` lo que cambia de valor, con el origen de cada uno, en orden alfabético. Sin argumento compara el mismo proyecto bajo otro perfil (`--against-profile <perfil>`, repetible); con un directorio compara dos proyectos bajo los mismos perfiles. Los valores salen enmascarados, y `--json` devuelve el informe (`added`, `removed`, `changed`, `unchanged`) para scripts. Hace falta una segunda parte: sin directorio ni `--against-profile` la orden no compara nada y se rechaza.
+
+`config set` escribe `application.toml`, o `application-<perfil>.toml` con un único `--profile`: un valor que solo aplica a un perfil vive en su archivo, y más de un perfil exigiría escribir varios archivos a la vez, así que se rechaza. Si la clave existe en el archivo, se reemplaza en su línea (conservando el comentario final); si no, se añade a la tabla que la posee y, cuando esa tabla no existe, se escribe con la clave punteada antes de la primera cabecera, que es el único sitio donde sigue siendo una clave de nivel superior. Un valor que pisaría una tabla (`server` cuando existe `[server]`) o una clave ya definida más profundo se rechaza con un mensaje en lugar de producir un archivo inválido.
+
+`--directory <directorio>` lee otro proyecto y `--profile <perfil>` añade `application-<perfil>.toml` (repetible). Sin `--profile` y sin `LINDA_PROFILE`, la CLI asume `dev`, igual que un proyecto generado; `LINDA_*` sigue sobrescribiendo después. Una clave desconocida o un argumento mal formado terminan con código de salida distinto de cero.
+
+```text
+$ cargo linda config show
+Configuration sources in order of precedence (highest first) for the active profiles [dev]:
+
+linda.environment
+  server.address = 127.0.0.1:9090
+
+application-dev.toml
+  logging.level = debug
+  server.address = 0.0.0.0:8080
+
+application.toml
+  application.name = petclinic-rust
+  database.password = ****
+
+$ cargo linda config set server.port 9090 --profile prod
+updated application-prod.toml
+server.port = 9090 (application-prod.toml)
+
+$ cargo linda config diff ../petclinic-other
+Comparing . [dev] with ../petclinic-other [dev]:
+
+- logging.level = debug (application-dev.toml)
++ cache.ttl-seconds = 60 (application.toml)
+~ server.port: 8080 (application-dev.toml) -> 9090 (application-dev.toml)
+
+1 added, 1 removed, 1 changed, 4 unchanged
+
+$ cargo linda config export --format env --output .env.frozen
+wrote 12 line(s) to .env.frozen
+# stderr: `logging.max_size` no tiene nombre `LINDA_*` y se omite
+```
+
+Un `.env` exportado es exactamente lo que `Environment::from_directory` —y por tanto
+`cargo linda run`— lee: cada `LINDA_*` fija la propiedad que
+deletrea, así que copiarlo al lado de la aplicación reproduce los mismos valores.
+Guardar la configuración de un entorno concreto (o la de un arranque que funciona)
+es así una línea, y `config export --format toml` da la misma foto como TOML plano
+para quien prefiera un archivo de configuración.
+
+```text
+$ cargo linda config export --format toml --include-secrets
+# Effective configuration of . for the active profiles [dev], as flat TOML.
+# Every key is a dotted path and every value a string, so reading it
+# back gives the same properties.
+# Credentials are written in the clear: keep this file out of Git.
+application.name = "petclinic-rust"
+cache.default-ttl = "30s"
+database.password = "s3cret"
+logging.level = "debug"
+"logging.level.root" = "DEBUG"
+server.port = "8080"
+```
+
+Las dos claves de `logging` van entre comillas enteras porque `logging.level` y
+`logging.level.root` no pueden ser a la vez valor y tabla: citadas, cada una es una
+única clave plana con puntos en el nombre, que es justo la forma en que el lector la
+vuelve a encontrar.
+
+### `new`
+
+`new` crea un proyecto Rust en el directorio indicado, que no debe existir todavía. Si se omite `--starters`, el starter predeterminado es `web`. Los valores admitidos son:
+
+```text
+web, data, data-sqlx, data-postgres, data-mysql,
+security, actuator, actuator-sqlx, actuator-postgres, actuator-mysql,
+validation, test
+```
+
+La lista se separa por comas; los nombres se validan exactamente y duplicados se deduplican. El nombre del paquete comienza por ASCII alfanumérico y después solo permite ASCII alfanumérico, `-` y `_`. El proyecto usa Rust Edition 2024 por defecto; la interfaz gráfica también permite elegir 2021.
+
+Archivos comunes generados:
+
+```text
+Cargo.toml
+src/main.rs
+application.toml
+application-dev.toml
+.gitignore
+README.md
+```
+
+Todos los proyectos generados aplican `logging.level.*` al arrancar (con `[logging] level` en `application-dev.toml` como atajo del nivel por defecto), registran el arranque con los macros `log_*!` en lugar de `println!` y lo documentan en su README. Todos enlazan `application.name` desde `application.toml` con `#[linda::configuration_properties(prefix = "application")]` y usan el nombre en el mensaje de arranque. Los que incluyen `actuator*` crean además un `ApplicationContext`, registran el struct de configuración como bean y lo adjuntan al Actuator, de modo que `/actuator/beans`, `/actuator/configprops`, `/actuator/conditions` y `/actuator/refresh` funcionan desde el primer arranque: los proyectos con actuator adjuntan también sus `ConfigurationSources`, así que `POST /actuator/refresh` relee `application.toml` (y los ficheros del perfil activo) sin reiniciar y re-enlaza el struct de configuración. El bean de diagnóstico se registra con `register_named_if_profile`, así que aparece en `/actuator/conditions` como positivo en `dev` y como negativo (con los perfiles activos) en cualquier otro perfil. Los proyectos web con `actuator` cierran con `context.shutdown().await` después de que `serve` drene las peticiones HTTP, de modo que los trabajos en curso terminan su ejecución. El proyecto con actuator registra además un trabajo cron de ejemplo —`nightly`, `cron = "0 0 3 * * *"`, generado junto al `ApplicationContext`— para que el calendario, su expresión y su próxima ocurrencia aparezcan en `/actuator/jobs` desde el primer arranque. Los starters SQL crean un directorio `migrations/`; PostgreSQL y MySQL también generan `compose.yaml` para desarrollo local. `test` crea `tests/generated_app.rs`. El `README.md` generado está en español. El `Cargo.toml` generado define un workspace aislado para que Cargo no incorpore accidentalmente el proyecto a otro workspace.
+
+Si Linda está disponible en el árbol de `CARGO_MANIFEST_DIR` de `cargo-linda`, el manifest generado apunta a `crates/linda` local. De lo contrario, usa la versión del paquete con la que se compiló la CLI. En la primera situación el checkout debe seguir presente al compilar el proyecto.
+
+**Importante:** `security` activa dependencias/características; no crea endpoints de login ni agrega automáticamente JWT middleware a `main.rs`. `data` y `data-*` por sí solos tampoco levantan HTTP; `web`, `test`, `validation`, `actuator` y `actuator-*` sí producen un router/servidor. Solo se puede seleccionar un motor SQL por proyecto. Los starters PostgreSQL/MySQL incluyen credenciales de desarrollo para Docker Compose: cámbialas y no las uses en producción. Cada starter genera un punto de partida, no una aplicación de negocio completa.
+
+### `ui`
+
+```sh
+cargo linda ui
+```
+
+Inicia Linda Initializr en `http://127.0.0.1:8787`. Configura el nombre del paquete, la edición de Rust (2024 por defecto o 2021), su versión numérica `major.minor.patch`, una descripción opcional y el puerto HTTP (8080 por defecto; rango 1–65535); después elige los starters, selecciona SQLite, PostgreSQL o MySQL, revisa las vistas previas de `Cargo.toml` y `application.toml` y descarga un ZIP con el proyecto. Solo se permite un motor SQL por proyecto. La descripción se incluye en `Cargo.toml` y `README.md`; el puerto se usa cuando los starters elegidos activan HTTP. Las versiones no admiten prefijos con cero ni sufijos prerelease. El servidor se enlaza a loopback por defecto y se detiene con Ctrl-C. `--host` y `--port` permiten cambiar la dirección; no expongas el generador a una red no confiable. `--qr` imprime además un código escaneable para abrir el Initializr desde otro dispositivo (ver «Códigos QR desde la terminal»). Si la CLI se instaló desde un checkout sin publicar, el proyecto descargado referencia ese crate local y debes conservar el checkout. Las versiones publicadas podrán generar dependencias versionadas.
+
+### `run`
+
+Sin `--no-watch`, recorre el proyecto y calcula una firma de archivos `.rs`, `.toml`, `.sql`, `Cargo.toml` y `Cargo.lock`. Ignora directorios `target`, `.git`, `.idea` y `.vscode`. Al cambiar un archivo, termina Cargo y el proceso de la aplicación y vuelve a lanzar `cargo run`. El proceso de aplicación que termina con éxito finaliza el watcher; si termina con error, el watcher espera un cambio y reintenta. Ctrl-C detiene el conjunto de procesos.
+
+```sh
+cargo linda run
+cargo linda run --no-watch
+cargo linda run --bin servicio --features debug
+cargo linda run -- --argumento-de-la-aplicacion
+```
+
+La CLI no vigila ni reinicia `ng serve`; la recarga del frontend Angular se configura en el proyecto Angular.
+
+### `migrate`
+
+`cargo linda migrate add nombre` normaliza el nombre a minúsculas ASCII y guiones bajos y crea `migrations/<versión>_<nombre>.sql`. La versión usa el timestamp actual en nanosegundos y se ajusta para superar las versiones SQL existentes. El fichero contiene comentarios iniciales para completar el SQL.
+
+`cargo linda migrate run` ejecuta `sqlx migrate run` como proceso externo. Requiere SQLx CLI con el driver elegido (`cargo install sqlx-cli --no-default-features --features sqlite,postgres,mysql`) y una variable `DATABASE_URL` reconocida por SQLx CLI. Este comando no consulta la configuración Linda `application.toml`.
+
+En runtime, `SqliteDatabase::run_migrations`, `PostgresDatabase::run_migrations` y `MySqlDatabase::run_migrations` aplican las migraciones del directorio indicado mediante el pool actual.
+
+## Códigos QR desde la terminal
+
+`run` y `ui` comparten las banderas de QR, que imprimen un código escaneable para abrir la aplicación desde el móvil sin teclear la dirección a mano:
+
+```sh
+cargo linda run --qr
+cargo linda ui --qr
+cargo linda run --qr --ec H
+cargo linda run --qr --qr-ascii
+```
+
+- `--qr`: con `run`, espera a que la aplicación anuncie su dirección (`… listening on http://…`) y dibuja el código justo debajo, una sola vez por arranque; con `ui`, dibuja el código del Initializr.
+- `--ec L|M|Q|H`: nivel de corrección de errores del código (`M` por defecto, unos 15 % recuperable). `H` tolera más suciedad a cambio de más módulos.
+- `--qr-ascii`: un carácter por módulo, para terminales que no dibujan medios bloques (`▀▄█`).
+- `--qr-invert`: fuerza la polaridad invertida, para terminales oscuros que no exportan `COLORFGBG`. Sin la bandera, la polaridad se deduce de esa variable y, si no existe, se usa la normal (fondo claro).
+
+El código nunca codifica `127.0.0.1` ni `0.0.0.0`: cuando la aplicación escucha en loopback o en comodín, la CLI detecta la dirección de red de esta máquina, codifica esa y avisa con `Using this machine's network address: …`. Debajo del código se repite la URL, para copiarla a mano si el escaneo falla. Sin `--qr` el proceso hijo conserva el terminal tal cual (stdout y stderr heredados), de modo que los colores y la detección de TTY de la aplicación no cambian.
+
+## Efecto de los starters en el proyecto generado
+
+| Starter | Código/configuración generado |
+| --- | --- |
+| `web` | Router Axum mínimo y escucha en `0.0.0.0:8080`. |
+| `data` | Registro/consulta de un ejemplo mediante `InMemoryRepository`; datos efímeros. |
+| `data-sqlx` | Dependencia SQLx SQLite, migración `generated_records`, conexión y `SqliteRepository`. URL `sqlite::memory:`; `LINDA_DATABASE_URL` la sobrescribe. |
+| `data-postgres` | Pool PostgreSQL, migración y ejemplo de escritura/lectura con `PostgresJsonRepository` dentro de un método `#[transactional]`; añade Serde al manifest y genera `compose.yaml`. `LINDA_DATABASE_URL` permite usar una instancia externa. |
+| `data-mysql` | Pool MySQL, migración y ejemplo de escritura/lectura con `MySqlJsonRepository` dentro de un método `#[transactional]`; añade Serde al manifest y genera `compose.yaml`. `LINDA_DATABASE_URL` permite usar una instancia externa. |
+| `security` | Habilita las APIs del starter de seguridad; no instala auth por sí sola. |
+| `actuator` | Fusiona rutas health y Prometheus. |
+| `actuator-sqlx` | Implica SQLite/SQLx y genera `SqliteHealthCheck`. |
+| `actuator-postgres` | Implica PostgreSQL y genera `PostgresHealthCheck`. |
+| `actuator-mysql` | Implica MySQL y genera `MySqlHealthCheck`. |
+| `validation` | Habilita la feature `validation` (que implica `web`) y documenta las APIs `Validate`/`ValidatedJson`; no genera un modelo de negocio de ejemplo. |
+| `test` | Añade la feature de test y un test HTTP en proceso para `/example`. |
+
+Además, todo proyecto con un starter `actuator*` —que es el que crea un contexto— arranca con las auto-configuraciones estándar (`linda::autoconfigure::apply_all(&standard(), &context)`) y una tabla `[cache]` en `application.toml` con `default-ttl = "30s"` y `max-entries = 64`; `/actuator/caches` informa del gestor y `/actuator/conditions` explica las decisiones bajo `linda.cache` y `linda.logging`. Con `logging.file.name` (y `logging.file.max-size`, `max-files`) esas mismas auto-configuraciones copian cada línea aceptada a un archivo que rota, servido por `/actuator/logfile`. El bloque `[management.endpoints.web]` se genera comentado, con un ejemplo de `base-path` y de `exposure.include`/`exclude`: sin él los endpoints ya cuelgan de `/actuator` y responden todos, y la plantilla llama a `with_management_environment(&context.environment())` para que quitar los comentarios baste. La plantilla también enciende la línea de tiempo del arranque: crea el `StartupRecorder` antes de leer la configuración (para que el paso `environment` mida algo), graba `environment`, `context` y `http`, y le pasa el mismo recorder al Actuator, así que `/actuator/startup` responde desde el primer arranque. La plantilla publica además sus rutas en `/actuator/mappings`: la constante `APPLICATION_ROUTES` que el propio `main.rs` usa para montar el router es la que se pasa a `with_routes`, de modo que el mapa no puede describir una ruta que el proyecto no sirva. El proyecto también arranca el registro de peticiones: la plantilla construye el actuator con `with_exchange_recording(50)` y aplica `record_exchanges` al router de la aplicación **antes** de fusionarlo con el del actuator, así que `/actuator/httpexchanges` responde desde el primer arranque y cada petición —incluidos los `404`— queda registrada con sus cabeceras enmascaradas. El `sweep-interval` queda comentado en la tabla generada: es opt-in, para que un proyecto sin cachés propias no programe un trabajo que barra el vacío. El bloque `[scheduling]`/`[scheduling.jobs.nightly]` también va comentado, junto al trabajo cron que la plantilla ya registra: enseña cómo un despliegue mueve la cadencia (o le pone un huso fijo con `zone`, o le da tres intentos con espera creciente con `max-attempts`/`backoff`) sin recompilar, y `/actuator/jobs` publica la cadencia y la política de reintentos en vigor.
+
+Cada `actuator-*` implica la funcionalidad `actuator` y el driver de su motor. `data-postgres`/`actuator-postgres` y `data-mysql`/`actuator-mysql` generan pools SQLx externos y una aplicación de ejemplo que persiste y relee un registro dentro de una transacción `#[transactional]` con el repository JSON de ese motor; con PostgreSQL/MySQL, ejecuta `docker compose up -d db` para el contenedor de desarrollo o configura `LINDA_DATABASE_URL` con la URL de un servidor administrado. SQLite sigue disponible embebido, en memoria o en archivo.

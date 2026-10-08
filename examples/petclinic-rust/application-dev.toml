@@ -1,0 +1,15 @@
+configuration.refresh-interval = "5s"
+
+[application]
+profile = "dev"
+
+[logging]
+level = "debug"
+
+# Each accepted record is copied to this file next to the console, rotating at
+# 1MB and keeping three backups: `/actuator/logfile` serves it, and the dashboard
+# panel shows the same lines.
+[logging.file]
+name = "logs/petclinic.log"
+max-size = "1MB"
+max-files = 3
