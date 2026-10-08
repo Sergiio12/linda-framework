@@ -87,6 +87,23 @@ auto-configuración sin condiciones siempre se aplica y se anota como
 «no condition; always applied», así que el informe nunca miente por omisión. Si
 `configure` falla, la traza queda escrita igualmente.
 
+## Auto-configuraciones incluidas
+
+`linda-autoconfigure` trae las que un proyecto necesita casi siempre; aplicarlas es una línea y cada una se explica sola en el informe.
+
+| Auto-configuración | Se aplica cuando | Qué registra |
+| --- | --- | --- |
+| `CacheAutoConfiguration` | No hay ningún `CacheManager` en el contexto. | Enlaza `CacheProperties` (la tabla `[cache]`), registra el gestor bajo `cache_manager` y, si `cache.sweep-interval` está puesto, programa `linda.cache-sweep` llamando a `CacheManager::purge_expired`. |
+
+```rust
+use linda::autoconfigure::{apply, CacheAutoConfiguration};
+
+apply(&CacheAutoConfiguration, &context)?;
+let caches = context.get::<linda::core::CacheManager>()?;   // cache_manager
+```
+
+Tres decisiones la hacen predecible: la condición es «falta el componente», así que **un gestor propio gana** y nada se sobrescribe; un trabajo ya programado con el nombre `linda.cache-sweep` conserva su cadencia; y las overrides `[cache.names.<nombre>]` viajan con el gestor, de modo que la tabla y lo que el gestor crea no pueden divergir. Si el enlace de la tabla falla —`cache.default-ttl = "luego"`—, `apply` devuelve el error con la clave, y la entrada del informe ya está escrita. `CacheAutoConfiguration::MANAGER_BEAN_NAME` y `SWEEP_JOB_NAME` son las constantes con los dos nombres, para no repetirlos como literales.
+
 ## El informe
 
 `ApplicationContext::conditions()` devuelve un `ConditionsReport` compartido por

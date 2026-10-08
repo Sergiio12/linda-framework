@@ -25,5 +25,10 @@ mkdir -p "$out"
 # against its own set of shims, which stand in for the crate root itself.
 "$RUSTC" --edition 2021 --test "$here/cache_tests.rs" -o "$out/cache_tests"
 
+# The autoconfigure crate names the core as `linda_core::`, so its binary aliases
+# its own root with that name and compiles the real cache module on the shims.
+"$RUSTC" --edition 2021 --test "$here/autoconfigure_tests.rs" -o "$out/autoconfigure_tests"
+
 "$out/config_tests" "$@"
 "$out/cache_tests" "$@"
+"$out/autoconfigure_tests" "$@"

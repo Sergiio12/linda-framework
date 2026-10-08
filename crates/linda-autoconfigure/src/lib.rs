@@ -26,9 +26,12 @@
 //! # configure(&context).expect("configuration");
 //! ```
 
-use linda_core::{ApplicationContext, ConditionEntry, Environment};
+use linda_core::{
+    ApplicationContext, CacheManager, CacheProperties, ConditionEntry, Environment, JobTiming,
+};
 use std::any::type_name;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 /// A condition evaluated against the active application context.
 pub trait Condition {
@@ -445,10 +448,87 @@ pub fn record_unconditional(
     ))
 }
 
+/// Registers the caches an application gets when it declares none.
+///
+/// Linda's counterpart of Spring Boot's `CacheAutoConfiguration`. It applies only
+/// when no [`CacheManager`] is in the context, so an application that wires its own
+/// manager keeps it; otherwise it binds the `[cache]` table (which puts the prefix
+/// in `/actuator/configprops`) and registers a manager built from it under
+/// [`CacheAutoConfiguration::MANAGER_BEAN_NAME`].
+///
+/// A `sweep-interval` schedules [`CacheAutoConfiguration::SWEEP_JOB_NAME`], a job
+/// that calls [`CacheManager::purge_expired`] so keys nobody looks up stop holding
+/// memory; the job is listed by `/actuator/jobs` and counted like any other. An
+/// application that scheduled a job with that name keeps its own cadence.
+///
+/// ```no_run
+/// # use linda_autoconfigure::{apply, CacheAutoConfiguration};
+/// # use linda_core::{ApplicationContext, CacheManager, EnvironmentBuilder};
+/// # fn configure(context: &ApplicationContext) -> Result<(), Box<dyn std::error::Error>> {
+/// apply(&CacheAutoConfiguration, context)?;
+/// let caches = context.get::<CacheManager>()?;
+/// # let _ = caches;
+/// # Ok(())
+/// # }
+/// # let context = ApplicationContext::new(EnvironmentBuilder::new().build());
+/// # configure(&context).expect("configuration");
+/// ```
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CacheAutoConfiguration;
+
+impl CacheAutoConfiguration {
+    /// Name the manager is registered under when the configuration applies.
+    pub const MANAGER_BEAN_NAME: &'static str = "cache_manager";
+    /// Name of the scheduled job that drops expired entries.
+    pub const SWEEP_JOB_NAME: &'static str = "linda.cache-sweep";
+}
+
+impl AutoConfiguration for CacheAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.cache"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(MissingComponentCondition::<CacheManager>::new())]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        // Properties an application bound itself are reused instead of registered
+        // twice, so a caller that wants its own table keys can bind them first.
+        let properties = if context.contains::<CacheProperties>() {
+            context.get::<CacheProperties>()?
+        } else {
+            context.register_configuration_properties::<CacheProperties>()?
+        };
+        let manager = Arc::new(CacheManager::from_properties(&properties));
+        context.register_named_arc(Self::MANAGER_BEAN_NAME, Arc::clone(&manager), Vec::new())?;
+        if let Some(interval) = properties.sweep_interval() {
+            let name = Self::SWEEP_JOB_NAME;
+            let taken = context
+                .scheduler()
+                .descriptions()
+                .iter()
+                .any(|job| job.name == name);
+            if !taken {
+                context
+                    .scheduler()
+                    .schedule(name, JobTiming::FixedRate(interval), move || {
+                        let manager = Arc::clone(&manager);
+                        async move {
+                            manager.purge_expired();
+                            Ok(())
+                        }
+                    })?;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use linda_core::EnvironmentBuilder;
+    use linda_core::{CacheOptions, EnvironmentBuilder};
 
     #[test]
     fn property_condition_matches_and_honors_missing_behavior() {
@@ -773,5 +853,195 @@ mod tests {
         assert!(MissingComponentCondition::<u8>::new().matches(&context));
         context.register(1_u8).expect("register bean");
         assert!(!MissingComponentCondition::<u8>::new().matches(&context));
+    }
+
+    #[test]
+    fn cache_auto_configuration_registers_the_manager_and_its_sweep() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("cache.default-ttl", "30s")
+                .property("cache.max-entries", "4")
+                .property("cache.sweep-interval", "1m")
+                .build(),
+        );
+
+        assert!(apply(&CacheAutoConfiguration, &context).expect("cache configuration"));
+
+        // The table reached the manager, which any bean can now inject by type.
+        let manager = context.get::<CacheManager>().expect("manager");
+        assert_eq!(
+            manager.default_options().ttl(),
+            Some(std::time::Duration::from_secs(30))
+        );
+        assert_eq!(manager.default_options().max_entries(), Some(4));
+        // The prefix is bound, so `/actuator/configprops` can show it.
+        assert_eq!(
+            context.get::<CacheProperties>().expect("properties").ttl(),
+            Some(std::time::Duration::from_secs(30))
+        );
+        // The sweep runs on the interval the table asked for.
+        let jobs = context.scheduler().descriptions();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].name, CacheAutoConfiguration::SWEEP_JOB_NAME);
+        assert_eq!(
+            jobs[0].timing,
+            JobTiming::FixedRate(std::time::Duration::from_secs(60))
+        );
+        // And the decision is explained in `/actuator/conditions`.
+        let entry = context
+            .conditions()
+            .entries()
+            .into_iter()
+            .find(|entry| entry.name == "linda.cache")
+            .expect("condition entry");
+        assert!(entry.matched);
+        assert!(entry.report().contains("is not registered"), "{entry:?}");
+    }
+
+    #[test]
+    fn an_application_manager_wins_over_the_default_one() {
+        let context = ApplicationContext::default();
+        let own = Arc::new(
+            CacheManager::new().with_default_options(CacheOptions::new().with_max_entries(9)),
+        );
+        context
+            .register_named_arc("my_cache_manager", Arc::clone(&own), Vec::new())
+            .expect("register manager");
+
+        assert!(!apply(&CacheAutoConfiguration, &context).expect("cache configuration"));
+
+        // Nothing was replaced: the manager is the application's, and no job exists.
+        let manager = context.get::<CacheManager>().expect("manager");
+        assert_eq!(manager.default_options().max_entries(), Some(9));
+        assert!(context.scheduler().descriptions().is_empty());
+        assert!(!context.contains::<CacheProperties>());
+        let entry = context
+            .conditions()
+            .entries()
+            .into_iter()
+            .find(|entry| entry.name == "linda.cache")
+            .expect("condition entry");
+        assert!(!entry.matched);
+        assert!(entry.report().contains("already registered"), "{entry:?}");
+    }
+
+    #[test]
+    fn cache_auto_configuration_carries_the_name_overrides() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("cache.default-ttl", "30s")
+                .property("cache.names.pets.ttl", "5s")
+                .build(),
+        );
+
+        assert!(apply(&CacheAutoConfiguration, &context).expect("cache configuration"));
+
+        let manager = context.get::<CacheManager>().expect("manager");
+        assert_eq!(
+            manager.cache::<u32>("pets").expect("cache").options().ttl(),
+            Some(std::time::Duration::from_secs(5))
+        );
+        assert_eq!(
+            manager
+                .cache::<u32>("owners")
+                .expect("cache")
+                .options()
+                .ttl(),
+            Some(std::time::Duration::from_secs(30))
+        );
+    }
+
+    #[test]
+    fn cache_auto_configuration_without_a_table_still_serves_caches() {
+        let context = ApplicationContext::default();
+
+        assert!(apply(&CacheAutoConfiguration, &context).expect("cache configuration"));
+
+        // No limits and no timer: the table said nothing, so nothing is assumed.
+        let manager = context.get::<CacheManager>().expect("manager");
+        assert_eq!(manager.default_options().ttl(), None);
+        assert!(context.scheduler().descriptions().is_empty());
+        manager.cache::<u32>("pets").expect("cache");
+        assert_eq!(
+            context.get::<CacheManager>().expect("manager").names(),
+            vec!["pets"]
+        );
+    }
+
+    #[test]
+    fn an_application_job_keeps_its_own_sweep_cadence() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("cache.sweep-interval", "5s")
+                .build(),
+        );
+        context
+            .scheduler()
+            .schedule(
+                CacheAutoConfiguration::SWEEP_JOB_NAME,
+                JobTiming::FixedRate(std::time::Duration::from_secs(1)),
+                || async { Ok(()) },
+            )
+            .expect("schedule sweep");
+
+        assert!(apply(&CacheAutoConfiguration, &context).expect("cache configuration"));
+
+        // One job, the application's: the default does not fight it.
+        let jobs = context.scheduler().descriptions();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(
+            jobs[0].timing,
+            JobTiming::FixedRate(std::time::Duration::from_secs(1))
+        );
+    }
+
+    #[test]
+    fn bound_properties_are_reused_instead_of_registered_twice() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("cache.default-ttl", "45s")
+                .build(),
+        );
+        // A caller may bind the prefix itself to read the table before this runs.
+        context
+            .register_configuration_properties::<CacheProperties>()
+            .expect("bind properties");
+
+        assert!(apply(&CacheAutoConfiguration, &context).expect("cache configuration"));
+
+        assert_eq!(
+            context.get::<CacheProperties>().expect("properties").ttl(),
+            Some(std::time::Duration::from_secs(45))
+        );
+        let manager = context.get::<CacheManager>().expect("manager");
+        assert_eq!(
+            manager.default_options().ttl(),
+            Some(std::time::Duration::from_secs(45))
+        );
+    }
+
+    #[test]
+    fn a_malformed_cache_table_fails_the_configuration_with_the_key() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("cache.max-entries", "many")
+                .build(),
+        );
+
+        let error = apply(&CacheAutoConfiguration, &context).expect_err("malformed table");
+
+        match error {
+            linda_core::ContextError::ConfigurationProperties(error) => {
+                assert!(error.to_string().contains("cache.max-entries"), "{error}");
+            }
+            other => panic!("expected a binding failure, got {other}"),
+        }
+        // The condition was still recorded, so the failure is explained too.
+        assert!(context
+            .conditions()
+            .entries()
+            .iter()
+            .any(|entry| entry.name == "linda.cache"));
+        assert!(!context.contains::<CacheManager>());
     }
 }

@@ -274,15 +274,16 @@ const server = createServer(async (request, response) => {
     });
   }
   if (path === '/actuator/caches') {
-    // Mirrors the Rust example: the pet listing lives in a 30 s cache that every
-    // write invalidates, so the counters move as the UI creates and deletes.
+    // Mirrors the Rust example: the pet listing lives in its own cache, 5 s per
+    // `[cache.names.pets]`, carrying the global 32-entry bound, and every write
+    // invalidates it, so the counters move as the UI creates and deletes.
     return send(response, 200, {
       caches: [
         {
           name: 'pets',
           valueType: 'alloc::vec::Vec<petclinic_rust::Pet>',
           entries: listingCached ? 1 : 0,
-          ttlSeconds: 30.0,
+          ttlSeconds: 5.0,
           maxEntries: 32,
           statistics: {
             hits: cacheHits,
@@ -318,6 +319,7 @@ const server = createServer(async (request, response) => {
           properties: {
             'cache.default-ttl': '30s',
             'cache.max-entries': '32',
+            'cache.names.pets.ttl': '5s',
             'cache.sweep-interval': '1m',
           },
         },
@@ -360,6 +362,7 @@ const server = createServer(async (request, response) => {
             'application.name': { value: 'petclinic-rust', origin: 'application.toml' },
             'cache.default-ttl': { value: '30s', origin: 'application.toml' },
             'cache.max-entries': { value: '32', origin: 'application.toml' },
+            'cache.names.pets.ttl': { value: '5s', origin: 'application.toml' },
             'cache.sweep-interval': { value: '1m', origin: 'application.toml' },
             'database.url': { value: 'sqlite://petclinic.db?mode=rwc', origin: 'application.toml' },
           },

@@ -1,24 +1,28 @@
-//! Just enough of `linda_core` for `cache.rs` to compile and run offline.
+//! Just enough of the `linda_core` crate root for the modules that read
+//! configuration to compile and run offline.
 //!
-//! The cache module now reads `cache.*` through the configuration layer, so the
-//! standalone test build needs the two items that implies — a minimal
-//! [`Environment`] and the property helpers — with the same signatures the real
-//! crate offers. Behaviour that the cache tests rely on (duration spellings,
-//! boolean spellings, error shapes) is mirrored here; everything else is absent
-//! on purpose, so this shim cannot silently grow into a second core.
+//! Two test binaries build on it: `cache_tests.rs` (the real `cache` module) and
+//! `autoconfigure_tests.rs` (the real `linda-autoconfigure` crate, which adds the
+//! context machinery in `autoconfigure_shims.rs`). The pieces here — a minimal
+//! [`Environment`] with the profile rules, the property helpers, and the binding
+//! trait — keep the signatures the real crate offers. Behaviour the tests rely on
+//! (duration spellings, boolean spellings, profile matching, error shapes) is
+//! mirrored; everything else is absent on purpose, so this shim cannot silently
+//! grow into a second core.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
-/// Mirrors the real environment closely enough to read properties from it.
+/// Mirrors the real environment closely enough to read properties and profiles.
 #[derive(Debug, Default, Clone)]
 pub struct Environment {
     values: BTreeMap<String, String>,
+    active_profiles: Vec<String>,
 }
 
 impl Environment {
-    /// An environment with no values.
+    /// An environment with no values and no active profile.
     pub fn new() -> Self {
         Self::default()
     }
@@ -27,12 +31,49 @@ impl Environment {
     pub fn get(&self, key: &str) -> Option<&str> {
         self.values.get(key).map(String::as_str)
     }
+
+    /// Every property, in lexical key order.
+    pub fn properties(&self) -> &BTreeMap<String, String> {
+        &self.values
+    }
+
+    /// Profiles active in this environment, in the order they were added.
+    pub fn active_profiles(&self) -> &[String] {
+        &self.active_profiles
+    }
+
+    /// Reports whether one profile expression matches, with `!profile` and
+    /// `default` behaving exactly like the real environment.
+    pub fn has_profile(&self, profile: &str) -> bool {
+        let profile = profile.trim();
+        if profile.is_empty() {
+            return false;
+        }
+        if let Some(negated) = profile.strip_prefix('!') {
+            return !negated.trim().is_empty() && !self.has_profile(negated);
+        }
+        if profile == "default" {
+            return self.active_profiles.is_empty();
+        }
+        self.active_profiles.iter().any(|active| active == profile)
+    }
+
+    /// OR semantics; an empty list matches everything.
+    pub fn matches_any_profile(&self, profiles: &[&str]) -> bool {
+        profiles.is_empty() || profiles.iter().any(|profile| self.has_profile(profile))
+    }
+
+    /// AND semantics; an empty list matches everything.
+    pub fn matches_all_profiles(&self, profiles: &[&str]) -> bool {
+        profiles.iter().all(|profile| self.has_profile(profile))
+    }
 }
 
 /// Mirrors `EnvironmentBuilder`: the way the real crate fills an environment.
 #[derive(Debug, Default, Clone)]
 pub struct EnvironmentBuilder {
     values: BTreeMap<String, String>,
+    profiles: Vec<String>,
 }
 
 impl EnvironmentBuilder {
@@ -47,10 +88,20 @@ impl EnvironmentBuilder {
         self
     }
 
+    /// Appends a profile unless it is already active.
+    pub fn profile(mut self, profile: impl Into<String>) -> Self {
+        let profile = profile.into();
+        if !self.profiles.contains(&profile) {
+            self.profiles.push(profile);
+        }
+        self
+    }
+
     /// Freezes the builder into an environment.
     pub fn build(self) -> Environment {
         Environment {
             values: self.values,
+            active_profiles: self.profiles,
         }
     }
 }

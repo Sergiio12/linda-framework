@@ -56,6 +56,9 @@ enabled = true
 default-ttl = "30s"
 max-entries = 32
 sweep-interval = "1m"
+
+[cache.names.pets]
+ttl = "5s"
 ```
 
 | Clave | Efecto |
@@ -63,9 +66,13 @@ sweep-interval = "1m"
 | `cache.enabled` | `false` convierte cada caché creada desde estas propiedades en una que **no guarda nada** (`max_entries = 0`): desactiva el caché sin tocar las llamadas ni la forma del gestor, y `/actuator/caches` sigue listando el nombre y el tipo con las entradas a cero. |
 | `cache.default-ttl` | TTL con el que nacen las cachés nuevas; acepta las duraciones de siempre (`250ms`, `30s`, `2m`, `1h`, `1d` o segundos sueltos). |
 | `cache.max-entries` | Capacidad de las cachés nuevas. |
-| `cache.sweep-interval` | Sugerencia de cada cuánto barrer lo caducado. El core no decide cuándo existe un temporizador: lo lee la aplicación y programa el trabajo. |
+| `cache.sweep-interval` | Sugerencia de cada cuánto barrer lo caducado: la usa quien puede tener un temporizador, que en el caso automático es la autoconfiguración. |
+| `cache.names.<nombre>.ttl` | TTL solo para esa caché; hereda la capacidad global. |
+| `cache.names.<nombre>.max-entries` | Capacidad solo para esa caché; hereda el TTL global. |
 
-Un valor mal formado **falla el arranque** en vez de ignorarse (`cache property `cache.default-ttl` must be a duration like `30s` but was `later``), porque una caché con una vida inesperada es peor que una que no arranca.
+Un valor mal formado **falla el arranque** en vez de ignorarse (`cache property `cache.default-ttl` must be a duration like `30s` but was `later``), porque una caché con una vida inesperada es peor que una que no arranca. Una clave desconocida bajo `cache.names.` también falla: `cache.names.pets.tll` sería una override silenciosamente inexistente.
+
+Las overrides por nombre son **parciales**: `options_for("pets")` mezcla lo que la tabla escribió con los valores generales, y `enabled = false` gana siempre — un `max-entries` por nombre no resucita una caché apagada. Un nombre con puntos (`catalog.pets`) también funciona: el campo que se lee es el último segmento. `CacheProperties::named_options()` devuelve solo lo declarado, y `CacheManager::with_named_options(nombre, opciones)` aplica la misma mezcla cuando el gestor se construye a mano.
 
 ## Observabilidad
 
@@ -85,22 +92,15 @@ let pet_cache = caches.cache::<Vec<Pet>>("pets")?;
 context.register_named_arc("pet_cache", pet_cache, vec!["cache_manager".to_owned()])?;
 ```
 
-Con el gestor en el contexto, `/actuator/caches` lista cada caché y `DELETE /actuator/caches/{name}` la vacía (contando la llamada en `linda_cache_clears_total`). El ejemplo construye el gestor a partir de `[cache]` y programa el barrido cuando la tabla pide uno:
+Con el gestor en el contexto, `/actuator/caches` lista cada caché y `DELETE /actuator/caches/{name}` la vacía (contando la llamada en `linda_cache_clears_total`). El ejemplo deja el arranque a la autoconfiguración y solo pide el gestor:
 
 ```rust
-let cache_properties = context.register_configuration_properties::<CacheProperties>()?;
-let caches = context.register_named_arc(
-    "cache_manager",
-    Arc::new(CacheManager::new().with_default_options(cache_properties.options())),
-    Vec::new(),
-)?;
-if let Some(interval) = cache_properties.sweep_interval() {
-    context.scheduler().schedule("linda.cache-sweep", JobTiming::FixedRate(interval), move || {
-        let sweeper = Arc::clone(&caches);
-        async move { sweeper.purge_expired(); Ok(()) }
-    })?;
-}
+apply(&CacheAutoConfiguration, &context)?;          // enlaza `[cache]` y registra el gestor
+let caches = context.get::<CacheManager>()?;         // el bean que dejó la autoconfiguración
+let pets = caches.cache::<Vec<Pet>>("pets")?;        // 5 s por `[cache.names.pets]`
 ```
+
+`CacheAutoConfiguration` (en `linda-autoconfigure`) aplica solo si no hay ya un `CacheManager`, enlaza `CacheProperties` —que es lo que hace que la tabla salga en `/actuator/configprops` y se re-enlace en `/actuator/refresh`—, registra el gestor bajo `cache_manager` y, cuando `sweep-interval` está puesto, programa `linda.cache-sweep` llamando a `CacheManager::purge_expired`. Un gestor propio, o un trabajo con ese nombre, desactivan la parte correspondiente: lo explícito gana. La decisión aparece en `/actuator/conditions` bajo `linda.cache`.
 
 El servicio cachea el listado y lo invalida en cada escritura:
 

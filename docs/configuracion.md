@@ -183,7 +183,7 @@ El ejemplo Petclinic usa este atributo para leer `cors.origins` (property multiv
 
 ## Caché
 
-La tabla `[cache]` configura el gestor de cachés: `enabled` (`true` por defecto; `false` hace que las cachés no guarden nada), `default-ttl` (por ejemplo `30s`), `max-entries` y `sweep-interval` (cada cuánto barrer lo caducado, que la aplicación usa para programar el trabajo `linda.cache-sweep`). Un valor mal formado falla el arranque. Ver [Caché](cache.md).
+La tabla `[cache]` configura el gestor de cachés: `enabled` (`true` por defecto; `false` hace que las cachés no guarden nada), `default-ttl` (por ejemplo `30s`), `max-entries` y `sweep-interval` (cada cuánto barrer lo caducado; `CacheAutoConfiguration` programa el trabajo `linda.cache-sweep` con él). Una tabla `[cache.names.<nombre>]` ajusta `ttl` y `max-entries` solo para una caché, heredando lo demás. Un valor mal formado, o una clave desconocida bajo `cache.names.`, falla el arranque. Ver [Caché](cache.md).
 
 ## Ejemplo para servicio
 

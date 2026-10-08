@@ -488,48 +488,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         register_log_pet_saved(&context),
         register_log_pet_deleted(&context),
     ];
-    // Caching comes from the `[cache]` table: the struct is registered as
-    // configuration properties, so `/actuator/configprops` shows what is in use
-    // and `/actuator/refresh` re-binds it after an edit. `enabled = false` turns
-    // every cache into one that stores nothing, which disables caching without
-    // touching this wiring; the key and the type keep showing in `/actuator/caches`.
-    let cache_properties =
-        context.register_configuration_properties::<linda::core::CacheProperties>()?;
-    // Named so the dependency below reads as a bean name; a single bean of a
-    // type still resolves by type, which is how the service receives the cache.
-    let caches = context.register_named_arc(
-        "cache_manager",
-        std::sync::Arc::new(
-            linda::core::CacheManager::new().with_default_options(cache_properties.options()),
-        ),
-        Vec::new(),
-    )?;
+    // Caching is wired by the auto-configuration: it binds the `[cache]` table
+    // (so `/actuator/configprops` shows it and `/actuator/refresh` re-binds it),
+    // registers a manager built from it unless the application brought one of its
+    // own, and schedules the sweep when the table asks for an interval. Both
+    // decisions are explained in `/actuator/conditions` under `linda.cache`, and
+    // `enabled = false` turns every cache into one that stores nothing without
+    // touching this wiring — the name and type keep showing in `/actuator/caches`.
+    linda::autoconfigure::apply(&linda::autoconfigure::CacheAutoConfiguration, &context)?;
+    // The manager is resolved by type; the bean name belongs to the
+    // auto-configuration, which is why the dependency below names it from there.
+    let caches = context.get::<linda::core::CacheManager>()?;
     let pet_cache = caches.cache::<Vec<Pet>>("pets")?;
-    context.register_named_arc("pet_cache", pet_cache, vec!["cache_manager".to_owned()])?;
-    // `cache.sweep-interval` is acted on here rather than in the core: a job calls
-    // `purge_expired` so a cache whose keys are looked up rarely still releases
-    // memory. `/actuator/jobs` shows it like any other job.
-    if let Some(interval) = cache_properties.sweep_interval() {
-        let sweeper = std::sync::Arc::clone(&caches);
-        context.scheduler().schedule(
-            "linda.cache-sweep",
-            linda::core::JobTiming::FixedRate(interval),
-            move || {
-                let sweeper = std::sync::Arc::clone(&sweeper);
-                async move {
-                    let dropped = sweeper.purge_expired();
-                    if dropped > 0 {
-                        linda::log_debug!(
-                            target: "petclinic_rust::cache",
-                            "cache sweep dropped {} expired entries",
-                            dropped
-                        );
-                    }
-                    Ok(())
-                }
-            },
-        )?;
-    }
+    context.register_named_arc(
+        "pet_cache",
+        pet_cache,
+        vec![linda::autoconfigure::CacheAutoConfiguration::MANAGER_BEAN_NAME.to_owned()],
+    )?;
     let service = Arc::new(PetService::from_context(&context)?);
     context.register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])?;
     let controller = Arc::new(PetController::from_context(&context)?);

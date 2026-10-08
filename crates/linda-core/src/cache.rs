@@ -30,7 +30,7 @@
 
 use crate::{ConfigurationProperties, ConfigurationPropertiesError, Environment};
 use std::any::Any;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -532,6 +532,22 @@ impl CacheError {
 
 impl std::error::Error for CacheError {}
 
+/// Merges a per-name override over the options a cache would otherwise get.
+///
+/// Only the fields the override sets are taken from it, so a table can shorten
+/// one cache's life without repeating the global capacity. A capacity of zero —
+/// a cache that stores nothing — is sticky: a per-name limit cannot bring back
+/// what `cache.enabled = false` turned off.
+fn merge_cache_options(default: CacheOptions, named: CacheOptions) -> CacheOptions {
+    CacheOptions {
+        ttl: named.ttl().or(default.ttl()),
+        max_entries: match default.max_entries() {
+            Some(0) => Some(0),
+            default_max => named.max_entries().or(default_max),
+        },
+    }
+}
+
 /// The `[cache]` table: how the caches of an application are built.
 ///
 /// Every key is optional, so an application that writes nothing gets caches that
@@ -555,21 +571,28 @@ impl std::error::Error for CacheError {}
 /// default-ttl = "30s"
 /// max-entries = 32
 /// sweep-interval = "1m"
+///
+/// [cache.names.pets]
+/// ttl = "5s"
 /// ```
 ///
 /// `enabled = false` turns every cache created from the properties into one that
 /// stores nothing (`max_entries = 0`), which disables caching without touching
 /// call sites or the manager's shape: `/actuator/caches` still lists the caches
-/// and their name and type, only the entries stay empty. `sweep-interval` is read
-/// here but acted on by the application — the Petclinic example schedules a job
-/// that calls [`CacheManager::purge_expired`] — because the core does not decide
-/// when a timer exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// and their name and type, only the entries stay empty.
+///
+/// A `[cache.names.<name>]` table overrides what that one cache starts from
+/// ([`CacheProperties::options_for`]), which is how a listing that goes stale
+/// quickly gets a shorter life than the rest. `sweep-interval` is read here but
+/// acted on by whoever can own a timer: `linda-autoconfigure` schedules the sweep
+/// job, and an application that wires caches by hand does the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CacheProperties {
     enabled: bool,
     ttl: Option<Duration>,
     max_entries: Option<usize>,
     sweep_interval: Option<Duration>,
+    names: BTreeMap<String, CacheOptions>,
 }
 
 impl Default for CacheProperties {
@@ -579,6 +602,7 @@ impl Default for CacheProperties {
             ttl: None,
             max_entries: None,
             sweep_interval: None,
+            names: BTreeMap::new(),
         }
     }
 }
@@ -592,6 +616,8 @@ impl CacheProperties {
     pub const MAX_ENTRIES_KEY: &'static str = "cache.max-entries";
     /// Property suggesting how often an application sweeps expired entries.
     pub const SWEEP_INTERVAL_KEY: &'static str = "cache.sweep-interval";
+    /// Prefix of the per-cache overrides, `cache.names.<name>.<field>`.
+    pub const NAMES_PREFIX: &'static str = "cache.names";
 
     /// Reads `cache.*` from `environment`, keeping the defaults for absent keys.
     ///
@@ -638,6 +664,52 @@ impl CacheProperties {
                 }
             })?);
         }
+        // `cache.names.<name>.ttl` and `cache.names.<name>.max-entries`, which a
+        // `[cache.names.<name>]` table flattens into exactly that shape. An
+        // unknown field fails the startup instead of being ignored, because a
+        // misspelled key would otherwise look like a working override.
+        let prefix = format!("{}.", Self::NAMES_PREFIX);
+        for (key, spelling) in environment.properties() {
+            let Some(rest) = key.strip_prefix(&prefix) else {
+                continue;
+            };
+            let Some((name, field)) = rest.rsplit_once('.').filter(|(name, _)| !name.is_empty())
+            else {
+                return Err(CacheError::InvalidConfiguration {
+                    key: key.clone(),
+                    value: spelling.clone(),
+                    expected: "a cache name followed by `ttl` or `max-entries`",
+                });
+            };
+            let options = properties.names.entry(name.to_owned()).or_default();
+            match field {
+                "ttl" => {
+                    options.ttl = Some(crate::parse_duration(spelling).map_err(|_| {
+                        CacheError::InvalidConfiguration {
+                            key: key.clone(),
+                            value: spelling.clone(),
+                            expected: "a duration like `5s`",
+                        }
+                    })?)
+                }
+                "max-entries" => {
+                    options.max_entries = Some(spelling.trim().parse::<usize>().map_err(|_| {
+                        CacheError::InvalidConfiguration {
+                            key: key.clone(),
+                            value: spelling.clone(),
+                            expected: "a whole number of entries",
+                        }
+                    })?)
+                }
+                _ => {
+                    return Err(CacheError::InvalidConfiguration {
+                        key: key.clone(),
+                        value: spelling.clone(),
+                        expected: "`ttl` or `max-entries`",
+                    })
+                }
+            }
+        }
         Ok(properties)
     }
 
@@ -675,6 +747,26 @@ impl CacheProperties {
                 ttl: self.ttl,
                 max_entries: Some(0),
             }
+        }
+    }
+
+    /// The overrides declared per cache name, in name order.
+    ///
+    /// Entries carry only what the table set, so a caller can see which cache was
+    /// mentioned without comparing against the defaults.
+    pub fn named_options(&self) -> &BTreeMap<String, CacheOptions> {
+        &self.names
+    }
+
+    /// Options the cache called `name` starts from, defaults included.
+    ///
+    /// A name with a `[cache.names.<name>]` table inherits every field it does
+    /// not set, and `enabled = false` still wins: the cache stores nothing even
+    /// if its table asks for a capacity.
+    pub fn options_for(&self, name: &str) -> CacheOptions {
+        match self.names.get(name) {
+            Some(named) => merge_cache_options(self.options(), *named),
+            None => self.options(),
         }
     }
 }
@@ -720,6 +812,7 @@ pub struct CacheDescription {
 pub struct CacheManager {
     caches: Mutex<HashMap<String, Arc<dyn ErasedCache>>>,
     default_options: CacheOptions,
+    named_options: BTreeMap<String, CacheOptions>,
 }
 
 impl fmt::Debug for CacheManager {
@@ -728,6 +821,7 @@ impl fmt::Debug for CacheManager {
             .debug_struct("CacheManager")
             .field("caches", &self.names())
             .field("default_options", &self.default_options)
+            .field("named_options", &self.named_options)
             .finish()
     }
 }
@@ -747,6 +841,42 @@ impl CacheManager {
     /// Options new caches start from.
     pub fn default_options(&self) -> CacheOptions {
         self.default_options
+    }
+
+    /// Sets the options one cache name starts from, over the defaults.
+    ///
+    /// Only the fields the options set are taken from them; the rest keeps coming
+    /// from [`CacheManager::default_options`], so naming a capacity for one cache
+    /// does not silently drop the global time-to-live.
+    pub fn with_named_options(mut self, name: impl Into<String>, options: CacheOptions) -> Self {
+        let merged = merge_cache_options(self.default_options, options);
+        self.named_options.insert(name.into(), merged);
+        self
+    }
+
+    /// A manager built from a `[cache]` table.
+    ///
+    /// Takes the house rules from [`CacheProperties::options`] and every
+    /// `[cache.names.<name>]` override with them, which is what registers the
+    /// default manager when an application declares the table and nothing else.
+    pub fn from_properties(properties: &CacheProperties) -> Self {
+        properties.named_options().iter().fold(
+            Self::new().with_default_options(properties.options()),
+            |manager, (name, options)| manager.with_named_options(name.clone(), *options),
+        )
+    }
+
+    /// Options one cache name starts from, defaults included.
+    pub fn options_for(&self, name: &str) -> CacheOptions {
+        self.named_options
+            .get(name)
+            .copied()
+            .unwrap_or(self.default_options)
+    }
+
+    /// The per-name options this manager starts caches with, in name order.
+    pub fn named_options(&self) -> &BTreeMap<String, CacheOptions> {
+        &self.named_options
     }
 
     /// The cache called `name`, creating it with `options` when it is new.
@@ -783,12 +913,17 @@ impl CacheManager {
         Ok(cache)
     }
 
-    /// The cache called `name`, creating it with the default options when new.
+    /// The cache called `name`, creating it with its options when new.
+    ///
+    /// A name given to [`CacheManager::with_named_options`] uses those; every
+    /// other name uses the defaults.
     pub fn cache<V>(&self, name: impl Into<String>) -> Result<Arc<Cache<V>>, CacheError>
     where
         V: Clone + Send + Sync + 'static,
     {
-        self.cache_with_options(name, self.default_options)
+        let name = name.into();
+        let options = self.options_for(&name);
+        self.cache_with_options(name, options)
     }
 
     /// The cache called `name`, when it exists and holds `V` values.
@@ -1255,6 +1390,169 @@ mod tests {
         assert_eq!(CacheProperties::PREFIX, "cache");
         // A well-formed environment binds without complaint.
         assert!(CacheProperties::bind(&Environment::new()).is_ok());
+    }
+
+    #[test]
+    fn a_manager_built_from_the_table_forwards_the_bound_options() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::TTL_KEY, "30s")
+            .property(CacheProperties::MAX_ENTRIES_KEY, "2")
+            .build();
+        let properties = CacheProperties::from_environment(&environment).expect("bound");
+
+        let manager = CacheManager::from_properties(&properties);
+
+        assert_eq!(
+            manager.default_options().ttl(),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(manager.default_options().max_entries(), Some(2));
+        // A cache created by the manager inherits the table, not the built-ins.
+        let cache = manager.cache::<u32>("pets").expect("cache");
+        assert_eq!(cache.options().ttl(), Some(Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn a_name_table_overrides_only_the_fields_it_sets() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::TTL_KEY, "30s")
+            .property(CacheProperties::MAX_ENTRIES_KEY, "32")
+            .property("cache.names.pets.ttl", "5s")
+            .property("cache.names.visits.max-entries", "4")
+            .build();
+
+        let properties = CacheProperties::from_environment(&environment).expect("bound");
+
+        assert_eq!(properties.named_options().len(), 2);
+        // Entries keep what the table wrote; the rest is inherited on demand.
+        assert_eq!(properties.named_options()["pets"].max_entries(), None);
+        let pets = properties.options_for("pets");
+        assert_eq!(pets.ttl(), Some(Duration::from_secs(5)));
+        assert_eq!(pets.max_entries(), Some(32));
+        let visits = properties.options_for("visits");
+        assert_eq!(visits.ttl(), Some(Duration::from_secs(30)));
+        assert_eq!(visits.max_entries(), Some(4));
+        // A name nobody wrote about keeps the plain table.
+        assert_eq!(properties.options_for("owners"), properties.options());
+    }
+
+    #[test]
+    fn a_name_table_never_undoes_a_disabled_cache() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::ENABLED_KEY, "false")
+            .property("cache.names.pets.max-entries", "8")
+            .build();
+
+        let properties = CacheProperties::from_environment(&environment).expect("bound");
+
+        // The override is still readable — but storing nothing wins over it.
+        assert_eq!(properties.named_options()["pets"].max_entries(), Some(8));
+        assert_eq!(properties.options_for("pets").max_entries(), Some(0));
+        let manager = CacheManager::from_properties(&properties);
+        let cache = manager.cache::<u32>("pets").expect("cache");
+        assert_eq!(cache.options().max_entries(), Some(0));
+        cache.put("all", 1);
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn a_manager_gives_each_name_its_own_options() {
+        let environment = EnvironmentBuilder::new()
+            .property(CacheProperties::TTL_KEY, "30s")
+            .property(CacheProperties::MAX_ENTRIES_KEY, "32")
+            .property("cache.names.pets.ttl", "5s")
+            .build();
+        let properties = CacheProperties::from_environment(&environment).expect("bound");
+
+        let manager = CacheManager::from_properties(&properties);
+
+        assert_eq!(
+            manager.options_for("pets").ttl(),
+            Some(Duration::from_secs(5))
+        );
+        assert_eq!(manager.options_for("owners"), manager.default_options());
+        let pets = manager.cache::<u32>("pets").expect("cache");
+        assert_eq!(pets.options().ttl(), Some(Duration::from_secs(5)));
+        let owners = manager.cache::<u32>("owners").expect("cache");
+        assert_eq!(owners.options().ttl(), Some(Duration::from_secs(30)));
+
+        // A cache that already exists keeps the options it was born with...
+        let visits = manager.cache::<u32>("visits").expect("cache");
+        assert_eq!(visits.options().max_entries(), Some(32));
+        let manager = manager.with_named_options("visits", CacheOptions::new().with_max_entries(2));
+        assert_eq!(manager.options_for("visits").max_entries(), Some(2));
+        assert_eq!(
+            manager.options_for("visits").ttl(),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(visits.options().max_entries(), Some(32));
+
+        // ...while a name created after the override gets it, inheriting the
+        // fields the override does not set.
+        let manager =
+            manager.with_named_options("reports", CacheOptions::new().with_max_entries(2));
+        assert_eq!(
+            manager.named_options().keys().collect::<Vec<_>>(),
+            vec!["pets", "reports", "visits"]
+        );
+        let reports = manager.cache::<u32>("reports").expect("cache");
+        assert_eq!(reports.options().max_entries(), Some(2));
+        assert_eq!(reports.options().ttl(), Some(Duration::from_secs(30)));
+
+        // The defaults the manager serves from are the table's, not the overrides'.
+        assert_eq!(owners.options().max_entries(), Some(32));
+        assert_eq!(manager.default_options().max_entries(), Some(32));
+    }
+
+    #[test]
+    fn a_malformed_name_override_fails_with_its_full_key() {
+        let unknown_field = EnvironmentBuilder::new()
+            .property("cache.names.pets.tll", "5s")
+            .build();
+        let error = CacheProperties::from_environment(&unknown_field).expect_err("unknown field");
+        match &error {
+            CacheError::InvalidConfiguration { key, expected, .. } => {
+                assert_eq!(key, "cache.names.pets.tll");
+                assert_eq!(*expected, "`ttl` or `max-entries`");
+            }
+            other => panic!("expected an unknown field, got {other}"),
+        }
+
+        // A bare value where a table was meant names the shape of the key.
+        let missing_field = EnvironmentBuilder::new()
+            .property("cache.names.pets", "5s")
+            .build();
+        let error = CacheProperties::from_environment(&missing_field).expect_err("no field");
+        match &error {
+            CacheError::InvalidConfiguration { key, .. } => assert_eq!(key, "cache.names.pets"),
+            other => panic!("expected a missing field, got {other}"),
+        }
+
+        let bad_duration = EnvironmentBuilder::new()
+            .property("cache.names.pets.ttl", "soon")
+            .build();
+        let error = CacheProperties::from_environment(&bad_duration).expect_err("bad duration");
+        match &error {
+            CacheError::InvalidConfiguration { key, value, .. } => {
+                assert_eq!(key, "cache.names.pets.ttl");
+                assert_eq!(value, "soon");
+            }
+            other => panic!("expected a bad duration, got {other}"),
+        }
+
+        let bad_count = EnvironmentBuilder::new()
+            .property("cache.names.pets.max-entries", "many")
+            .build();
+        assert!(CacheProperties::from_environment(&bad_count).is_err());
+        // A dotted cache name still reads: the field is the last segment.
+        let dotted = EnvironmentBuilder::new()
+            .property("cache.names.catalog.pets.ttl", "5s")
+            .build();
+        let properties = CacheProperties::from_environment(&dotted).expect("bound");
+        assert_eq!(
+            properties.options_for("catalog.pets").ttl(),
+            Some(Duration::from_secs(5))
+        );
     }
 
     #[test]

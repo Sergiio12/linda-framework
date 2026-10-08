@@ -19,10 +19,10 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Eventos de aplicación tipados: bus compartido en el contexto, eventos de ciclo de vida y macro `#[event_listener]`.
 - Tareas programadas con `#[scheduled]` o registradas por closure, con contadores y cancelación ligados al ciclo de vida del contexto.
 - Beans condicionales por perfil con `#[profile]` y `register_*_if_profile`, además de condiciones de propiedad y de componente en `linda-autoconfigure`.
-- Autoconfiguraciones con `AutoConfiguration` + `apply` y un informe de condiciones (`/actuator/conditions`) que explica cada decisión.
+- Autoconfiguraciones con `AutoConfiguration` + `apply` y un informe de condiciones (`/actuator/conditions`) que explica cada decisión; `linda-autoconfigure` incluye `CacheAutoConfiguration`.
 - Logging con niveles por target y herencia jerárquica, configurable por `logging.level.*` y cambiable en runtime desde `/actuator/loggers`.
 - Planificador configurable desde el entorno (`scheduling.enabled`, `scheduling.drain-timeout`) y apagado ordenado con drenaje de las ejecuciones en curso.
-- Caché en memoria por nombre (`CacheManager`/`Cache<V>`) con TTL, capacidad, LRU, estadísticas de aciertos y configuración tipada por la tabla `[cache]` (`CacheProperties`).
+- Caché en memoria por nombre (`CacheManager`/`Cache<V>`) con TTL, capacidad, LRU, estadísticas de aciertos, configuración tipada por la tabla `[cache]` (`CacheProperties`, con overrides por nombre en `[cache.names.<nombre>]`) y arranque automático con `CacheAutoConfiguration`.
 - Recarga de configuración en caliente, a petición (`POST /actuator/refresh`) o vigilando los archivos con `configuration.refresh-interval`.
 - Tests HTTP en proceso y mocks de repositorio.
 - Validación de payloads JSON en el límite HTTP con errores estructurados RFC 9457.
