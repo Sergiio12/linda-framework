@@ -249,6 +249,14 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 /// }
 /// ```
 ///
+/// ```ignore
+/// // …and with another chance when a run fails:
+/// #[scheduled(fixed_rate = "1m", retry = 3, backoff = "10s", backoff_multiplier = 2)]
+/// async fn inventory() -> Result<(), String> {
+///     sync_inventory().await
+/// }
+/// ```
+///
 /// Exactly one of `fixed_rate`, `fixed_delay`, or `cron` is required. The two
 /// durations are strings such as `"250ms"`, `"30s"` or `"2m"`, validated while
 /// expanding, so a typo fails the build; the cron expression is a string such as
@@ -262,6 +270,15 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 /// async, take no arguments, and return either `()` or `Result<(), E: Display>`;
 /// use `JobScheduler::schedule` (or `schedule_cron`) directly when a job needs
 /// captured dependencies.
+///
+/// `retry = 3` attempts a failing run up to three times, waiting `backoff`
+/// (`"10s"`, `"500ms"`, …) before the second attempt and multiplying that wait by
+/// `backoff_multiplier` after every further failure; both wait options need
+/// `retry` above one, because a job that attempts once has nothing to wait for,
+/// and the job must return `Result<(), E>` so there is a failure to retry.
+/// Every attempt counts as a run in `/actuator/jobs`, and the same policy can be
+/// written in configuration with `scheduling.jobs.<name>.max-attempts`,
+/// `.backoff`, and `.backoff-multiplier`.
 #[proc_macro_attribute]
 pub fn scheduled(attributes: TokenStream, item: TokenStream) -> TokenStream {
     scheduled::expand(attributes, item)

@@ -74,7 +74,8 @@ pub use refresh::{
     RefreshProperties, RefreshReport, Reload, SourceStamp, WatchedRefresh,
 };
 pub use schedule::{
-    JobDescription, JobFuture, JobSchedule, JobScheduler, JobState, JobTiming, ScheduleError,
-    ScheduleOutcome, ScheduleReport, SchedulingProperties, ShutdownReport,
+    JobDescription, JobFuture, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,
+    RetryPolicy, ScheduleError, ScheduleOutcome, ScheduleReport, SchedulingProperties,
+    ShutdownReport,
 };
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};

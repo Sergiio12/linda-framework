@@ -238,6 +238,9 @@
                 >
                   {{ row.cadence }}
                 </span>
+                @if (row.attempts > 1) {
+                  <span class="job-retry" [title]="retryTitle(row)"> ×{{ row.attempts }} </span>
+                }
               </td>
               <td>{{ row.nextRun }}</td>
               <td>

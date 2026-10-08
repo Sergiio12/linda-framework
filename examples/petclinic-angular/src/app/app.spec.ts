@@ -87,6 +87,8 @@ const jobsBoard = signal<{
     timing: string;
     cadence: string;
     overridden: boolean;
+    attempts: number;
+    backoff: string;
     state: string;
     executions: number;
     failures: number;
@@ -370,6 +372,8 @@ describe('App', () => {
           timing: 'fixedRate',
           cadence: '30s',
           overridden: true,
+          attempts: 1,
+          backoff: '',
           state: 'running',
           executions: 12,
           failures: 0,
@@ -381,6 +385,8 @@ describe('App', () => {
           timing: 'cron',
           cadence: 'cron 0 30 8 * * MON-FRI @ +02:00',
           overridden: false,
+          attempts: 3,
+          backoff: '1m',
           state: 'running',
           executions: 0,
           failures: 1,
@@ -405,6 +411,7 @@ describe('App', () => {
     expect(summary.textContent).toContain('12 ejecuciones');
     expect(summary.textContent).toContain('1 en el calendario');
     expect(summary.textContent).toContain('1 reprogramada por configuración');
+    expect(summary.textContent).toContain('1 con reintentos');
 
     const rows = Array.from(html.querySelectorAll('.jobs-table tbody tr'));
     expect(rows.length).toBe(2);
@@ -413,6 +420,13 @@ describe('App', () => {
     // A cadence the deployment moved says so; the one the code registered does not.
     expect(rows[0].querySelector('.job-override')?.textContent).toContain('reprogramada');
     expect(rows[1].querySelector('.job-override')).toBeNull();
+    // A job that is retried says how many attempts it gets, and the chip explains
+    // the wait when the pointer rests on it; a job that is not has no chip.
+    expect(rows[0].querySelector('.job-retry')).toBeNull();
+    const retry = rows[1].querySelector('.job-retry') as HTMLElement;
+    expect(retry.textContent).toContain('×3');
+    expect(retry.getAttribute('title')).toContain('3 intentos');
+    expect(retry.getAttribute('title')).toContain('1m');
     // A fixed timing publishes no next run: a dash says so without inventing one.
     expect(rows[0].textContent).toContain('—');
     expect(rows[1].textContent).toContain('cron 0 30 8 * * MON-FRI @ +02:00');

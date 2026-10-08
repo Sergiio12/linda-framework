@@ -33,7 +33,9 @@
 //!   *now*, so a long run skips the occurrences it missed instead of firing them
 //!   back to back, and an expression that can never fire again stops the job with
 //!   a warning instead of spinning.
-//! - `schedule_with_initial_delay` postpones the first run.
+//! - `schedule_with_initial_delay` postpones the first run, and
+//!   [`JobSettings::with_retry`] lets a failing run be attempted again after a
+//!   [`RetryPolicy`] backoff before the cadence moves on.
 //!
 //! A job's cadence can be read from configuration instead of code:
 //! `[scheduling.jobs.<name>]` carries `fixed-rate`, `fixed-delay`, `cron`, `zone`,
@@ -163,6 +165,153 @@ impl JobTiming {
     }
 }
 
+/// How many times a failing run is attempted, and how long to wait in between.
+///
+/// The policy is per job and per cycle: a cycle attempts the run, and only when it
+/// fails does the scheduler wait `backoff` and try again, up to `max_attempts`
+/// times. Attempts are bounded, so a job that keeps failing cannot keep a process
+/// from draining, and every attempt is a run of its own for the counters — that is
+/// what `executions` and `failures` count, and what `/actuator/jobs` publishes.
+///
+/// The default is [`RetryPolicy::none`]: one attempt, which is what a job that was
+/// registered without a policy keeps.
+///
+/// ```
+/// use linda_core::RetryPolicy;
+/// use std::time::Duration;
+///
+/// let policy = RetryPolicy::attempts(3)
+///     .with_backoff(Duration::from_millis(500))
+///     .with_multiplier(2);
+/// assert_eq!(policy.delay_before(1), Duration::ZERO);
+/// assert_eq!(policy.delay_before(2), Duration::from_millis(500));
+/// assert_eq!(policy.delay_before(3), Duration::from_secs(1));
+/// assert_eq!(policy.describe(), "3 attempts, backoff 500ms x2");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetryPolicy {
+    /// Total attempts one cycle is allowed, at least one.
+    pub max_attempts: u32,
+    /// Wait before the second attempt.
+    pub backoff: Duration,
+    /// Factor the wait grows by after every further failure, at least one.
+    pub multiplier: u32,
+}
+
+impl Default for RetryPolicy {
+    fn default() -> Self {
+        Self::none()
+    }
+}
+
+impl RetryPolicy {
+    /// One attempt: a failure ends the cycle, which is the default.
+    pub const fn none() -> Self {
+        Self {
+            max_attempts: 1,
+            backoff: Duration::ZERO,
+            multiplier: 1,
+        }
+    }
+
+    /// A policy that tries `max_attempts` times, with no wait in between.
+    ///
+    /// Zero is read as one: a policy must allow at least the first attempt.
+    pub const fn attempts(max_attempts: u32) -> Self {
+        Self {
+            max_attempts: if max_attempts == 0 { 1 } else { max_attempts },
+            backoff: Duration::ZERO,
+            multiplier: 1,
+        }
+    }
+
+    /// Sets the wait before the second attempt.
+    pub const fn with_backoff(self, backoff: Duration) -> Self {
+        Self { backoff, ..self }
+    }
+
+    /// Sets the factor the wait grows by; zero is read as one, so the wait never
+    /// disappears because of a malformed policy.
+    pub const fn with_multiplier(self, multiplier: u32) -> Self {
+        Self {
+            multiplier: if multiplier == 0 { 1 } else { multiplier },
+            ..self
+        }
+    }
+
+    /// Whether this policy attempts a failed run again.
+    pub const fn retries(self) -> bool {
+        self.max_attempts > 1
+    }
+
+    /// The wait before `attempt`, counted from one.
+    ///
+    /// The first attempt waits none, and so does every attempt of a policy that
+    /// does not retry: there is no following attempt to wait for. The wait beyond
+    /// that grows geometrically (`backoff * multiplier^(attempt - 2)`) and
+    /// saturates instead of overflowing, so an ambitious policy slows a job down
+    /// rather than panicking.
+    pub fn delay_before(self, attempt: u32) -> Duration {
+        if attempt <= 1 || !self.retries() || self.backoff.is_zero() {
+            return Duration::ZERO;
+        }
+        let factor = self.multiplier.saturating_pow(attempt - 2).max(1);
+        self.backoff.saturating_mul(factor)
+    }
+
+    /// One line for a log or a report: `3 attempts, backoff 500ms x2`, or
+    /// `no retries`.
+    pub fn describe(self) -> String {
+        if !self.retries() {
+            return "no retries".to_owned();
+        }
+        let mut line = format!("{} attempts", self.max_attempts);
+        if !self.backoff.is_zero() {
+            line.push_str(&format!(
+                ", backoff {} x{}",
+                format_duration(self.backoff),
+                self.multiplier
+            ));
+        }
+        line
+    }
+}
+
+/// Everything a registration can set besides the cadence.
+///
+/// ```
+/// use linda_core::{JobSettings, RetryPolicy};
+/// use std::time::Duration;
+///
+/// let settings = JobSettings::default()
+///     .with_initial_delay(Duration::from_secs(5))
+///     .with_retry(RetryPolicy::attempts(3).with_backoff(Duration::from_secs(1)));
+/// assert_eq!(settings.initial_delay, Duration::from_secs(5));
+/// assert!(settings.retry.retries());
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct JobSettings {
+    /// Delay before the first run; `0ms` starts as soon as the job is spawned.
+    pub initial_delay: Duration,
+    /// What happens when a run fails.
+    pub retry: RetryPolicy,
+}
+
+impl JobSettings {
+    /// Postpones the first run.
+    pub const fn with_initial_delay(self, initial_delay: Duration) -> Self {
+        Self {
+            initial_delay,
+            ..self
+        }
+    }
+
+    /// Sets what happens when a run fails.
+    pub const fn with_retry(self, retry: RetryPolicy) -> Self {
+        Self { retry, ..self }
+    }
+}
+
 /// Lifecycle of a registered job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobState {
@@ -194,6 +343,9 @@ pub struct JobDescription {
     pub name: String,
     pub timing: JobTiming,
     pub initial_delay: Duration,
+    /// What happens when a run fails, as it stands in the entry: an override or a
+    /// reschedule may have replaced the policy the job was registered with.
+    pub retry: RetryPolicy,
     pub state: JobState,
     /// Runs started, whether they succeeded or failed.
     pub executions: u64,
@@ -263,6 +415,11 @@ pub enum ScheduleError {
 /// cron = "0 30 8 * * MON-FRI"
 /// zone = "+02:00"
 ///
+/// [scheduling.jobs.pet_inventory]
+/// max-attempts = 3
+/// backoff = "1s"
+/// backoff-multiplier = 2
+///
 /// [scheduling.jobs.legacy_report]
 /// enabled = false
 /// ```
@@ -287,6 +444,12 @@ pub struct JobSchedule {
     pub timing: Option<JobTiming>,
     /// Replacement first-run delay.
     pub initial_delay: Option<Duration>,
+    /// Replacement attempts per cycle; `None` keeps the registered policy's.
+    pub max_attempts: Option<u32>,
+    /// Replacement wait before the second attempt.
+    pub backoff: Option<Duration>,
+    /// Replacement factor the backoff grows by.
+    pub backoff_multiplier: Option<u32>,
     /// `false` cancels the job; `None` leaves it registered.
     pub enabled: Option<bool>,
 }
@@ -324,17 +487,29 @@ pub struct ScheduleReport {
     pub timing: Option<JobTiming>,
     /// First-run delay in force after the call.
     pub initial_delay: Option<Duration>,
+    /// Retry policy in force after the call.
+    pub retry: Option<RetryPolicy>,
 }
 
 impl ScheduleReport {
     /// One line for a log: `heartbeat -> fixedRate every 45s`,
+    /// `pet_inventory -> fixedDelay every 30s (3 attempts, backoff 1s x2)`,
     /// `legacy_report -> removed`, `ghost -> not registered`.
+    ///
+    /// The retry policy is only spelled out when the job has one: a line that
+    /// always said `no retries` would be noise in the common case.
     pub fn summary(&self) -> String {
         match self.outcome {
             ScheduleOutcome::Removed => format!("{} -> removed", self.name),
             ScheduleOutcome::NotRegistered => format!("{} -> not registered", self.name),
             ScheduleOutcome::Updated => match &self.timing {
-                Some(timing) => format!("{} -> {}", self.name, timing.cadence()),
+                Some(timing) => {
+                    let mut line = format!("{} -> {}", self.name, timing.cadence());
+                    if let Some(retry) = self.retry.filter(|retry| retry.retries()) {
+                        line.push_str(&format!(" ({})", retry.describe()));
+                    }
+                    line
+                }
                 None => format!("{} -> updated", self.name),
             },
         }
@@ -431,6 +606,9 @@ impl JobSchedule {
     pub const CRON_FIELD: &'static str = "cron";
     pub const ZONE_FIELD: &'static str = "zone";
     pub const INITIAL_DELAY_FIELD: &'static str = "initial-delay";
+    pub const MAX_ATTEMPTS_FIELD: &'static str = "max-attempts";
+    pub const BACKOFF_FIELD: &'static str = "backoff";
+    pub const BACKOFF_MULTIPLIER_FIELD: &'static str = "backoff-multiplier";
     pub const ENABLED_FIELD: &'static str = "enabled";
 
     /// Reads one job's override from the fields found under its prefix.
@@ -453,13 +631,16 @@ impl JobSchedule {
                     | Self::CRON_FIELD
                     | Self::ZONE_FIELD
                     | Self::INITIAL_DELAY_FIELD
+                    | Self::MAX_ATTEMPTS_FIELD
+                    | Self::BACKOFF_FIELD
+                    | Self::BACKOFF_MULTIPLIER_FIELD
                     | Self::ENABLED_FIELD
             );
             if !known {
                 return Err(invalid(
                     field,
-                    "a job override sets fixed-rate, fixed-delay, cron, zone, initial-delay, or \
-                     enabled"
+                    "a job override sets fixed-rate, fixed-delay, cron, zone, initial-delay, \
+                     max-attempts, backoff, backoff-multiplier, or enabled"
                         .to_owned(),
                 ));
             }
@@ -520,12 +701,56 @@ impl JobSchedule {
             }
             None => None,
         };
+        let max_attempts = match fields.get(Self::MAX_ATTEMPTS_FIELD) {
+            Some(spelling) => Some(parse_count(
+                &key(Self::MAX_ATTEMPTS_FIELD),
+                spelling,
+                "attempts",
+            )?),
+            None => None,
+        };
+        let backoff = match fields.get(Self::BACKOFF_FIELD) {
+            Some(spelling) => {
+                let backoff = parse_duration(spelling)
+                    .map_err(|reason| invalid(Self::BACKOFF_FIELD, reason))?;
+                Some(backoff)
+            }
+            None => None,
+        };
+        let backoff_multiplier = match fields.get(Self::BACKOFF_MULTIPLIER_FIELD) {
+            Some(spelling) => Some(parse_count(
+                &key(Self::BACKOFF_MULTIPLIER_FIELD),
+                spelling,
+                "a multiplier",
+            )?),
+            None => None,
+        };
         Ok(Self {
             timing,
             initial_delay,
+            max_attempts,
+            backoff,
+            backoff_multiplier,
             enabled,
         })
     }
+}
+
+/// Reads a positive whole number — `max-attempts`, `backoff-multiplier` — naming
+/// the whole key and what was expected.
+fn parse_count(key: &str, spelling: &str, expected: &str) -> Result<u32, ScheduleError> {
+    let invalid = |reason: String| ScheduleError::InvalidConfiguration {
+        key: key.to_owned(),
+        reason,
+    };
+    let value = spelling
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| invalid(format!("`{spelling}` is not {expected}")))?;
+    if value == 0 {
+        return Err(invalid(format!("{expected} starts at one")));
+    }
+    Ok(value)
 }
 
 /// Outcome of a graceful scheduler shutdown.
@@ -568,6 +793,7 @@ impl Drop for InFlightRun {
 struct JobEntry {
     timing: JobTiming,
     initial_delay: Duration,
+    retry: RetryPolicy,
     state: JobState,
     executions: u64,
     failures: u64,
@@ -588,6 +814,7 @@ impl JobEntry {
             // free to outlive the borrow.
             timing: self.timing.clone(),
             initial_delay: self.initial_delay,
+            retry: self.retry,
             state: self.state,
             executions: self.executions,
             failures: self.failures,
@@ -731,6 +958,46 @@ impl JobScheduler {
         F: Fn() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
+        self.schedule_with_settings(
+            name,
+            timing,
+            JobSettings::default().with_initial_delay(initial_delay),
+            job,
+        )
+    }
+
+    /// Registers `job` with a cadence and every setting a registration can
+    /// carry, which is how a job gets a [`RetryPolicy`] without going through
+    /// configuration.
+    ///
+    /// ```no_run
+    /// # use linda_core::{JobScheduler, JobTiming, JobSettings, RetryPolicy};
+    /// # use std::time::Duration;
+    /// # fn example() -> Result<(), linda_core::ScheduleError> {
+    /// let scheduler = JobScheduler::new();
+    /// let settings = JobSettings::default()
+    ///     .with_initial_delay(Duration::from_secs(5))
+    ///     .with_retry(RetryPolicy::attempts(3).with_backoff(Duration::from_secs(1)));
+    /// scheduler.schedule_with_settings(
+    ///     "pet_inventory",
+    ///     JobTiming::FixedDelay(Duration::from_secs(30)),
+    ///     settings,
+    ///     || async { Ok(()) },
+    /// )?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn schedule_with_settings<F, Fut>(
+        &self,
+        name: impl Into<String>,
+        timing: JobTiming,
+        settings: JobSettings,
+        job: F,
+    ) -> Result<(), ScheduleError>
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<(), String>> + Send + 'static,
+    {
         let name = name.into();
         if name.trim().is_empty() {
             return Err(ScheduleError::InvalidName);
@@ -744,7 +1011,8 @@ impl JobScheduler {
             name.clone(),
             JobEntry {
                 timing,
-                initial_delay,
+                initial_delay: settings.initial_delay,
+                retry: settings.retry,
                 state: JobState::Scheduled,
                 executions: 0,
                 failures: 0,
@@ -913,13 +1181,37 @@ impl JobScheduler {
         timing: JobTiming,
         initial_delay: Duration,
     ) -> Result<(), ScheduleError> {
+        // The retry policy is not what this call is about, so the entry keeps the
+        // one it has: moving a cadence should not quietly stop the retries.
+        let Some(current) = self.description_of(name) else {
+            return Err(ScheduleError::UnknownJob(name.to_owned()));
+        };
+        self.reschedule_with_settings(
+            name,
+            timing,
+            JobSettings {
+                initial_delay,
+                retry: current.retry,
+            },
+        )
+    }
+
+    /// [`JobScheduler::reschedule`] with every setting, so a retry policy can be
+    /// replaced without restating the cadence.
+    pub fn reschedule_with_settings(
+        &self,
+        name: &str,
+        timing: JobTiming,
+        settings: JobSettings,
+    ) -> Result<(), ScheduleError> {
         let was_running = {
             let mut jobs = self.jobs.write();
             let Some(entry) = jobs.get_mut(name) else {
                 return Err(ScheduleError::UnknownJob(name.to_owned()));
             };
             entry.timing = timing;
-            entry.initial_delay = initial_delay;
+            entry.initial_delay = settings.initial_delay;
+            entry.retry = settings.retry;
             entry.overridden = true;
             // The running task holds the cadence it was spawned with, so it is
             // aborted and respawned; its counters live in the entry and survive.
@@ -981,10 +1273,16 @@ impl JobScheduler {
     /// job may belong to another build, and a stale override should not stop an
     /// application from starting. The report is in name order, which is the order
     /// `/actuator/jobs` lists jobs in.
+    ///
+    /// Fails with [`ScheduleError::InvalidConfiguration`] when an entry writes a
+    /// backoff for a job that ends up with a single attempt: the wait would never
+    /// be used, and a configuration that does nothing is reported where it is
+    /// written. Every other malformed table is refused earlier, while the
+    /// properties are read.
     pub fn apply_schedules(
         &self,
         schedules: &BTreeMap<String, JobSchedule>,
-    ) -> Vec<ScheduleReport> {
+    ) -> Result<Vec<ScheduleReport>, ScheduleError> {
         let mut reports = Vec::with_capacity(schedules.len());
         for (name, schedule) in schedules {
             if schedule.enabled == Some(false) {
@@ -997,6 +1295,7 @@ impl JobScheduler {
                     },
                     timing: None,
                     initial_delay: None,
+                    retry: None,
                 });
                 continue;
             }
@@ -1006,12 +1305,44 @@ impl JobScheduler {
                     outcome: ScheduleOutcome::NotRegistered,
                     timing: None,
                     initial_delay: None,
+                    retry: None,
                 });
                 continue;
             };
             let timing = schedule.timing.clone().unwrap_or(current.timing);
             let initial_delay = schedule.initial_delay.unwrap_or(current.initial_delay);
-            let outcome = match self.reschedule(name, timing, initial_delay) {
+            let retry = RetryPolicy {
+                max_attempts: schedule.max_attempts.unwrap_or(current.retry.max_attempts),
+                backoff: schedule.backoff.unwrap_or(current.retry.backoff),
+                multiplier: schedule
+                    .backoff_multiplier
+                    .unwrap_or(current.retry.multiplier),
+            };
+            // A wait an entry wrote with no attempts to spend it on does nothing
+            // at all, so it is refused here — where the merged policy is known,
+            // which is what makes retuning only the backoff of a job that already
+            // retries work — instead of being ignored silently.
+            if (schedule.backoff.is_some() || schedule.backoff_multiplier.is_some())
+                && !retry.retries()
+            {
+                return Err(ScheduleError::InvalidConfiguration {
+                    key: format!(
+                        "{}{name}.{}",
+                        SchedulingProperties::JOBS_PREFIX,
+                        JobSchedule::MAX_ATTEMPTS_FIELD
+                    ),
+                    reason: "`backoff` and `backoff-multiplier` need `max-attempts` above one"
+                        .to_owned(),
+                });
+            }
+            let outcome = match self.reschedule_with_settings(
+                name,
+                timing,
+                JobSettings {
+                    initial_delay,
+                    retry,
+                },
+            ) {
                 Ok(()) => ScheduleOutcome::Updated,
                 // The job disappeared between the two locks; not registered is
                 // the honest answer.
@@ -1022,10 +1353,11 @@ impl JobScheduler {
                 name: name.clone(),
                 outcome,
                 timing: after.as_ref().map(|job| job.timing.clone()),
-                initial_delay: after.map(|job| job.initial_delay),
+                initial_delay: after.as_ref().map(|job| job.initial_delay),
+                retry: after.map(|job| job.retry),
             });
         }
-        reports
+        Ok(reports)
     }
 
     /// Snapshot of one job, or `None` when no job carries that name.
@@ -1074,10 +1406,11 @@ impl JobScheduler {
             (
                 entry.timing.clone(),
                 entry.initial_delay,
+                entry.retry,
                 Arc::clone(&entry.handler),
             )
         };
-        let (timing, initial_delay, handler) = handler;
+        let (timing, initial_delay, retry, handler) = handler;
         let jobs = Arc::clone(&self.jobs);
         let running = Arc::clone(&self.running);
         let in_flight = Arc::clone(&self.in_flight);
@@ -1109,26 +1442,61 @@ impl JobScheduler {
                         }
                     }
                 }
-                let started = Instant::now();
-                let result = {
-                    let _run = InFlightRun::start(Arc::clone(&in_flight));
-                    handler().await
-                };
-                let elapsed = started.elapsed();
-                {
-                    let mut jobs = jobs.write();
-                    if let Some(entry) = jobs.get_mut(&job_name) {
-                        entry.executions = entry.executions.saturating_add(1);
-                        entry.last_duration = Some(elapsed);
-                        match result {
-                            Ok(()) => entry.last_error = None,
-                            Err(error) => {
-                                entry.failures = entry.failures.saturating_add(1);
-                                entry.last_error = Some(error);
+                // A cycle may make more than one attempt when the run fails and
+                // the policy allows another one. Each attempt is a run: the
+                // counters move per attempt, because every attempt really ran, and
+                // the cadence is measured from the start of the first one, so the
+                // backoff eats into the period instead of pushing the next cycle.
+                let cycle_started = Instant::now();
+                let mut attempt = 1;
+                loop {
+                    let started = Instant::now();
+                    let result = {
+                        let _run = InFlightRun::start(Arc::clone(&in_flight));
+                        handler().await
+                    };
+                    let attempt_elapsed = started.elapsed();
+                    {
+                        let mut jobs = jobs.write();
+                        if let Some(entry) = jobs.get_mut(&job_name) {
+                            entry.executions = entry.executions.saturating_add(1);
+                            entry.last_duration = Some(attempt_elapsed);
+                            match &result {
+                                Ok(()) => entry.last_error = None,
+                                Err(error) => {
+                                    entry.failures = entry.failures.saturating_add(1);
+                                    entry.last_error = Some(error.clone());
+                                }
                             }
                         }
                     }
+                    match result {
+                        Ok(()) => break,
+                        Err(error) => {
+                            // Attempts are bounded and the stop flag is honoured
+                            // between them, so a job that keeps failing cannot keep
+                            // a drain from finishing or a stop from taking effect.
+                            if attempt >= retry.max_attempts || !running.load(Ordering::SeqCst) {
+                                break;
+                            }
+                            let backoff = retry.delay_before(attempt + 1);
+                            crate::log_warn!(
+                                target: "linda::scheduling",
+                                "job `{job_name}` failed on attempt {attempt} of {}: \
+                                 {error}; retrying in {}",
+                                retry.max_attempts,
+                                format_duration(backoff)
+                            );
+                            if backoff.is_zero() {
+                                tokio::task::yield_now().await;
+                            } else {
+                                tokio::time::sleep(backoff).await;
+                            }
+                            attempt += 1;
+                        }
+                    }
                 }
+                let elapsed = cycle_started.elapsed();
                 if !running.load(Ordering::SeqCst) {
                     break;
                 }
@@ -1348,7 +1716,9 @@ mod tests {
         )
         .expect("properties");
 
-        let reports = scheduler.apply_schedules(&properties.jobs);
+        let reports = scheduler
+            .apply_schedules(&properties.jobs)
+            .expect("a readable table");
 
         // Reports follow the map's order, which is the order jobs are listed in.
         assert_eq!(reports.len(), 2);
@@ -1392,7 +1762,9 @@ mod tests {
         )
         .expect("properties");
 
-        let reports = scheduler.apply_schedules(&properties.jobs);
+        let reports = scheduler
+            .apply_schedules(&properties.jobs)
+            .expect("a readable table");
 
         assert_eq!(
             reports[0].summary(),
@@ -1491,6 +1863,181 @@ mod tests {
             0,
             "nothing is created from an override"
         );
+    }
+
+    #[test]
+    fn a_retry_policy_backs_off_geometrically_and_saturates() {
+        let policy = RetryPolicy::attempts(3)
+            .with_backoff(Duration::from_millis(500))
+            .with_multiplier(2);
+        assert!(policy.retries());
+        assert_eq!(policy.delay_before(1), Duration::ZERO);
+        assert_eq!(policy.delay_before(2), Duration::from_millis(500));
+        assert_eq!(policy.delay_before(3), Duration::from_secs(1));
+        assert_eq!(policy.describe(), "3 attempts, backoff 500ms x2");
+
+        // A policy with no attempts to spend has no delay and says so.
+        assert_eq!(RetryPolicy::none().describe(), "no retries");
+        assert!(!RetryPolicy::none().retries());
+        assert_eq!(RetryPolicy::none().delay_before(4), Duration::ZERO);
+        assert_eq!(RetryPolicy::default(), RetryPolicy::none());
+        // Zero is read as one rather than as «never run» or «never wait».
+        assert_eq!(RetryPolicy::attempts(0).max_attempts, 1);
+        assert_eq!(RetryPolicy::attempts(2).with_multiplier(0).multiplier, 1);
+
+        // An ambitious policy slows the job down instead of overflowing: the
+        // multiplication saturates at `Duration`'s maximum.
+        let huge = RetryPolicy::attempts(200)
+            .with_backoff(Duration::from_secs(1))
+            .with_multiplier(1_000_000);
+        assert!(huge.delay_before(200) > Duration::from_secs(1));
+        assert_eq!(huge.delay_before(200), Duration::MAX);
+    }
+
+    #[test]
+    fn reads_the_retry_fields_and_refuses_impossible_ones() {
+        use crate::EnvironmentBuilder;
+
+        let properties = SchedulingProperties::from_environment(
+            &EnvironmentBuilder::new()
+                .property("scheduling.jobs.pet_inventory.max-attempts", "3")
+                .property("scheduling.jobs.pet_inventory.backoff", "1s")
+                .property("scheduling.jobs.pet_inventory.backoff-multiplier", "2")
+                .build(),
+        )
+        .expect("properties");
+        let schedule = &properties.jobs["pet_inventory"];
+        assert_eq!(schedule.max_attempts, Some(3));
+        assert_eq!(schedule.backoff, Some(Duration::from_secs(1)));
+        assert_eq!(schedule.backoff_multiplier, Some(2));
+
+        // Zero attempts, a zero multiplier and a word where a number belongs are
+        // all refused where they are written.
+        for (key, value, expected) in [
+            ("max-attempts", "0", "starts at one"),
+            ("max-attempts", "three", "not attempts"),
+            ("backoff-multiplier", "0", "starts at one"),
+            ("backoff-multiplier", "2.5", "not a multiplier"),
+        ] {
+            let key = format!("scheduling.jobs.report.{key}");
+            let error = SchedulingProperties::from_environment(
+                &EnvironmentBuilder::new()
+                    .property(key.clone(), value)
+                    .build(),
+            )
+            .expect_err("the value cannot be used");
+            match error {
+                ScheduleError::InvalidConfiguration {
+                    key: reported,
+                    reason,
+                } => {
+                    assert_eq!(reported, key);
+                    assert!(reason.contains(expected), "{reason}");
+                }
+                other => panic!("unexpected error: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn an_override_moves_the_retry_policy_and_keeps_it_when_only_the_cadence_moves() {
+        use crate::EnvironmentBuilder;
+
+        let scheduler = JobScheduler::new();
+        scheduler
+            .schedule_with_settings(
+                "pet_inventory",
+                JobTiming::FixedDelay(Duration::from_secs(30)),
+                JobSettings::default().with_retry(RetryPolicy::attempts(2)),
+                || async { Ok(()) },
+            )
+            .expect("registration");
+        assert_eq!(
+            scheduler
+                .description_of("pet_inventory")
+                .expect("job")
+                .retry,
+            RetryPolicy::attempts(2)
+        );
+
+        // Retuning only the backoff inherits the attempts the job already had; the
+        // summary says the policy in force, not what the table wrote.
+        let properties = SchedulingProperties::from_environment(
+            &EnvironmentBuilder::new()
+                .property("scheduling.jobs.pet_inventory.backoff", "2s")
+                .build(),
+        )
+        .expect("properties");
+        let reports = scheduler
+            .apply_schedules(&properties.jobs)
+            .expect("a readable table");
+        assert_eq!(
+            reports[0].summary(),
+            "pet_inventory -> fixedDelay every 30s (2 attempts, backoff 2s x1)"
+        );
+        let retry = scheduler
+            .description_of("pet_inventory")
+            .expect("job")
+            .retry;
+        assert_eq!(retry.max_attempts, 2);
+        assert_eq!(retry.backoff, Duration::from_secs(2));
+
+        // A backoff with nothing to spend it on is a configuration that does
+        // nothing: it is reported with the key that is missing, and the job keeps
+        // the policy it had.
+        let broken = SchedulingProperties::from_environment(
+            &EnvironmentBuilder::new()
+                .property("scheduling.jobs.report.backoff", "1s")
+                .build(),
+        )
+        .expect("properties");
+        scheduler
+            .schedule(
+                "report",
+                JobTiming::FixedRate(Duration::from_secs(5)),
+                || async { Ok(()) },
+            )
+            .expect("registration");
+        match scheduler.apply_schedules(&broken.jobs) {
+            Err(ScheduleError::InvalidConfiguration { key, reason }) => {
+                assert_eq!(key, "scheduling.jobs.report.max-attempts");
+                assert!(reason.contains("above one"), "{reason}");
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
+        assert!(!scheduler
+            .description_of("report")
+            .expect("job")
+            .retry
+            .retries());
+
+        // A reschedule of the cadence alone leaves the retries alone too.
+        scheduler
+            .reschedule(
+                "pet_inventory",
+                JobTiming::FixedDelay(Duration::from_secs(45)),
+                Duration::ZERO,
+            )
+            .expect("reschedule");
+        assert_eq!(
+            scheduler
+                .description_of("pet_inventory")
+                .expect("job")
+                .retry,
+            retry
+        );
+        scheduler
+            .reschedule_with_settings(
+                "pet_inventory",
+                JobTiming::FixedDelay(Duration::from_secs(45)),
+                JobSettings::default(),
+            )
+            .expect("reschedule with settings");
+        assert!(!scheduler
+            .description_of("pet_inventory")
+            .expect("job")
+            .retry
+            .retries());
     }
 
     #[test]
@@ -1613,6 +2160,71 @@ mod tests {
             "nothing can match, so the job stops instead of spinning"
         );
 
+        scheduler.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_failing_run_is_retried_before_the_cadence_moves() {
+        let scheduler = JobScheduler::new();
+        let runs = Arc::new(AtomicUsize::new(0));
+        {
+            let runs = Arc::clone(&runs);
+            scheduler
+                .schedule_with_settings(
+                    "flaky",
+                    JobTiming::FixedRate(Duration::from_secs(30)),
+                    JobSettings::default().with_retry(RetryPolicy::attempts(3).with_backoff(TICK)),
+                    move || {
+                        let runs = Arc::clone(&runs);
+                        async move {
+                            // Fails twice and succeeds on the third attempt, which
+                            // is the one that ends the cycle.
+                            if runs.fetch_add(1, Ordering::SeqCst) < 2 {
+                                Err(String::from("not yet"))
+                            } else {
+                                Ok(())
+                            }
+                        }
+                    },
+                )
+                .expect("registration");
+        }
+
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK * 8).await;
+
+        // Three attempts inside the first cycle — the period is thirty seconds, so
+        // nothing else had a chance to run — and the success cleared the error.
+        let description = scheduler.description_of("flaky").expect("the job");
+        assert_eq!(description.executions, 3, "every attempt really ran");
+        assert_eq!(description.failures, 2);
+        assert_eq!(description.last_error, None);
+        assert_eq!(description.state, JobState::Running);
+        scheduler.shutdown();
+    }
+
+    #[tokio::test]
+    async fn retries_stop_at_the_policy_and_every_attempt_is_counted() {
+        let scheduler = JobScheduler::new();
+        scheduler
+            .schedule_with_settings(
+                "broken",
+                JobTiming::FixedRate(Duration::from_secs(30)),
+                JobSettings::default().with_retry(RetryPolicy::attempts(2)),
+                || async { Err(String::from("still broken")) },
+            )
+            .expect("registration");
+
+        scheduler.start().expect("start");
+        tokio::time::sleep(TICK * 8).await;
+
+        // The policy bounds the attempts, so the cycle ends after the second one
+        // and the next one waits for the period: without a bound, a job that keeps
+        // failing would run back to back for ever.
+        let description = scheduler.description_of("broken").expect("the job");
+        assert_eq!(description.executions, 2);
+        assert_eq!(description.failures, 2);
+        assert_eq!(description.last_error.as_deref(), Some("still broken"));
         scheduler.shutdown();
     }
 

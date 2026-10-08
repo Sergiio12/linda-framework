@@ -187,7 +187,18 @@ async fn heartbeat() {
 /// about the calendar, and a 24-hour period would drift across a weekend. The cron
 /// expression names the instants instead, and `/actuator/jobs` publishes the one
 /// that comes next.
-#[scheduled(cron = "0 30 8 * * MON-FRI", name = "morning_round")]
+///
+/// A round that talks to an external service is allowed to fail, so it gets three
+/// attempts: the next one waits a minute, the one after that three. Every attempt
+/// is a run of its own in the counters, which is what makes a retried failure
+/// visible instead of invisible.
+#[scheduled(
+    cron = "0 30 8 * * MON-FRI",
+    name = "morning_round",
+    retry = 3,
+    backoff = "1m",
+    backoff_multiplier = 3
+)]
 async fn morning_round() -> Result<(), String> {
     linda::log_info!(
         target: "petclinic_rust::jobs",
@@ -811,13 +822,24 @@ mod tests {
                 || async { Ok(()) },
             )
             .expect("register fast job");
+        // The closure job `main` registers, so the configuration table has the same
+        // job to retune here: the retries below come from `application.toml`.
+        context
+            .scheduler()
+            .schedule_with_initial_delay(
+                "pet_inventory",
+                linda::core::JobTiming::FixedDelay(Duration::from_secs(30)),
+                Duration::from_secs(15),
+                || async { Ok(()) },
+            )
+            .expect("register inventory job");
 
         // Starting the context spawns the jobs; closing it aborts them.
         context.start().expect("start");
         linda::tokio::time::sleep(Duration::from_millis(35)).await;
 
         let descriptions = context.scheduler().descriptions();
-        assert_eq!(descriptions.len(), 4);
+        assert_eq!(descriptions.len(), 5);
         let morning = descriptions
             .iter()
             .find(|job| job.name == "morning_round")
@@ -830,6 +852,12 @@ mod tests {
             .cron_expression()
             .expect("a cron timing carries its expression");
         assert_eq!(expression.expression(), "0 30 8 * * MON-FRI");
+        // The macro wrote the policy: three attempts, one minute before the second
+        // and three before the third. Configuration did not touch this one.
+        assert_eq!(morning.retry.max_attempts, 3);
+        assert_eq!(morning.retry.backoff, Duration::from_secs(60));
+        assert_eq!(morning.retry.multiplier, 3);
+        assert!(!morning.overridden);
         let next = morning
             .timing
             .next_after(std::time::SystemTime::now())
@@ -874,6 +902,15 @@ mod tests {
         assert!(heartbeat.overridden, "the rate came from configuration");
         assert_eq!(heartbeat.initial_delay, Duration::from_secs(10));
         assert_eq!(heartbeat.state, linda::core::JobState::Running);
+        // `pet_inventory` was registered without a policy: the retries come from
+        // `[scheduling.jobs.pet_inventory]` in `application.toml`.
+        let inventory = descriptions
+            .iter()
+            .find(|job| job.name == "pet_inventory")
+            .expect("the inventory job is registered");
+        assert_eq!(inventory.retry.max_attempts, 3);
+        assert_eq!(inventory.retry.backoff, Duration::from_secs(2));
+        assert!(inventory.overridden, "the table retuned it");
         let fast = descriptions
             .iter()
             .find(|job| job.name == "fast")

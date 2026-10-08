@@ -7,7 +7,7 @@ Linda incluye un planificador de trabajos en `linda-core`: el equivalente Rust d
 (`fixed_rate`/`fixed_delay`) o una regla de calendario escrita como expresión cron
 (`cron = "0 30 8 * * MON-FRI"`, en UTC o en un huso fijo como `zone = "+02:00"`).
 Cada trabajo puede reprogramarse desde configuración con `scheduling.jobs.<nombre>.*`,
-sin recompilar.
+sin recompilar, y una ejecución que falla puede reintentarse con espera entre intentos.
 
 ## Cuándo usarlo
 
@@ -48,6 +48,9 @@ Opciones del atributo:
 | `zone = "+02:00"` | no | Lee la expresión en ese huso: los mismos campos, otro reloj. Solo acompaña a `cron`; un periodo fijo no tiene calendario que leer. |
 | `initial_delay = "5s"` | no | Retrasa la primera ejecución; vale para las tres cadencias. Por defecto el trabajo arranca de inmediato. |
 | `name = "inventory"` | no | Nombre visible en `/actuator/jobs`; por defecto, el de la función. |
+| `retry = 3` | no | Intentos por ciclo cuando una ejecución falla; por defecto uno, o sea sin reintentos. |
+| `backoff = "500ms"` | no | Espera antes del segundo intento. Necesita `retry` mayor que uno. |
+| `backoff_multiplier = 2` | no | Factor por el que crece esa espera tras cada fallo posterior; `1` la mantiene fija. |
 
 Duraciones: `"250ms"`, `"30s"`, `"2m"`, `"1h"`, `"1d"` o un número suelto
 interpretado como segundos. El literal se valida **al compilar**, así que un
@@ -153,6 +156,66 @@ que es lo que significa un periodo sin origen en el calendario. Si la expresión
 puede volver a encajar nunca (`0 0 0 30 2 *`), el trabajo pasa a `stopped` con un aviso
 en el log en lugar de girar sobre una búsqueda que no encontrará nada.
 
+## Reintentos y espera entre intentos
+
+Una ejecución que devuelve `Err` puede intentarse otra vez antes de que la cadencia
+avance. La política es **por trabajo y por ciclo**: el primer intento, y solo si falla,
+una espera y otro intento, hasta `max_attempts` veces.
+
+```rust
+use linda::core::{JobSettings, JobTiming, RetryPolicy};
+
+context.scheduler().schedule_with_settings(
+    "pet_inventory",
+    JobTiming::FixedDelay(Duration::from_secs(30)),
+    JobSettings::default().with_retry(
+        RetryPolicy::attempts(3)
+            .with_backoff(Duration::from_secs(2))
+            .with_multiplier(2),
+    ),
+    move || async move { sync_inventory().await.map_err(|e| e.to_string()) },
+)?;
+```
+
+El segundo intento espera `backoff`, el tercero espera `backoff * multiplier`
+—o sea, 2 s y 4 s en el ejemplo— y así sucesivamente: la espera crece de forma
+geométrica y **satura** en vez de desbordar, así que una política ambiciosa frena el
+trabajo en lugar de romperlo. `RetryPolicy::delay_before(intento)` es esa aritmética, y
+`RetryPolicy::delay_before(1)` es siempre cero.
+
+Semántica que conviene tener presente:
+
+- **Cada intento es una ejecución.** `executions` cuenta intentos, `failures` cuenta los
+  que fallaron y `last_error` guarda el último fallo; un intento que acierta limpia el
+  error. Así un trabajo que necesitó tres vueltas se ve en `/actuator/jobs`, en vez de
+  esconderse como un éxito más.
+- **La cadencia se mide desde el primer intento.** Con `fixed_rate` de 30 s y dos
+  reintentos de 2 s, la siguiente ejecución empieza 30 s después del primero, así que el
+  reintento come del hueco en lugar de empujar el ciclo.
+- **Los intentos están acotados y respetan la parada.** Entre intentos se comprueba el
+  estado del planificador, de modo que un trabajo que falla siempre no impide que un
+  `shutdown` o un drenaje terminen.
+- **Sin política, un intento.** `RetryPolicy::default()` es `none()`: un trabajo
+  registrado con `schedule` no reintenta nada.
+- **Solo los errores se reintentan.** Un pánico no: mata la tarea, como siempre. Un
+  trabajo que devuelve `()` no tiene error que reintentar, así que el macro solo acepta
+  `retry` en funciones con un retorno `Result<(), E>`.
+
+Desde configuración, las mismas tres piezas:
+
+```toml
+[scheduling.jobs.pet_inventory]
+max-attempts = 3
+backoff = "2s"
+backoff-multiplier = 2
+```
+
+`apply_schedules` mezcla la tabla con la política en vigor —retocar solo `backoff` de un
+trabajo que ya reintenta funciona— y **rechaza** un `backoff` escrito para un trabajo que
+acaba con un solo intento: sería una configuración que no decide nada, y se informa
+dónde está escrita (`scheduling.jobs.<nombre>.max-attempts`). Lo mismo comprueba el
+macro al expandir: `backoff` sin `retry` mayor que uno no compila.
+
 ## Trabajos que necesitan dependencias
 
 El macro genera funciones sin capturas. Cuando el trabajo necesita un repositorio,
@@ -186,6 +249,7 @@ el contador del trabajo; no detienen el planificador.
 | `fixed_rate` | El siguiente ciclo empieza `periodo` después de que arrancara el anterior. Un desbordamiento más corto que el periodo comprime la espera; uno más largo ejecuta de inmediato. |
 | `fixed_delay` | Se espera `periodo` contando desde que la ejecución **termina**, que es la opción segura cuando el trabajo comparte recursos. |
 | `cron` | Cada instante que la expresión acepta, buscado con `next_after` desde la referencia; un momento que ya pasó no se recupera. |
+| Reintentos | Un ciclo intenta la ejecución hasta `max_attempts` veces, esperando el backoff entre intentos; cada intento cuenta y la cadencia se mide desde el primero. |
 | Arranque | `start()` lanza todos los trabajos registrados; los registrados después con el planificador en marcha arrancan al vuelo. |
 | Parada dura | `shutdown()` (o `close()` del contexto) aborta los trabajos y marca su estado como `stopped`; los contadores siguen visibles. |
 | Parada suave | `drain()` / `drain_with_timeout(...)` dejan terminar la ejecución en curso, abortan solo lo que exceda el plazo y devuelven un `ShutdownReport`. |
@@ -211,6 +275,9 @@ drain-timeout = "2s"
 | `scheduling.jobs.<nombre>.cron` | — | Mueve el trabajo al calendario con esa expresión. |
 | `scheduling.jobs.<nombre>.zone` | `UTC` | Huso fijo (`"+02:00"`, `"-03:30"`, `"UTC"`) en el que se lee la expresión de ese trabajo. |
 | `scheduling.jobs.<nombre>.initial-delay` | — | Retraso de la primera ejecución; se puede retocar sin tocar la cadencia. |
+| `scheduling.jobs.<nombre>.max-attempts` | `1` | Intentos por ciclo; por debajo de `2` no hay reintentos. |
+| `scheduling.jobs.<nombre>.backoff` | — | Espera antes del segundo intento; con `max-attempts = 1` se rechaza al aplicar. |
+| `scheduling.jobs.<nombre>.backoff-multiplier` | `1` | Factor por el que crece el backoff tras cada fallo. |
 | `scheduling.jobs.<nombre>.enabled` | — | `false` cancela el trabajo; `true` no hace nada, porque un trabajo solo está registrado si el código lo registró. |
 
 ```toml
@@ -227,6 +294,8 @@ zone = "+02:00"             # 08:30 en Madrid, 06:30 UTC
 
 [scheduling.jobs.pet_inventory]
 initial-delay = "0s"        # se queda con su fixed-delay de 30s
+max-attempts = 3            # y con tres intentos de 2s, 4s…
+backoff = "2s"
 
 [scheduling.jobs.legacy_report]
 enabled = false             # cancela un trabajo del build
@@ -298,6 +367,9 @@ limpia con el siguiente éxito). `JobScheduler::descriptions()` los expone y el 
       "intervalMillis": 30000,
       "cron": null,
       "zone": null,
+      "maxAttempts": 3,
+      "backoffMillis": 2000,
+      "backoffMultiplier": 2,
       "nextRun": null,
       "nextRunMillis": null,
       "initialDelayMillis": 10000,
@@ -316,7 +388,8 @@ tal como se escribió en `cron`, su huso en `zone` (`null` cuando lee UTC) y la 
 ocurrencia en `nextRun` (ISO-8601) y `nextRunMillis`; los trabajos de periodo fijo dejan
 esos cuatro en `null`. `overridden` dice si la cadencia en vigor no es la del
 registro —la movió un override o un `reschedule`—, que es la diferencia entre «así se
-escribió» y «así se desplegó». Sin contexto
+escribió» y «así se desplegó», y `maxAttempts`/`backoffMillis`/`backoffMultiplier`
+publican la política de reintentos en vigor (`maxAttempts: 1` es «sin reintentos»). Sin contexto
 adjunto el endpoint responde `{"jobs":[]}`. El estado es `scheduled`, `running`,
 `draining` o `stopped`. El frontend de Petclinic suma las ejecuciones en el footer
 (`N ejecuciones`) y su panel **Tareas** pinta una fila por trabajo con la cadencia, la
@@ -345,11 +418,14 @@ comprueba las descripciones, que cada trabajo de calendario publica su expresió
 próxima ocurrencia —08:30 UTC y 06:30 UTC, ambas en día laborable—, que el huso viaja
 en la expresión, y que el apagado detuvo el planificador.
 
-`application.toml` demuestra la tabla de overrides y el drenaje: fija
+El ejemplo también demuestra los reintentos por las dos vías: `morning_round` los lleva
+en el atributo (`retry = 3, backoff = "1m", backoff_multiplier = 3`) y `pet_inventory`
+los recibe de la configuración. `application.toml` fija
 `scheduling.drain-timeout = "2s"` y reprograma el despliegue con
 `[scheduling.jobs.heartbeat] fixed-rate = "30s"` —el test comprueba que el periodo en
 vigor es 30s y que el trabajo aparece como `overridden`— y
-`[scheduling.jobs.pet_inventory] initial-delay = "0s"`, que retoca la primera ejecución
+`[scheduling.jobs.pet_inventory] initial-delay = "0s"` más
+`max-attempts = 3` con `backoff = "2s"`, que retocan la primera ejecución y la política
 sin tocar la cadencia. Al recibir Ctrl-C la aplicación drena primero las peticiones
 HTTP, después deja terminar la ejecución de `heartbeat` o `pet_inventory` que esté en
 curso y cierra el contexto, informando en el log de cuántas ejecuciones se drenaron y
@@ -360,8 +436,9 @@ cuántas se abortaron.
 - Husos por offset, no por nombre: `zone = "+02:00"` se honra exacto, pero
   `Europe/Madrid` no se resuelve (haría falta una base de datos de zonas y sus reglas
   de verano cambian; el offset sí se puede escribir en configuración).
-- Sin reintentos, backoff, prioridades, límites de concurrencia ni ejecución
-  garantizada una sola vez.
+- Reintentos con backoff por trabajo, pero sin circuit breaker, sin reparto entre
+  instancias, sin prioridades ni límites de concurrencia, y sin ejecución garantizada
+  una sola vez.
 - Sin persistencia: los trabajos viven en el proceso y se pierden al parar.
 - Sin timeout por ejecución: envuelve el trabajo en `tokio::time::timeout` si lo
   necesitas.

@@ -264,7 +264,9 @@ fn an_override_replaces_only_what_it_sets() {
     )]))
     .expect("properties");
 
-    let reports = scheduler.apply_schedules(&properties.jobs);
+    let reports = scheduler
+        .apply_schedules(&properties.jobs)
+        .expect("a readable table");
 
     assert_eq!(reports.len(), 1);
     assert_eq!(reports[0].name, "heartbeat");
@@ -301,7 +303,9 @@ fn an_override_can_move_a_job_to_the_calendar() {
     ]))
     .expect("properties");
 
-    let reports = scheduler.apply_schedules(&properties.jobs);
+    let reports = scheduler
+        .apply_schedules(&properties.jobs)
+        .expect("a readable table");
 
     assert_eq!(
         reports[0].summary(),
@@ -341,7 +345,9 @@ fn disabling_removes_and_stale_names_are_reported() {
     ]))
     .expect("properties");
 
-    let reports = scheduler.apply_schedules(&properties.jobs);
+    let reports = scheduler
+        .apply_schedules(&properties.jobs)
+        .expect("a readable table");
 
     // Reports keep the order of the map: names sort, which is the order jobs do.
     assert_eq!(reports.len(), 3);
@@ -376,7 +382,9 @@ fn disabling_removes_and_stale_names_are_reported() {
         "false",
     )]))
     .expect("properties");
-    let reports = scheduler.apply_schedules(&again.jobs);
+    let reports = scheduler
+        .apply_schedules(&again.jobs)
+        .expect("a readable table");
     assert_eq!(reports[0].outcome, ScheduleOutcome::NotRegistered);
 }
 
@@ -460,6 +468,11 @@ fn the_payload_reads_a_job_the_way_the_actuator_does() {
     assert_eq!(inventory.timing.kind(), "fixedRate");
     assert_eq!(inventory.timing.period(), Some(Duration::from_secs(60)));
     assert!(inventory.overridden, "the cadence moved after registration");
+    // The payload publishes the policy the job carries; a job registered without
+    // one has `maxAttempts: 1`, which is what `no retries` means in the JSON.
+    assert_eq!(inventory.retry.max_attempts, 1);
+    assert_eq!(inventory.retry.backoff, Duration::ZERO);
+    assert_eq!(inventory.retry.multiplier, 1);
 
     let madrid = scheduler.description_of("madrid_nightly").expect("the job");
     assert_eq!(madrid.timing.kind(), "cron");
@@ -477,6 +490,147 @@ fn the_payload_reads_a_job_the_way_the_actuator_does() {
         utc_zone, None,
         "UTC is the absence of a zone in the payload"
     );
+}
+
+/// The policy is plain arithmetic, which is what makes it checkable without a
+/// runtime: no attempt waits, every later one waits the backoff grown by the
+/// multiplier, and an ambitious policy saturates instead of overflowing.
+fn a_retry_policy_backs_off_between_attempts() {
+    assert_eq!(RetryPolicy::default(), RetryPolicy::none());
+    assert!(!RetryPolicy::none().retries());
+    assert_eq!(RetryPolicy::none().describe(), "no retries");
+
+    let policy = RetryPolicy::attempts(4)
+        .with_backoff(Duration::from_millis(250))
+        .with_multiplier(3);
+    assert_eq!(policy.delay_before(1), Duration::ZERO);
+    assert_eq!(policy.delay_before(2), Duration::from_millis(250));
+    assert_eq!(policy.delay_before(3), Duration::from_millis(750));
+    assert_eq!(policy.delay_before(4), Duration::from_millis(2_250));
+    assert_eq!(policy.describe(), "4 attempts, backoff 250ms x3");
+
+    // A hold with no attempts to spend is not a wait at all.
+    assert_eq!(
+        RetryPolicy::none()
+            .with_backoff(Duration::from_secs(1))
+            .delay_before(9),
+        Duration::ZERO
+    );
+    let huge = RetryPolicy::attempts(64)
+        .with_backoff(Duration::from_secs(1))
+        .with_multiplier(1_000_000);
+    assert!(
+        huge.delay_before(64) > Duration::from_secs(1),
+        "the wait grows, saturated rather than wrapped"
+    );
+
+    // Registration carries the policy into the description the payload reads.
+    let scheduler = JobScheduler::new();
+    scheduler
+        .schedule_with_settings(
+            "pet_inventory",
+            JobTiming::FixedDelay(Duration::from_secs(30)),
+            JobSettings::default()
+                .with_initial_delay(Duration::from_secs(5))
+                .with_retry(policy),
+            idle,
+        )
+        .expect("registration");
+    let description = scheduler.description_of("pet_inventory").expect("the job");
+    assert_eq!(description.initial_delay, Duration::from_secs(5));
+    assert_eq!(description.retry, policy);
+    assert!(!description.overridden);
+}
+
+/// The table moves the retry policy field by field, and a wait with nothing to
+/// spend it on is refused with the key that is missing.
+fn an_override_moves_the_retry_policy() {
+    let scheduler = JobScheduler::new();
+    scheduler
+        .schedule_with_settings(
+            "pet_inventory",
+            JobTiming::FixedDelay(Duration::from_secs(30)),
+            JobSettings::default().with_retry(RetryPolicy::attempts(2)),
+            idle,
+        )
+        .expect("registration");
+
+    // Only the backoff is written: the attempts the job already had are the ones
+    // the report and the description must show.
+    let properties = SchedulingProperties::from_environment(&env(&[(
+        "scheduling.jobs.pet_inventory.backoff",
+        "2s",
+    )]))
+    .expect("properties");
+    let reports = scheduler
+        .apply_schedules(&properties.jobs)
+        .expect("a readable table");
+    assert_eq!(
+        reports[0].summary(),
+        "pet_inventory -> fixedDelay every 30s (2 attempts, backoff 2s x1)"
+    );
+    let description = scheduler.description_of("pet_inventory").expect("the job");
+    assert_eq!(description.retry.max_attempts, 2);
+    assert_eq!(description.retry.backoff, Duration::from_secs(2));
+    assert!(description.overridden);
+
+    // A job that does not retry cannot be told to wait between attempts: the
+    // configuration would decide nothing, so it is an error naming the key that
+    // would make it mean something.
+    scheduler
+        .schedule("report", JobTiming::FixedRate(Duration::from_secs(5)), idle)
+        .expect("registration");
+    let broken =
+        SchedulingProperties::from_environment(&env(&[("scheduling.jobs.report.backoff", "1s")]))
+            .expect("properties");
+    match scheduler.apply_schedules(&broken.jobs) {
+        Err(ScheduleError::InvalidConfiguration { key, reason }) => {
+            assert_eq!(key, "scheduling.jobs.report.max-attempts");
+            assert!(reason.contains("above one"), "{reason}");
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+    assert!(
+        !scheduler
+            .description_of("report")
+            .expect("the job")
+            .retry
+            .retries(),
+        "the refused table changed nothing"
+    );
+
+    // Rescheduling the cadence keeps the retries; only a settings-based
+    // reschedule replaces them.
+    let kept = scheduler
+        .description_of("pet_inventory")
+        .expect("the job")
+        .retry;
+    scheduler
+        .reschedule(
+            "pet_inventory",
+            JobTiming::FixedDelay(Duration::from_secs(45)),
+            Duration::ZERO,
+        )
+        .expect("reschedule");
+    assert_eq!(
+        scheduler
+            .description_of("pet_inventory")
+            .expect("the job")
+            .retry,
+        kept
+    );
+    scheduler
+        .reschedule_with_settings(
+            "pet_inventory",
+            JobTiming::FixedDelay(Duration::from_secs(45)),
+            JobSettings::default(),
+        )
+        .expect("reschedule with settings");
+    assert!(!scheduler
+        .description_of("pet_inventory")
+        .expect("the job")
+        .retry
+        .retries());
 }
 
 fn names_are_validated() {
@@ -516,13 +670,16 @@ fn properties_read_the_jobs_table() {
         ("scheduling.jobs.linda.cache-sweep.fixed-delay", "90s"),
         ("scheduling.jobs.morning_round.cron", "0 30 8 * * MON-FRI"),
         ("scheduling.jobs.morning_round.zone", "+02:00"),
+        ("scheduling.jobs.pet_inventory.max-attempts", "3"),
+        ("scheduling.jobs.pet_inventory.backoff", "1s"),
+        ("scheduling.jobs.pet_inventory.backoff-multiplier", "2"),
         ("scheduling.jobs.legacy_report.enabled", "off"),
     ]))
     .expect("properties");
 
     assert!(!properties.enabled);
     assert_eq!(properties.drain_timeout, Duration::from_secs(2));
-    assert_eq!(properties.jobs.len(), 4);
+    assert_eq!(properties.jobs.len(), 5);
     assert_eq!(
         properties.jobs["heartbeat"]
             .timing
@@ -549,6 +706,30 @@ fn properties_read_the_jobs_table() {
     );
     assert_eq!(properties.jobs["legacy_report"].enabled, Some(false));
     assert!(properties.jobs["morning_round"].initial_delay.is_none());
+    assert_eq!(properties.jobs["pet_inventory"].max_attempts, Some(3));
+    assert_eq!(
+        properties.jobs["pet_inventory"].backoff,
+        Some(Duration::from_secs(1))
+    );
+    assert_eq!(properties.jobs["pet_inventory"].backoff_multiplier, Some(2));
+
+    // An impossible number is refused where it is written, not at the first run.
+    for (field, value) in [
+        ("max-attempts", "0"),
+        ("max-attempts", "three"),
+        ("backoff", "1w"),
+        ("backoff-multiplier", "2.5"),
+    ] {
+        let key = format!("scheduling.jobs.report.{field}");
+        let error = SchedulingProperties::from_environment(&env(&[(key.as_str(), value)]))
+            .expect_err("the value cannot be used");
+        match error {
+            ScheduleError::InvalidConfiguration { key: reported, .. } => {
+                assert_eq!(reported, key);
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
 }
 
 /// A malformed or misspelled entry fails the startup naming the whole key.
@@ -671,6 +852,14 @@ const CHECKS: &[(&str, fn())] = &[
         starting_without_a_runtime_is_an_error_not_a_panic,
     ),
     ("names_are_validated", names_are_validated),
+    (
+        "a_retry_policy_backs_off_between_attempts",
+        a_retry_policy_backs_off_between_attempts,
+    ),
+    (
+        "an_override_moves_the_retry_policy",
+        an_override_moves_the_retry_policy,
+    ),
     (
         "the_payload_reads_a_job_the_way_the_actuator_does",
         the_payload_reads_a_job_the_way_the_actuator_does,

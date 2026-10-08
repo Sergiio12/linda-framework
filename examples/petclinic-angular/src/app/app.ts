@@ -385,11 +385,23 @@ export class App {
     if (moved > 0) {
       parts.push(`${moved} ${moved === 1 ? 'reprogramada' : 'reprogramadas'} por configuración`);
     }
+    const retried = board.jobs.filter((job) => job.attempts > 1).length;
+    if (retried > 0) {
+      parts.push(`${retried} con reintentos`);
+    }
     if (board.failures > 0) {
       parts.push(`${board.failures} fallos`);
     }
     return parts.join(' · ');
   });
+
+  /** What the `×N` chip explains when the pointer rests on it. */
+  retryTitle(row: { attempts: number; backoff: string }): string {
+    const attempts = `${row.attempts} intentos`;
+    return row.backoff
+      ? `${attempts}, espera ${row.backoff} antes del siguiente`
+      : `${attempts}, sin espera entre ellos`;
+  }
 
   /** One row per job, with the cadence a reader compares. */
   readonly jobRows = computed(() =>
@@ -399,6 +411,8 @@ export class App {
       // The panel marks a cadence a deployment moved: the same row with and
       // without the chip is the difference between the code and the deployment.
       overridden: job.overridden,
+      attempts: job.attempts,
+      backoff: job.backoff,
       // A cron row shows the hour it runs next, which is the question a calendar
       // job raises; the fixed timings leave it empty because their next run
       // depends on the previous one.

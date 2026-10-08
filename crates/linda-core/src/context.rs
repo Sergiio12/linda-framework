@@ -658,9 +658,10 @@ impl ApplicationContext {
     ///
     /// Returns one report per entry, in name order (see
     /// [`JobScheduler::apply_schedules`]). A malformed table fails with
-    /// [`crate::ScheduleError::InvalidConfiguration`] naming the whole key, and a
-    /// table that is fine but names jobs this build does not have reports them as
-    /// not registered rather than failing.
+    /// [`crate::ScheduleError::InvalidConfiguration`] naming the whole key — as
+    /// does a `backoff` written for a job that ends up with a single attempt — and
+    /// a table that is fine but names jobs this build does not have reports them
+    /// as not registered rather than failing.
     ///
     /// ```no_run
     /// # fn example(context: linda_core::ApplicationContext) -> Result<(), linda_core::ScheduleError> {
@@ -675,7 +676,7 @@ impl ApplicationContext {
         self.inner
             .scheduler
             .set_drain_timeout(properties.drain_timeout);
-        Ok(self.inner.scheduler.apply_schedules(&properties.jobs))
+        self.inner.scheduler.apply_schedules(&properties.jobs)
     }
 
     /// Starts watching `sources` and reloading when their files change.
@@ -831,7 +832,7 @@ impl ApplicationContext {
         // `scheduling.jobs.*` replaces what jobs were registered with before any of
         // them runs, so a deployment's cadence is the one in force from the first
         // cycle.
-        for report in self.inner.scheduler.apply_schedules(&scheduling.jobs) {
+        for report in self.inner.scheduler.apply_schedules(&scheduling.jobs)? {
             crate::log_debug!(
                 target: "linda::context",
                 "scheduling override {}",

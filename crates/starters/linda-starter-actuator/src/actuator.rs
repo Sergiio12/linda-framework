@@ -879,6 +879,15 @@ struct JobDescription {
     /// either way, so the offset is what says which wall clock matches the
     /// fields — without it, `0 30 8 * * MON-FRI` is ambiguous.
     zone: Option<String>,
+    /// Attempts one cycle is allowed; `1` means a failing run is not tried again.
+    #[serde(rename = "maxAttempts")]
+    max_attempts: u32,
+    /// Wait before the second attempt, in milliseconds; `0` when there is none.
+    #[serde(rename = "backoffMillis")]
+    backoff_millis: u64,
+    /// Factor the wait grows by after every further failure; `1` keeps it fixed.
+    #[serde(rename = "backoffMultiplier")]
+    backoff_multiplier: u32,
     /// Next instant a cron job fires, ISO-8601; `null` for the fixed timings,
     /// whose next run depends on the previous one.
     #[serde(rename = "nextRun")]
@@ -1539,6 +1548,9 @@ fn job_description(job: linda_core::JobDescription) -> JobDescription {
             .timing
             .cron_expression()
             .and_then(|expression| expression.zone().offset()),
+        max_attempts: job.retry.max_attempts,
+        backoff_millis: job.retry.backoff.as_millis() as u64,
+        backoff_multiplier: job.retry.multiplier,
         next_run: next_run.map(linda_core::exchange::format_timestamp_of),
         next_run_millis: next_run.map(linda_core::exchange::millis_of_system_time),
         initial_delay_millis: job.initial_delay.as_millis() as u64,
@@ -2803,10 +2815,16 @@ mod tests {
             .expect("register rate job");
         context
             .scheduler()
-            .schedule_with_initial_delay(
+            .schedule_with_settings(
                 "cleanup",
                 JobTiming::FixedDelay(Duration::from_secs(120)),
-                Duration::from_secs(5),
+                linda_core::JobSettings::default()
+                    .with_initial_delay(Duration::from_secs(5))
+                    .with_retry(
+                        linda_core::RetryPolicy::attempts(3)
+                            .with_backoff(Duration::from_secs(1))
+                            .with_multiplier(2),
+                    ),
                 || async { Ok(()) },
             )
             .expect("register delay job");
@@ -2842,11 +2860,13 @@ mod tests {
             body.starts_with(
                 "{\"jobs\":[{\"name\":\"cleanup\",\"timing\":\"fixedDelay\",\
                  \"overridden\":false,\"intervalMillis\":120000,\"cron\":null,\"zone\":null,\
+                 \"maxAttempts\":3,\"backoffMillis\":1000,\"backoffMultiplier\":2,\
                  \"nextRun\":null,\"nextRunMillis\":null,\"initialDelayMillis\":5000,\
                  \"state\":\"scheduled\",\"executions\":0,\"failures\":0,\
                  \"lastDurationMillis\":null,\"lastError\":null},\
                  {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"overridden\":true,\
-                 \"intervalMillis\":60000,\"cron\":null,\"zone\":null,\"nextRun\":null,\
+                 \"intervalMillis\":60000,\"cron\":null,\"zone\":null,\"maxAttempts\":1,\
+                 \"backoffMillis\":0,\"backoffMultiplier\":1,\"nextRun\":null,\
                  \"nextRunMillis\":null,\"initialDelayMillis\":0,\"state\":\"scheduled\",\
                  \"executions\":0,\"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},"
             ),

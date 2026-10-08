@@ -68,6 +68,12 @@ interface JobDescription {
   zone?: string | null;
   /** `true` when the cadence in force is not the one the job was registered with. */
   overridden?: boolean;
+  /** Attempts one cycle is allowed; `1` means a failing run is not tried again. */
+  maxAttempts?: number;
+  /** Wait before the second attempt, in milliseconds; `0` when there is none. */
+  backoffMillis?: number;
+  /** Factor the wait grows by; `1` keeps it fixed. */
+  backoffMultiplier?: number;
   /** Next instant a cron job fires, ISO-8601; `null` for the fixed timings. */
   nextRun?: string | null;
   nextRunMillis?: number | null;
@@ -91,6 +97,10 @@ export interface JobReport {
   cadence: string;
   /** Whether the cadence in force was moved after registration. */
   overridden: boolean;
+  /** Attempts per cycle; `1` when the job is not retried. */
+  attempts: number;
+  /** Formatted wait before the second attempt (`500ms`, `2s`); empty when none. */
+  backoff: string;
   state: string;
   executions: number;
   failures: number;
@@ -154,6 +164,8 @@ function jobOf(job: JobDescription): JobReport {
     timing,
     cadence,
     overridden: job.overridden === true,
+    attempts: job.maxAttempts ?? 1,
+    backoff: job.backoffMillis ? formatInterval(job.backoffMillis) : '',
     state: job.state ?? 'unknown',
     executions: job.executions ?? 0,
     failures: job.failures ?? 0,

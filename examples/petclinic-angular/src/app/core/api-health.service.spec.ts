@@ -492,6 +492,10 @@ describe('ApiHealthService', () => {
           timing: 'fixedRate',
           intervalMillis: 60_000,
           cron: null,
+          zone: null,
+          maxAttempts: 1,
+          backoffMillis: 0,
+          backoffMultiplier: 1,
           nextRun: null,
           nextRunMillis: null,
           initialDelayMillis: 0,
@@ -523,6 +527,9 @@ describe('ApiHealthService', () => {
           intervalMillis: null,
           cron: '0 30 8 * * MON-FRI',
           zone: '+02:00',
+          maxAttempts: 3,
+          backoffMillis: 500,
+          backoffMultiplier: 2,
           nextRun: '2026-10-12T06:30:00.000Z',
           nextRunMillis: 1_791_786_600_000,
           initialDelayMillis: 0,
@@ -554,6 +561,12 @@ describe('ApiHealthService', () => {
     expect(service.jobsBoard()?.jobs[2].cadence).toBe('cron 0 30 8 * * MON-FRI @ +02:00');
     expect(service.jobsBoard()?.jobs[2].nextRun).toBe('08:30:00');
     expect(service.jobsBoard()?.jobs[2].overridden).toBe(true);
+    // The policy comes across as what a reader compares: how many attempts and how
+    // long the wait between them is.
+    expect(service.jobsBoard()?.jobs[0].attempts).toBe(1);
+    expect(service.jobsBoard()?.jobs[0].backoff).toBe('');
+    expect(service.jobsBoard()?.jobs[2].attempts).toBe(3);
+    expect(service.jobsBoard()?.jobs[2].backoff).toBe('500ms');
     expect(service.loadingJobsBoard()).toBe(false);
   });
 

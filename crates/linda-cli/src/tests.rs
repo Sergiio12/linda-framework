@@ -559,6 +559,8 @@ fn scaffolds_plain_actuator_without_a_database() {
     // and the comments say how a deployment moves it without a recompilation.
     assert!(application_config.contains("[scheduling.jobs.nightly]"));
     assert!(application_config.contains("zone = \"+02:00\""));
+    assert!(application_config.contains("max-attempts = 3"));
+    assert!(application_config.contains("backoff = \"1m\""));
     assert!(!application_config.contains("\n[scheduling]"));
     let readme = fs::read_to_string(project_path.join("README.md")).expect("README");
     assert!(readme.contains("/actuator/caches"));

@@ -3,7 +3,7 @@
 `run.sh` compila y ejecuta tests reales de los crates de Linda con un `rustc`
 suelto: sin cargo, sin crates.io y sin red. Es la red de seguridad para entornos
 sin registro, no la comprobación de verdad —`cargo test --workspace` sigue
-siéndolo—, y sale con **14 binarios** y **432 tests** cuando todo está en orden
+siéndolo—, y sale con **14 binarios** y **434 tests** cuando todo está en orden
 (el recuento por binario está en `docs/testing-y-desarrollo.md`).
 
 ```sh

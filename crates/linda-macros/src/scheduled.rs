@@ -58,6 +58,27 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         .map(|name| name.value())
         .unwrap_or_else(|| name.to_string());
     let initial_delay = options.initial_delay.unwrap_or(Duration::ZERO);
+    // The policy travels to the scheduler as a value the core reads, so there is
+    // one retry engine and the macro only validates what it can see while
+    // expanding.
+    let retry_chain = match options.retry {
+        None => quote! {},
+        Some(attempts) => {
+            let mut policy = quote! {
+                ::linda::core::RetryPolicy::attempts(#attempts)
+            };
+            if let Some(backoff) = options.backoff {
+                let millis = backoff.as_millis() as u64;
+                policy = quote! {
+                    #policy.with_backoff(::std::time::Duration::from_millis(#millis))
+                };
+            }
+            if let Some(multiplier) = options.backoff_multiplier {
+                policy = quote! { #policy.with_multiplier(#multiplier) };
+            }
+            quote! { .with_retry(#policy) }
+        }
+    };
     let timing_expression = match timing {
         Timing::FixedRate(_) => {
             let rate_millis = timing.period().as_millis() as u64;
@@ -118,7 +139,35 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         Ok(body) => body,
         Err(error) => return error.to_compile_error().into(),
     };
+    // A job that cannot fail has nothing to try again: `retry` on one would be read
+    // as a policy and never used, so it is refused where it is written. The check
+    // is the same `is_result` the body used a line above, so a return type the
+    // macro accepts as fallible is also the one it accepts a retry for.
+    let can_fail = match &function.sig.output {
+        ReturnType::Default => false,
+        ReturnType::Type(_, ty) => is_result(ty.as_ref()),
+    };
+    if !can_fail && options.retry.is_some() {
+        return syn::Error::new_spanned(
+            &function.sig,
+            "`retry` needs a job that can fail: return `Result<(), E>` so there is \
+             something to try again",
+        )
+        .to_compile_error()
+        .into();
+    }
 
+    let retries = match options.retry {
+        Some(attempts) => match (options.backoff, options.backoff_multiplier) {
+            (Some(backoff), multiplier) => format!(
+                "; {attempts} attempts, backoff {} x{}",
+                describe_duration(backoff),
+                multiplier.unwrap_or(1)
+            ),
+            (None, _) => format!("; {attempts} attempts"),
+        },
+        None => String::new(),
+    };
     let cadence = match timing {
         Timing::Cron(expression) => match &options.zone {
             Some(zone) => format!("cron `{}` at {}", expression.value(), zone.value()),
@@ -127,7 +176,7 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         _ => format!("{} every {}", timing.kind(), format_duration(timing)),
     };
     let documentation = format!(
-        "Registers `{name}` as the `{job_name}` job ({cadence}).\n\n\
+        "Registers `{name}` as the `{job_name}` job ({cadence}{retries}).\n\n\
          The job starts when the scheduler starts, which happens with \
          `ApplicationContext::start`.",
     );
@@ -143,10 +192,14 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         #visibility fn #registrar(
             scheduler: &::linda::core::JobScheduler,
         ) -> ::std::result::Result<(), ::linda::core::ScheduleError> {
-            scheduler.schedule_with_initial_delay(
+            scheduler.schedule_with_settings(
                 #job_name,
                 #timing_expression,
-                ::std::time::Duration::from_millis(#initial_delay_millis),
+                ::linda::core::JobSettings::default()
+                    .with_initial_delay(::std::time::Duration::from_millis(
+                        #initial_delay_millis,
+                    ))
+                    #retry_chain,
                 || async {
                     #body
                 },
@@ -162,6 +215,12 @@ struct Options {
     name: Option<LitStr>,
     /// A fixed offset from UTC for a `cron` timing (`zone = "+02:00"`).
     zone: Option<LitStr>,
+    /// Attempts per cycle (`retry = 3`); `None` keeps the default of one.
+    retry: Option<u32>,
+    /// Wait before the second attempt (`backoff = "500ms"`).
+    backoff: Option<Duration>,
+    /// Factor the backoff grows by (`backoff_multiplier = 2`).
+    backoff_multiplier: Option<u32>,
 }
 
 fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
@@ -180,6 +239,9 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
     let mut initial_delay = None;
     let mut name = None;
     let mut zone = None;
+    let mut retry = None;
+    let mut backoff = None;
+    let mut backoff_multiplier = None;
     for entry in entries {
         let Meta::NameValue(entry) = entry else {
             return Err(syn::Error::new_spanned(
@@ -217,6 +279,12 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
                     ))
                 }
             }
+        } else if entry.path.is_ident("retry") {
+            retry = Some(count_of(&entry.value, "retry")?);
+        } else if entry.path.is_ident("backoff") {
+            backoff = Some(duration_of(&entry.value, "backoff")?);
+        } else if entry.path.is_ident("backoff_multiplier") {
+            backoff_multiplier = Some(count_of(&entry.value, "backoff_multiplier")?);
         } else if entry.path.is_ident("initial_delay") {
             initial_delay = Some(duration_of(&entry.value, "initial_delay")?);
         } else if entry.path.is_ident("name") {
@@ -236,7 +304,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             return Err(syn::Error::new_spanned(
                 entry.path,
                 "unknown scheduled option; use fixed_rate, fixed_delay, cron, zone, \
-                 initial_delay, or name",
+                 initial_delay, name, retry, backoff, or backoff_multiplier",
             ));
         }
     }
@@ -275,12 +343,46 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             "`zone` applies to `cron`; a fixed period has no calendar to read",
         ));
     }
+    // `retry = 1` says "one attempt", which is what a job does without the option;
+    // a backoff written for it would never be waited, so it is refused rather than
+    // read as something it is not.
+    if retry.unwrap_or(1) == 1 && (backoff.is_some() || backoff_multiplier.is_some()) {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "`backoff` and `backoff_multiplier` need `retry` above one",
+        ));
+    }
     Ok(Options {
         timing,
         initial_delay,
         name,
         zone,
+        retry,
+        backoff,
+        backoff_multiplier,
     })
+}
+
+/// Reads a whole number such as `retry = 3`, refusing zero.
+fn count_of(expression: &Expr, option: &str) -> syn::Result<u32> {
+    let Expr::Lit(ExprLit {
+        lit: Lit::Int(literal),
+        ..
+    }) = expression
+    else {
+        return Err(syn::Error::new_spanned(
+            expression,
+            format!("`{option}` expects a whole number such as `{option} = 3`"),
+        ));
+    };
+    let value = literal.base10_parse::<u32>()?;
+    if value == 0 {
+        return Err(syn::Error::new_spanned(
+            expression,
+            format!("`{option}` starts at one"),
+        ));
+    }
+    Ok(value)
 }
 
 fn duration_of(expression: &Expr, option: &str) -> syn::Result<Duration> {
@@ -331,6 +433,23 @@ fn is_result(ty: &Type) -> bool {
 }
 
 /// Renders the period for the generated documentation.
+/// The largest unit a duration has, the way the core reads it back: `2s`, not
+/// `2s 500ms`.
+fn describe_duration(duration: Duration) -> String {
+    let millis = duration.as_millis() as u64;
+    if millis % 86_400_000 == 0 {
+        format!("{}d", millis / 86_400_000)
+    } else if millis % 3_600_000 == 0 {
+        format!("{}h", millis / 3_600_000)
+    } else if millis % 60_000 == 0 {
+        format!("{}m", millis / 60_000)
+    } else if millis % 1_000 == 0 {
+        format!("{}s", millis / 1_000)
+    } else {
+        format!("{millis}ms")
+    }
+}
+
 fn format_duration(timing: &Timing) -> String {
     let millis = timing.period().as_millis() as u64;
     if millis % 86_400_000 == 0 {

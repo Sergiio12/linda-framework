@@ -110,6 +110,8 @@ fn a_context_applies_the_job_overrides_from_configuration() {
     let context = context_with_registered_job(
         EnvironmentBuilder::new()
             .property("scheduling.jobs.report.fixed-rate", "45s")
+            .property("scheduling.jobs.report.max-attempts", "3")
+            .property("scheduling.jobs.report.backoff", "1s")
             .property("scheduling.jobs.ghost.fixed-rate", "5s")
             .build(),
     );
@@ -119,12 +121,18 @@ fn a_context_applies_the_job_overrides_from_configuration() {
     assert_eq!(reports.len(), 2);
     assert_eq!(reports[0].name, "ghost");
     assert_eq!(reports[0].summary(), "ghost -> not registered");
-    assert_eq!(reports[1].summary(), "report -> fixedRate every 45s");
+    assert_eq!(
+        reports[1].summary(),
+        "report -> fixedRate every 45s (3 attempts, backoff 1s x1)"
+    );
     let report = context
         .scheduler()
         .description_of("report")
         .expect("the job is registered");
     assert_eq!(report.timing.period(), Some(Duration::from_secs(45)));
+    assert_eq!(report.retry.max_attempts, 3);
+    assert_eq!(report.retry.backoff, Duration::from_secs(1));
+    assert_eq!(report.retry.multiplier, 1);
     assert!(report.overridden, "the cadence moved after registration");
 }
 
@@ -148,6 +156,21 @@ fn a_malformed_override_fails_the_startup() {
     }
     assert_eq!(context.phase(), ContextPhase::Configuring);
     assert!(!context.scheduler().is_running());
+
+    // A wait between attempts that a job has no attempts to spend is refused the
+    // same way, because the configuration would decide nothing.
+    let waiting = context_with_registered_job(
+        EnvironmentBuilder::new()
+            .property("scheduling.jobs.report.backoff", "1s")
+            .build(),
+    );
+    match waiting.start() {
+        Err(ContextError::Scheduling(ScheduleError::InvalidConfiguration { key, .. })) => {
+            assert_eq!(key, "scheduling.jobs.report.max-attempts");
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+    assert_eq!(waiting.phase(), ContextPhase::Configuring);
 }
 
 /// `scheduling.enabled = false` is what lets an application start where no

@@ -36,5 +36,10 @@ drain-timeout = "2s"
 fixed-rate = "30s"
 
 [scheduling.jobs.pet_inventory]
-# The inventory can start as soon as the context does; its 30s cadence stays.
+# The inventory can start as soon as the context does; its 30s cadence stays. A
+# run that fails (the database was busy, say) is attempted twice more, waiting
+# two seconds and then four, and every attempt counts in `/actuator/jobs`.
 initial-delay = "0s"
+max-attempts = 3
+backoff = "2s"
+backoff-multiplier = 2

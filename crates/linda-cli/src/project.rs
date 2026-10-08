@@ -476,16 +476,19 @@ max-entries = 64
 
 # El planificador también se ajusta sin recompilar. Además de las claves
 # globales, `scheduling.jobs.<nombre>` reprograma un trabajo registrado campo a
-# campo (`fixed-rate`, `fixed-delay`, `cron`, `zone`, `initial-delay`) y
-# `enabled = false` lo cancela; `/actuator/jobs` dice la cadencia en vigor y si
-# la fijó la configuración. `zone` lee la expresión en un offset fijo, así que
-# las 08:30 de Madrid son las 06:30 UTC.
+# campo (`fixed-rate`, `fixed-delay`, `cron`, `zone`, `initial-delay`,
+# `max-attempts`, `backoff`, `backoff-multiplier`) y `enabled = false` lo
+# cancela; `/actuator/jobs` dice la cadencia en vigor, si la fijó la
+# configuración, y cuántos intentos recibe una ejecución que falla. `zone` lee la
+# expresión en un offset fijo, así que las 08:30 de Madrid son las 06:30 UTC.
 #[scheduling]
 #drain-timeout = "2s"
 #
 #[scheduling.jobs.nightly]
 #cron = "0 30 6 * * MON-FRI"
 #zone = "+02:00"
+#max-attempts = 3
+#backoff = "1m"
 "#,
         );
     }
