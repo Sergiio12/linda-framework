@@ -263,8 +263,13 @@
                   </span>
                 }
               </td>
-              <td>
+              <td [title]="runsTitle(row)">
                 {{ row.executions }}
+                @if (row.running) {
+                  <span class="job-running" title="Una ejecución de esta tarea está en curso">
+                    en curso
+                  </span>
+                }
                 @if (row.lastError) {
                   <span class="job-error" [title]="row.lastError">último fallo</span>
                 }

@@ -263,6 +263,16 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 /// }
 /// ```
 ///
+/// ```ignore
+/// // …or parked from the moment it is registered, for a job an operator starts by
+/// // hand — it is listed and counted like any other, and `resume` (or
+/// // `scheduling.jobs.<name>.paused = false`) is the way back to its cadence:
+/// #[scheduled(fixed_rate = "1h", name = "report", paused = true)]
+/// async fn report() {
+///     rebuild_report().await;
+/// }
+/// ```
+///
 /// Exactly one of `fixed_rate`, `fixed_delay`, or `cron` is required. The two
 /// durations are strings such as `"250ms"`, `"30s"` or `"2m"`, validated while
 /// expanding, so a typo fails the build; the cron expression is a string such as
@@ -276,6 +286,11 @@ pub fn event_listener(attributes: TokenStream, item: TokenStream) -> TokenStream
 /// async, take no arguments, and return either `()` or `Result<(), E: Display>`;
 /// use `JobScheduler::schedule` (or `schedule_cron`) directly when a job needs
 /// captured dependencies.
+///
+/// `paused = true` registers the job parked: visible in `/actuator/jobs` as
+/// `paused` with its counters, not cycling until `JobScheduler::resume` hands it
+/// back its cadence. `paused = false` says what a job does without the option, so it
+/// is refused rather than read as a decision nobody made.
 ///
 /// `timeout = "30s"` limits one attempt: a run that outlives it is cut and counted
 /// as a failure (`timed out after 30s`), which is what feeds the retry policy —

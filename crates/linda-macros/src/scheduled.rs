@@ -70,6 +70,12 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
             }
         }
     };
+    // Only a job registered parked needs a call: `paused = false` is refused while
+    // expanding, so `None` here is «not parked».
+    let paused_chain = match options.paused {
+        Some(true) => quote! { .with_paused(true) },
+        _ => quote! {},
+    };
     let retry_chain = match options.retry {
         None => quote! {},
         Some(attempts) => {
@@ -181,6 +187,11 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         Some(timeout) => format!("; timeout {}", describe_duration(timeout)),
         None => String::new(),
     };
+    let parked = if options.paused == Some(true) {
+        "; parked at registration"
+    } else {
+        ""
+    };
     let cadence = match timing {
         Timing::Cron(expression) => match &options.zone {
             Some(zone) => format!("cron `{}` at {}", expression.value(), zone.value()),
@@ -189,7 +200,7 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         _ => format!("{} every {}", timing.kind(), format_duration(timing)),
     };
     let documentation = format!(
-        "Registers `{name}` as the `{job_name}` job ({cadence}{limit}{retries}).\n\n\
+        "Registers `{name}` as the `{job_name}` job ({cadence}{limit}{retries}{parked}).\n\n\
          The job starts when the scheduler starts, which happens with \
          `ApplicationContext::start`.",
     );
@@ -213,7 +224,8 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
                         #initial_delay_millis,
                     ))
                     #timeout_chain
-                    #retry_chain,
+                    #retry_chain
+                    #paused_chain,
                 || async {
                     #body
                 },
@@ -231,6 +243,8 @@ struct Options {
     zone: Option<LitStr>,
     /// How long one attempt may take (`timeout = "30s"`); `None` means no limit.
     timeout: Option<Duration>,
+    /// Whether the job is registered parked (`paused = true`); `None` is «no».
+    paused: Option<bool>,
     /// Attempts per cycle (`retry = 3`); `None` keeps the default of one.
     retry: Option<u32>,
     /// Wait before the second attempt (`backoff = "500ms"`).
@@ -256,6 +270,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
     let mut name = None;
     let mut zone = None;
     let mut timeout = None;
+    let mut paused = None;
     let mut retry = None;
     let mut backoff = None;
     let mut backoff_multiplier = None;
@@ -296,6 +311,19 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
                     ))
                 }
             }
+        } else if entry.path.is_ident("paused") {
+            match &entry.value {
+                Expr::Lit(ExprLit {
+                    lit: Lit::Bool(literal),
+                    ..
+                }) => paused = Some(literal.value()),
+                other => {
+                    return Err(syn::Error::new_spanned(
+                        other,
+                        "`paused` expects `true` or `false`",
+                    ))
+                }
+            }
         } else if entry.path.is_ident("timeout") {
             timeout = Some(duration_of(&entry.value, "timeout")?);
         } else if entry.path.is_ident("retry") {
@@ -323,7 +351,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             return Err(syn::Error::new_spanned(
                 entry.path,
                 "unknown scheduled option; use fixed_rate, fixed_delay, cron, zone, \
-                 initial_delay, name, timeout, retry, backoff, or backoff_multiplier",
+                 initial_delay, name, paused, timeout, retry, backoff, or backoff_multiplier",
             ));
         }
     }
@@ -370,6 +398,14 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
             "the timeout must be greater than zero",
         ));
     }
+    // `paused = false` is what a job does without the option, so writing it down is
+    // refused instead of being read as a decision it does not make.
+    if paused == Some(false) {
+        return Err(syn::Error::new(
+            proc_macro2::Span::call_site(),
+            "`paused = false` is what a job does without the option",
+        ));
+    }
     // `retry = 1` says "one attempt", which is what a job does without the option;
     // a backoff written for it would never be waited, so it is refused rather than
     // read as something it is not.
@@ -385,6 +421,7 @@ fn parse_options(attributes: TokenStream) -> syn::Result<Options> {
         name,
         zone,
         timeout,
+        paused,
         retry,
         backoff,
         backoff_multiplier,

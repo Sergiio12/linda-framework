@@ -475,6 +475,10 @@ fn the_payload_reads_a_job_the_way_the_actuator_does() {
     assert_eq!(inventory.retry.multiplier, 1);
     // No limit registered is no limit published.
     assert_eq!(inventory.timeout, None);
+    // A job that never ran has nothing in flight and no runs to publish, which is
+    // what `inFlight: false` and `runs: []` mean in the JSON.
+    assert!(!inventory.in_flight);
+    assert!(inventory.history.is_empty());
     assert_eq!(
         scheduler
             .description_of("madrid_nightly")
@@ -482,6 +486,25 @@ fn the_payload_reads_a_job_the_way_the_actuator_does() {
             .timeout,
         None
     );
+
+    // A job registered parked publishes `paused` from the first snapshot, and the
+    // state travels with the policy: the board and the detail say the same thing.
+    let parked = JobScheduler::new();
+    parked
+        .schedule_with_settings(
+            "report",
+            JobTiming::FixedRate(Duration::from_secs(30)),
+            JobSettings::default()
+                .with_paused(true)
+                .with_timeout(Duration::from_secs(15)),
+            idle,
+        )
+        .expect("registration");
+    let report = parked.description_of("report").expect("the job");
+    assert_eq!(report.state.as_str(), "paused");
+    assert_eq!(report.timeout, Some(Duration::from_secs(15)));
+    assert!(!report.in_flight);
+    assert!(report.history.is_empty());
 
     let madrid = scheduler.description_of("madrid_nightly").expect("the job");
     assert_eq!(madrid.timing.kind(), "cron");
@@ -682,6 +705,32 @@ fn a_job_can_be_parked_resumed_and_triggered() {
         assert_eq!(error, ScheduleError::UnknownJob("ghost".to_owned()));
     }
 
+    // A job registered parked is visible as `paused` before anything starts, with
+    // no history and nothing in flight: registration already says what the
+    // deployment asked for, rather than needing a `pause` right afterwards.
+    let parked_at_boot = JobScheduler::new();
+    parked_at_boot
+        .schedule_with_settings(
+            "report",
+            JobTiming::FixedRate(Duration::from_secs(30)),
+            JobSettings::default().with_paused(true),
+            idle,
+        )
+        .expect("registration");
+    let description = parked_at_boot.description_of("report").expect("the job");
+    assert_eq!(description.state, JobState::Paused);
+    assert_eq!(description.state.as_str(), "paused");
+    assert!(!description.in_flight);
+    assert!(description.history.is_empty());
+    // `start` on a scheduler with no runtime still refuses before touching it, and
+    // a paused job is not what it refuses for.
+    assert_eq!(parked_at_boot.start(), Err(ScheduleError::NoRuntime));
+    assert_eq!(
+        parked_at_boot.description_of("report").expect("job").state,
+        JobState::Paused
+    );
+    assert_eq!(JobScheduler::RUNS_KEPT, 8);
+
     // Triggering needs a runtime and says so instead of panicking; this harness
     // has none, which is exactly the path being checked.
     assert_eq!(scheduler.run_now("sweep"), Err(ScheduleError::NoRuntime));
@@ -726,6 +775,89 @@ fn names_are_validated() {
 }
 
 /// The `scheduling.*` table is read into properties, defaults and all.
+/// A report that parks a job says so, and one that leaves the state alone does not.
+fn a_job_can_be_registered_parked() {
+    let scheduler = JobScheduler::new();
+    scheduler
+        .schedule(
+            "report",
+            JobTiming::FixedRate(Duration::from_secs(45)),
+            idle,
+        )
+        .expect("registration");
+    scheduler
+        .schedule("sweep", JobTiming::FixedRate(Duration::from_secs(45)), idle)
+        .expect("registration");
+
+    let schedules = SchedulingProperties::from_environment(&env(&[
+        ("scheduling.jobs.report.paused", "true"),
+        ("scheduling.jobs.report.max-attempts", "3"),
+        ("scheduling.jobs.sweep.fixed-rate", "1m"),
+    ]))
+    .expect("properties");
+    let reports = scheduler
+        .apply_schedules(&schedules.jobs)
+        .expect("a readable table");
+
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0].name, "report");
+    assert_eq!(reports[0].paused, Some(true));
+    assert_eq!(
+        reports[0].summary(),
+        "report -> fixedRate every 45s (paused, 3 attempts)"
+    );
+    assert_eq!(
+        scheduler.description_of("report").expect("the job").state,
+        JobState::Paused
+    );
+    // The table said nothing about `sweep`, so it is not parked and its report
+    // says nothing about pausing: an unrelated reload does not stop a cadence.
+    assert_eq!(reports[1].paused, Some(false));
+    assert_eq!(reports[1].summary(), "sweep -> fixedRate every 1m");
+    assert_eq!(
+        scheduler.description_of("sweep").expect("the job").state,
+        JobState::Scheduled
+    );
+
+    // A hand-paused job is left parked by a reload that does not mention the state,
+    // and a table that says `paused = false` is what hands it back.
+    scheduler.pause("sweep").expect("pause by hand");
+    let untouched = SchedulingProperties::from_environment(&env(&[(
+        "scheduling.jobs.sweep.fixed-rate",
+        "90s",
+    )]))
+    .expect("properties");
+    let reports = scheduler
+        .apply_schedules(&untouched.jobs)
+        .expect("a readable table");
+    assert_eq!(reports[0].paused, Some(true));
+    assert_eq!(
+        scheduler.description_of("sweep").expect("the job").state,
+        JobState::Paused
+    );
+
+    let resumed =
+        SchedulingProperties::from_environment(&env(&[("scheduling.jobs.sweep.paused", "false")]))
+            .expect("properties");
+    let reports = scheduler
+        .apply_schedules(&resumed.jobs)
+        .expect("a readable table");
+    assert_eq!(reports[0].paused, Some(false));
+    assert_eq!(
+        scheduler.description_of("sweep").expect("the job").state,
+        JobState::Scheduled
+    );
+    // The cadence it was rescheduled to is the one it came back to.
+    assert_eq!(
+        reports[0]
+            .timing
+            .as_ref()
+            .map(JobTiming::cadence)
+            .as_deref(),
+        Some("fixedRate every 90s")
+    );
+}
+
 fn properties_read_the_jobs_table() {
     let defaults = SchedulingProperties::from_environment(&Environment::new()).expect("defaults");
     assert_eq!(defaults, SchedulingProperties::default());
@@ -740,6 +872,7 @@ fn properties_read_the_jobs_table() {
         ("scheduling.jobs.linda.cache-sweep.fixed-delay", "90s"),
         ("scheduling.jobs.morning_round.cron", "0 30 8 * * MON-FRI"),
         ("scheduling.jobs.morning_round.zone", "+02:00"),
+        ("scheduling.jobs.pet_inventory.paused", "yes"),
         ("scheduling.jobs.pet_inventory.timeout", "20s"),
         ("scheduling.jobs.pet_inventory.max-attempts", "3"),
         ("scheduling.jobs.pet_inventory.backoff", "1s"),
@@ -787,6 +920,11 @@ fn properties_read_the_jobs_table() {
         Some(Duration::from_secs(1))
     );
     assert_eq!(properties.jobs["pet_inventory"].backoff_multiplier, Some(2));
+    // A job the deployment registers parked says so in the table, and a table that
+    // does not mention it says nothing at all — `None` is what leaves a job an
+    // operator paused by hand parked across a reload.
+    assert_eq!(properties.jobs["pet_inventory"].paused, Some(true));
+    assert!(properties.jobs["heartbeat"].paused.is_none());
 
     // An impossible number is refused where it is written, not at the first run.
     for (field, value) in [
@@ -796,6 +934,7 @@ fn properties_read_the_jobs_table() {
         ("backoff-multiplier", "2.5"),
         // A zero limit would cut every attempt before it ran.
         ("timeout", "0s"),
+        ("paused", "maybe"),
     ] {
         let key = format!("scheduling.jobs.report.{field}");
         let error = SchedulingProperties::from_environment(&env(&[(key.as_str(), value)]))
@@ -811,7 +950,7 @@ fn properties_read_the_jobs_table() {
 
 /// A malformed or misspelled entry fails the startup naming the whole key.
 fn malformed_entries_name_their_key() {
-    let cases: [(&[(&str, &str)], &str, &str); 8] = [
+    let cases: [(&[(&str, &str)], &str, &str); 9] = [
         (
             &[("scheduling.jobs.heartbeat.freq", "45s")],
             "scheduling.jobs.heartbeat.freq",
@@ -838,6 +977,11 @@ fn malformed_entries_name_their_key() {
         (
             &[("scheduling.jobs.heartbeat.enabled", "maybe")],
             "scheduling.jobs.heartbeat.enabled",
+            "bool",
+        ),
+        (
+            &[("scheduling.jobs.heartbeat.paused", "sometimes")],
+            "scheduling.jobs.heartbeat.paused",
             "bool",
         ),
         (
@@ -940,6 +1084,10 @@ const CHECKS: &[(&str, fn())] = &[
     (
         "a_job_can_be_parked_resumed_and_triggered",
         a_job_can_be_parked_resumed_and_triggered,
+    ),
+    (
+        "a_job_can_be_registered_parked",
+        a_job_can_be_registered_parked,
     ),
     (
         "the_payload_reads_a_job_the_way_the_actuator_does",

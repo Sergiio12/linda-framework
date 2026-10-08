@@ -90,6 +90,8 @@ const jobsBoard = signal<{
     attempts: number;
     backoff: string;
     timeout: string;
+    running: boolean;
+    lastRuns: string;
     state: string;
     executions: number;
     failures: number;
@@ -385,6 +387,8 @@ describe('App', () => {
           attempts: 1,
           backoff: '',
           timeout: '',
+          running: true,
+          lastRuns: '06:30:00 · 1ms · ok',
           state: 'running',
           executions: 12,
           failures: 0,
@@ -399,6 +403,8 @@ describe('App', () => {
           attempts: 3,
           backoff: '1m',
           timeout: '30s',
+          running: false,
+          lastRuns: '',
           state: 'running',
           executions: 0,
           failures: 1,
@@ -446,6 +452,17 @@ describe('App', () => {
     const limit = rows[1].querySelector('.job-timeout') as HTMLElement;
     expect(limit.textContent).toContain('30s');
     expect(limit.getAttribute('title')).toContain('Cada intento se corta a los 30s');
+    // The executions cell answers with the runs the backend remembers, and marks
+    // the attempt that is in flight — a job cycling is not the same as an attempt
+    // running.
+    const executions = rows[0].querySelectorAll('td')[4] as HTMLElement;
+    expect(executions.getAttribute('title')).toContain('Últimas ejecuciones:');
+    expect(executions.getAttribute('title')).toContain('06:30:00 · 1ms · ok');
+    expect(executions.querySelector('.job-running')?.textContent).toContain('en curso');
+    expect(rows[1].querySelector('.job-running')).toBeNull();
+    expect((rows[1].querySelectorAll('td')[4] as HTMLElement).getAttribute('title')).toContain(
+      'Sin ejecuciones registradas',
+    );
     // A fixed timing publishes no next run: a dash says so without inventing one.
     expect(rows[0].textContent).toContain('—');
     expect(rows[1].textContent).toContain('cron 0 30 8 * * MON-FRI @ +02:00');
@@ -470,6 +487,8 @@ describe('App', () => {
       attempts: 1,
       backoff: '',
       timeout: '15s',
+      running: false,
+      lastRuns: '',
       state,
       executions: 7,
       failures: 0,
@@ -534,6 +553,8 @@ describe('App', () => {
           attempts: 3,
           backoff: '2s',
           timeout: '15s',
+          running: false,
+          lastRuns: '06:29:00 · 1ms · ok',
           state: 'paused',
           executions: 3,
           failures: 0,

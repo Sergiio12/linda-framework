@@ -10,6 +10,8 @@ Cada trabajo puede reprogramarse desde configuración con `scheduling.jobs.<nomb
 sin recompilar, y una ejecución que falla puede reintentarse con espera entre intentos.
 Un intento puede además llevar **límite de tiempo**, y el planificador se **controla en
 caliente**: pausar un trabajo, reanudarlo o lanzarlo una vez sin sacarlo de su cadencia.
+Cada trabajo lleva además un **historial acotado de sus últimas ejecuciones** y publica si
+tiene una en curso.
 
 ## Cuándo usarlo
 
@@ -54,6 +56,7 @@ Opciones del atributo:
 | `backoff = "500ms"` | no | Espera antes del segundo intento. Necesita `retry` mayor que uno. |
 | `backoff_multiplier = 2` | no | Factor por el que crece esa espera tras cada fallo posterior; `1` la mantiene fija. |
 | `timeout = "30s"` | no | Límite de **cada intento**; un intento que lo supera se corta y cuenta como fallo. Sin límite por defecto. |
+| `paused = true` | no | Registra el trabajo aparcado: visible y contado, sin ciclar hasta que se reanude. `paused = false` se rechaza porque es lo que hace un trabajo sin la opción. |
 
 Duraciones: `"250ms"`, `"30s"`, `"2m"`, `"1h"`, `"1d"` o un número suelto
 interpretado como segundos. El literal se valida **al compilar**, así que un
@@ -277,13 +280,28 @@ scheduler.resume("pet_inventory")?;  // devuélvelo a su cadencia
 - Un nombre desconocido devuelve `ScheduleError::UnknownJob(nombre)` en las tres, con el
   nombre dentro del error.
 
+Un trabajo también puede **nacer aparcado**, sin pasar por `pause`: con
+`JobSettings::default().with_paused(true)`, con `paused = true` en el atributo o con
+`scheduling.jobs.<nombre>.paused = true` en la configuración. El estado es el mismo que
+deja una pausa —`paused`, contadores y cadencia intactos—, con la diferencia de que el
+trabajo nunca llega a arrancar, que es lo que quiere un despliegue que empieza con un
+informe parado y lo arranca a mano. La tabla es la que manda en el arranque: un campo
+`paused` que no aparece deja el estado como esté, así que un trabajo que un operador
+aparcó a mano no lo despierta una recarga que solo retocaba su cadencia, y un
+`paused = false` es el gesto explícito para devolverlo.
+
 Desde el starter `actuator`, los tres gestos tienen ruta:
 
 ```
+GET  /actuator/jobs/{name}
 POST /actuator/jobs/{name}/run
 POST /actuator/jobs/{name}/pause
 POST /actuator/jobs/{name}/resume
 ```
+
+La lectura de un trabajo suelto publica la misma fila que el listado, campo por campo:
+el listado es un tablero y `GET /jobs/{name}` es la lectura de quien pregunta por uno,
+y las dos salen de la misma foto para que no puedan discrepar.
 
 La respuesta es el trabajo serializado tal como quedó, el mismo documento que publica
 `/actuator/jobs` para esa fila. Estados de error: `404` con
@@ -333,7 +351,9 @@ el contador del trabajo; no detienen el planificador.
 | `cron` | Cada instante que la expresión acepta, buscado con `next_after` desde la referencia; un momento que ya pasó no se recupera. |
 | Reintentos | Un ciclo intenta la ejecución hasta `max_attempts` veces, esperando el backoff entre intentos; cada intento cuenta y la cadencia se mide desde el primero. |
 | Límite por intento | Con `timeout`, cada intento se corta al vencer el plazo y cuenta como fallo (`timed out after …`), con la política de reintentos por encima. |
-| Pausa | `pause(nombre)` deja el trabajo en `paused`: no vuelve a arrancar mientras siga así, y sus contadores y su cadencia se conservan. |
+| Pausa | `pause(nombre)` deja el trabajo en `paused`: no vuelve a arrancar mientras siga así, y sus contadores y su cadencia se conservan. Un trabajo puede registrarse ya aparcado. |
+| Historial | Cada trabajo recuerda sus últimas 8 ejecuciones (`JobScheduler::RUNS_KEPT`), la más reciente primero, con su instante de inicio, su duración y el error con el que terminó. Es un anillo: lo más viejo cae, así que la memoria no crece con el tiempo. |
+| En curso | `description.in_flight` dice si un intento **de ese trabajo** está ejecutándose ahora; el contador global del planificador (`in_flight()`) sigue siendo el que espera un drenaje. |
 | Arranque | `start()` lanza todos los trabajos registrados; los registrados después con el planificador en marcha arrancan al vuelo. |
 | Parada dura | `shutdown()` (o `close()` del contexto) aborta los trabajos y marca su estado como `stopped`; los contadores siguen visibles. |
 | Parada suave | `drain()` / `drain_with_timeout(...)` dejan terminar la ejecución en curso, abortan solo lo que exceda el plazo y devuelven un `ShutdownReport`. |
@@ -360,6 +380,7 @@ drain-timeout = "2s"
 | `scheduling.jobs.<nombre>.zone` | `UTC` | Huso fijo (`"+02:00"`, `"-03:30"`, `"UTC"`) en el que se lee la expresión de ese trabajo. |
 | `scheduling.jobs.<nombre>.initial-delay` | — | Retraso de la primera ejecución; se puede retocar sin tocar la cadencia. |
 | `scheduling.jobs.<nombre>.timeout` | — | Límite de cada intento; un intento que lo supere se corta y cuenta como fallo. Cero se rechaza. |
+| `scheduling.jobs.<nombre>.paused` | — | `true` registra —o deja— el trabajo aparcado; `false` devuelve a su cadencia uno que lo estuviera. Si no aparece, el estado no se toca. |
 | `scheduling.jobs.<nombre>.max-attempts` | `1` | Intentos por ciclo; por debajo de `2` no hay reintentos. |
 | `scheduling.jobs.<nombre>.backoff` | — | Espera antes del segundo intento; con `max-attempts = 1` se rechaza al aplicar. |
 | `scheduling.jobs.<nombre>.backoff-multiplier` | `1` | Factor por el que crece el backoff tras cada fallo. |
@@ -379,6 +400,7 @@ zone = "+02:00"             # 08:30 en Madrid, 06:30 UTC
 
 [scheduling.jobs.pet_inventory]
 initial-delay = "0s"        # se queda con su fixed-delay de 30s
+paused = true               # arranca aparcado; se reanuda a mano
 timeout = "15s"             # ningún intento pasa de 15s
 max-attempts = 3            # y con tres intentos de 2s, 4s…
 backoff = "2s"
@@ -461,10 +483,25 @@ limpia con el siguiente éxito). `JobScheduler::descriptions()` los expone y el 
       "nextRunMillis": null,
       "initialDelayMillis": 10000,
       "state": "running",
+      "inFlight": false,
       "executions": 4,
-      "failures": 0,
+      "failures": 1,
       "lastDurationMillis": 0,
-      "lastError": null
+      "lastError": "timed out after 20s",
+      "runs": [
+        {
+          "started": "2026-10-08T06:30:00.000Z",
+          "startedMillis": 1791444700000,
+          "durationMillis": 0,
+          "error": null
+        },
+        {
+          "started": "2026-10-08T06:29:00.000Z",
+          "startedMillis": 1791444640000,
+          "durationMillis": 20000,
+          "error": "timed out after 20s"
+        }
+      ]
     }
   ]
 }
@@ -479,7 +516,10 @@ escribió» y «así se desplegó»; `maxAttempts`/`backoffMillis`/`backoffMulti
 publican la política de reintentos en vigor (`maxAttempts: 1` es «sin reintentos») y
 `timeoutMillis` el límite de cada intento (`null` cuando no hay). Sin contexto
 adjunto el endpoint responde `{"jobs":[]}`. El estado es `scheduled`, `running`,
-`paused`, `draining` o `stopped`. El frontend de Petclinic suma las ejecuciones en el
+`paused`, `draining` o `stopped`. `inFlight` dice si un intento de ese trabajo está
+en curso ahora mismo, y `runs` publica el historial de ejecuciones —la más reciente
+primero, con su instante en ISO-8601 y en milisegundos, su duración y su error— que es
+lo que responde a «¿qué ha pasado con este trabajo?» sin esperar a que vuelva a fallar. El frontend de Petclinic suma las ejecuciones en el
 footer (`N ejecuciones`) y su panel **Tareas** pinta una fila por trabajo con la
 cadencia, la próxima ejecución del calendario, el límite por intento y el último fallo,
 si lo hay.
@@ -506,6 +546,12 @@ auto-configuración. Todos aparecen en `/actuator/jobs` y en el test del ejemplo
 comprueba las descripciones, que cada trabajo de calendario publica su expresión y su
 próxima ocurrencia —08:30 UTC y 06:30 UTC, ambas en día laborable—, que el huso viaja
 en la expresión, y que el apagado detuvo el planificador.
+
+El ejemplo arranca `pet_inventory` **aparcado** por configuración
+(`paused = true`) y `local_morning` aparcado por el propio atributo (`paused = true`), y
+su test comprueba que ninguno de los dos ha ciclado en absoluto, que `run_now` ejecuta el
+primero una vez dejándolo en pausa, que el historial guarda esa ejecución sin error, y
+que `resume` lo devuelve a su cadencia.
 
 El ejemplo también demuestra los reintentos y el límite por las dos vías:
 `morning_round` los lleva en el atributo
@@ -535,8 +581,9 @@ cuántas se abortaron.
 - Sin persistencia: los trabajos viven en el proceso y se pierden al parar.
 - El límite por intento corta el future, no un bloqueo del sistema operativo: un handler
   que no cede el control no se puede interrumpir desde Tokio.
-- La pausa vive en memoria, como el resto del planificador: un reinicio vuelve a
-  registrar los trabajos en su estado de arranque, así que un despliegue que quiera un
-  trabajo parado debe no registrarlo (`enabled = false`) o pararlo otra vez.
+- La pausa y el historial viven en memoria, como el resto del planificador: un reinicio
+  vuelve a registrar los trabajos en su estado de arranque —que `paused` puede fijar— y
+  el historial empieza vacío. Para que un trabajo no se registre en absoluto está
+  `enabled = false`.
 - El drenaje espera a la ejecución en curso, no a la cola: no hay cola de trabajos ni
   reintentos de lo abortado.

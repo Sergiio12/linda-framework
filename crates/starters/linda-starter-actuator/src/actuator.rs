@@ -449,6 +449,7 @@ impl Actuator {
         if settings.is_exposed("jobs") {
             router = router
                 .route(&settings.path_of("/jobs"), get(jobs_endpoint))
+                .route(&settings.path_of("/jobs/:name"), get(job_endpoint))
                 .route(&settings.path_of("/jobs/:name/run"), post(run_job_endpoint))
                 .route(
                     &settings.path_of("/jobs/:name/pause"),
@@ -911,12 +912,31 @@ struct JobDescription {
     initial_delay_millis: u64,
     /// `scheduled`, `running`, `paused`, `draining`, or `stopped`.
     state: &'static str,
+    /// Whether an attempt of this job is executing right now.
+    #[serde(rename = "inFlight")]
+    in_flight: bool,
     executions: u64,
     failures: u64,
     #[serde(rename = "lastDurationMillis")]
     last_duration_millis: Option<u64>,
     #[serde(rename = "lastError")]
     last_error: Option<String>,
+    /// The most recent runs, newest first, bounded by `JobScheduler::RUNS_KEPT`.
+    runs: Vec<JobRunDescription>,
+}
+
+/// One finished run of a job, as `/actuator/jobs` publishes it.
+#[derive(Debug, Serialize)]
+struct JobRunDescription {
+    /// Instant the attempt started, ISO-8601.
+    #[serde(rename = "started")]
+    started: String,
+    #[serde(rename = "startedMillis")]
+    started_millis: u64,
+    #[serde(rename = "durationMillis")]
+    duration_millis: u64,
+    /// Message of the failure; `null` when the attempt succeeded.
+    error: Option<String>,
 }
 
 /// Response of `/actuator/jobs`.
@@ -1588,6 +1608,31 @@ fn job_action(
     }
 }
 
+/// `GET /actuator/jobs/{name}`: the same row the listing publishes, one job.
+///
+/// The listing is a board; this is the read an operator does about one job, and it
+/// is answered from the same snapshot, so a row cannot disagree with the detail.
+/// An unknown name is a `404` naming it, and no context a `501` — the same answers
+/// the control routes give.
+async fn job_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>) -> JobAction {
+    let Some(context) = actuator.application_context() else {
+        return job_action_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "no application context".to_owned(),
+        );
+    };
+    match context.scheduler().description_of(&name) {
+        Some(description) => (
+            StatusCode::OK,
+            Json(serde_json::to_value(job_description(description)).expect("a serializable job")),
+        ),
+        None => job_action_error(
+            StatusCode::NOT_FOUND,
+            format!("no job named `{name}` is registered"),
+        ),
+    }
+}
+
 /// `POST /actuator/jobs/{name}/run`: runs the job once, outside its cadence.
 async fn run_job_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>) -> JobAction {
     job_action(&actuator, &name, |scheduler| scheduler.run_now(&name))
@@ -1643,12 +1688,25 @@ fn job_description(job: linda_core::JobDescription) -> JobDescription {
         next_run_millis: next_run.map(linda_core::exchange::millis_of_system_time),
         initial_delay_millis: job.initial_delay.as_millis() as u64,
         state: job.state.as_str(),
+        in_flight: job.in_flight,
         executions: job.executions,
         failures: job.failures,
         last_duration_millis: job
             .last_duration
             .map(|duration| duration.as_millis() as u64),
         last_error: job.last_error,
+        runs: job.runs.iter().map(job_run_description).collect(),
+    }
+}
+
+/// Renders one run of the history: the instant in both spellings, like `nextRun`,
+/// so a client can read the date without parsing it.
+fn job_run_description(run: &linda_core::JobRun) -> JobRunDescription {
+    JobRunDescription {
+        started: linda_core::exchange::format_timestamp_of(run.started),
+        started_millis: linda_core::exchange::millis_of_system_time(run.started),
+        duration_millis: run.duration.as_millis() as u64,
+        error: run.error.clone(),
     }
 }
 
@@ -2951,13 +3009,14 @@ mod tests {
                  \"overridden\":false,\"intervalMillis\":120000,\"cron\":null,\"zone\":null,\
                  \"timeoutMillis\":20000,\"maxAttempts\":3,\"backoffMillis\":1000,\"backoffMultiplier\":2,\
                  \"nextRun\":null,\"nextRunMillis\":null,\"initialDelayMillis\":5000,\
-                 \"state\":\"scheduled\",\"executions\":0,\"failures\":0,\
-                 \"lastDurationMillis\":null,\"lastError\":null},\
+                 \"state\":\"scheduled\",\"inFlight\":false,\"executions\":0,\"failures\":0,\
+                 \"lastDurationMillis\":null,\"lastError\":null,\"runs\":[]},\
                  {\"name\":\"inventory\",\"timing\":\"fixedRate\",\"overridden\":true,\
                  \"intervalMillis\":60000,\"cron\":null,\"zone\":null,\"timeoutMillis\":null,\"maxAttempts\":1,\
                  \"backoffMillis\":0,\"backoffMultiplier\":1,\"nextRun\":null,\
                  \"nextRunMillis\":null,\"initialDelayMillis\":0,\"state\":\"scheduled\",\
-                 \"executions\":0,\"failures\":0,\"lastDurationMillis\":null,\"lastError\":null},"
+                 \"inFlight\":false,\"executions\":0,\"failures\":0,\"lastDurationMillis\":null,\
+                 \"lastError\":null,\"runs\":[]},"
             ),
             "{body}"
         );
@@ -2983,7 +3042,10 @@ mod tests {
         );
         // 08:30 on a weekday, published as both an ISO-8601 string and millis.
         assert!(nightly.contains("T08:30:00.000Z"), "{nightly}");
-        assert!(body.ends_with("\"lastError\":null}]}"), "{body}");
+        assert!(
+            body.ends_with("\"lastError\":null,\"runs\":[]}]}"),
+            "{body}"
+        );
     }
 
     #[tokio::test]
@@ -3050,6 +3112,50 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains("\"name\":\"sweep\""), "{body}");
         assert!(body.contains("\"state\":\"scheduled\""), "{body}");
+    }
+
+    #[tokio::test]
+    async fn one_job_can_be_read_on_its_own_route() {
+        use linda_core::JobTiming;
+        use std::time::Duration;
+
+        let context = ApplicationContext::new(linda_core::Environment::default());
+        context
+            .scheduler()
+            .schedule_with_settings(
+                "sweep",
+                JobTiming::FixedRate(Duration::from_secs(30)),
+                linda_core::JobSettings::default().with_timeout(Duration::from_secs(5)),
+                || async { Ok(()) },
+            )
+            .expect("register job");
+        let actuator = Actuator::new().with_application_context(context);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/jobs/sweep").await;
+        assert_eq!(status, StatusCode::OK);
+        // The detail is the same row the listing publishes, field for field: one
+        // snapshot, one shape, no second definition to drift.
+        let (_, listing) = get_endpoint(&actuator, "/actuator/jobs").await;
+        let detail: serde_json::Value = serde_json::from_str(&body).expect("json");
+        let listing: serde_json::Value = serde_json::from_str(&listing).expect("json");
+        assert_eq!(detail, listing["jobs"][0], "{body}");
+        assert_eq!(detail["name"], "sweep");
+        assert_eq!(detail["timeoutMillis"], 5000);
+        assert_eq!(detail["inFlight"], false);
+        assert_eq!(detail["runs"], serde_json::json!([]));
+
+        // An unknown name is the same `404` the control routes give, and a backend
+        // without a scheduler is the same `501`.
+        let (status, body) = get_endpoint(&actuator, "/actuator/jobs/ghost").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(
+            body.contains("no job named `ghost` is registered"),
+            "{body}"
+        );
+
+        let (status, body) = get_endpoint(&Actuator::new(), "/actuator/jobs/ghost").await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+        assert!(body.contains("no application context"), "{body}");
     }
 
     #[tokio::test]

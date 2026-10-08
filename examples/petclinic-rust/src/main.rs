@@ -220,7 +220,16 @@ async fn morning_round() -> Result<(), String> {
 /// 06:30 UTC and stays 06:30 UTC — a named zone such as `Europe/Madrid` would
 /// need a time zone database the framework does not carry, and is rejected with
 /// that reason. `/actuator/jobs` publishes the offset next to the instant.
-#[scheduled(cron = "0 30 8 * * MON-FRI", zone = "+02:00", name = "local_morning")]
+///
+/// It is registered **parked** (`paused = true`): a deployment that wants the
+/// round written down and quiet until an operator starts it gets that from the
+/// attribute, without a pause right after boot and without the job ever firing.
+#[scheduled(
+    cron = "0 30 8 * * MON-FRI",
+    zone = "+02:00",
+    name = "local_morning",
+    paused = true
+)]
 async fn local_morning() {
     linda::log_debug!(target: "petclinic_rust::jobs", "local morning round");
 }
@@ -899,6 +908,14 @@ mod tests {
         // Monday..Friday, like the UTC job: the offset moves the hour, not the day.
         let local_weekday = (local_millis / 86_400 + 4) % 7;
         assert!((1..=5).contains(&local_weekday));
+        // The macro can park a job too: the local round is registered and counted,
+        // and it will not fire until somebody asks for it.
+        assert_eq!(local.state, linda::core::JobState::Paused);
+        assert!(!local.in_flight);
+        assert!(local.history.is_empty());
+        // The table does not name it, so the parking is the macro's doing and not
+        // a property read at boot.
+        assert!(!local.overridden);
         let heartbeat = descriptions
             .iter()
             .find(|job| job.name == "heartbeat")
@@ -919,6 +936,11 @@ mod tests {
         assert_eq!(inventory.retry.max_attempts, 3);
         assert_eq!(inventory.retry.backoff, Duration::from_secs(2));
         assert_eq!(inventory.timeout, Some(Duration::from_secs(15)));
+        // `application.toml` registers it parked, so the deployment starts with the
+        // job visible and quiet instead of needing a pause right after boot.
+        assert_eq!(inventory.state, linda::core::JobState::Paused);
+        assert!(!inventory.in_flight);
+        assert!(inventory.history.is_empty());
         assert!(inventory.overridden, "the table retuned it");
         let fast = descriptions
             .iter()
@@ -927,21 +949,13 @@ mod tests {
         assert!(fast.executions >= 1, "the fast job ran");
         assert_eq!(fast.failures, 0);
 
-        // The operational half of the scheduler, on a context that is up: parked
-        // jobs stop cycling without losing their place, `run_now` runs one out of
-        // cadence, and resuming hands it back to the schedule.
+        // The operational half of the scheduler, on a context that is up: the job
+        // the table parked at boot has not cycled, `run_now` runs it once without
+        // unparking it, and resuming hands it back to the schedule.
         let inventory_runs = inventory.executions;
-        context
-            .scheduler()
-            .pause("pet_inventory")
-            .expect("park the inventory");
         assert_eq!(
-            context
-                .scheduler()
-                .description_of("pet_inventory")
-                .expect("the job")
-                .state,
-            linda::core::JobState::Paused
+            inventory_runs, 0,
+            "a job registered parked does not cycle by itself"
         );
         context
             .scheduler()
@@ -958,6 +972,11 @@ mod tests {
             inventory_runs + 1,
             "the trigger ran through the counters"
         );
+        // The history keeps the run, with no error and a duration of its own, which
+        // is what a reader of «what happened to this job?» asks for.
+        assert_eq!(parked.history.len(), 1);
+        assert_eq!(parked.history[0].error, None);
+        assert!(!parked.in_flight);
         assert_eq!(
             context.scheduler().resume("pet_inventory").expect("resume"),
             linda::core::JobState::Running

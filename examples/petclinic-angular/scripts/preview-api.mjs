@@ -344,10 +344,10 @@ function uptimeSeconds() {
  * Rust service.
  */
 const jobControls = {
-  heartbeat: { paused: false, triggered: 0 },
-  pet_inventory: { paused: false, triggered: 0 },
-  'linda.cache-sweep': { paused: false, triggered: 0 },
-  morning_round: { paused: false, triggered: 0 },
+  heartbeat: { paused: false, triggered: 0, running: 0 },
+  pet_inventory: { paused: false, triggered: 0, running: 0 },
+  'linda.cache-sweep': { paused: false, triggered: 0, running: 0 },
+  morning_round: { paused: false, triggered: 0, running: 0 },
 };
 function jobState() {
   return jobControls;
@@ -363,6 +363,35 @@ function jobState() {
  * shape of a cron row, with `intervalMillis: null` (it has no period) and the
  * instant it runs next.
  */
+/**
+ * The last few runs of a job, newest first, in the shape `/actuator/jobs` publishes.
+ *
+ * The Rust endpoint keeps a ring of the attempts it really ran; the stub has no
+ * cycles to record, so it derives a plausible ring from the counters it does have
+ * — one run per execution, ending now — which is enough for the panel to render the
+ * same document. The run a `run` trigger just asked for is the newest one and, while
+ * the trigger is in flight, the only one without a duration.
+ */
+function recentRuns(job, executions, control) {
+  // A calendar job has no period, so its runs are not evenly spaced; the stub has
+  // no history to replay and spreads them a minute apart, which is a cadence the
+  // row already shows.
+  const period = typeof job.intervalMillis === 'number' ? job.intervalMillis : 60000;
+  const runs = [];
+  for (let index = 0; index < Math.min(executions, 5); index += 1) {
+    const startedMillis = Date.now() - index * period;
+    runs.push({
+      started: new Date(startedMillis).toISOString(),
+      startedMillis,
+      // The newest run is the one a trigger asked for, still going while the answer
+      // is written; every older one finished in a millisecond.
+      durationMillis: index === 0 && control.running > 0 ? 0 : 1,
+      error: null,
+    });
+  }
+  return runs;
+}
+
 function jobsPayload() {
   const state = (name) => jobControls[name];
   return [
@@ -456,12 +485,17 @@ function jobsPayload() {
     },
   ].map((job) => {
     const control = state(job.name);
+    const executions = job.executions + control.triggered;
     return {
       ...job,
       // Parking stops the cadence but keeps the job, its counters, and its place
       // in this table: `resume` is what hands it back.
       state: control.paused ? 'paused' : job.state,
-      executions: job.executions + control.triggered,
+      // `run` counts a run and records it the same way a cycle does, and the run a
+      // reader just triggered is still in flight while the answer is written.
+      inFlight: control.running > 0,
+      executions,
+      runs: recentRuns(job, executions, control),
     };
   });
 }
@@ -571,12 +605,13 @@ const actuatorEndpoints = [
     methods: 'GET, POST',
     routes: [
       { path: '/jobs', methods: 'GET' },
+      { path: '/jobs/:name', methods: 'GET' },
       { path: '/jobs/:name/run', methods: 'POST' },
       { path: '/jobs/:name/pause', methods: 'POST' },
       { path: '/jobs/:name/resume', methods: 'POST' },
     ],
     description:
-      'Scheduled jobs of the context, with their counters and last error; `POST /jobs/{name}/run|pause|resume` controls one.',
+      'Scheduled jobs of the context, with their counters, their recent runs, and the last error; `GET /jobs/{name}` reads one and `POST /jobs/{name}/run|pause|resume` controls it.',
   },
   {
     id: 'loggers',
@@ -973,8 +1008,14 @@ const server = createServer(async (request, response) => {
     } else if (action === 'resume') {
       state.paused = false;
     } else {
-      // A trigger runs the job once out of cadence and counts like a cycle.
+      // A trigger runs the job once out of cadence and counts like a cycle. The
+      // attempt is «in flight» for a moment, so a board read right after the answer
+      // shows the same thing the Rust endpoint would: one attempt executing.
       state.triggered += 1;
+      state.running += 1;
+      setTimeout(() => {
+        state.running = Math.max(0, state.running - 1);
+      }, 300);
     }
     return send(
       response,

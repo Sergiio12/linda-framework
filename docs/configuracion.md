@@ -103,6 +103,7 @@ cron = "0 30 8 * * MON-FRI"
 zone = "+02:00"              # 08:30 en Madrid
 
 [scheduling.jobs.pet_inventory]
+paused = true                # arranca aparcado, se reanuda a mano
 timeout = "15s"              # ningún intento pasa de 15s
 max-attempts = 3             # 2s, 4s… entre intentos
 backoff = "2s"
@@ -111,7 +112,7 @@ backoff-multiplier = 2
 
 Cada entrada `scheduling.jobs.<nombre>.*` es parcial —los campos que no escribe
 conservan el valor registrado— y admite `fixed-rate`, `fixed-delay`, `cron`, `zone`,
-`initial-delay`, `timeout`, `max-attempts`, `backoff`, `backoff-multiplier` y `enabled = false`
+`initial-delay`, `timeout`, `paused`, `max-attempts`, `backoff`, `backoff-multiplier` y `enabled = false`
 para cancelar el trabajo. Un campo desconocido o un
 valor mal formado falla el arranque nombrando la clave completa; un nombre que ningún
 trabajo de este build lleva se informa como `notRegistered` sin impedir el arranque. El

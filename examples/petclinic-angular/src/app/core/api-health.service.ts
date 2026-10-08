@@ -86,10 +86,22 @@ interface JobDescription {
   nextRunMillis?: number | null;
   initialDelayMillis?: number;
   state?: string;
+  /** Whether an attempt of this job is executing right now. */
+  inFlight?: boolean;
   executions?: number;
   failures?: number;
   lastDurationMillis?: number | null;
   lastError?: string | null;
+  /** Most recent runs, newest first; at most `JobScheduler::RUNS_KEPT` of them. */
+  runs?: JobRunPayload[];
+}
+
+/** One finished run of `/actuator/jobs`, as the row renders it. */
+interface JobRunPayload {
+  started?: string;
+  startedMillis?: number;
+  durationMillis?: number;
+  error?: string | null;
 }
 
 interface JobsReport {
@@ -124,6 +136,10 @@ export interface JobReport {
   backoff: string;
   /** Formatted limit of one attempt (`30s`); empty when the job has none. */
   timeout: string;
+  /** Whether an attempt is executing right now. */
+  running: boolean;
+  /** The runs the backend remembers, newest first, already rendered for a title. */
+  lastRuns: string;
   state: string;
   executions: number;
   failures: number;
@@ -141,6 +157,9 @@ export interface JobsBoardReport {
 
 /** Formats a duration in milliseconds the way a reader compares cadences. */
 function formatInterval(millis: number): string {
+  // Nothing is not an hour: a zero duration is its own answer, and a period of
+  // zero is a backend bug rather than a cadence of `0h`.
+  if (millis <= 0) return '0ms';
   if (millis % 3_600_000 === 0) return `${millis / 3_600_000}h`;
   if (millis % 60_000 === 0) return `${millis / 60_000}m`;
   if (millis % 1_000 === 0) return `${millis / 1_000}s`;
@@ -173,6 +192,27 @@ function clockOf(instant: string, zone: string | null | undefined): string {
   )}`;
 }
 
+/**
+ * Turns the last runs of a job into the sentence a row shows on hover.
+ *
+ * The endpoint publishes the instant and the duration in both spellings, like every
+ * other timestamp of the actuator; the panel shows the hour of the instant and how
+ * long the run took, and names the error of a run that failed — which is what a
+ * reader asking «is this job healthy?» wants, rather than the newest error again.
+ */
+function runsSummaryOf(runs: JobRunPayload[]): string {
+  const lines: string[] = [];
+  for (const run of runs.slice(0, 5)) {
+    const millis = typeof run.startedMillis === 'number' ? run.startedMillis : null;
+    const when = millis === null ? '' : new Date(millis).toISOString().slice(11, 19);
+    const duration =
+      typeof run.durationMillis === 'number' ? formatInterval(Math.max(run.durationMillis, 0)) : '';
+    const outcome = run.error ? `fallo: ${run.error}` : 'ok';
+    lines.push([when, duration, outcome].filter((part) => part.length > 0).join(' · '));
+  }
+  return lines.join('\n');
+}
+
 /** Reads one job of the payload into the shape the panel renders. */
 function jobOf(job: JobDescription): JobReport {
   const timing = job.timing ?? 'fixedRate';
@@ -190,6 +230,8 @@ function jobOf(job: JobDescription): JobReport {
     attempts: job.maxAttempts ?? 1,
     backoff: job.backoffMillis ? formatInterval(job.backoffMillis) : '',
     timeout: job.timeoutMillis ? formatInterval(job.timeoutMillis) : '',
+    running: job.inFlight === true,
+    lastRuns: runsSummaryOf(job.runs ?? []),
     state: job.state ?? 'unknown',
     executions: job.executions ?? 0,
     failures: job.failures ?? 0,

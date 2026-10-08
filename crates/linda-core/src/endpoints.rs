@@ -219,12 +219,14 @@ pub const ACTUATOR_ENDPOINTS: &[EndpointInfo] = &[
         methods: "GET, POST",
         routes: &[
             route("/jobs", "GET"),
+            route("/jobs/:name", "GET"),
             route("/jobs/:name/run", "POST"),
             route("/jobs/:name/pause", "POST"),
             route("/jobs/:name/resume", "POST"),
         ],
-        description: "Scheduled jobs of the context, with their counters and last error; \
-                      `POST /jobs/{name}/run|pause|resume` controls one.",
+        description: "Scheduled jobs of the context, with their counters, their recent \
+                      runs, and the last error; `GET /jobs/{name}` reads one and \
+                      `POST /jobs/{name}/run|pause|resume` controls it.",
     },
     EndpointInfo {
         id: "loggers",

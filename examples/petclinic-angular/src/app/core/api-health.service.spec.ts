@@ -572,7 +572,69 @@ describe('ApiHealthService', () => {
     // the empty string, never a fabricated zero.
     expect(service.jobsBoard()?.jobs[2].timeout).toBe('30s');
     expect(service.jobsBoard()?.jobs[0].timeout).toBe('');
+    // A job that never ran has nothing in flight and nothing to show on hover.
+    expect(service.jobsBoard()?.jobs[0].running).toBe(false);
+    expect(service.jobsBoard()?.jobs[0].lastRuns).toBe('');
     expect(service.loadingJobsBoard()).toBe(false);
+  });
+
+  it('renders the runs of a job, newest first, with the error of a failed one', async () => {
+    service.loadJobsBoard().subscribe();
+    http.expectOne('/actuator/jobs').flush({
+      jobs: [
+        {
+          name: 'sweep',
+          timing: 'fixedRate',
+          intervalMillis: 60_000,
+          cron: null,
+          zone: null,
+          maxAttempts: 1,
+          timeoutMillis: null,
+          backoffMillis: 0,
+          backoffMultiplier: 1,
+          nextRun: null,
+          initialDelayMillis: 0,
+          state: 'running',
+          inFlight: true,
+          executions: 2,
+          failures: 1,
+          lastDurationMillis: 0,
+          lastError: 'timed out after 30s',
+          runs: [
+            // The newest run is still going: the endpoint publishes it the moment
+            // the attempt starts, and the row says so.
+            {
+              started: '2026-10-08T06:30:00.000Z',
+              startedMillis: 1_791_444_700_000,
+              durationMillis: 0,
+              error: null,
+            },
+            {
+              started: '2026-10-08T06:29:00.000Z',
+              startedMillis: 1_791_444_640_000,
+              durationMillis: 1_500,
+              error: 'timed out after 30s',
+            },
+          ],
+        },
+      ],
+    });
+
+    const job = service.jobsBoard()?.jobs[0];
+    expect(job?.running).toBe(true);
+    // One line per run, newest first: the hour of the instant, how long it took,
+    // and what happened — a failed run carries its own error.
+    const lines = (job?.lastRuns ?? '').split('\n');
+    expect(lines).toHaveLength(2);
+    // `1_791_444_700_000` is 2026-10-08T07:31:40Z, which is the hour the row shows.
+    expect(lines[0]).toContain('07:31:40');
+    // A run still going has no duration yet, and a zero is not rendered as `0h`.
+    expect(lines[0]).toContain('0ms');
+    expect(lines[0]).toContain('ok');
+    // A duration that is not a whole second is not rounded into one: the row says
+    // what the backend measured.
+    expect(lines[1]).toContain('1500ms');
+    expect(lines[1]).toContain('fallo: timed out after 30s');
   });
 
   it('reads the per-attempt limit of every job, and no chip without one', async () => {

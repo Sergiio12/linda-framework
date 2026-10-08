@@ -74,7 +74,7 @@ pub use refresh::{
     RefreshProperties, RefreshReport, Reload, SourceStamp, WatchedRefresh,
 };
 pub use schedule::{
-    JobDescription, JobFuture, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,
+    JobDescription, JobFuture, JobRun, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,
     RetryPolicy, ScheduleError, ScheduleOutcome, ScheduleReport, SchedulingProperties,
     ShutdownReport,
 };

@@ -413,6 +413,14 @@ export class App {
     return `${attempts}, ${wait}${limit}`;
   }
 
+  /** What the row's executions answer when the pointer rests on them. */
+  runsTitle(row: { lastRuns: string; running: boolean }): string {
+    const header = row.running ? 'Una ejecución en curso\n' : '';
+    return row.lastRuns.length > 0
+      ? `${header}Últimas ejecuciones:\n${row.lastRuns}`
+      : `${header}Sin ejecuciones registradas`;
+  }
+
   /** What the limit chip explains when the pointer rests on it. */
   timeoutTitle(row: { timeout: string }): string {
     return row.timeout
@@ -448,6 +456,10 @@ export class App {
       backoff: job.backoff,
       // The limit is per attempt, and a row without one says nothing about it.
       timeout: job.timeout,
+      // An attempt in flight is the difference between «this job is working» and
+      // «this job is idle», which is the question a row of a board answers.
+      running: job.running,
+      lastRuns: job.lastRuns,
       // A cron row shows the hour it runs next, which is the question a calendar
       // job raises; the fixed timings leave it empty because their next run
       // depends on the previous one.

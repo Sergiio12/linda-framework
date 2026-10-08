@@ -3,7 +3,7 @@
 `run.sh` compila y ejecuta tests reales de los crates de Linda con un `rustc`
 suelto: sin cargo, sin crates.io y sin red. Es la red de seguridad para entornos
 sin registro, no la comprobación de verdad —`cargo test --workspace` sigue
-siéndolo—, y sale con **14 binarios** y **435 tests** cuando todo está en orden
+siéndolo—, y sale con **14 binarios** y **436 tests** cuando todo está en orden
 (el recuento por binario está en `docs/testing-y-desarrollo.md`).
 
 ```sh
@@ -33,9 +33,10 @@ shim roto no debe hacer pasar el test que lo usa:
   reales, así que compilarlos como crate de test arrastraría tests que aquí no
   pueden correr; los runners compilan los módulos como biblioteca y ejecutan a
   mano la mitad que no necesita runtime (registro, husos por offset, la tabla
-  `scheduling.jobs.*` con su `timeout`, informes, el arranque sin runtime, la
-  pausa/reanudación/`run_now` que no llegan a lanzar tarea, y el job de
-  vigilancia de la configuración). Imprimen la misma línea `test result:` para que los
+  `scheduling.jobs.*` con su `timeout` y su `paused`, informes —incluido el de un
+  trabajo que se aparca—, el arranque sin runtime, el registro de un trabajo ya
+  aparcado, la pausa/reanudación/`run_now` que no llegan a lanzar tarea, y el job
+  de vigilancia de la configuración). Imprimen la misma línea `test result:` para que los
   totales sigan siendo mecánicos, y aceptan un argumento como filtro, igual que
   `cargo test <filtro>`.
 

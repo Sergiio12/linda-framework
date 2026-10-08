@@ -35,7 +35,11 @@ drain-timeout = "2s"
 [scheduling.jobs.heartbeat]
 fixed-rate = "30s"
 
+# A job the deployment starts parked: it is registered, listed and counted, and it
+# does not cycle until someone resumes it — which is what the tests do, and what
+# `POST /actuator/jobs/pet_inventory/resume` is for in production.
 [scheduling.jobs.pet_inventory]
+paused = true
 # The inventory can start as soon as the context does; its 30s cadence stays. A
 # run that fails (the database was busy, say) is attempted twice more, waiting
 # two seconds and then four, and every attempt counts in `/actuator/jobs`.
