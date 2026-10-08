@@ -43,6 +43,16 @@ const environmentProfiles = signal<string[]>([]);
 const caches = signal<{ caches: number; entries: number; hitRatio: number | null } | null>(null);
 const clearingCaches = signal(false);
 const cacheClearStatus = signal<string | null>(null);
+const logFile = signal<{
+  path: string;
+  size: number;
+  lines: number;
+  returned: number;
+  truncated: boolean;
+  content: string;
+} | null>(null);
+const logFileAvailable = signal<boolean | null>(null);
+const readingLogFile = signal(false);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
@@ -69,8 +79,12 @@ const healthStub = {
   caches,
   clearingCaches,
   cacheClearStatus,
+  logFile,
+  logFileAvailable,
+  readingLogFile,
   actuatorBaseUrl: '',
   loadQrCode: vi.fn(() => of(null)),
+  loadLogFile: vi.fn(() => of(null)),
   loadConfiguration: vi.fn(() => of(true)),
   clearCaches: vi.fn(() => of(1)),
   refreshConfiguration: vi.fn(() => of(null)),
@@ -115,7 +129,57 @@ describe('App', () => {
     caches.set(null);
     clearingCaches.set(false);
     cacheClearStatus.set(null);
+    logFile.set(null);
+    logFileAvailable.set(null);
+    readingLogFile.set(false);
     vi.clearAllMocks();
+  });
+
+  it('opens the log panel, reads the tail and lists it line by line', () => {
+    logFileAvailable.set(true);
+    logFile.set({
+      path: 'logs/petclinic.log',
+      size: 64,
+      lines: 3,
+      returned: 2,
+      truncated: true,
+      content: 'INFO app one\nWARN app two\n',
+    });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('.log-toggle') as HTMLButtonElement;
+    expect(html.querySelector('.log-panel')).toBeNull();
+
+    toggle.click();
+    fixture.detectChanges();
+
+    expect(healthStub.loadLogFile).toHaveBeenCalled();
+    expect(toggle.textContent).toContain('Ocultar log');
+    const summary = html.querySelector('#backend-log .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('2 de 3 líneas');
+    expect(summary.textContent).toContain('logs/petclinic.log');
+    expect(summary.textContent).toContain('solo la cola');
+    const lines = html.querySelector('.log-lines') as HTMLElement;
+    // One row per record: the trailing newline of the file is not a line.
+    expect(lines.textContent).toBe('INFO app one\nWARN app two');
+  });
+
+  it('explains a backend without a log file instead of showing an empty panel', () => {
+    logFileAvailable.set(false);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+
+    (html.querySelector('.log-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(html.querySelector('.log-lines')).toBeNull();
+    const empty = html.querySelector('.log-empty') as HTMLElement;
+    expect(empty.textContent).toContain('logging.file.name');
+    expect(empty.textContent).toContain('404');
+    const summary = html.querySelector('#backend-log .config-summary') as HTMLElement;
+    expect(summary.textContent).toContain('no escribe archivo de log');
   });
 
   it('opens the QR panel and asks the backend for the symbol', () => {

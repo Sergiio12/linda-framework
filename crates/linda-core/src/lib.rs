@@ -40,7 +40,10 @@ pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
 };
-pub use logging::{LogLevel, LogRecord, LogRegistry, LogSink, LoggingError, StdoutSink};
+pub use logging::{
+    parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
+    StdoutSink, TeeSink,
+};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE, MASKED_VALUE,

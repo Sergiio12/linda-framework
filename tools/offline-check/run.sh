@@ -71,8 +71,12 @@ mkdir -p "$out"
 "$RUSTC" --edition 2021 --test "$here/cache_tests.rs" -o "$out/cache_tests"
 
 # The autoconfigure crate names the core as `linda_core::`, so its binary aliases
-# its own root with that name and compiles the real cache module on the shims.
-"$RUSTC" --edition 2021 --test "$here/autoconfigure_tests.rs" -o "$out/autoconfigure_tests"
+# its own root with that name and compiles the real cache and logging modules on
+# the shims; those two need `thiserror` and `parking_lot` like the real crate does.
+"$RUSTC" --edition 2021 --test "$here/autoconfigure_tests.rs" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
+    -o "$out/autoconfigure_tests"
 
 # The scaffolder of the CLI needs only `std` and its own error helper, so the
 # generated templates can be checked where the CLI itself cannot build (cargo

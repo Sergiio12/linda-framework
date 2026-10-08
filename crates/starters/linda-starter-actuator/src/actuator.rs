@@ -256,6 +256,7 @@ impl Actuator {
             .route("/actuator/events", get(events_endpoint))
             .route("/actuator/jobs", get(jobs_endpoint))
             .route("/actuator/loggers", get(loggers_endpoint))
+            .route("/actuator/logfile", get(logfile_endpoint))
             .route(
                 "/actuator/loggers/:name",
                 get(logger_endpoint).post(configure_logger_endpoint),
@@ -752,6 +753,155 @@ async fn logger_endpoint(
 ) -> impl IntoResponse {
     let registry = actuator.log_registry();
     (StatusCode::OK, Json(logger_description(&registry, &name)))
+}
+
+/// Query of `/actuator/logfile`.
+#[derive(Debug, Deserialize)]
+struct LogfileQuery {
+    /// How many trailing lines to return; the tail when absent.
+    #[serde(default)]
+    lines: Option<usize>,
+    /// `json` or `text`; the `Accept` header decides when absent.
+    #[serde(default)]
+    format: Option<String>,
+}
+
+/// What `/actuator/logfile` returns as JSON.
+#[derive(Debug, Serialize)]
+struct LogfileResponse {
+    path: String,
+    /// Size of the file on disk, in bytes.
+    size: u64,
+    /// Lines the file holds, as far as this response read it.
+    lines: usize,
+    /// Lines in `content`.
+    returned: usize,
+    /// Whether `content` leaves older lines out, by request or by size.
+    truncated: bool,
+    content: String,
+}
+
+/// Bytes of the log file a response will carry when no `lines` is asked for.
+///
+/// A log file grows without bound, and an endpoint that streams it whole is one
+/// `curl` away from filling a terminal; the tail plus the counters is what is
+/// actually read, and `?lines=<n>` overrides the cap.
+const LOGFILE_LIMIT_BYTES: usize = 1024 * 1024;
+
+/// Serves the log file the registry writes to, as text or as JSON.
+///
+/// `GET /actuator/logfile` returns the tail of the file — at most
+/// [`LOGFILE_LIMIT_BYTES`] unless `?lines=<n>` asks for exactly the last `n`
+/// lines — and `Accept: application/json` (or `?format=json`) adds the path, the
+/// size, and whether anything was left out. Without a file — no
+/// `logging.file.name` and no `install_file_sink` — it answers `404`, like
+/// `/actuator/qr` without a URL.
+async fn logfile_endpoint(
+    State(actuator): State<Actuator>,
+    Query(query): Query<LogfileQuery>,
+    headers: HeaderMap,
+) -> Response {
+    // An explicit `format` decides on its own; the header only speaks when the
+    // query string is silent, exactly like `/actuator/qr`.
+    let format = query
+        .format
+        .as_deref()
+        .map(|format| format.to_ascii_lowercase());
+    let wants_json = match format.as_deref() {
+        Some("json") => true,
+        Some(_) => false,
+        None => headers
+            .get(ACCEPT)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|accept| accept.contains("application/json")),
+    };
+    let Some(path) = actuator.log_registry().log_file() else {
+        return (
+            StatusCode::NOT_FOUND,
+            [(CONTENT_TYPE, "application/json")],
+            "{\"message\":\"no log file: set `logging.file.name` or call `LogRegistry::install_file_sink`\"}",
+        )
+            .into_response();
+    };
+    let (size, contents) = match std::fs::read(&path) {
+        Ok(bytes) => (
+            bytes.len() as u64,
+            String::from_utf8_lossy(&bytes).into_owned(),
+        ),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "message": format!("cannot read the log file: {error}"),
+                    "path": path.display().to_string(),
+                })),
+            )
+                .into_response()
+        }
+    };
+    let (content, returned, total, truncated) = tail_lines(&contents, query.lines);
+    if wants_json {
+        return (
+            StatusCode::OK,
+            [(CACHE_CONTROL, "no-store")],
+            Json(LogfileResponse {
+                path: path.display().to_string(),
+                size,
+                lines: total,
+                returned,
+                truncated,
+                content,
+            }),
+        )
+            .into_response();
+    }
+    (
+        StatusCode::OK,
+        [
+            (CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (CACHE_CONTROL, "no-store"),
+        ],
+        content,
+    )
+        .into_response()
+}
+
+/// The last `lines` lines of `contents`, or its tail within the size cap.
+///
+/// Returns the text, how many lines it holds, how many lines the file holds, and
+/// whether anything was left out. A `lines` of `0` is an empty body, which is a
+/// valid way to ask for just the counters.
+fn tail_lines(contents: &str, lines: Option<usize>) -> (String, usize, usize, bool) {
+    let total = contents.lines().count();
+    if let Some(wanted) = lines {
+        if wanted >= total {
+            return (contents.to_owned(), total, total, false);
+        }
+        let kept = contents
+            .lines()
+            .skip(total - wanted)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let returned = wanted.min(total);
+        let kept = if returned == 0 {
+            kept
+        } else {
+            format!("{kept}\n")
+        };
+        return (kept, returned, total, true);
+    }
+    if contents.len() <= LOGFILE_LIMIT_BYTES {
+        return (contents.to_owned(), total, total, false);
+    }
+    // Cut at the first line break inside the window, so the body starts where a
+    // line starts and no record arrives half-written.
+    let window = &contents[contents.len() - LOGFILE_LIMIT_BYTES..];
+    let kept = match window.find('\n') {
+        Some(index) => &window[index + 1..],
+        None => window,
+    };
+    let count = kept.lines().count();
+    (kept.to_owned(), count, total, true)
 }
 
 /// Changes the level of one logger, or clears it when `configuredLevel` is null.
@@ -2154,6 +2304,117 @@ mod tests {
     }
 
     #[tokio::test]
+    #[tokio::test]
+    async fn logfile_endpoint_answers_not_found_without_a_file() {
+        let actuator = Actuator::new();
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/logfile").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(
+            body.contains("logging.file.name"),
+            "the message says how: {body}"
+        );
+        assert!(body.contains("install_file_sink"));
+    }
+
+    #[tokio::test]
+    async fn logfile_endpoint_serves_the_tail_as_text_and_as_json() {
+        use linda_core::{FileSinkOptions, LogRegistry};
+
+        let directory = std::env::temp_dir().join(format!(
+            "linda-logfile-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("temporary directory");
+        let path = directory.join("app.log");
+        std::fs::write(&path, "INFO app one\nWARN app two\nERROR app three\n")
+            .expect("seed the log file");
+        let registry = LogRegistry::new();
+        registry
+            .install_file_sink(&path, FileSinkOptions::default())
+            .expect("a file sink the endpoint can report");
+        let actuator = Actuator::new().with_log_registry(registry);
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/logfile").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "INFO app one\nWARN app two\nERROR app three\n");
+
+        // `?lines=` is a tail, and the JSON says what was left out.
+        let (status, body) = get_endpoint(&actuator, "/actuator/logfile?lines=2").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, "WARN app two\nERROR app three\n");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/logfile?format=json").await;
+        assert_eq!(status, StatusCode::OK);
+        let payload: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+        assert_eq!(payload["path"], path.display().to_string());
+        assert_eq!(payload["lines"], 3);
+        assert_eq!(payload["returned"], 3);
+        assert_eq!(payload["truncated"], false);
+        assert_eq!(payload["size"], 42, "13 + 13 + 16 bytes of records");
+        assert!(payload["content"]
+            .as_str()
+            .expect("content")
+            .ends_with("ERROR app three\n"));
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/logfile?lines=1&format=json").await;
+        assert_eq!(status, StatusCode::OK);
+        let payload: serde_json::Value = serde_json::from_str(&body).expect("valid JSON");
+        assert_eq!(payload["returned"], 1);
+        assert_eq!(payload["truncated"], true);
+        assert_eq!(payload["content"], "ERROR app three\n");
+
+        // A file that cannot be read is a `500` that names it, not an empty `200`.
+        std::fs::remove_file(&path).expect("remove the log file");
+        let (status, body) = get_endpoint(&actuator, "/actuator/logfile").await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(body.contains("cannot read the log file"), "{body}");
+        std::fs::remove_dir_all(&directory).expect("clean the directory");
+    }
+
+    #[test]
+    fn tail_lines_keeps_the_end_of_a_large_file() {
+        // Under the cap, everything travels and nothing is truncated.
+        let small = "a\nb\nc\n";
+        assert_eq!(tail_lines(small, None), (small.to_owned(), 3, 3, false));
+        assert_eq!(
+            tail_lines(small, Some(2)),
+            ("b\nc\n".to_owned(), 2, 3, true)
+        );
+        assert_eq!(
+            tail_lines(small, Some(0)),
+            (String::new(), 0, 3, true),
+            "zero lines is an empty body, not the whole file"
+        );
+        assert_eq!(
+            tail_lines(small, Some(9)),
+            (small.to_owned(), 3, 3, false),
+            "asking for more lines than there are returns them all"
+        );
+
+        // Over the cap, the answer is the tail and says so; the first line of the
+        // window is dropped whole, never split mid-line.
+        let line = "x".repeat(99) + "\n";
+        let big = line.repeat(LOGFILE_LIMIT_BYTES / line.len() + 10);
+        let (content, returned, total, truncated) = tail_lines(&big, None);
+        assert!(truncated);
+        assert!(content.len() <= LOGFILE_LIMIT_BYTES);
+        assert_eq!(returned, content.lines().count());
+        assert_eq!(total, big.lines().count());
+        assert!(total > returned);
+        assert!(
+            content.starts_with('x'),
+            "the window starts on a line boundary"
+        );
+        assert!(content.ends_with('\n'));
+    }
+
     async fn loggers_endpoint_lists_levels_root_and_configured_targets() {
         use linda_core::{LogLevel, LogRegistry};
 

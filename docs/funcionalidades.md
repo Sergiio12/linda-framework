@@ -20,7 +20,7 @@ Linda sigue siendo un framework de backend: no compila ni sirve Angular ni admin
 - Tareas programadas con `#[scheduled]` o registradas por closure, con contadores y cancelación ligados al ciclo de vida del contexto.
 - Beans condicionales por perfil con `#[profile]` y `register_*_if_profile`, además de condiciones de propiedad y de componente en `linda-autoconfigure`.
 - Autoconfiguraciones con `AutoConfiguration` + `apply` y un informe de condiciones (`/actuator/conditions`) que explica cada decisión; `linda-autoconfigure` incluye `CacheAutoConfiguration` y `LoggingAutoConfiguration`, y `standard()`/`apply_all` aplican el conjunto.
-- Logging con niveles por target y herencia jerárquica, configurable por `logging.level.*` y cambiable en runtime desde `/actuator/loggers`.
+- Logging con niveles por target y herencia jerárquica, configurable por `logging.level.*` y cambiable en runtime desde `/actuator/loggers`, más el registro en archivo con rotación por tamaño (`logging.file.*`).
 - Planificador configurable desde el entorno (`scheduling.enabled`, `scheduling.drain-timeout`) y apagado ordenado con drenaje de las ejecuciones en curso.
 - Caché en memoria por nombre (`CacheManager`/`Cache<V>`) con TTL, capacidad, LRU, vuelo único (`sync`) para que los fallos simultáneos de una clave calculen una vez, estadísticas de aciertos, configuración tipada por la tabla `[cache]` (`CacheProperties`, con overrides por nombre en `[cache.names.<nombre>]`) y arranque automático con `CacheAutoConfiguration`.
 - Recarga de configuración en caliente, a petición (`POST /actuator/refresh`) o vigilando los archivos con `configuration.refresh-interval`.

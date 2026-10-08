@@ -80,9 +80,58 @@ Se aceptan `logging.level` (nivel por defecto), `logging.level.root` y
 configuración; una clave sin target (`logging.level.`) falla con
 `LoggingError::MissingTarget`.
 
+## Archivo de log
+
+Un archivo se añade con `logging.file.*`; el sink de consola **sigue escribiendo**,
+así que la terminal y el archivo cuentan lo mismo:
+
+```toml
+# application.toml
+[logging.file]
+name = "logs/app.log"   # el archivo; `path = "logs"` basta y el nombre es linda.log
+max-size = "10MB"       # rota al pasar de aquí (`512kb`, `2MB`, bytes sueltos)
+max-files = 3           # cuántos .1, .2, .3 se conservan; 0 reinicia el archivo
+append = true           # continúa un archivo existente (por defecto)
+```
+
+| Clave | Significado |
+| --- | --- |
+| `logging.file.name` | Archivo que recibe cada línea aceptada. |
+| `logging.file.path` | Directorio; el archivo dentro es `linda.log`. |
+| `logging.file.max-size` | Tamaño que dispara la rotación. Sin él, el archivo crece sin límite. |
+| `logging.file.max-files` | Copias `.1`, `.2`… que se conservan; `0` sobrescribe el archivo en lugar de guardar copias. |
+| `logging.file.append` | `false` empieza el archivo vacío en cada arranque. |
+
+La línea del archivo es exactamente la de `StdoutSink` —`LEVEL target message`— y
+cada registro se vuelca antes de que `emit` vuelva, de modo que `tail -f` muestra lo
+mismo que la consola y un `grep` sobre el archivo encuentra los mismos textos. La
+rotación es por tamaño: el archivo pasa a `.1`, el `.1` anterior a `.2`, y el más
+antiguo se descarta; un registro más grande que `max-size` se escribe entero igual
+(perderlo sería peor que un archivo pasado de tamaño) y rota con el siguiente.
+
+Sin las claves `logging.file.*` no se abre ningún archivo. Un tamaño o un número de
+copias ilegible **falla el arranque** con `LoggingError::InvalidFileOption { key, value }`.
+
+Con el registro en la mano, añadir el archivo es una llamada:
+
+```rust
+use linda::core::{FileSinkOptions, LogRegistry};
+
+let registry = LogRegistry::global();
+registry.install_file_sink("logs/app.log", FileSinkOptions::rotating(10 * 1024 * 1024, 3))?;
+assert_eq!(registry.log_file().as_deref(), Some(std::path::Path::new("logs/app.log")));
+```
+
+`GET /actuator/logfile` sirve ese archivo desde el propio proceso (con el starter de
+actuator): texto plano por defecto, `?format=json` para `{"path","size","lines",
+"returned","truncated","content"}`, y `?lines=<n>` para pedir solo las últimas `n`
+líneas. `FileSinkOptions::default()` no rota; `FileSink::open` crea el directorio que falte.
+`TeeSink` es la pieza que hace posible el «consola y archivo»: reenvía cada registro
+a todos sus sumideros en orden, y es lo que `install_file_sink` deja instalado.
+
 ## La autoconfiguración
 
-`LoggingAutoConfiguration` (en `linda-autoconfigure`) aplica `logging.level.*` al registro global y lo registra como bean, siempre que no haya ya un `LogRegistry` en el contexto: un registro propio —con un sink, por ejemplo— sigue ganando. La decisión se explica en `/actuator/conditions` bajo `linda.logging`, y un nivel desconocido falla el arranque con la clave en el mensaje. Si el arranque escribe líneas antes de llegar ahí, llama a `LogRegistry::global().apply_environment(&environment)` primero: es idempotente.
+`LoggingAutoConfiguration` (en `linda-autoconfigure`) aplica `logging.level.*` y `logging.file.*` al registro global y lo registra como bean, siempre que no haya ya un `LogRegistry` en el contexto: un registro propio —con un sink, por ejemplo— sigue ganando. El archivo se engancha una sola vez por registro, así que volver a aplicar la configuración no duplica líneas. La decisión se explica en `/actuator/conditions` bajo `linda.logging`, y un nivel desconocido falla el arranque con la clave en el mensaje. Si el arranque escribe líneas antes de llegar ahí, llama a `LogRegistry::global().apply_environment(&environment)` primero: es idempotente.
 
 ## Sinks
 
@@ -135,9 +184,10 @@ el que usan los macros.
 
 ## Límites
 
-- El sink por defecto escribe en stdout sin marcas de tiempo; para producción,
-  instala un sink propio (o reenvía a `tracing`, que ya usa el starter de actuator
-  para sus propios eventos).
+- El sink por defecto escribe en stdout sin marcas de tiempo —y el archivo copia esa
+  misma línea, tampoco con fecha—; si el pipeline necesita instantes o JSON, instala
+  un sink propio (o reenvía a `tracing`, que ya usa el starter de actuator para sus
+  propios eventos).
 - No hay formato configurable, appenders múltiples, rotación de archivos ni
   filtros por contexto: es un registro plano y síncrono.
 - `TRACE`/`DEBUG` del framework y de la aplicación comparten registry, así que dos

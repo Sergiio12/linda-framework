@@ -27,11 +27,12 @@
 //! ```
 
 use linda_core::{
-    ApplicationContext, CacheManager, CacheProperties, ConditionEntry, Environment, JobTiming,
-    LogRegistry,
+    parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry, Environment,
+    FileSinkOptions, JobTiming, LogRegistry, LoggingError,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// A condition evaluated against the active application context.
@@ -526,7 +527,8 @@ impl AutoConfiguration for CacheAutoConfiguration {
     }
 }
 
-/// Applies `logging.level.*` and registers the registry the macros write through.
+/// Applies `logging.level.*` and `logging.file.*`, and registers the registry the
+/// macros write through.
 ///
 /// Linda's counterpart of Spring Boot's logging auto-configuration. It applies only
 /// when no [`LogRegistry`] is in the context, so an application that installs its
@@ -535,8 +537,24 @@ impl AutoConfiguration for CacheAutoConfiguration {
 /// writes at runtime) and registered as a bean, so one registry serves the macros,
 /// the actuator, and anything that injects it.
 ///
-/// An unknown level fails the startup with the key, like every other binding, and
-/// the failure is explained in `/actuator/conditions`.
+/// The properties it reads:
+///
+/// | Property | Meaning |
+/// | --- | --- |
+/// | `logging.level` or `logging.level.root` | Default level for every target |
+/// | `logging.level.<target>` | Level of one target, dots and `::` included |
+/// | `logging.file.name` | File every accepted record is also written to |
+/// | `logging.file.path` | Directory for `linda.log`, when no name is given |
+/// | `logging.file.max-size` | Size that rotates the file (`10MB`, `512kb`, bytes) |
+/// | `logging.file.max-files` | How many `.1`, `.2`… backups to keep |
+/// | `logging.file.append` | Continue an existing file (default) or start it over |
+///
+/// The console keeps printing: the file is added *next to* the current sink, which
+/// is what makes `tail -f` and the terminal agree. Attaching happens once per
+/// registry, so applying the configuration again never doubles the file.
+///
+/// An unknown level or an unusable file option fails the startup with the key, like
+/// every other binding, and the failure is explained in `/actuator/conditions`.
 ///
 /// ```no_run
 /// # use linda_autoconfigure::{apply, LoggingAutoConfiguration};
@@ -567,10 +585,59 @@ impl AutoConfiguration for LoggingAutoConfiguration {
         // properties are applied to it and that same instance is registered as a
         // bean: levels seen by `log_info!` and by `/actuator/loggers` cannot drift.
         let registry = LogRegistry::global();
-        registry.apply_environment(&context.environment())?;
+        let environment = context.environment();
+        registry.apply_environment(&environment)?;
+        if let Some((path, options)) = file_sink_options(&environment)? {
+            if registry.log_file().is_none() {
+                registry.install_file_sink(path, options)?;
+            }
+        }
         context.register_arc(registry)?;
         Ok(())
     }
+}
+
+/// Reads `logging.file.*` into the path and the options of a [`FileSink`].
+///
+/// `logging.file.name` names the file directly; `logging.file.path` names a
+/// directory and the file inside is `linda.log`, so the common
+/// `logging.file.path = "logs"` needs no second property. No file property at all
+/// means no file sink, which is the default.
+fn file_sink_options(
+    environment: &Environment,
+) -> Result<Option<(PathBuf, FileSinkOptions)>, LoggingError> {
+    let path = match environment.get("logging.file.name") {
+        Some(name) => PathBuf::from(name),
+        None => match environment.get("logging.file.path") {
+            Some(directory) => PathBuf::from(directory).join("linda.log"),
+            None => return Ok(None),
+        },
+    };
+    let mut options = FileSinkOptions::default();
+    if let Some(value) = environment.get("logging.file.max-size") {
+        options.max_size =
+            Some(
+                parse_size(value).ok_or_else(|| LoggingError::InvalidFileOption {
+                    key: "logging.file.max-size".to_owned(),
+                    value: value.to_owned(),
+                })?,
+            );
+    }
+    if let Some(value) = environment.get("logging.file.max-files") {
+        options.max_files = value.parse().map_err(|_| LoggingError::InvalidFileOption {
+            key: "logging.file.max-files".to_owned(),
+            value: value.to_owned(),
+        })?;
+    }
+    if let Some(value) = environment.get_bool("logging.file.append") {
+        options.append = value;
+    } else if let Some(value) = environment.get("logging.file.append") {
+        return Err(LoggingError::InvalidFileOption {
+            key: "logging.file.append".to_owned(),
+            value: value.to_owned(),
+        });
+    }
+    Ok(Some((path, options)))
 }
 
 /// The auto-configurations a Linda application gets by default.
@@ -972,6 +1039,140 @@ mod tests {
         // The global registry outlives the test: put it back where it was.
         registry.reset_level("ROOT");
         registry.reset_level("petclinic_rust::pets");
+    }
+
+    /// A directory that disappears when the test ends.
+    fn temporary_directory(label: &str) -> PathBuf {
+        static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "linda-autoconfigure-{label}-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("temporary directory");
+        directory
+    }
+
+    #[test]
+    fn logging_files_are_read_from_the_environment() {
+        // No file property at all is the quiet default: no sink is attached.
+        let context = ApplicationContext::default();
+        assert_eq!(
+            file_sink_options(&context.environment()).expect("no options"),
+            None
+        );
+
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("logging.file.name", "logs/app.log")
+                .property("logging.file.max-size", "10MB")
+                .property("logging.file.max-files", "3")
+                .property("logging.file.append", "false")
+                .build(),
+        );
+        let (path, options) = file_sink_options(&context.environment())
+            .expect("options")
+            .expect("a file name asks for a sink");
+        assert_eq!(path, PathBuf::from("logs/app.log"));
+        assert_eq!(options.max_size, Some(10 * 1024 * 1024));
+        assert_eq!(options.max_files, 3);
+        assert!(!options.append);
+
+        // A directory is enough: the file inside has a fixed name.
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("logging.file.path", "logs")
+                .build(),
+        );
+        let (path, options) = file_sink_options(&context.environment())
+            .expect("options")
+            .expect("a directory asks for a sink");
+        assert_eq!(path, PathBuf::from("logs").join("linda.log"));
+        assert_eq!(options.max_size, None, "no limit is the default");
+        assert_eq!(options.max_files, 0);
+        assert!(options.append);
+    }
+
+    #[test]
+    fn unusable_file_options_fail_with_their_key() {
+        for (key, value, expected) in [
+            (
+                "logging.file.max-size",
+                "10 floppies",
+                "logging.file.max-size",
+            ),
+            ("logging.file.max-files", "many", "logging.file.max-files"),
+            ("logging.file.append", "sometimes", "logging.file.append"),
+        ] {
+            let context = ApplicationContext::new(
+                EnvironmentBuilder::new()
+                    .property("logging.file.name", "app.log")
+                    .property(key, value)
+                    .build(),
+            );
+            let error = file_sink_options(&context.environment())
+                .expect_err(&format!("`{key}` must be rejected"));
+            assert!(
+                matches!(&error, LoggingError::InvalidFileOption { key: rejected, .. } if rejected == expected),
+                "{key}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_logging_configuration_writes_the_file_next_to_the_console() {
+        let _global = global_logging();
+        let directory = temporary_directory("file-sink");
+        let path = directory.join("app.log");
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("logging.level.root", "info")
+                .property("logging.file.name", path.to_string_lossy().to_string())
+                .property("logging.file.max-size", "1MB")
+                .build(),
+        );
+
+        assert!(apply(&LoggingAutoConfiguration, &context).expect("logging configuration"));
+
+        let registry = context.get::<LogRegistry>().expect("registry");
+        assert_eq!(registry.log_file().as_deref(), Some(path.as_path()));
+        assert_eq!(registry.default_level(), LogLevel::Info);
+        registry.log(LogLevel::Info, "petclinic_rust", "saved to the file");
+        // Filtered before any sink, so the file stays in step with the console.
+        registry.log(LogLevel::Debug, "petclinic_rust", "filtered out");
+
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read the log file"),
+            "INFO petclinic_rust saved to the file\n"
+        );
+
+        // The context now holds a registry, so the same configuration is skipped:
+        // that is what the condition is for.
+        assert!(!apply(&LoggingAutoConfiguration, &context).expect("apply again"));
+
+        // A second context applies it again — a fresh startup in the same process —
+        // and the file already attached to the global registry is not attached a
+        // second time, so one record stays one line.
+        let second = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("logging.file.name", path.to_string_lossy().to_string())
+                .build(),
+        );
+        assert!(apply(&LoggingAutoConfiguration, &second).expect("apply to a new context"));
+        registry.log(LogLevel::Info, "petclinic_rust", "once per record");
+        assert_eq!(
+            std::fs::read_to_string(&path)
+                .expect("read the log file")
+                .lines()
+                .count(),
+            2,
+            "two records, not three: the file is attached once"
+        );
+
+        // The global registry outlives the test: put it back where it was.
+        registry.reset_level("ROOT");
+        std::fs::remove_dir_all(&directory).expect("clean the directory");
     }
 
     #[test]

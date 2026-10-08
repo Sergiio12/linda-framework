@@ -15,5 +15,8 @@ petclinic.db*
 # The example ships a `.env` on purpose: it holds no secret and shows the
 # precedence the framework applies. Everything else stays ignored.
 !examples/petclinic-rust/.env
+# The example writes its log file at runtime; `/actuator/logfile` serves it and
+# the docs show its contents, but it is not source.
+examples/petclinic-rust/logs/
 .DS_Store
 .linda-tools/

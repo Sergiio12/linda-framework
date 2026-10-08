@@ -344,6 +344,11 @@ fn custom_server_port_is_written_to_configuration_and_generated_fallback() {
     assert!(application_config.contains("address = \"0.0.0.0:9091\""));
     assert!(main.contains("get_or(\"server.address\", \"0.0.0.0:9091\")"));
     assert!(readme.contains("0.0.0.0:9091"));
+    // The README rendered by the template is one continuous sentence, file sink
+    // included: a broken continuation would show up as a stray space or a break.
+    assert!(readme.contains(
+        "Con `logging.file.name` (y `logging.file.max-size`, `max-files`) cada línea se copia además a un archivo que rota por tamaño."
+    ));
     // The example follows the port the project was scaffolded with.
     let dotenv_example =
         fs::read_to_string(project_path.join(".env.example")).expect("`.env` example");

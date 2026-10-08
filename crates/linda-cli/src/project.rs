@@ -502,7 +502,9 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
         "\nEl logging se configura con `logging.level.*` (por ejemplo \
          `logging.level.root = \"warn\"`), o con `[logging] level` como \
          atajo del nivel por defecto; con el starter de actuator puedes \
-         cambiarlo en caliente desde `/actuator/loggers`.\n",
+         cambiarlo en caliente desde `/actuator/loggers`. Con \
+         `logging.file.name` (y `logging.file.max-size`, `max-files`) cada \
+         línea se copia además a un archivo que rota por tamaño.\n",
     );
     if starters.iter().any(|starter| {
         matches!(

@@ -102,6 +102,8 @@ export class App {
   readonly qrOpen = signal(false);
   /** Whether the configuration panel is on screen; it starts closed. */
   readonly configOpen = signal(false);
+  /** Whether the log panel is on screen; it starts closed. */
+  readonly logOpen = signal(false);
   /** Whether the configuration panel finished its first read. */
   readonly configLoaded = signal(false);
   /** Bumped whenever the backend may draw a different address. */
@@ -167,6 +169,56 @@ export class App {
     this.configOpen.set(false);
   }
 
+  /**
+   * Shows or hides the log panel, reading the tail of the file when it opens.
+   *
+   * The footer summary already knows whether the backend has a file; the open
+   * read fetches the lines themselves, so a backend without `logging.file.name`
+   * explains it instead of showing an empty box.
+   */
+  toggleLog(): void {
+    const open = !this.logOpen();
+    this.logOpen.set(open);
+    if (open) {
+      // The three panels share the bottom of the screen, so only one is open.
+      this.configOpen.set(false);
+      this.qrOpen.set(false);
+      this.apiHealth.loadLogFile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+    }
+  }
+
+  /** Closes the log panel. */
+  closeLog(): void {
+    this.logOpen.set(false);
+  }
+
+  /** Header of the log panel: where the lines come from and how many there are. */
+  readonly logSummary = computed(() => {
+    const report = this.apiHealth.logFile();
+    if (this.apiHealth.logFileAvailable() === false) {
+      return 'El backend no escribe archivo de log: activa `logging.file.name`';
+    }
+    if (report === null) {
+      return this.apiHealth.readingLogFile() ? 'Leyendo /actuator/logfile…' : 'Sin líneas todavía';
+    }
+    const parts = [`${report.returned} de ${report.lines} líneas`, report.path];
+    if (report.truncated) {
+      parts.push('solo la cola');
+    }
+    return parts.join(' · ');
+  });
+
+  /** The tail as it arrives, one line per row. */
+  readonly logLines = computed(() => {
+    const content = this.apiHealth.logFile()?.content ?? '';
+    const lines = content.split('\n');
+    // A file ends with a newline; the empty slot after it is not a line.
+    if (lines.length > 0 && lines[lines.length - 1] === '') {
+      lines.pop();
+    }
+    return lines;
+  });
+
   /** Header of the configuration panel: where the values come from. */
   readonly configSummary = computed(() => {
     const sources = this.apiHealth.sources();
@@ -227,6 +279,11 @@ export class App {
         // A reloaded `server.address` changes the symbol, so the panel refetches.
         if (refresh) this.qrReload.update((token) => token + 1);
       });
+  }
+
+  /** Reads the log tail again, without waiting for the 30 s poll. */
+  reloadLog(): void {
+    this.apiHealth.loadLogFile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
   }
 
   get healthLabel(): string {

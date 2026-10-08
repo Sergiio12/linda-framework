@@ -44,6 +44,34 @@ let cacheMisses = 0;
 
 const LOG_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR', 'OFF'];
 
+// `/actuator/logfile` of the Rust backend serves the file `logging.file.name`
+// points at. This process has no file sink of its own, so it keeps the tail of its
+// own activity in memory and serves that, with the same payload shape, the same
+// `?lines=` tail, and the same line format the real `FileSink` writes: the level,
+// the target and the message, with no timestamp, exactly like the console sink.
+const logLines = [];
+const LOG_LINES_KEPT = 400;
+const LOG_FILE_NAME = 'logs/petclinic.log';
+function logLine(message) {
+  logLines.push(`INFO petclinic_rust::preview ${message}`);
+  if (logLines.length > LOG_LINES_KEPT) {
+    logLines.splice(0, logLines.length - LOG_LINES_KEPT);
+  }
+}
+/** The tail the endpoint answers with, plus whether anything was left out. */
+function logFileTail(lines) {
+  if (lines === null) {
+    return { content: `${logLines.join('\n')}\n`, returned: logLines.length, truncated: false };
+  }
+  const wanted = Math.max(0, lines);
+  const kept = wanted >= logLines.length ? logLines : logLines.slice(-wanted);
+  return {
+    content: kept.length === 0 ? '' : `${kept.join('\n')}\n`,
+    returned: kept.length,
+    truncated: wanted < logLines.length,
+  };
+}
+
 // Fixture of `/actuator/qr`: the address is read back from the `<title>` the
 // encoder writes, so the two never drift apart.
 const qrSvg = readFileSync(fileURLToPath(new URL('./qr-sample.svg', import.meta.url)), 'utf8');
@@ -242,6 +270,12 @@ const server = createServer(async (request, response) => {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method ?? 'GET';
 
+  // The trailing slash of a directory-shaped path is noise; the endpoint list is
+  // what a reader compares against the Rust service log.
+  if (!path.startsWith('/actuator/logfile')) {
+    logLine(`handling ${method} ${path}`);
+  }
+
   if (path === '/actuator/health') {
     return send(response, 200, { status: 'UP', components: { uptime: { status: 'UP' } } });
   }
@@ -411,6 +445,12 @@ const server = createServer(async (request, response) => {
             'application.profile': { value: 'dev', origin: 'application-dev.toml' },
             'cache.enabled': { value: String(cacheEnabled), origin: 'application-dev.toml' },
             'logging.level': { value: 'debug', origin: 'application-dev.toml' },
+            // The `[logging.file]` table of the profile file, flattened the way
+            // `Environment` flattens every table: it is what turns on the file sink
+            // and what `/actuator/logfile` serves below.
+            'logging.file.max-files': { value: '3', origin: 'application-dev.toml' },
+            'logging.file.max-size': { value: '1MB', origin: 'application-dev.toml' },
+            'logging.file.name': { value: LOG_FILE_NAME, origin: 'application-dev.toml' },
             'server.address': { value: '0.0.0.0:8080', origin: 'application-dev.toml' },
           },
         },
@@ -565,6 +605,28 @@ const server = createServer(async (request, response) => {
     }
     return send(response, 200, loggerReport(name));
   }
+  if (path === '/actuator/logfile') {
+    const wanted = url.searchParams.get('format');
+    const lines = url.searchParams.has('lines') ? Number(url.searchParams.get('lines')) : null;
+    const tail = logFileTail(Number.isFinite(lines) ? lines : null);
+    const size = Buffer.byteLength(`${logLines.join('\n')}\n`);
+    const wantsJson =
+      wanted === 'json' ||
+      (wanted === null && (request.headers.accept ?? '').includes('application/json'));
+    if (wantsJson) {
+      // `size` is what the file would measure on disk; the preview counts the
+      // bytes of its in-memory tail with the same trailing newline.
+      return send(response, 200, {
+        path: LOG_FILE_NAME,
+        size,
+        lines: logLines.length,
+        returned: tail.returned,
+        truncated: tail.truncated,
+        content: tail.content,
+      });
+    }
+    return send(response, 200, tail.content, 'text/plain; charset=utf-8');
+  }
   if (path === '/actuator/metrics') {
     return send(response, 200, {
       names: [
@@ -712,6 +774,12 @@ const server = createServer(async (request, response) => {
 
   return problem(response, 404, 'Not Found', `${method} ${path} is not mapped`);
 });
+
+// A few lines so `/actuator/logfile` and the dashboard panel have something to
+// show before the first request arrives.
+logLine('application started with profiles [dev]');
+logLine(`configuration sources: linda.environment, .env, application-dev.toml, application.toml`);
+logLine(`log file sink: ${LOG_FILE_NAME} (rotating, 1MB, 3 backups)`);
 
 server.listen(PORT, HOST, () => {
   console.log(`Petclinic preview API listening on http://${HOST}:${PORT}`);

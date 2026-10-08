@@ -37,6 +37,16 @@ impl Environment {
         &self.values
     }
 
+    /// Reads `key` as a boolean, with the same spellings the real crate accepts.
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
+        let value = self.get(key)?.trim().to_ascii_lowercase();
+        match value.as_str() {
+            "true" | "1" | "yes" | "on" => Some(true),
+            "false" | "0" | "no" | "off" => Some(false),
+            _ => None,
+        }
+    }
+
     /// Profiles active in this environment, in the order they were added.
     pub fn active_profiles(&self) -> &[String] {
         &self.active_profiles

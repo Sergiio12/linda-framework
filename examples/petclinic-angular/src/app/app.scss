@@ -246,6 +246,43 @@
   box-shadow: 0 12px 30px rgb(35 53 45 / 8%);
 }
 
+.log-panel {
+  position: relative;
+  width: min(1220px, calc(100% - 3rem));
+  margin: 0 auto 1.5rem;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 12px 30px rgb(35 53 45 / 8%);
+}
+
+.log-lines {
+  max-height: 22rem;
+  margin: 1rem 0 0;
+  padding: 0.9rem 1rem;
+  overflow: auto;
+  border-radius: 12px;
+  background: #1f2a24;
+  color: #e6efe9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: pre;
+}
+
+.log-empty {
+  margin: 1rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.log-empty code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 5px;
+  background: var(--surface-muted, rgb(35 53 45 / 6%));
+}
+
 .config-header h2 {
   margin: 0;
   font-size: 1rem;
@@ -454,9 +491,15 @@
     padding: 0.8rem 0;
   }
 
-  .config-panel {
+  .config-panel,
+  .log-panel {
     width: min(100% - 2rem, 650px);
     padding: 1rem;
+  }
+
+  .log-lines {
+    max-height: 16rem;
+    font-size: 0.72rem;
   }
 
   .qr-panel {

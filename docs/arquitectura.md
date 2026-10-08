@@ -101,7 +101,7 @@ Cada trabajo acumula ejecuciones, fallos, duración y último error, que `/actua
 
 ## Logging
 
-`LogRegistry` guarda un nivel por defecto y niveles por target, resueltos por el ancestro más específico (`a.b` cubre `a.b.c`, no `a.bc`). Los macros `log_*!` de `linda-core` comprueban `is_enabled` **antes** de `format!`, así que un registro descartado no asigna memoria, y emiten al `LogSink` configurado (stdout por defecto). El registry global es el que comparten los macros y `/actuator/loggers`, que puede cambiarlo en caliente; `apply_environment` traduce `logging.level.*` a niveles. Detalles en [Logging](logging.md).
+`LogRegistry` guarda un nivel por defecto y niveles por target, resueltos por el ancestro más específico (`a.b` cubre `a.b.c`, no `a.bc`). Los macros `log_*!` de `linda-core` comprueban `is_enabled` **antes** de `format!`, así que un registro descartado no asigna memoria, y emiten al `LogSink` configurado (stdout por defecto). El registry global es el que comparten los macros y `/actuator/loggers`, que puede cambiarlo en caliente; `apply_environment` traduce `logging.level.*` a niveles, y `logging.file.*` añade un `FileSink` con rotación al lado del sink actual (`TeeSink`). Detalles en [Logging](logging.md).
 
 ## Ciclo de una petición
 

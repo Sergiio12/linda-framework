@@ -175,6 +175,23 @@ interface QrReport {
   svg?: string;
 }
 
+/**
+ * `/actuator/logfile?format=json`: the tail of the file the backend writes.
+ *
+ * `lines` is what the file holds, `returned` what `content` carries, and
+ * `truncated` says whether older lines were left out (by `lines=` or by the size
+ * cap of the endpoint), so the panel never claims to show a whole file it did not
+ * receive.
+ */
+export interface LogFileReport {
+  path: string;
+  size: number;
+  lines: number;
+  returned: number;
+  truncated: boolean;
+  content: string;
+}
+
 /** `/actuator/loggers`: the root logger drives the level chip in the footer. */
 interface LoggersReport {
   loggers?: Record<string, { configuredLevel?: string | null; effectiveLevel?: string }>;
@@ -236,6 +253,12 @@ export class ApiHealthService {
   readonly refreshError = signal<string | null>(null);
   /** Address the backend draws with `/actuator/qr`; `null` while unknown. */
   readonly qrTarget = signal<string | null>(null);
+  /** Tail of the backend log file, read from `/actuator/logfile`; `null` if none. */
+  readonly logFile = signal<LogFileReport | null>(null);
+  /** Whether the backend has a log file configured; `null` before the first look. */
+  readonly logFileAvailable = signal<boolean | null>(null);
+  /** Whether a manual read of the log file is in flight. */
+  readonly readingLogFile = signal(false);
   /** Whether the backend exposes `/actuator/qr`; `null` before the first look. */
   readonly qrAvailable = signal<boolean | null>(null);
   /** `name version` label for headers and footers. */
@@ -304,6 +327,11 @@ export class ApiHealthService {
               map((report) => cacheSummaryOf(report)),
               catchError(() => of(null)),
             ),
+            // The tail, not the file: a log grows without bound and the panel only
+            // shows the end of it anyway.
+            logFile: this.http
+              .get<LogFileReport>(`${this.actuatorBaseUrl}/actuator/logfile?format=json&lines=200`)
+              .pipe(catchError(() => of(null))),
           }),
         ),
         takeUntilDestroyed(destroyRef),
@@ -320,6 +348,7 @@ export class ApiHealthService {
           conditions,
           environment,
           caches,
+          logFile,
         }) => {
           this.state.set(health);
           if (info) {
@@ -353,6 +382,13 @@ export class ApiHealthService {
           // Sources without values are not worth reporting in the footer.
           if (environment !== null && environment.sources > 0) {
             this.propertySources.set(environment);
+          }
+          // A backend without a log file answers `404`, which the panel reports as
+          // "not configured" instead of as a failure: only a report updates the
+          // tail, and the very first answer also settles `logFileAvailable`.
+          this.logFileAvailable.set(logFile !== null);
+          if (logFile !== null) {
+            this.logFile.set(logFile);
           }
           // A backend without a cache manager answers with an empty list, which
           // is the same as not having the extension: keep the last known stats.
@@ -451,6 +487,33 @@ export class ApiHealthService {
         return of<string | null>(null);
       }),
     );
+  }
+
+  /**
+   * Reads the tail of the backend log file for the panel.
+   *
+   * `lines` bounds the answer, so opening the panel on a busy service does not
+   * pull a whole file through the browser. A backend without `logging.file.name`
+   * answers `404`, which is `logFileAvailable === false`, not an error: the panel
+   * explains that the file is off instead of showing a network failure.
+   */
+  loadLogFile(lines = 200): Observable<LogFileReport | null> {
+    this.readingLogFile.set(true);
+    return this.http
+      .get<LogFileReport>(`${this.actuatorBaseUrl}/actuator/logfile?format=json&lines=${lines}`)
+      .pipe(
+        tap((report) => {
+          this.logFile.set(report);
+          this.logFileAvailable.set(true);
+        }),
+        catchError((error: unknown) => {
+          if (error instanceof HttpErrorResponse && error.status === 404) {
+            this.logFileAvailable.set(false);
+          }
+          return of<LogFileReport | null>(null);
+        }),
+        finalize(() => this.readingLogFile.set(false)),
+      );
   }
 
   /**

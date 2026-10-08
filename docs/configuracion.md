@@ -268,7 +268,7 @@ root = "warn"            # gana sobre la forma corta anterior
 "clinic::visits" = "trace"
 ```
 
-El nivel se aplica de inmediato y `/actuator/loggers` puede cambiarlo en caliente. Ver [Logging](logging.md).
+El nivel se aplica de inmediato y `/actuator/loggers` puede cambiarlo en caliente. La misma tabla admite el registro en archivo: `logging.file.name` (el archivo), `logging.file.path` (un directorio, con `linda.log` dentro), `logging.file.max-size`, `logging.file.max-files` y `logging.file.append`. El archivo se suma al de consola —`tail -f` y la terminal coinciden— y rota por tamaño. Ver [Logging](logging.md).
 
 ## Perfiles y beans condicionales
 

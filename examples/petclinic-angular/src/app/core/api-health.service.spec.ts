@@ -107,6 +107,14 @@ describe('ApiHealthService', () => {
     caches: object = {
       caches: [{ name: 'pets', entries: 1, statistics: { requests: 2, hitRatio: 0.5 } }],
     },
+    logFile: object = {
+      path: 'logs/petclinic.log',
+      size: 128,
+      lines: 2,
+      returned: 2,
+      truncated: false,
+      content: 'INFO app one\nINFO app two\n',
+    },
   ): void {
     http.expectOne('/actuator/info').flush(info);
     http.expectOne('/actuator/metrics/linda_http_requests_total').flush(requestCount);
@@ -117,6 +125,9 @@ describe('ApiHealthService', () => {
     http.expectOne('/actuator/loggers').flush(loggers);
     http.expectOne('/actuator/conditions').flush(conditions);
     http.expectOne('/actuator/env').flush(environment);
+    http
+      .expectOne('/actuator/logfile?format=json&lines=200')
+      .flush(logFile, { status: 200, statusText: 'OK' });
   }
 
   it('polls the same-origin health endpoint and reports an online API', async () => {
@@ -246,6 +257,14 @@ describe('ApiHealthService', () => {
       .flush({ contexts: { application: { positiveMatches: {}, negativeMatches: {} } } });
     http.expectOne('/actuator/env').flush({ activeProfiles: [], propertySources: [] });
     http.expectOne('/actuator/caches').flush({ caches: [] });
+    http.expectOne('/actuator/logfile?format=json&lines=200').flush({
+      path: 'logs/petclinic.log',
+      size: 0,
+      lines: 0,
+      returned: 0,
+      truncated: false,
+      content: '',
+    });
 
     expect(service.eventCount()).toBe(7);
     expect(service.conditions()).toEqual({ positive: 0, negative: 0 });
@@ -326,6 +345,13 @@ describe('ApiHealthService', () => {
     http
       .expectOne('/actuator/caches')
       .flush({ error: 'no manager' }, { status: 404, statusText: 'Not Found' });
+    http
+      .expectOne('/actuator/logfile?format=json&lines=200')
+      .flush({ message: 'no log file' }, { status: 404, statusText: 'Not Found' });
+
+    // A backend without `logging.file.name` answers 404, which the panel reports as
+    // "not configured", not as a failure.
+    expect(service.logFileAvailable()).toBe(false);
 
     expect(service.state()).toBe('online');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
@@ -337,6 +363,61 @@ describe('ApiHealthService', () => {
     expect(service.conditions()).toEqual({ positive: 3, negative: 1 });
     // A failed request keeps the last known source counts.
     expect(service.propertySources()).toEqual({ sources: 3, properties: 4 });
+  });
+
+  it('reads the log tail and asks for a specific number of lines', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+
+    expect(service.logFileAvailable()).toBe(true);
+    expect(service.logFile()).toEqual({
+      path: 'logs/petclinic.log',
+      size: 128,
+      lines: 2,
+      returned: 2,
+      truncated: false,
+      content: 'INFO app one\nINFO app two\n',
+    });
+
+    // The panel can ask for fewer lines: the endpoint answers the tail and says so.
+    let report: unknown;
+    service.loadLogFile(50).subscribe((value) => (report = value));
+    http.expectOne('/actuator/logfile?format=json&lines=50').flush({
+      path: 'logs/petclinic.log',
+      size: 512,
+      lines: 40,
+      returned: 50,
+      truncated: true,
+      content: 'WARN app last\n',
+    });
+    expect(report).toMatchObject({ returned: 50, truncated: true });
+    expect(service.logFile()?.content).toBe('WARN app last\n');
+    expect(service.readingLogFile()).toBe(false);
+  });
+
+  it('reports a backend without a log file instead of a stale tail', async () => {
+    vi.useFakeTimers();
+    service.startPolling(TestBed.inject(DestroyRef));
+    await vi.advanceTimersByTimeAsync(0);
+
+    http.expectOne('/actuator/health').flush({ status: 'UP' });
+    flushActuatorDetails();
+    expect(service.logFileAvailable()).toBe(true);
+
+    let report: unknown = 'pending';
+    service.loadLogFile().subscribe((value) => (report = value));
+    http
+      .expectOne('/actuator/logfile?format=json&lines=200')
+      .flush({ message: 'no log file' }, { status: 404, statusText: 'Not Found' });
+
+    expect(report).toBeNull();
+    expect(service.logFileAvailable()).toBe(false);
+    // The last known tail is kept: a 404 says "no file now", not "start over".
+    expect(service.logFile()?.path).toBe('logs/petclinic.log');
   });
 
   it('reads the symbol and its address from /actuator/qr', () => {
@@ -453,6 +534,14 @@ describe('ApiHealthService', () => {
         // A cache nobody looked at yet has no ratio and must not skew the rest.
         { name: 'pets-by-species', entries: 2, statistics: { requests: 0, hitRatio: null } },
       ],
+    });
+    http.expectOne('/actuator/logfile?format=json&lines=200').flush({
+      path: 'logs/petclinic.log',
+      size: 0,
+      lines: 0,
+      returned: 0,
+      truncated: false,
+      content: '',
     });
 
     expect(service.caches()).toEqual({ caches: 2, entries: 5, hitRatio: 0.5 });

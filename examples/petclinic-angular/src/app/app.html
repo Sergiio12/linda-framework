@@ -71,6 +71,15 @@
     </button>
     <button
       type="button"
+      class="button button--light refresh-button log-toggle"
+      [attr.aria-expanded]="logOpen()"
+      aria-controls="backend-log"
+      (click)="toggleLog()"
+    >
+      {{ logOpen() ? 'Ocultar log' : 'Log' }}
+    </button>
+    <button
+      type="button"
       class="button button--light refresh-button clear-cache-button"
       [disabled]="apiHealth.clearingCaches()"
       (click)="clearCache()"
@@ -135,6 +144,43 @@
           </article>
         }
       </div>
+    }
+  </section>
+}
+
+@if (logOpen()) {
+  <section
+    id="backend-log"
+    class="log-panel"
+    aria-label="Archivo de log del backend"
+    (keydown.escape)="closeLog()"
+  >
+    <header class="config-header">
+      <h2>Archivo de log</h2>
+      <p class="config-summary" role="status">{{ logSummary() }}</p>
+      <button
+        type="button"
+        class="button button--light refresh-button log-refresh"
+        [disabled]="apiHealth.readingLogFile()"
+        (click)="reloadLog()"
+      >
+        {{ apiHealth.readingLogFile() ? 'Leyendo…' : 'Leer de nuevo' }}
+      </button>
+      <button type="button" class="qr-close" aria-label="Cerrar el panel" (click)="closeLog()">
+        ×
+      </button>
+    </header>
+
+    @if (logLines().length > 0) {
+      <pre class="log-lines">{{ logLines().join('\n') }}</pre>
+    } @else if (apiHealth.logFileAvailable() === false) {
+      <p class="log-empty">
+        El backend arrancó sin <code>logging.file.name</code> (ni <code>logging.file.path</code>),
+        así que <code>/actuator/logfile</code> responde 404. Añade la clave a
+        <code>application.toml</code> y el archivo aparecerá aquí.
+      </p>
+    } @else {
+      <p class="log-empty">Todavía no hay líneas que mostrar.</p>
     }
   </section>
 }
