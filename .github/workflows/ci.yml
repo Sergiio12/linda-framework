@@ -369,34 +369,32 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Parse installer without executing it
+      - name: Parse the PowerShell scripts without executing them
         shell: pwsh
         run: |
-          $tokens = $null
-          $parseErrors = $null
-          $scriptPath = Join-Path $PWD "install.ps1"
-          [System.Management.Automation.Language.Parser]::ParseFile(
-              $scriptPath,
-              [ref]$tokens,
-              [ref]$parseErrors
-          ) | Out-Null
-          if ($parseErrors.Count -gt 0) {
-              $parseErrors | ForEach-Object { Write-Error $_ }
+          $failed = $false
+          foreach ($relativePath in @(
+              "install.ps1",
+              "tests/install-smoke.ps1",
+              "tools/check-windows-toolchain.ps1",
+              "tests/check-windows-toolchain-smoke.ps1"
+          )) {
+              $tokens = $null
+              $parseErrors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile(
+                  (Join-Path $PWD $relativePath),
+                  [ref]$tokens,
+                  [ref]$parseErrors
+              ) | Out-Null
+              if ($parseErrors.Count -gt 0) {
+                  $parseErrors | ForEach-Object { Write-Error $_ }
+                  $failed = $true
+              }
+          }
+          if ($failed) {
               exit 1
           }
-          $testScriptPath = Join-Path $PWD "tests/install-smoke.ps1"
-          $testTokens = $null
-          $testParseErrors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-              $testScriptPath,
-              [ref]$testTokens,
-              [ref]$testParseErrors
-          ) | Out-Null
-          if ($testParseErrors.Count -gt 0) {
-              $testParseErrors | ForEach-Object { Write-Error $_ }
-              exit 1
-          }
-          Write-Host "PowerShell installer and smoke-test syntax are valid."
+          Write-Host "PowerShell scripts and smoke-test syntax are valid."
 
       - name: Exercise PowerShell installer with a mocked toolchain
         shell: pwsh
