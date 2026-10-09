@@ -719,6 +719,7 @@ fn millis_of(moment: SystemTime) -> i64 {
 }
 
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's `days_from_civil`).
+#[allow(dead_code)]
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = if year >= 0 { year } else { year - 399 } / 400;

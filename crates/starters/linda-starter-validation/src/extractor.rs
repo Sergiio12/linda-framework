@@ -1,8 +1,7 @@
 use crate::{ProblemDetails, Validate};
 use async_trait::async_trait;
 use axum::extract::{FromRequest, Json, Request};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use serde::de::DeserializeOwned;
 use std::ops::Deref;
 

@@ -626,11 +626,13 @@ mod tests {
         );
         assert_eq!(failing_repository.find_calls.read().as_slice(), &[7, 8]);
         failing_repository.find_calls.write().clear();
+        // `exists_any_by_id` stops at the first match, so the failing ID has to
+        // come before an existing one for the error to surface.
         assert_eq!(
-            failing_repository.exists_any_by_id(vec![7, 8, 9]).await,
+            failing_repository.exists_any_by_id(vec![8, 9, 7]).await,
             Err(RepositoryError::Storage("planned find failure".to_owned()))
         );
-        assert_eq!(failing_repository.find_calls.read().as_slice(), &[7, 8]);
+        assert_eq!(failing_repository.find_calls.read().as_slice(), &[8]);
     }
 
     #[tokio::test]

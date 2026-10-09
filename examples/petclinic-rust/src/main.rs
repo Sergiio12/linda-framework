@@ -47,7 +47,7 @@ impl DemoDataset {
         format!("{} demo pets available", self.pets.len())
     }
 }
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// Development-only audit trail registered through auto-configuration.
@@ -114,7 +114,7 @@ impl linda::autoconfigure::AutoConfiguration for AuditTrailAutoConfiguration {
             .lock()
             .expect("audit trail listeners")
             .extend([saved_subscription, deleted_subscription]);
-        context.register_named_arc("audit_trail", audit_trail)?;
+        context.register_named_arc("audit_trail", audit_trail, Vec::new())?;
         Ok(())
     }
 }
@@ -618,6 +618,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Duration::from_secs(15),
         move || {
             let repository = inventory_repository.clone();
+            let audit_trail = audit_trail.clone();
             async move {
                 let count = repository
                     .find_all()
@@ -813,7 +814,7 @@ mod tests {
                 .build(),
         );
         assert!(DemoDataset::matches_active_profile(
-            development.environment()
+            &development.environment()
         ));
         let registered = development
             .register_named_if_profile(
@@ -836,7 +837,7 @@ mod tests {
                 .build(),
         );
         assert!(!DemoDataset::matches_active_profile(
-            production.environment()
+            &production.environment()
         ));
         let skipped = production
             .register_named_if_profile(
@@ -1326,7 +1327,8 @@ mod tests {
             .build();
 
         let error = ClinicProperties::from_environment(&environment)
-            .expect_err("reject a malformed boolean");
+            .err()
+            .expect("reject a malformed boolean");
 
         assert_eq!(
             error.to_string(),
@@ -1339,7 +1341,8 @@ mod tests {
             .build();
         assert_eq!(
             ClinicProperties::from_environment(&empty)
-                .expect_err("reject a missing name")
+                .err()
+                .expect("reject a missing name")
                 .to_string(),
             "missing configuration property `clinic.name`"
         );
@@ -1480,6 +1483,17 @@ mod tests {
         Arc::new(PetRepository::new(sqlite_repository))
     }
 
+    fn register_service_dependencies(context: &linda::core::ApplicationContext) {
+        context
+            .register(context.event_bus().clone())
+            .expect("event bus registration");
+        let caches = linda::core::CacheManager::new();
+        let pet_cache = caches.cache::<Vec<Pet>>("pets").expect("create pets cache");
+        context
+            .register_named_arc("pet_cache", pet_cache, Vec::new())
+            .expect("cache registration");
+    }
+
     #[linda_data_test]
     async fn configuration_macro_registers_sync_async_named_and_dependent_beans() {
         let sync_context = linda::core::ApplicationContext::default();
@@ -1589,6 +1603,7 @@ mod tests {
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("repository registration");
+        register_service_dependencies(&context);
         let service = PetService::from_context(&context).expect("component constructor");
         assert!(service.all().await.expect("empty repository").is_empty());
     }
@@ -1607,6 +1622,7 @@ mod tests {
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("mock repository registration");
+        register_service_dependencies(&context);
         let service = PetService::from_context(&context).expect("service slice constructor");
 
         assert_eq!(service.all().await.expect("list mocked pets"), vec![pet]);
@@ -1728,6 +1744,7 @@ mod tests {
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("repository registration");
+        register_service_dependencies(&context);
         let service = Arc::new(PetService::from_context(&context).expect("service constructor"));
         context
             .register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])

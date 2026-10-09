@@ -378,6 +378,7 @@ impl WatchedRefresh {
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let sources = ConfigurationSources::new(".").with_profiles(["dev"]);
+/// let environment = sources.load()?;
 /// let mut watcher = ConfigurationWatcher::new(sources)?;
 /// // Later, from a scheduled job:
 /// if let Some(reload) = watcher.poll(&environment)?.reload() {

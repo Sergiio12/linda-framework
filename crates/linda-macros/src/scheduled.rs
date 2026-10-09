@@ -502,13 +502,13 @@ fn is_result(ty: &Type) -> bool {
 /// `2s 500ms`.
 fn describe_duration(duration: Duration) -> String {
     let millis = duration.as_millis() as u64;
-    if millis % 86_400_000 == 0 {
+    if millis.is_multiple_of(86_400_000) {
         format!("{}d", millis / 86_400_000)
-    } else if millis % 3_600_000 == 0 {
+    } else if millis.is_multiple_of(3_600_000) {
         format!("{}h", millis / 3_600_000)
-    } else if millis % 60_000 == 0 {
+    } else if millis.is_multiple_of(60_000) {
         format!("{}m", millis / 60_000)
-    } else if millis % 1_000 == 0 {
+    } else if millis.is_multiple_of(1_000) {
         format!("{}s", millis / 1_000)
     } else {
         format!("{millis}ms")
@@ -517,13 +517,13 @@ fn describe_duration(duration: Duration) -> String {
 
 fn format_duration(timing: &Timing) -> String {
     let millis = timing.period().as_millis() as u64;
-    if millis % 86_400_000 == 0 {
+    if millis.is_multiple_of(86_400_000) {
         format!("{}d", millis / 86_400_000)
-    } else if millis % 3_600_000 == 0 {
+    } else if millis.is_multiple_of(3_600_000) {
         format!("{}h", millis / 3_600_000)
-    } else if millis % 60_000 == 0 {
+    } else if millis.is_multiple_of(60_000) {
         format!("{}m", millis / 60_000)
-    } else if millis % 1_000 == 0 {
+    } else if millis.is_multiple_of(1_000) {
         format!("{}s", millis / 1_000)
     } else {
         format!("{millis}ms")

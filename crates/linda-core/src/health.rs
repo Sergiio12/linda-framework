@@ -49,17 +49,17 @@ use std::collections::BTreeMap;
 use thiserror::Error;
 
 /// Property prefix every health setting lives under.
-pub const HEALTH_PREFIX: &'static str = "management.endpoint.health";
+pub const HEALTH_PREFIX: &str = "management.endpoint.health";
 /// Whether the reports carry the diagnostics of a failing check.
-pub const SHOW_DETAILS_PROPERTY: &'static str = "management.endpoint.health.show-details";
+pub const SHOW_DETAILS_PROPERTY: &str = "management.endpoint.health.show-details";
 /// Whether the reports carry the component list.
-pub const SHOW_COMPONENTS_PROPERTY: &'static str = "management.endpoint.health.show-components";
+pub const SHOW_COMPONENTS_PROPERTY: &str = "management.endpoint.health.show-components";
 /// Prefix one group's settings live under: `…group.<name>.<field>`.
-pub const GROUP_PREFIX: &'static str = "management.endpoint.health.group.";
+pub const GROUP_PREFIX: &str = "management.endpoint.health.group.";
 /// The group that answers "is this process alive?"; reports no indicator.
-pub const LIVENESS_GROUP: &'static str = "liveness";
+pub const LIVENESS_GROUP: &str = "liveness";
 /// The group that answers "can this instance take traffic?"; reports every one.
-pub const READINESS_GROUP: &'static str = "readiness";
+pub const READINESS_GROUP: &str = "readiness";
 
 const WILDCARD: &str = "*";
 const INCLUDE_FIELD: &str = "include";

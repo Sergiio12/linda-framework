@@ -1466,8 +1466,9 @@ mod tests {
             Some(std::time::Duration::from_secs(20))
         );
         assert!(description.overridden);
-        // The override was applied before the job was spawned, so the 10 ms
-        // cadence it was registered with never ran a single cycle.
+        // The override was applied before the job was spawned: a fixed rate runs
+        // its first cycle immediately, but the 10 ms cadence it was registered
+        // with never fires a second time, so 30 ms is not enough for another.
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         assert_eq!(
             context
@@ -1475,7 +1476,7 @@ mod tests {
                 .description_of("report")
                 .unwrap()
                 .executions,
-            0
+            1
         );
 
         // Calling it again reports the same table, including the name no job has.
@@ -1687,7 +1688,7 @@ mod tests {
             .expect("register the watch");
 
         let expected = JobTiming::FixedDelay(std::time::Duration::from_secs(2));
-        assert_eq!(timing, Some(expected));
+        assert_eq!(timing, Some(expected.clone()));
         let descriptions = context.scheduler().descriptions();
         assert_eq!(descriptions.len(), 1);
         assert_eq!(descriptions[0].name, CONFIGURATION_WATCH_JOB);

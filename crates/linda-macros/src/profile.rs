@@ -1,5 +1,5 @@
 use proc_macro::TokenStream;
-use quote::{format_ident, quote};
+use quote::quote;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{parse_macro_input, DeriveInput, Lit, LitStr, Token};
@@ -35,7 +35,6 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
         Err(error) => return error.to_compile_error().into(),
     };
     let bean_name = snake_case(&name.to_string());
-    let literals = expressions.iter().map(LitStr::value).collect::<Vec<_>>();
     let documentation = format!(
         "Accepted profile expressions, evaluated with OR semantics: {}.",
         expressions

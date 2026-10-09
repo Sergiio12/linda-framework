@@ -108,6 +108,7 @@ impl HistogramValue {
     ///
     /// Histograms start at negative infinity so negative observations are
     /// reported correctly, and JSON cannot carry an infinite number.
+    #[allow(dead_code)]
     fn maximum(&self) -> f64 {
         if self.count == 0 {
             0.0
@@ -117,6 +118,7 @@ impl HistogramValue {
     }
 
     /// Cumulative buckets followed by the `+Inf` overflow bucket.
+    #[allow(dead_code)]
     fn snapshot_buckets(&self) -> Vec<MetricBucket> {
         let mut buckets = self
             .bounds
@@ -398,7 +400,7 @@ impl MetricsRegistry {
         }
     }
 
-    pub(crate) fn register_http_metrics(
+    pub fn register_http_metrics(
         &self,
         requests_counter: &str,
         request_duration: &str,

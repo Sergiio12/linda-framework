@@ -103,7 +103,7 @@ where
 {
     fn has_valid_email_shape(&self) -> bool {
         self.as_ref()
-            .map_or(true, |value| value.has_valid_email_shape())
+            .is_none_or(|value| value.has_valid_email_shape())
     }
 }
 

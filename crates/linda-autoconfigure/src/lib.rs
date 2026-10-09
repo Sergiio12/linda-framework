@@ -404,7 +404,10 @@ where
 ///     "petclinic.audit-trail",
 ///     &ProfileCondition::any(["dev"]),
 ///     context,
-///     |context| context.register(String::from("audit trail")),
+///     |context| {
+///         context.register(String::from("audit trail"))?;
+///         Ok(())
+///     },
 /// )?;
 /// # Ok(())
 /// # }
@@ -690,7 +693,7 @@ impl AutoConfiguration for MetricsAutoConfiguration {
     }
 
     fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
-        let settings = MetricSettings::from_environment(context.environment())?;
+        let settings = MetricSettings::from_environment(&context.environment())?;
         // A registry is a handle: cloning it shares the series, so the bean, the
         // actuator's own handle, and anything that resolves the bean write into the
         // same table while each one applies the settings it was given.

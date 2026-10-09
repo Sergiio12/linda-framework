@@ -336,6 +336,7 @@ pub(super) fn scaffold_project(
     )
 }
 
+#[allow(dead_code)]
 pub(super) fn scaffold_project_with_metadata(
     name: &str,
     destination: &Path,

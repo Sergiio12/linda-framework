@@ -1693,6 +1693,7 @@ mod tests {
                 assert_eq!(key, "cache.default-ttl");
                 assert_eq!(value, "later");
             }
+            other => panic!("expected an invalid value, got {other}"),
         }
         assert_eq!(CacheProperties::PREFIX, "cache");
         // A well-formed environment binds without complaint.

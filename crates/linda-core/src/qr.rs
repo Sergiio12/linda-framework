@@ -793,7 +793,7 @@ fn build_codewords(data: &[u8], version: u8, level: ErrorCorrection) -> Vec<u8> 
     let capacity_bits = data_codewords * 8;
     let remaining = capacity_bits.saturating_sub(bits.len());
     bits.push(0, remaining.min(4));
-    while bits.len() % 8 != 0 {
+    while !bits.len().is_multiple_of(8) {
         bits.push(0, 1);
     }
     let mut payload = bits.into_bytes();
@@ -1836,7 +1836,7 @@ mod tests {
         // The quiet zone is black now and a known dark module is white.
         assert!(!pixels[0], "quiet zone is black when inverted");
         assert_eq!(
-            pixels[(QUIET_ZONE + 0) * width + QUIET_ZONE],
+            pixels[QUIET_ZONE * width + QUIET_ZONE],
             code.is_dark(0, 0),
             "a dark module is white when inverted"
         );

@@ -624,8 +624,7 @@ mod tests {
     fn a_wildcard_stands_for_every_endpoint_in_either_list() {
         assert!(EndpointExposure::from_patterns(Some("*"), None).is_exposed("logfile"));
         assert!(
-            EndpointExposure::from_patterns(Some("health"), Some("*")).is_exposed("health")
-                == false,
+            !EndpointExposure::from_patterns(Some("health"), Some("*")).is_exposed("health"),
             "`*` excluded hides everything, even what the include list names"
         );
         assert!(!EndpointExposure::from_patterns(None, Some("*")).is_exposed("health"));

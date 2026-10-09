@@ -96,8 +96,8 @@ pub fn format_uptime(uptime: Duration) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn reports_up_and_tracks_uptime() {
+    #[tokio::test]
+    async fn reports_up_and_tracks_uptime() {
         let check = UptimeHealthCheck::new();
         assert_eq!(check.name(), "uptime");
         assert!(check.uptime() < Duration::from_secs(1));

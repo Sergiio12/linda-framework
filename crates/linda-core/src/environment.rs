@@ -390,7 +390,7 @@ impl EnvironmentBuilder {
             .parse::<toml::Value>()
             .map_err(|source| EnvironmentError::Toml {
                 path: path.clone(),
-                source,
+                source: Box::new(source),
             })?;
         let mut loaded = BTreeMap::new();
         flatten_value(String::new(), &value, &mut loaded);
@@ -590,7 +590,7 @@ pub enum EnvironmentError {
     Toml {
         path: PathBuf,
         #[source]
-        source: toml::de::Error,
+        source: Box<toml::de::Error>,
     },
     #[error("invalid `.env` file `{path:?}`: {source}")]
     DotEnv {

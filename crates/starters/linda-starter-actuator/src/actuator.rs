@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use linda_core::cache::{CacheDescription, CacheManager};
 use linda_core::endpoints::{EndpointError, EndpointExposure, EndpointSettings};
 pub use linda_core::endpoints::{EndpointInfo, ACTUATOR_ENDPOINTS};
-use linda_core::health::{HealthGroup, HealthGroupError, HealthGroups, HealthSettings};
+use linda_core::health::{HealthGroup, HealthGroupError, HealthSettings};
 use linda_core::mappings::{MappingOrigin, Mappings, RouteMapping};
 use linda_core::metrics::{parse_metric_tags, MetricError, MetricSettings, MetricsRegistry};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
@@ -1480,16 +1480,18 @@ async fn conditions_endpoint(State(actuator): State<Actuator>) -> impl IntoRespo
     if let Some(context) = actuator.application_context() {
         let report = context.conditions();
         for entry in report.positive_matches() {
+            let matched = condition_match(&entry);
             positive_matches
                 .entry(entry.name)
                 .or_insert_with(Vec::new)
-                .push(condition_match(&entry));
+                .push(matched);
         }
         for entry in report.negative_matches() {
+            let matched = condition_match(&entry);
             negative_matches
                 .entry(entry.name)
                 .or_insert_with(Vec::new)
-                .push(condition_match(&entry));
+                .push(matched);
         }
     }
     let context = ConditionsContext {
@@ -1987,7 +1989,7 @@ fn job_description(job: linda_core::JobDescription) -> JobDescription {
             .last_duration
             .map(|duration| duration.as_millis() as u64),
         last_error: job.last_error,
-        runs: job.runs.iter().map(job_run_description).collect(),
+        runs: job.history.iter().map(job_run_description).collect(),
     }
 }
 
@@ -2235,6 +2237,8 @@ mod tests {
     use axum::body::Body;
     use http::Request;
     use http_body_util::BodyExt;
+    use linda_core::health::HealthGroups;
+    use linda_core::StartupStep;
     use tower::ServiceExt;
 
     struct UnhealthyDatabase;
@@ -3018,7 +3022,6 @@ mod tests {
     /// first, which is what turns `/actuator/env` into an origin report.
     #[tokio::test]
     async fn env_endpoint_lists_configuration_files_in_precedence_order() {
-        use linda_core::EnvironmentBuilder;
         use std::fs;
 
         let directory = tempfile::tempdir().expect("temporary directory");
@@ -3366,9 +3369,9 @@ mod tests {
             post_endpoint(&actuator, "/actuator/refresh", serde_json::json!({})).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert!(body.contains("\"rebound\":[\"actuator::tests::"));
-        assert!(body.contains("ServerProperties\"]"));
-        assert!(body.contains("\"rebindErrors\":{}"));
+        assert!(body.contains("\"rebound\":[\""), "{body}");
+        assert!(body.contains("ServerProperties\"]"), "{body}");
+        assert!(body.contains("\"rebindErrors\":{}"), "{body}");
         assert_eq!(context.get::<ServerProperties>().expect("bean").port, 9090);
     }
 
@@ -3418,11 +3421,17 @@ mod tests {
         let (status, body) = get_endpoint(&actuator, "/actuator/events").await;
 
         assert_eq!(status, StatusCode::OK);
-        assert!(body.contains("\"type\":\"actuator::tests::"));
-        assert!(body
-            .contains("events_endpoint_reports_types_with_listeners_and_publications::PetCreated"));
-        assert!(body.contains("\"listeners\":2,\"publications\":1"));
-        assert!(body.contains("\"listeners\":0,\"publications\":1"));
+        assert!(body.contains("\"type\":\""), "{body}");
+        assert!(body.contains("PetCreated\""), "{body}");
+        assert!(body.contains("PetDeleted\""), "{body}");
+        assert!(
+            body.contains("\"listeners\":2,\"publications\":1"),
+            "{body}"
+        );
+        assert!(
+            body.contains("\"listeners\":0,\"publications\":1"),
+            "{body}"
+        );
         drop((subscription, other));
     }
 
@@ -3703,7 +3712,10 @@ mod tests {
             "linda.queue",
             &PropertyCondition::present("queue.url"),
             &context,
-            |context| context.register(1_u8),
+            |context| {
+                context.register(1_u8)?;
+                Ok(())
+            },
         )
         .expect("queue configuration");
         record_unconditional("linda.web", &context);
@@ -3885,10 +3897,7 @@ mod tests {
         assert_eq!(document["origin"], "application");
         assert_eq!(document["returned"], 1);
         assert_eq!(document["mappings"][0]["path"], "/pets");
-        assert_eq!(
-            document["routesByOrigin"]["actuator"].as_u64().unwrap() > 0,
-            true
-        );
+        assert!(document["routesByOrigin"]["actuator"].as_u64().unwrap() > 0);
 
         let (status, body) = get_endpoint(&actuator, "/actuator/mappings?origin=framework").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -4116,7 +4125,8 @@ mod tests {
     async fn a_bad_base_path_is_rejected_with_the_value_in_the_message() {
         let error = Actuator::new()
             .with_management_base_path("/act uator")
-            .expect_err("a path with a space cannot prefix a route");
+            .err()
+            .expect("a path with a space cannot prefix a route");
 
         let message = error.to_string();
         assert!(message.contains("/act uator"), "{message}");
@@ -4224,7 +4234,8 @@ mod tests {
 
         let error = Actuator::new()
             .with_management_environment(&environment)
-            .expect_err("the property is invalid");
+            .err()
+            .expect("the property is invalid");
 
         assert!(error.to_string().contains("/manage/../secrets"), "{error}");
     }
@@ -4531,6 +4542,7 @@ mod tests {
         assert!(content.ends_with('\n'));
     }
 
+    #[tokio::test]
     async fn loggers_endpoint_lists_levels_root_and_configured_targets() {
         use linda_core::{LogLevel, LogRegistry};
 

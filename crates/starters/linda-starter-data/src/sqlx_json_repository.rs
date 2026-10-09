@@ -46,7 +46,7 @@ where
     Id: Eq + Hash + Clone,
 {
     let mut rows = Vec::<(Id, Payload)>::with_capacity(batch.len());
-    let mut positions = HashMap::with_capacity(batch.len());
+    let mut positions: HashMap<Id, usize> = HashMap::with_capacity(batch.len());
     for entity in batch {
         let (id, payload) = map_entity(entity)?;
         if let Some(position) = positions.get(&id).copied() {
