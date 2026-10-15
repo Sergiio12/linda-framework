@@ -215,6 +215,43 @@ npm run preview:api    # en otra terminal: backend de prueba en el puerto 8080
 npm start              # el dashboard en el puerto 4200
 ```
 
+## Solo la CLI, sin toolchain
+
+Si lo que quieres es `cargo linda` —generar proyectos, arrancar el Initializr— y
+no compilar el framework, la release trae el binario ya compilado y no necesitas
+ni Rust ni Visual Studio:
+
+```powershell
+irm https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.ps1 | iex
+```
+
+Descarga el archivo `linda-<versión>-x86_64-pc-windows-msvc.zip`, **comprueba su
+SHA-256** contra el publicado al lado y copia `cargo-linda.exe` en
+`%USERPROFILE%\.cargo\bin`, añadiéndolo al `Path` del usuario si no estaba (abre
+una terminal nueva después). Si el checksum no cuadra, no instala nada y falla
+diciendo por qué. Parámetros útiles: `-Version 0.1.0` para fijar una versión,
+`-InstallDir C:\tools\linda` para otro destino, `-NoPathUpdate` para no tocar el
+`Path`, y `-ArchivePath .\linda-0.1.0-x86_64-pc-windows-msvc.zip` para instalar
+desde un archivo ya descargado (sin red) cuando lleve su `.sha256` al lado o le
+pases `-Checksum`.
+
+Los proyectos que genere son aplicaciones Rust: **para compilarlos sí hace falta
+Rust** (y, con SQLite, el compilador C; ver «[Qué necesitas](#qué-necesitas)»).
+`install-release.ps1` también funciona en Windows PowerShell 5.1, no solo en
+`pwsh`.
+
+Para construir ese archivo en tu propia máquina, desde el checkout:
+
+```powershell
+cargo build --release -p cargo-linda
+.\tools\package-release.ps1 -Tag v0.1.0
+```
+
+`package-release.ps1` compila (o reutiliza lo compilado con `-SkipBuild`), arma el
+`.zip` con su `.sha256` y **verifica el resultado** abriendo el archivo y
+ejecutando el binario que contiene antes de darlo por bueno. Es el equivalente
+para Windows de `tools/package-release.sh`, que además produce el `.tar.gz`.
+
 ## Dónde abrir cada consola
 
 Cualquier PowerShell o `cmd` nuevo sirve para `cargo`, `install.ps1` y `npm`: no

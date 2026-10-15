@@ -28,13 +28,22 @@ There are three ways to get the CLI, and the framework itself is published as cr
 Install the prebuilt binary — no Rust toolchain needed to run it:
 
 ```sh
+# Linux and macOS
 curl -fsSL https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.sh | sh
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.ps1 | iex
+```
+
+```sh
 cargo linda new hello-linda --starters web,actuator
 cd hello-linda
 cargo run
 ```
 
-The installer checks the SHA-256 published with the archive before putting the binary on your `PATH`. `cargo install cargo-linda` compiles the same tool from crates.io, and to develop the framework itself install Rust (stable, 1.88 or newer) plus a C compiler (needed when checking the optional SQLite adapter) and run the checkout installer:
+Both installers check the SHA-256 published with the archive before putting the binary on your `PATH`, and install nothing when it does not match. `cargo install cargo-linda` compiles the same tool from crates.io, and to develop the framework itself install Rust (stable, 1.88 or newer) plus a C compiler (needed when checking the optional SQLite adapter) and run the checkout installer:
 
 ```sh
 ./install.sh

@@ -130,6 +130,44 @@ hash_file() {
 digest="$(hash_file "$archive")"
 printf '%s  %s\n' "$digest" "$(basename "$archive")" >"$archive.sha256"
 
+# Los objetivos de Windows reciben además un `.zip`: `Expand-Archive` y los
+# usuarios de PowerShell esperan uno, y `install-release.ps1` solo lee `.zip`.
+# El `.tar.gz` se queda para quien use Git Bash, que es lo que lee
+# `install-release.sh`.
+zip_archive=""
+case "$target" in
+    *windows*)
+        if command -v python3 >/dev/null 2>&1; then
+            zip_archive="$out/$name.zip"
+            python3 - "$stage/$name" "$zip_archive" <<'PY'
+import pathlib
+import sys
+import zipfile
+
+source, destination = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+with zipfile.ZipFile(destination, 'w', zipfile.ZIP_DEFLATED) as archive:
+    for path in sorted(source.rglob('*')):
+        archive.write(path, path.relative_to(source.parent).as_posix())
+PY
+            zip_digest="$(hash_file "$zip_archive")"
+            printf '%s  %s\n' "$zip_digest" "$name.zip" >"$zip_archive.sha256"
+            # El `.zip` se abre y se comprueba que lleva el binario dentro: el
+            # empaquetado no se da por bueno por haber escrito un archivo.
+            python3 - "$zip_archive" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    names = archive.namelist()
+if not any(name.endswith('cargo-linda.exe') for name in names):
+    raise SystemExit(f'package-release: el .zip no trae el binario: {names}')
+PY
+        else
+            printf 'package-release: sin python3; no se genera el .zip de %s\n' "$target" >&2
+        fi
+        ;;
+esac
+
 # Verificación: el archivo se descomprime y el binario que contiene responde.
 verify_dir="$(mktemp -d)"
 trap 'rm -rf "$stage" "$verify_dir"' EXIT
@@ -148,3 +186,8 @@ size="$(du -h "$archive" | awk '{print $1}')"
 printf 'Artefacto: %s (%s)\n' "$archive" "$size"
 printf 'Checksum:  %s  %s\n' "${digest:0:16}…" "$(basename "$archive")"
 printf 'Verificado: %s arranca y responde «%s»\n' "$(basename "$archive")" "$reported"
+if [ -n "$zip_archive" ]; then
+    zip_size="$(du -h "$zip_archive" | awk '{print $1}')"
+    printf 'Windows:   %s (%s) con su .sha256; el instalador de PowerShell lee el .zip\n' \
+        "$zip_archive" "$zip_size"
+fi

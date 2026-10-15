@@ -79,6 +79,14 @@ jobs:
       - name: Check the licences of every dependency
         run: python3 tools/check-licenses.py
 
+      - name: Check the PowerShell scripts parse and interpolate safely
+        run: |
+          # `"$archive.sha256"` is valid PowerShell that interpolates the
+          # `.sha256` *property*; the tree-sitter grammar plus a lint catches it
+          # on every push instead of on a Windows machine.
+          python3 -m pip install --quiet tree-sitter tree-sitter-powershell pyyaml
+          python3 tools/check-powershell-syntax.py
+
       - name: Format and verify Rust sources
         shell: bash
         run: |
@@ -387,33 +395,42 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Parse the PowerShell scripts without executing them
+      - name: Parse every PowerShell script without executing it
         shell: pwsh
         run: |
+          # La lista se descubre, no se escribe: un script nuevo queda cubierto
+          # sin que nadie se acuerde de añadirlo aquí.
           $failed = $false
-          foreach ($relativePath in @(
-              "install.ps1",
-              "tests/install-smoke.ps1",
-              "tools/check-windows-toolchain.ps1",
-              "tests/check-windows-toolchain-smoke.ps1"
-          )) {
-              $tokens = $null
-              $parseErrors = $null
-              [System.Management.Automation.Language.Parser]::ParseFile(
-                  (Join-Path $PWD $relativePath),
-                  [ref]$tokens,
-                  [ref]$parseErrors
-              ) | Out-Null
-              if ($parseErrors.Count -gt 0) {
-                  $parseErrors | ForEach-Object { Write-Error $_ }
-                  $failed = $true
+          $checked = 0
+          Get-ChildItem -Path . -Recurse -Filter *.ps1 -File |
+              Where-Object { $_.FullName -notmatch "[\\/]node_modules[\\/]" } |
+              ForEach-Object {
+                  $checked++
+                  $tokens = $null
+                  $parseErrors = $null
+                  [System.Management.Automation.Language.Parser]::ParseFile(
+                      $_.FullName,
+                      [ref]$tokens,
+                      [ref]$parseErrors
+                  ) | Out-Null
+                  if ($parseErrors.Count -gt 0) {
+                      $parseErrors | ForEach-Object { Write-Error "$($_.Extent.File): $($_.Message)" }
+                      $failed = $true
+                  }
               }
-          }
           if ($failed) {
               exit 1
           }
-          Write-Host "PowerShell scripts and smoke-test syntax are valid."
+          Write-Host "PowerShell syntax is valid in $checked script(s)."
 
       - name: Exercise PowerShell installer with a mocked toolchain
         shell: pwsh
-        run: ./tests/install-smoke.ps1
+        run: |
+          & ./tests/install-smoke.ps1
+          exit $LASTEXITCODE
+
+      - name: Exercise the release installer against bad archives
+        shell: pwsh
+        run: |
+          & ./tests/install-release-smoke.ps1
+          exit $LASTEXITCODE

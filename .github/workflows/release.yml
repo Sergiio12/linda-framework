@@ -69,7 +69,56 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >>"$GITHUB_ENV"
-      - name: Package the binary
+      - name: Package the binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # El empaquetado de Windows usa el script nativo, que es el que usaria
+          # quien construya la release en su maquina; asi el propio workflow
+          # comprueba que funciona.
+          $arguments = @{ Target = '${{ matrix.target }}'; Out = 'dist' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+              $arguments.Tag = $env:GITHUB_REF_NAME
+          }
+          & ./tools/package-release.ps1 @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'package-release.ps1 failed' }
+          exit 0
+
+      - name: Install from the archive it just built
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # El camino completo del usuario: descomprimir, verificar el SHA-256,
+          # instalar y ejecutar. Es la prueba que no se puede hacer fuera de
+          # Windows.
+          $zip = Get-ChildItem -LiteralPath dist -Filter 'linda-*.zip' | Select-Object -First 1
+          $installDir = Join-Path $env:RUNNER_TEMP 'linda-install'
+          & ./install-release.ps1 -ArchivePath $zip.FullName -InstallDir $installDir -NoPathUpdate
+          if ($LASTEXITCODE -ne 0) { throw 'install-release.ps1 failed on a good archive' }
+          $installed = Join-Path $installDir 'cargo-linda.exe'
+          if (-not (Test-Path -LiteralPath $installed)) { throw "nothing installed at $installed" }
+          & $installed --version
+          if ($LASTEXITCODE -ne 0) { throw 'the installed binary does not run' }
+          exit 0
+
+      - name: Refuse a tampered archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem -LiteralPath dist -Filter 'linda-*.zip' | Select-Object -First 1).FullName
+          $copy = Join-Path $env:RUNNER_TEMP 'tampered.zip'
+          Copy-Item -LiteralPath $zip -Destination $copy -Force
+          Copy-Item -LiteralPath "${zip}.sha256" -Destination "${copy}.sha256" -Force
+          $bytes = [IO.File]::ReadAllBytes($copy)
+          $bytes[$bytes.Length - 1] = [byte]($bytes[$bytes.Length - 1] -bxor 0xFF)
+          [IO.File]::WriteAllBytes($copy, $bytes)
+          & ./install-release.ps1 -ArchivePath $copy -InstallDir (Join-Path $env:RUNNER_TEMP 'nope') -NoPathUpdate
+          if ($LASTEXITCODE -eq 0) { throw 'the installer accepted a tampered archive' }
+          Write-Host 'ok: the installer refused the tampered archive'
+          exit 0
+
+      - name: Package the binary (Unix)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           set -euo pipefail
@@ -99,7 +148,14 @@ jobs:
           set -euo pipefail
           cd dist
           ls -l
-          sha256sum linda-*.tar.gz >SHA256SUMS
+          # Los dos formatos, y solo ellos: los `.sha256` sueltos no entran.
+          shopt -s nullglob
+          archives=(linda-*.tar.gz linda-*.zip)
+          if [ "${#archives[@]}" -eq 0 ]; then
+            echo "no archives were uploaded" >&2
+            exit 1
+          fi
+          sha256sum "${archives[@]}" >SHA256SUMS
           sha256sum --check SHA256SUMS
       - name: Publish the GitHub release
         env:

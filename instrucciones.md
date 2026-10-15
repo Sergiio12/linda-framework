@@ -26,6 +26,17 @@ El script comprueba el SHA-256 publicado junto al archivo antes de dejarlo en
 necesitan un toolchain de Rust para compilarse. Detalles en
 [Distribución y releases](docs/distribucion.md).
 
+En Windows, el mismo instalador en PowerShell (funciona en Windows PowerShell
+5.1 y en `pwsh`, y deja el binario en `%USERPROFILE%\.cargo\bin`):
+
+```powershell
+irm https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.ps1 | iex
+```
+
+Para construir el `.zip` de Windows en tu máquina, `tools\package-release.ps1`;
+[Windows: qué instalar, dónde y cómo](docs/windows.md) cubre el toolchain, el
+comprobador de MSVC y esta vía sin toolchain.
+
 Lo mismo, compilando desde crates.io:
 
 ```sh

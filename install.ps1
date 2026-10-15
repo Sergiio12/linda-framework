@@ -66,28 +66,28 @@ if ($rustcMajor -lt 1 -or ($rustcMajor -eq 1 -and $rustcMinor -lt 88)) {
 }
 
 Write-Host "Using $rustcVersion"
-Write-Host 'Checking formatting…'
+Write-Host 'Checking formatting...'
 Invoke-Cargo fmt --all '--' --check
-Write-Host 'Checking workspace…'
+Write-Host 'Checking workspace...'
 Invoke-Cargo check --workspace
-Write-Host 'Checking optional facade and SQLx features…'
+Write-Host 'Checking optional facade and SQLx features...'
 Invoke-Cargo check -p linda --all-features
 Invoke-Cargo check -p linda-starter-data --features sqlx
-Write-Host 'Running workspace tests…'
+Write-Host 'Running workspace tests...'
 Invoke-Cargo test --workspace
 Invoke-Cargo test -p linda-starter-data --features sqlx
-Write-Host 'Running Clippy…'
+Write-Host 'Running Clippy...'
 Invoke-Cargo clippy --workspace --all-targets '--' -D warnings
 Invoke-Cargo clippy -p linda-starter-data --features sqlx --all-targets '--' -D warnings
 if (Get-Command cargo-expand -ErrorAction SilentlyContinue) {
-    Write-Host 'Inspecting Petclinic macro expansion…'
+    Write-Host 'Inspecting Petclinic macro expansion...'
     Invoke-Cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust | Out-Null
 } else {
     Write-Host 'cargo-expand not installed; skipping optional macro-expansion inspection.'
 }
-Write-Host 'Installing cargo-linda…'
+Write-Host 'Installing cargo-linda...'
 Invoke-Cargo install --path crates/linda-cli --force
-Write-Host 'Building Petclinic demo…'
+Write-Host 'Building Petclinic demo...'
 Invoke-Cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
 Write-Host 'Linda is installed. Start the demo with:'
 Write-Host '  cargo run --release --manifest-path examples/petclinic-rust/Cargo.toml'

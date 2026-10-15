@@ -10,7 +10,8 @@ distribuye, pero su API todavía no es estable (ver el final de
 | Qué | Dónde | Para quién |
 | --- | --- | --- |
 | Los 12 crates del workspace | crates.io | Quien añade `linda = "0.1"` a su `Cargo.toml` |
-| El binario `cargo-linda` | GitHub Releases, `linda-<versión>-<triple>.tar.gz` | Quien quiere la CLI sin compilar nada |
+| El binario `cargo-linda` | GitHub Releases, `linda-<versión>-<triple>.tar.gz` (Unix) y `.zip` (Windows) | Quien quiere la CLI sin compilar nada |
+| El instalador de release | `install-release.sh` (Unix) y `install-release.ps1` (Windows) | Quien solo quiere el binario |
 | El instalador de checkout | `install.sh` / `install.ps1` | Quien desarrolla el framework |
 
 Los tres salen de la misma versión: la del workspace (`Cargo.toml`), y el tag de
@@ -56,6 +57,18 @@ linda-0.1.0-x86_64-unknown-linux-gnu/
   cargo-linda      # el binario, perfil release (strip + LTO thin)
   LICENSE-MIT
   README.md
+```
+
+Los objetivos de Windows reciben **los dos formatos**: el `.zip` es el que lee
+`install-release.ps1` (y el que espera `Expand-Archive`), y el `.tar.gz` queda
+para quien use Git Bash, que es lo que lee `install-release.sh`:
+
+```
+linda-0.1.0-x86_64-pc-windows-msvc.zip
+  linda-0.1.0-x86_64-pc-windows-msvc/
+    cargo-linda.exe
+    LICENSE-MIT
+    README.md
 ```
 
 Triples publicados: `x86_64-unknown-linux-gnu`,
@@ -118,6 +131,32 @@ Eso es exactamente lo que se comprobó para la `0.1.0`: descarga, checksum,
 instalación y `cargo linda --version` desde el binario instalado. Con el archivo
 alterado a propósito, el instalador se niega a instalar y explica por qué.
 
+En Windows, el empaquetado y la prueba son los mismos, con los scripts nativos:
+
+```powershell
+.\tools\package-release.ps1 -Tag v0.1.0     # build + .zip + .sha256 + arranque
+.\install-release.ps1 -ArchivePath .\dist\linda-0.1.0-x86_64-pc-windows-msvc.zip `
+    -InstallDir $env:TEMP\linda-prueba -NoPathUpdate
+.\tests\install-release-smoke.ps1            # rechaza archivos malos, sin red
+```
+
+El smoke test comprueba lo que el instalador **rechaza** (archivo sin checksum,
+checksum que no cuadra, archivo sin `cargo-linda.exe`, ruta que no existe) porque
+esa es su propiedad de seguridad; el camino de éxito con el binario real lo
+ejecuta el job de Windows del workflow de release, que instala desde el `.zip`
+recién construido y comprueba que el binario instalado responde. Los bloques de
+PowerShell del propio workflow los revisa `tools/check-powershell-syntax.py`,
+que además destapa `"$var.algo"` dentro de una cadena (PowerShell lo lee como
+propiedad y concatena el vacío; en estos scripts se escribe `"${var}.algo"`).
+
+Localmente, sin Windows, los scripts se comprueban sintácticamente —y ese chequeo
+no necesita el runner:
+
+```sh
+python3 -m pip install tree-sitter tree-sitter-powershell pyyaml
+python3 tools/check-powershell-syntax.py
+```
+
 ## Notas de compatibilidad
 
 - El perfil `release` del workspace usa `lto = "thin"` y `strip = true`: el
@@ -125,6 +164,12 @@ alterado a propósito, el instalador se niega a instalar y explica por qué.
   la primera compilación en release de cada cambio de perfil es más lenta (unos
   minutos en el workspace completo).
 - El binario no necesita Cargo ni Rust para arrancar; solo la libc.
+- En Windows el binario enlaza con el runtime de MSVC: no necesita Visual Studio
+  para ejecutarse, pero sí lo necesita quien compile el framework desde el código
+  (ver [Windows](windows.md)).
+- Los scripts de PowerShell se escriben en ASCII a propósito: Windows PowerShell
+  5.1 lee un `.ps1` sin BOM con la página de códigos del sistema, así que un `…`
+  en UTF-8 se ve como `â€¦` en la consola.
 - `cargo linda` funciona como subcomando de Cargo: el archivo se llama
   `cargo-linda` y Cargo lo encuentra en el `PATH`.
 - El instalador de checkout (`install.sh`) sigue siendo la vía para desarrollar
