@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_crates:
+        description: Publish the workspace crates to crates.io
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  # Los crates van antes que la release a propósito: un binario publicado
+  # genera proyectos que dependen de `linda = "<versión>"` de crates.io, así que
+  # anunciar la descarga antes de que existan los crates deja a quien la usa con
+  # un proyecto que no compila.
+  crates:
+    name: Publish the crates
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.publish_crates
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check that every crate packages
+        run: bash tools/publish-crates.sh
+      - name: Publish to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRY_TOKEN is not set: configure the repository secret or" >&2
+            echo "disable publishing from the workflow dispatch inputs." >&2
+            exit 1
+          fi
+          bash tools/publish-crates.sh --dry-run
+          bash tools/publish-crates.sh --execute
+
+  binaries:
+    name: Package ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install the cross linker
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >>"$GITHUB_ENV"
+      - name: Package the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_argument=""
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            tag_argument="--tag $GITHUB_REF_NAME"
+          fi
+          bash tools/package-release.sh --target "${{ matrix.target }}" --out dist $tag_argument
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linda-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Create the release
+    needs: [crates, binaries]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Check the checksums of every archive
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          sha256sum linda-*.tar.gz >SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+          || gh release upload "$GITHUB_REF_NAME" dist/* --clobber

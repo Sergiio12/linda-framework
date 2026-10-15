@@ -1,0 +1,132 @@
+# Distribución y releases
+
+Esta guía describe cómo se produce lo que se descarga quien usa Linda y cómo
+verificarlo sin depender de GitHub. La versión `0.1.x` es utilizable y se
+distribuye, pero su API todavía no es estable (ver el final de
+[el índice](indice.md)).
+
+## Qué se distribuye
+
+| Qué | Dónde | Para quién |
+| --- | --- | --- |
+| Los 12 crates del workspace | crates.io | Quien añade `linda = "0.1"` a su `Cargo.toml` |
+| El binario `cargo-linda` | GitHub Releases, `linda-<versión>-<triple>.tar.gz` | Quien quiere la CLI sin compilar nada |
+| El instalador de checkout | `install.sh` / `install.ps1` | Quien desarrolla el framework |
+
+Los tres salen de la misma versión: la del workspace (`Cargo.toml`), y el tag de
+la release es `v<versión>`. `tools/package-release.sh --tag v0.1.0` **falla** si
+el tag y el manifiesto no coinciden, porque un artefacto que dice una versión
+que no es la que compiló es peor que no tener artefacto.
+
+## Cortar una release
+
+1. Sube la versión en `[workspace.package] version` de `Cargo.toml`.
+2. Añade el commit y el push.
+3. Crea el tag y súbelo: `git tag v0.1.0 && git push origin v0.1.0`.
+
+El workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml)
+hace el resto:
+
+1. **`crates`** comprueba que cada crate empaqueta (`tools/publish-crates.sh`),
+   pasa un `cargo publish --dry-run` y publica en crates.io **en el orden que
+   impone el registro**. El orden no está escrito a mano: se calcula del grafo
+   de `cargo metadata`, así que un crate nuevo entra solo. Los paquetes con
+   `publish = false` —el ejemplo Petclinic— quedan fuera.
+2. **`binaries`** empaqueta una matriz de plataformas con
+   `tools/package-release.sh`, que compila, arma el archivo **y comprueba que
+   arranca** antes de subirlo como artefacto del workflow.
+3. **`release`** reconstruye un `SHA256SUMS` con todos los archivos, lo verifica
+   y publica la GitHub Release con las notas generadas.
+
+Los crates van **antes** que la release a propósito: un binario publicado genera
+proyectos que dependen de `linda = "<versión>"` de crates.io, así que anunciar la
+descarga antes de que existan los crates deja a quien la usa con un proyecto que
+no compila.
+
+`workflow_dispatch` permite lanzarlo a mano: sin tag solo empaqueta los
+artefactos del workflow (no crea release) y el input `publish_crates` decide si
+se publica en crates.io. El token vive en el secreto `CARGO_REGISTRY_TOKEN`.
+
+## Qué lleva cada archivo
+
+`linda-<versión>-<triple>.tar.gz` (y su `.sha256`) contiene:
+
+```
+linda-0.1.0-x86_64-unknown-linux-gnu/
+  cargo-linda      # el binario, perfil release (strip + LTO thin)
+  LICENSE-MIT
+  README.md
+```
+
+Triples publicados: `x86_64-unknown-linux-gnu`,
+`aarch64-unknown-linux-gnu` (enlazado cruzado con
+`gcc-aarch64-linux-gnu`), `aarch64-apple-darwin`, `x86_64-apple-darwin`
+(compilado en el mismo runner arm64) y `x86_64-pc-windows-msvc`.
+
+En Linux el binario enlaza dinámicamente con la libc del runner: necesita
+**glibc 2.34 o posterior** (Ubuntu 22.04, Debian 12, RHEL 9 y siguientes). Una
+build estática con `x86_64-unknown-linux-musl` eliminaría ese requisito; no está
+en la matriz todavía.
+
+## Instalar el binario
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.sh | sh
+```
+
+[`install-release.sh`](../install-release.sh) deduce el triple de la plataforma,
+descarga el archivo y su `.sha256`, **verifica el checksum antes de instalar** y
+deja el binario en `~/.cargo/bin` (o en `LINDA_INSTALL_DIR`). Si el checksum no
+coincide, no instala nada y falla con el detalle. Variables: `LINDA_VERSION`
+(por defecto, la última release), `LINDA_RELEASE_BASE` y `LINDA_INSTALL_DIR`.
+
+La alternativa sin descargar archivos es `cargo install cargo-linda`, que
+compila desde crates.io.
+
+En ambos casos, **los proyectos generados son aplicaciones Rust**: necesitan un
+toolchain para compilarse. Si el binario no encuentra un checkout de Linda con
+`crates/linda` a mano, genera la dependencia por versión
+(`linda = { version = "0.1.0", ... }`), y esa versión tiene que estar publicada
+en crates.io. Con el checkout al lado, la dependencia es una ruta local y no hace
+falta publicar nada.
+
+## Verificar una release sin GitHub
+
+Todo lo que hace el workflow se puede reproducir en local (Rust estable
+instalado):
+
+```sh
+tools/package-release.sh                    # archivo + checksum + arranque, en dist/
+tools/package-release.sh --tag v0.1.0       # exige que el tag cuadre con la versión
+tools/publish-crates.sh                     # empaqueta cada crate, sin subir nada
+tools/publish-crates.sh --dry-run           # `cargo publish --dry-run` (necesita red)
+tools/publish-crates.sh --execute           # publica, en orden
+```
+
+Para probar el instalador sin publicar nada, sirve `dist/` con la estructura que
+espera (`<base>/v<versión>/<archivo>`):
+
+```sh
+mkdir -p /tmp/release-http/v0.1.0
+cp dist/linda-0.1.0-x86_64-unknown-linux-gnu.tar.gz* /tmp/release-http/v0.1.0/
+(cd /tmp/release-http && python3 -m http.server 8999 --bind 127.0.0.1) &
+LINDA_VERSION=0.1.0 LINDA_RELEASE_BASE=http://127.0.0.1:8999 \
+  LINDA_INSTALL_DIR=/tmp/linda-install sh install-release.sh
+```
+
+Eso es exactamente lo que se comprobó para la `0.1.0`: descarga, checksum,
+instalación y `cargo linda --version` desde el binario instalado. Con el archivo
+alterado a propósito, el instalador se niega a instalar y explica por qué.
+
+## Notas de compatibilidad
+
+- El perfil `release` del workspace usa `lto = "thin"` y `strip = true`: el
+  binario que se descarga pesa menos de la mitad y no lleva símbolos. A cambio,
+  la primera compilación en release de cada cambio de perfil es más lenta (unos
+  minutos en el workspace completo).
+- El binario no necesita Cargo ni Rust para arrancar; solo la libc.
+- `cargo linda` funciona como subcomando de Cargo: el archivo se llama
+  `cargo-linda` y Cargo lo encuentra en el `PATH`.
+- El instalador de checkout (`install.sh`) sigue siendo la vía para desarrollar
+  el framework: valida la versión de Rust, ejecuta formato, comprobaciones,
+  tests y Clippy, y después instala la CLI y compila el ejemplo.

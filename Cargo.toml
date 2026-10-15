@@ -1,3 +1,11 @@
+# El perfil que se distribuye. `strip` quita los símbolos del binario que se
+# descarga quien usa la CLI (no hay depuración que hacer sobre una release) y
+# `lto = "thin"` recorta algo más el tamaño sin el coste del LTO completo, que
+# multiplicaría el tiempo de compilación de cada push en CI.
+[profile.release]
+lto = "thin"
+strip = true
+
 [workspace]
 resolver = "2"
 members = [

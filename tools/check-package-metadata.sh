@@ -16,20 +16,46 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 metadata="$(cargo metadata --no-deps --format-version 1)"
+
+# Quién se publica sale de los manifiestos, no de una lista escrita a mano:
+# `publish = false` llega a `cargo metadata` como una lista vacía. Un miembro
+# bajo `examples/` que siga siendo publicable es un error, porque
+# `cargo publish --workspace` lo subiría a crates.io.
 mapfile -t crates < <(
     printf '%s' "$metadata" | python3 -c '
 import json, sys
-packages = json.load(sys.stdin)["packages"]
-for package in sorted(packages, key=lambda package: package["name"]):
-    print(package["name"])
+for package in sorted(json.load(sys.stdin)["packages"], key=lambda package: package["name"]):
+    if package.get("publish") != []:
+        print(package["name"])
 '
 )
+mapfile -t publishable_examples < <(
+    printf '%s' "$metadata" | python3 -c '
+import json, pathlib, sys
+for package in sorted(json.load(sys.stdin)["packages"], key=lambda package: package["name"]):
+    if package.get("publish") == []:
+        continue
+    if "examples" in pathlib.PurePath(package["manifest_path"]).parts:
+        print(package["name"])
+'
+)
+unpublished="$(
+    printf '%s' "$metadata" | python3 -c '
+import json, sys
+print(sum(1 for package in json.load(sys.stdin)["packages"] if package.get("publish") == []))
+'
+)"
 
 failures=0
+for crate in "${publishable_examples[@]}"; do
+    [ -n "$crate" ] || continue
+    printf 'check-package-metadata: %s vive en examples/ y sigue siendo publicable; añade `publish = false`\n' "$crate" >&2
+    failures=$((failures + 1))
+done
+
 checked=0
 for crate in "${crates[@]}"; do
-    # The example application is not published.
-    [ "$crate" = "petclinic-rust" ] && continue
+    [ -n "$crate" ] || continue
     checked=$((checked + 1))
     log="$(mktemp)"
     if ! cargo package -p "$crate" --list --allow-dirty >"$log" 2>&1; then
@@ -46,5 +72,6 @@ for crate in "${crates[@]}"; do
     rm -f "$log"
 done
 
-printf 'package metadata: %d crate(s) checked, %d without it\n' "$checked" "$failures"
+printf 'package metadata: %d publishable crate(s) checked, %d left unpublished, %d problem(s)\n' \
+    "$checked" "$unpublished" "$failures"
 exit "$failures"

@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+# La aplicación de ejemplo se compila y se prueba con el workspace, pero no se
+# publica: sin esta línea `cargo publish` la subiría a crates.io, porque todo
+# crate miembro es publicable por defecto.
+publish = false
+# La aplicación de ejemplo se compila y se prueba con el workspace, pero no se
+# publica: sin esta línea `cargo publish` la subiría a crates.io, porque todo
+# crate miembro es publicable por defecto.
 
 [dependencies]
 linda = { path = "../../crates/linda", default-features = false, features = ["web", "data-sqlx", "actuator-sqlx", "security", "validation"] }

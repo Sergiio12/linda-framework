@@ -13,7 +13,26 @@ Los instaladores del repositorio **no instalan Rust**: validan que exista y que 
 
 En Windows, Rust enlaza con MSVC: `link.exe`, `msvcrt.lib` y el resto de bibliotecas del CRT salen de las herramientas C++ de Visual Studio, no solo del Windows SDK. Si falta el componente del toolset (o la instalación más nueva está a medias) el build muere con `LNK1104: no se puede abrir el archivo 'msvcrt.lib'`. [Windows: qué instalar, dónde y cómo](docs/windows.md) lista las versiones exactas, los comandos de instalación y qué consola usar; `tools/check-windows-toolchain.ps1` (que `install.ps1` ejecuta antes de empezar, desde cualquier PowerShell) repite la elección de `rustc` y dice exactamente qué falta y con qué comando se instala.
 
-### Unix, macOS y Linux
+### Sin toolchain: el binario ya compilado
+
+Si solo quieres la CLI, la última release se instala sin instalar Rust:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.sh | sh
+```
+
+El script comprueba el SHA-256 publicado junto al archivo antes de dejarlo en
+`~/.cargo/bin`, y no instala nada si no coincide. Los proyectos que genere sí
+necesitan un toolchain de Rust para compilarse. Detalles en
+[Distribución y releases](docs/distribucion.md).
+
+Lo mismo, compilando desde crates.io:
+
+```sh
+cargo install cargo-linda
+```
+
+### Unix, macOS y Linux (desde el checkout)
 
 Desde la raíz del checkout:
 

@@ -23,14 +23,24 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 
 ## Quick start
 
-Install Rust (stable, 1.88 or newer) and a C compiler (needed when checking the optional SQLite adapter), then from this checkout run:
+There are three ways to get the CLI, and the framework itself is published as crates on crates.io.
+
+Install the prebuilt binary — no Rust toolchain needed to run it:
 
 ```sh
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.sh | sh
 cargo linda new hello-linda --starters web,actuator
 cd hello-linda
 cargo run
 ```
+
+The installer checks the SHA-256 published with the archive before putting the binary on your `PATH`. `cargo install cargo-linda` compiles the same tool from crates.io, and to develop the framework itself install Rust (stable, 1.88 or newer) plus a C compiler (needed when checking the optional SQLite adapter) and run the checkout installer:
+
+```sh
+./install.sh
+```
+
+Generated projects are Rust applications and need a toolchain to build. With no Linda checkout next to it, the binary writes `linda = { version = "0.1.0", ... }` into the generated `Cargo.toml`, so that version has to exist on crates.io; with the checkout at hand the dependency is a local path instead. See [Distribution and releases](docs/distribucion.md) for what each archive contains, how it is verified and how a release is cut.
 
 For graphical project creation, run `cargo linda ui` and open `http://127.0.0.1:8787`; Linda Initializr lets you configure the project name, Rust edition, numeric semantic version, optional description, starters, and HTTP port, then previews `Cargo.toml` and `application.toml` before downloading a ZIP. The server binds to loopback by default.
 
