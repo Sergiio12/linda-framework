@@ -4,9 +4,12 @@
 suelto: sin cargo, sin crates.io y sin red. Es la red de seguridad para entornos
 sin registro, no la comprobación de verdad —`cargo test --workspace` sigue
 siéndolo—, y sale con **14 binarios** y **496 tests** cuando todo está en orden
-(el recuento por binario está en `docs/testing-y-desarrollo.md`). El job de
-calidad del workflow lo ejecuta en cada push, así que no puede pudrirse sin que
-el CI lo diga.
+(el recuento por binario está en `docs/testing-y-desarrollo.md`). Los dos totales
+están en el propio script y se comprueban al terminar: añadir o quitar un test
+obliga a actualizarlos a mano (y con ellos la documentación) en vez de dejar las
+cifras publicadas en falso. Con un argumento de filtro la comprobación se salta,
+porque el recuento es menor a propósito. El job de calidad del workflow lo
+ejecuta en cada push, así que no puede pudrirse sin que el CI lo diga.
 
 ```sh
 RUSTC=/ruta/a/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh

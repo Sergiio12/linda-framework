@@ -140,17 +140,50 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "tokio=$out/libtokio_shim.rlib" \
     -o "$out/context_tests"
 
-"$out/shim_tempfile_tests" "$@"
-"$out/shim_toml_tests" "$@"
-"$out/shim_ctrlc_tests" "$@"
-"$out/shim_parking_lot_tests" "$@"
-"$out/shim_libc_tests" "$@"
-"$out/shim_thiserror_tests" "$@"
-"$out/config_tests" "$@"
-"$out/cache_tests" "$@"
-"$out/autoconfigure_tests" "$@"
-"$out/scaffold_tests" "$@"
-"$out/cli_tests" "$@"
-"$out/core_env_tests" "$@"
-"$out/scheduler_tests" "$@"
-"$out/context_tests" "$@"
+# Every binary runs through this wrapper so the suite can be counted: the two
+# totals below are the ones the documentation states, and a test that is added or
+# removed has to update them (and the documents) instead of quietly making the
+# documented numbers wrong.
+EXPECTED_BINARIES=14
+EXPECTED_TESTS=496
+binaries_run=0
+tests_passed=0
+
+run_binary() {
+    local log="$out/last-binary.log"
+    if ! "$@" >"$log" 2>&1; then
+        cat "$log"
+        printf 'offline-check: %s failed\n' "$1" >&2
+        exit 1
+    fi
+    cat "$log"
+    binaries_run=$((binaries_run + 1))
+    tests_passed=$((tests_passed + $(
+        awk '/^test result: ok\./ { passed += $4 } END { print passed + 0 }' "$log"
+    )))
+}
+
+run_binary "$out/shim_tempfile_tests" "$@"
+run_binary "$out/shim_toml_tests" "$@"
+run_binary "$out/shim_ctrlc_tests" "$@"
+run_binary "$out/shim_parking_lot_tests" "$@"
+run_binary "$out/shim_libc_tests" "$@"
+run_binary "$out/shim_thiserror_tests" "$@"
+run_binary "$out/config_tests" "$@"
+run_binary "$out/cache_tests" "$@"
+run_binary "$out/autoconfigure_tests" "$@"
+run_binary "$out/scaffold_tests" "$@"
+run_binary "$out/cli_tests" "$@"
+run_binary "$out/core_env_tests" "$@"
+run_binary "$out/scheduler_tests" "$@"
+run_binary "$out/context_tests" "$@"
+
+if [ "$#" -eq 0 ]; then
+    if [ "$binaries_run" -ne "$EXPECTED_BINARIES" ] || [ "$tests_passed" -ne "$EXPECTED_TESTS" ]; then
+        printf 'offline-check: expected %s binaries and %s tests, ran %s with %s\n' \
+            "$EXPECTED_BINARIES" "$EXPECTED_TESTS" "$binaries_run" "$tests_passed" >&2
+        printf 'Update the counts here, in docs/testing-y-desarrollo.md and in tools/offline-check/README.md.\n' >&2
+        exit 1
+    fi
+    printf 'offline-check: %s binaries, %s tests\n' "$binaries_run" "$tests_passed"
+fi

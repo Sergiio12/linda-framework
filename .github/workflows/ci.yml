@@ -71,6 +71,9 @@ jobs:
       - name: Render the generated main templates
         run: python3 crates/linda-cli/tests/render_main_templates.py
 
+      - name: Check the documented test counts
+        run: python3 tools/check-doc-test-counts.py
+
       - name: Format and verify Rust sources
         shell: bash
         run: |
