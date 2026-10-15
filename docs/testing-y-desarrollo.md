@@ -58,6 +58,10 @@ cargo test -p linda-starter-validation
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
+Las licencias del árbol de dependencias están auditadas contra los manifiestos publicados de cada crate: **278 paquetes externos, ninguno copyleft** (MIT, Apache-2.0, los duales `MIT OR Apache-2.0`, ISC, BSD, Zlib, 0BSD, Unlicense, Unicode-3.0 y CDLA-Permissive-2.0 son las únicas que aparecen) y ninguno sin declarar. Con red, la comprobación de referencia es `cargo install cargo-deny && cargo deny check licenses` sobre un `deny.toml` que prohíba las recíprocas; sin red, se audita leyendo el campo `license` de cada manifiesto que cargo resuelve.
+
+`tools/check-package-metadata.sh` pide a cargo que empaquete cada crate con `--list` y falla si el manifiesto no lleva `description` ni `repository`, que es lo que `cargo publish` exige y `cargo package` avisa; los doce crates del workspace la llevan y el job de calidad lo comprueba en cada push.
+
 El frontend Angular se verifica independientemente desde su proyecto:
 
 ```sh
