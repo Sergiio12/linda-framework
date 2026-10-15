@@ -81,7 +81,7 @@ cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-
 
 ## Integradores y CI
 
-`crates/linda-cli/tests/render_main_templates.py` renderiza las plantillas de `project.rs` en sus cinco variantes (PostgreSQL, MySQL, SQLite, solo actuator y sin actuator), las parsea con tree-sitter cuando está disponible y comprueba que cada `main.contains(...)` de los tests de la CLI se cumple sobre el texto generado. Sirve como sustituto barato de compilar cada proyecto generado:
+`crates/linda-cli/tests/render_main_templates.py` renderiza las plantillas de `project.rs` en las ocho variantes que cubren los tests (PostgreSQL, MySQL, SQLite, datos en memoria, `data-sqlx`, solo actuator, solo web y sin ninguno de los dos), las parsea con tree-sitter cuando está disponible y comprueba que cada `main.contains(...)` de los tests de la CLI se cumple sobre el texto generado. Además falla si la plantilla crece un literal que ninguna variante renderiza, para que no vuelva a quedarse atrás en silencio. Sirve como sustituto barato de compilar cada proyecto generado:
 
 ```sh
 pip install --target /tmp/tsenv tree_sitter tree_sitter_rust

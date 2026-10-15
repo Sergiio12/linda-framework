@@ -20,3 +20,6 @@ petclinic.db*
 examples/petclinic-rust/logs/
 .DS_Store
 .linda-tools/
+# Python bytecode from the helper scripts under `crates/linda-cli/tests`.
+__pycache__/
+**/__pycache__/

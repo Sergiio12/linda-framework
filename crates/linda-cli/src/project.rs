@@ -1145,15 +1145,6 @@ async fn nightly() {
                 ""
             }
         ));
-    } else if has_actuator {
-        // The actuator branch above already created, started, and logged the
-        // context, so the non-web path only reports readiness.
-        source.push_str(
-            r#"    linda::log_info!(target: "app", "{} application context started", application.name);
-    Ok(())
-}
-"#,
-        );
     } else {
         // No actuator means no context yet; `application` was bound straight
         // from the environment, so this is the only place that creates one.
