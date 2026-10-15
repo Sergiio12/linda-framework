@@ -88,12 +88,7 @@ pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Erro
     }
     println!("Press Ctrl-C to stop.");
 
-    let application = Router::new()
-        .route("/", get(index_page))
-        .route("/api/starter-options", get(starter_options))
-        .route("/api/project-defaults", get(project_defaults))
-        .route("/api/projects", post(generate_project))
-        .layer(DefaultBodyLimit::max(32 * 1024));
+    let application = application();
 
     axum::serve(listener, application)
         .with_graceful_shutdown(async {
@@ -106,6 +101,24 @@ pub(super) async fn run_command(arguments: &[String]) -> Result<(), Box<dyn Erro
 async fn index_page() -> Html<&'static str> {
     Html(INDEX_HTML)
 }
+
+/// The Initializr's routes.
+///
+/// Separate from [`run_command`] so the tests drive the real router —the route
+/// table, the JSON field names the page posts, the body limit— without opening a
+/// socket; the handlers on their own would not notice a renamed field or a
+/// dropped route.
+fn application() -> Router {
+    Router::new()
+        .route("/", get(index_page))
+        .route("/api/starter-options", get(starter_options))
+        .route("/api/project-defaults", get(project_defaults))
+        .route("/api/projects", post(generate_project))
+        .layer(DefaultBodyLimit::max(MAXIMUM_REQUEST_BYTES))
+}
+
+/// The largest project description the page can post, in bytes.
+const MAXIMUM_REQUEST_BYTES: usize = 32 * 1024;
 
 #[derive(Serialize)]
 struct ProjectDefaults {
@@ -376,8 +389,209 @@ fn append_project_files<W: Write + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::{HeaderMap, Method, Request};
+    use http_body_util::BodyExt;
+    use serde_json::Value;
     use std::io::Read;
+    use tower::ServiceExt;
     use zip::ZipArchive;
+
+    /// Drives the real router —the route table, the JSON the page posts, the body
+    /// limit— without opening a socket.
+    ///
+    /// The handlers are tested below on their own; what these tests cover is the
+    /// wiring the page depends on: a renamed field, a dropped route or a lost
+    /// layer breaks the Initializr in the browser while every handler still
+    /// answers.
+    async fn call(request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        let response = application()
+            .oneshot(request)
+            .await
+            .expect("router answers");
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response
+            .into_body()
+            .collect()
+            .await
+            .expect("response body")
+            .to_bytes()
+            .to_vec();
+        (status, headers, body)
+    }
+
+    fn get(uri: &str) -> Request<Body> {
+        Request::builder()
+            .method(Method::GET)
+            .uri(uri)
+            .body(Body::empty())
+            .expect("request")
+    }
+
+    fn post(body: &str) -> Request<Body> {
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/projects")
+            .header(CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_owned()))
+            .expect("request")
+    }
+
+    #[tokio::test]
+    async fn the_router_serves_the_page_and_the_catalogue_it_reads() {
+        let (status, headers, body) = call(get("/")).await;
+        assert_eq!(status, StatusCode::OK);
+        let content_type = headers
+            .get(CONTENT_TYPE)
+            .expect("content type")
+            .to_str()
+            .expect("ascii header");
+        assert!(content_type.starts_with("text/html"), "{content_type}");
+        assert!(String::from_utf8(body)
+            .expect("utf-8 page")
+            .contains("<html"));
+
+        let (status, _, body) = call(get("/api/starter-options")).await;
+        assert_eq!(status, StatusCode::OK);
+        let options: Value = serde_json::from_slice(&body).expect("json catalogue");
+        let options = options.as_array().expect("array of starters");
+        let first = options.first().expect("at least one starter");
+        for field in ["id", "title", "description", "category"] {
+            assert!(first.get(field).is_some(), "the page reads `{field}`");
+        }
+        let ids = options
+            .iter()
+            .filter_map(|option| option["id"].as_str())
+            .collect::<Vec<_>>();
+        assert!(ids.contains(&"actuator-postgres"), "{ids:?}");
+    }
+
+    #[tokio::test]
+    async fn the_router_answers_the_defaults_the_page_prefills() {
+        let (status, headers, body) = call(get("/api/project-defaults")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers
+                .get(CONTENT_TYPE)
+                .expect("content type")
+                .to_str()
+                .expect("ascii header"),
+            "application/json"
+        );
+        let defaults: Value = serde_json::from_slice(&body).expect("json defaults");
+        let source = defaults["linda_source"].as_str().expect("linda_source");
+        assert!(source.contains("path = "), "{source}");
+        assert_eq!(
+            defaults["server_port"].as_u64(),
+            Some(u64::from(crate::project::DEFAULT_SERVER_PORT))
+        );
+        assert_eq!(
+            defaults["rust_edition"].as_str(),
+            Some(crate::project::DEFAULT_RUST_EDITION)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_router_returns_the_archive_the_page_downloads() {
+        let (status, headers, body) = call(post(
+            r#"{"name":"ui-router","version":"3.4.5","edition":"2021",
+                "description":"Generado por el router","server_port":9099,
+                "starters":["web","validation"]}"#,
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            headers
+                .get(CONTENT_TYPE)
+                .expect("content type")
+                .to_str()
+                .expect("ascii header"),
+            "application/zip"
+        );
+        assert_eq!(
+            headers
+                .get(CONTENT_DISPOSITION)
+                .expect("content disposition")
+                .to_str()
+                .expect("ascii header"),
+            "attachment; filename=\"ui-router.zip\""
+        );
+
+        let mut archive = ZipArchive::new(Cursor::new(body)).expect("open generated ZIP");
+        let mut manifest = String::new();
+        archive
+            .by_name("ui-router/Cargo.toml")
+            .expect("generated manifest")
+            .read_to_string(&mut manifest)
+            .expect("read generated manifest");
+        assert!(manifest.contains("version = \"3.4.5\""), "{manifest}");
+        assert!(manifest.contains("edition = \"2021\""), "{manifest}");
+        assert!(
+            manifest.contains("description = \"Generado por el router\""),
+            "{manifest}"
+        );
+
+        let mut application_config = String::new();
+        archive
+            .by_name("ui-router/application.toml")
+            .expect("generated configuration")
+            .read_to_string(&mut application_config)
+            .expect("read generated configuration");
+        assert!(
+            application_config.contains("address = \"0.0.0.0:9099\""),
+            "{application_config}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_router_answers_a_bad_request_with_json_instead_of_failing() {
+        // A name that escapes the target directory: the handler's own validation.
+        let (status, headers, body) =
+            call(post(r#"{"name":"../escape","starters":["web"]}"#)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            headers
+                .get(CONTENT_TYPE)
+                .expect("content type")
+                .to_str()
+                .expect("ascii header"),
+            "application/json"
+        );
+        let payload: Value = serde_json::from_slice(&body).expect("json error");
+        assert!(
+            payload["message"]
+                .as_str()
+                .is_some_and(|message| !message.is_empty()),
+            "{payload}"
+        );
+
+        // Malformed JSON and a missing field are the extractor's rejections: the
+        // page gets an answer, not a connection reset.
+        let (status, _, _) = call(post("{")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _, _) = call(post(r#"{"name":"sin-starters"}"#)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        // The wrong content type never reaches the handler.
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/api/projects")
+            .header(CONTENT_TYPE, "text/plain")
+            .body(Body::from(r#"{"name":"plano","starters":["web"]}"#))
+            .expect("request");
+        let (status, _, _) = call(request).await;
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    #[tokio::test]
+    async fn the_router_bounds_the_body_it_accepts() {
+        let oversized = format!(
+            r#"{{"name":"demasiado-grande","description":"{}","starters":["web"]}}"#,
+            "a".repeat(MAXIMUM_REQUEST_BYTES)
+        );
+        let (status, _, _) = call(post(&oversized)).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    }
 
     #[tokio::test]
     async fn exposes_the_supported_database_starters() {

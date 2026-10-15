@@ -26,4 +26,7 @@ zip = { version = "2.4", default-features = false, features = ["deflate"] }
 libc = "0.2"
 
 [dev-dependencies]
+# The Initializr tests drive the real router in-process.
+http-body-util.workspace = true
 toml.workspace = true
+tower.workspace = true
