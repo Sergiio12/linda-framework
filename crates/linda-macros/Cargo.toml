@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["macros", "proc-macro", "framework", "di", "async"]
+description = "Macros de Linda: aplicación, inyección de dependencias, perfiles, tareas programadas y repositorios."
 
 [lib]
 proc-macro = true

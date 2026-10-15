@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["testing", "test-client", "mock", "framework"]
+description = "Starter de pruebas de Linda: cliente HTTP en proceso, repositorio de doble y macros de test."
 
 [dependencies]
 async-trait.workspace = true

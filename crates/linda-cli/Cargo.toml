@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["cli", "cargo-subcommand", "scaffolding", "generator"]
+description = "CLI de Linda: genera proyectos, ejecuta la aplicación con recarga y administra su configuración."
 
 [[bin]]
 name = "cargo-linda"

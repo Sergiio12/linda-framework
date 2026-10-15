@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["web", "http", "axum", "tokio", "framework"]
+description = "Starter web de Linda: routers Axum, capas de intercambio y servidor HTTP."
 
 [dependencies]
 axum.workspace = true

@@ -20,6 +20,7 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/Sergiio12/linda-framework"
 rust-version = "1.88"
 
 [workspace.dependencies]

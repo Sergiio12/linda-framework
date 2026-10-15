@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["database", "sqlx", "repository", "postgresql", "mysql"]
+description = "Starter de datos de Linda: contratos Repository y adaptadores SQLx (SQLite, PostgreSQL, MySQL)."
 
 [features]
 default = []

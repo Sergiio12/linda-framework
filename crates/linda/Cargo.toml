@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["framework", "web", "backend", "spring-boot", "async"]
+description = "Fachada de Linda: el framework de backend por features, al estilo Spring Boot, sobre Axum y Tokio."
 
 [features]
 default = ["web"]

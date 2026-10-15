@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["security", "authentication", "jwt", "oauth2"]
+description = "Starter de seguridad de Linda: autenticación, tokens y protección de rutas."
 
 [dependencies]
 argon2.workspace = true

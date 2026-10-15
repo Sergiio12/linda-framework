@@ -74,6 +74,9 @@ jobs:
       - name: Check the documented test counts
         run: python3 tools/check-doc-test-counts.py
 
+      - name: Check the package metadata every crate needs to publish
+        run: bash tools/check-package-metadata.sh
+
       - name: Format and verify Rust sources
         shell: bash
         run: |

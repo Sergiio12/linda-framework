@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["macros", "proc-macro", "autoconfiguration", "conditions"]
+description = "Macros de condiciones que usa la auto-configuración de Linda."
 
 [lib]
 proc-macro = true
