@@ -68,6 +68,9 @@ jobs:
       - name: Run the offline check harness
         run: bash tools/offline-check/run.sh
 
+      - name: Render the generated main templates
+        run: python3 crates/linda-cli/tests/render_main_templates.py
+
       - name: Format and verify Rust sources
         shell: bash
         run: |
