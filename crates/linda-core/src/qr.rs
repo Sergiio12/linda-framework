@@ -130,7 +130,14 @@ pub const MIN_VERSION: u8 = 1;
 /// Largest supported version.
 pub const MAX_VERSION: u8 = 10;
 /// Blank modules drawn around the code, required by scanners.
-pub const QUIET_ZONE: usize = 2;
+///
+/// ISO/IEC 18004 asks for four modules of quiet zone on every side of the
+/// symbol, and the margin is what a detector uses to find it: with two, a
+/// version-10 code at four modules failed OpenCV's detector here while zxing
+/// still read it, which is the kind of difference a phone camera turns into an
+/// extra attempt. Every rendering below -- terminal, SVG, PNG -- takes the
+/// margin from this constant.
+pub const QUIET_ZONE: usize = 4;
 
 /// Encoding options; [`QrOptions::default`] picks the version and the mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
