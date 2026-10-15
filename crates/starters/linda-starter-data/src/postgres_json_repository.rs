@@ -167,7 +167,7 @@ where
     fn upsert_batch_statement(&self, count: usize) -> String {
         let value_pairs = numbered_value_pairs(count);
         format!(
-            "INSERT INTO \"{}\" (\"id\", \"payload\") VALUES {value_pairs} \\
+            "INSERT INTO \"{}\" (\"id\", \"payload\") VALUES {value_pairs} \
              ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = EXCLUDED.\"payload\"",
             self.table_name
         )
@@ -779,6 +779,41 @@ mod tests {
                 .expect("system clock after Unix epoch")
                 .as_nanos()
         )
+    }
+
+    /// The two upserts are single statements: the line continuation in the
+    /// literal has to vanish, because an escaped `\\` leaves a backslash in the
+    /// SQL and PostgreSQL rejects it. Building the repository over a lazy pool
+    /// needs no server, so a plain `cargo test` catches the regression -- the
+    /// live tests only see it when `LINDA_TEST_POSTGRES_URL` is set.
+    #[tokio::test]
+    async fn upsert_statements_are_one_line_of_sql() {
+        let repository = PostgresJsonRepository::<Record, String> {
+            database: PostgresDatabase::from_pool(
+                sqlx::postgres::PgPoolOptions::new()
+                    .connect_lazy("postgres://linda:linda@127.0.0.1:5432/linda")
+                    .expect("build a lazy pool"),
+            ),
+            table_name: "linda_json_records".to_owned(),
+            entity: std::marker::PhantomData,
+        };
+
+        assert_eq!(
+            repository.upsert_statement(),
+            concat!(
+                "INSERT INTO \"linda_json_records\" (\"id\", \"payload\") ",
+                "VALUES ($1, $2) ",
+                "ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = EXCLUDED.\"payload\""
+            )
+        );
+        assert_eq!(
+            repository.upsert_batch_statement(2),
+            concat!(
+                "INSERT INTO \"linda_json_records\" (\"id\", \"payload\") ",
+                "VALUES ($1, $2), ($3, $4) ",
+                "ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = EXCLUDED.\"payload\""
+            )
+        );
     }
 
     #[tokio::test]
