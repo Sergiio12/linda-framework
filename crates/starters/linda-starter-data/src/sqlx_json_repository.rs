@@ -10,6 +10,12 @@ pub(crate) const MAX_SQLX_JSON_ID_BYTES: usize = 512;
 /// Maximum number of IDs bound to one batch query.
 pub(crate) const SQLX_JSON_ID_BATCH_SIZE: usize = 500;
 
+/// `$1, $2, …` placeholders, the spelling PostgreSQL numbers its parameters in.
+///
+/// Numbering is per dialect, so a build that selects only the other engine
+/// still compiles this module with no caller for this helper: the attribute
+/// keeps that build warning-free instead of reporting dead code.
+#[cfg_attr(not(feature = "postgres"), allow(dead_code))]
 pub(crate) fn numbered_placeholders(count: usize) -> String {
     (1..=count)
         .map(|index| format!("${index}"))
@@ -17,10 +23,14 @@ pub(crate) fn numbered_placeholders(count: usize) -> String {
         .join(", ")
 }
 
+/// `?, ?, …` placeholders, the spelling MySQL and SQLite use.
+#[cfg_attr(not(feature = "mysql"), allow(dead_code))]
 pub(crate) fn anonymous_placeholders(count: usize) -> String {
     vec!["?"; count].join(", ")
 }
 
+/// `($1, $2), ($3, $4), …` value tuples, one per PostgreSQL row.
+#[cfg_attr(not(feature = "postgres"), allow(dead_code))]
 pub(crate) fn numbered_value_pairs(count: usize) -> String {
     (0..count)
         .map(|index| {
@@ -31,6 +41,8 @@ pub(crate) fn numbered_value_pairs(count: usize) -> String {
         .join(", ")
 }
 
+/// `(?, ?), (?, ?), …` value tuples, one per MySQL row.
+#[cfg_attr(not(feature = "mysql"), allow(dead_code))]
 pub(crate) fn anonymous_value_pairs(count: usize) -> String {
     vec!["(?, ?)"; count].join(", ")
 }
@@ -185,11 +197,18 @@ mod tests {
         assert_eq!(anonymous_value_pairs(2), "(?, ?), (?, ?)");
     }
 
+    /// Borrowed identifiers mirror the PostgreSQL batch-upsert mapping, whose
+    /// `Id` is `&str` tied to the entity slice. Declaring the lifetimes
+    /// explicitly keeps the closure usable as `FnMut(&T)` for every borrow of
+    /// the batch instead of pinning it to a single inferred lifetime.
+    fn borrowed_identifier<'a>(id: &&'a str) -> Result<(&'a str, usize), RepositoryError> {
+        Ok((*id, id.len()))
+    }
+
     #[test]
     fn collapses_repeated_batch_identifiers() {
         let batch = vec!["alpha", "beta", "alpha", "gamma", "beta"];
-        let collapse = |id: &&str| Ok::<_, RepositoryError>((*id, id.len()));
-        let collapsed = collapse_batch_rows(&batch, collapse);
+        let collapsed = collapse_batch_rows(&batch, borrowed_identifier);
         assert_eq!(
             collapsed.expect("collapse batch identifiers"),
             vec![("alpha", 5), ("beta", 4), ("gamma", 5)]
