@@ -25,14 +25,14 @@ validation = ["dep:linda-starter-validation", "web"]
 all = ["web", "data", "security", "actuator", "test", "validation"]
 
 [dependencies]
-linda-core = { path = "../linda-core" }
-linda-macros = { path = "../linda-macros" }
-linda-autoconfigure = { path = "../linda-autoconfigure" }
-linda-autoconfigure-macros = { path = "../linda-autoconfigure-macros" }
-linda-starter-web = { path = "../starters/linda-starter-web", optional = true }
-linda-starter-data = { path = "../starters/linda-starter-data", optional = true }
-linda-starter-security = { path = "../starters/linda-starter-security", optional = true }
-linda-starter-actuator = { path = "../starters/linda-starter-actuator", optional = true }
-linda-starter-test = { path = "../starters/linda-starter-test", optional = true }
-linda-starter-validation = { path = "../starters/linda-starter-validation", optional = true }
+linda-core.workspace = true
+linda-macros.workspace = true
+linda-autoconfigure.workspace = true
+linda-autoconfigure-macros.workspace = true
+linda-starter-web = { workspace = true, optional = true }
+linda-starter-data = { workspace = true, optional = true }
+linda-starter-security = { workspace = true, optional = true }
+linda-starter-actuator = { workspace = true, optional = true }
+linda-starter-test = { workspace = true, optional = true }
+linda-starter-validation = { workspace = true, optional = true }
 tokio.workspace = true

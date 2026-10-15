@@ -9,7 +9,7 @@ distribuye, pero su API todavía no es estable (ver el final de
 
 | Qué | Dónde | Para quién |
 | --- | --- | --- |
-| Los 12 crates del workspace | crates.io | Quien añade `linda = "0.1"` a su `Cargo.toml` |
+| Los 12 crates de `crates/` | crates.io | Quien añade `linda = "0.1"` a su `Cargo.toml` |
 | El binario `cargo-linda` | GitHub Releases, `linda-<versión>-<triple>.tar.gz` (Unix) y `.zip` (Windows) | Quien quiere la CLI sin compilar nada |
 | El instalador de release | `install-release.sh` (Unix) y `install-release.ps1` (Windows) | Quien solo quiere el binario |
 | El instalador de checkout | `install.sh` / `install.ps1` | Quien desarrolla el framework |
@@ -18,6 +18,77 @@ Los tres salen de la misma versión: la del workspace (`Cargo.toml`), y el tag d
 la release es `v<versión>`. `tools/package-release.sh --tag v0.1.0` **falla** si
 el tag y el manifiesto no coinciden, porque un artefacto que dice una versión
 que no es la que compiló es peor que no tener artefacto.
+
+## El framework como biblioteca
+
+El repositorio tiene dos partes y una sola es la biblioteca:
+
+| Parte | Qué es | Dónde vive |
+| --- | --- | --- |
+| El framework | Los 12 crates que se publican en crates.io | `crates/`, es el workspace de Cargo |
+| La demo | Una aplicación que lo consume | `examples/petclinic-rust`, con su propio workspace |
+
+La demo está en `exclude` del workspace y declara su propio `[workspace]`, así que
+`cargo package`, `cargo publish` y el empaquetado de la release solo ven el
+framework. La demo no es un caso especial: consume `linda` **por versión**, como
+lo haría cualquiera, y usa `path` como atajo para trabajar contra el código de al
+lado:
+
+```toml
+[dependencies]
+linda = { version = "0.1.0", path = "../../crates/linda", default-features = false, features = [
+    "web",
+    "data-sqlx",
+    "actuator-sqlx",
+    "security",
+    "validation",
+] }
+```
+
+Eso significa que puedes copiar esas líneas en tu propio `Cargo.toml`, quitar el
+`path` y publicar tu aplicación sin tocar nada más. Es el mismo reparto que hace
+Spring Boot: el framework son librerías versionadas y las aplicaciones de ejemplo
+son consumidoras con su propia versión.
+
+### Cómo consume un proyecto
+
+```toml
+[dependencies]
+linda = { version = "0.1", features = ["web", "data-sqlx", "actuator-sqlx"] }
+```
+
+Los starters son crates independientes, como `spring-boot-starter-web` o
+`spring-boot-starter-data-jpa`: la fachada `linda` los activa por feature y, si
+prefieres depender de uno solo, cada starter se puede declarar aparte
+(`linda-starter-web = "0.1"`). Las versiones de los 12 crates avanzan juntas: la
+del workspace en `[workspace.package]` y las de `[workspace.dependencies]`, que
+es el "bill of materials" contra el que cada crate resuelve sus dependencias
+internas.
+
+### Por qué las dependencias internas llevan versión
+
+`cargo publish` reescribe cada dependencia interna a una versión del registro: un
+`path` suelto no se puede publicar, porque quien descargue el crate no tiene el
+repositorio. Por eso los manifiestos usan la herencia del workspace —
+
+```toml
+linda-core = { version = "0.1.0", path = "crates/linda-core" }   # [workspace.dependencies]
+linda-core.workspace = true                                      # en cada crate
+```
+
+— y `tools/check-library-packaging.py` comprueba que no se rompa:
+
+```sh
+python3 tools/check-library-packaging.py            # manifiestos
+python3 tools/check-library-packaging.py --package  # además empaqueta los 12 crates
+```
+
+Comprueba que el workspace es solo `crates/`, que ninguna dependencia entre
+miembros es un `path` sin versión, que los pines del `[workspace.dependencies]`
+coinciden con la versión del workspace y que la demo está fuera, con su propio
+workspace y pidiendo el framework por versión. `--package` es la prueba real:
+cargo construye cada artefacto desde su manifiesto reescrito, que es lo que hace
+`cargo publish`. El CI lo ejecuta en cada push.
 
 ## Cortar una release
 

@@ -49,6 +49,8 @@ cargo check -p linda --all-features
 cargo check -p linda-starter-data --features sqlx
 printf '%s\n' 'Running workspace tests…'
 cargo test --workspace
+# La demo es un consumidor con su propio workspace: fuera de `--workspace`.
+cargo test --manifest-path examples/petclinic-rust/Cargo.toml
 cargo test -p linda-starter-data --features sqlx
 printf '%s\n' 'Running Clippy…'
 cargo clippy --workspace --all-targets -- -D warnings

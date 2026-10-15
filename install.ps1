@@ -76,6 +76,11 @@ Invoke-Cargo check -p linda-starter-data --features sqlx
 Write-Host 'Running workspace tests...'
 Invoke-Cargo test --workspace
 Invoke-Cargo test -p linda-starter-data --features sqlx
+# La demo es un consumidor con su propio workspace: ni `--workspace` ni `--all`
+# la alcanzan, asi que se pide aparte.
+Write-Host 'Checking the Petclinic demo...'
+Invoke-Cargo fmt --manifest-path examples/petclinic-rust/Cargo.toml '--' --check
+Invoke-Cargo test --manifest-path examples/petclinic-rust/Cargo.toml
 Write-Host 'Running Clippy...'
 Invoke-Cargo clippy --workspace --all-targets '--' -D warnings
 Invoke-Cargo clippy -p linda-starter-data --features sqlx --all-targets '--' -D warnings

@@ -76,6 +76,12 @@ jobs:
 
       - name: Check the package metadata every crate needs to publish
         run: bash tools/check-package-metadata.sh
+
+      - name: Check the framework packages as a library
+        run: |
+          # `--package` empaqueta los 12 crates de verdad: es lo que prueba que
+          # cada uno se puede publicar y consumir por versión.
+          python3 tools/check-library-packaging.py --package
       - name: Check the licences of every dependency
         run: python3 tools/check-licenses.py
 
@@ -92,6 +98,8 @@ jobs:
         run: |
           set -euo pipefail
           format_log="$(mktemp)"
+          # La demo vive en su propio workspace, así que `--all` no la formatea.
+          CARGO_TERM_COLOR=never cargo fmt --manifest-path examples/petclinic-rust/Cargo.toml -- --check
           if CARGO_TERM_COLOR=never cargo fmt --all -- --check >"$format_log" 2>&1; then
             cat "$format_log"
           else
@@ -138,6 +146,9 @@ jobs:
             fi
           }
           run_logged workspace-check cargo check --workspace
+          # La demo es un consumidor con su propio workspace: lo que se comprueba
+          # del framework no la incluye, así que se pide explícitamente.
+          run_logged demo-check cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
           run_logged facade-check cargo check -p linda --all-features
           run_logged test-facade-check cargo check -p linda --no-default-features --features test
           run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
@@ -205,6 +216,7 @@ jobs:
             fi
           }
           run_logged workspace-tests cargo test --workspace
+          run_logged demo-tests cargo test --manifest-path examples/petclinic-rust/Cargo.toml
           run_logged sqlx-tests cargo test -p linda-starter-data --features sqlx
           run_logged actuator-sqlx-tests cargo test -p linda-starter-actuator --features sqlx
           run_logged data-multi-database-tests env \
@@ -250,6 +262,8 @@ jobs:
             fi
           }
           run_logged workspace-clippy cargo clippy --workspace --all-targets -- \
+            -D warnings -D clippy::incompatible_msrv
+          run_logged demo-clippy cargo clippy --manifest-path examples/petclinic-rust/Cargo.toml --all-targets -- \
             -D warnings -D clippy::incompatible_msrv
           run_logged sqlx-clippy cargo clippy -p linda-starter-data --features sqlx --all-targets -- \
             -D warnings -D clippy::incompatible_msrv
@@ -323,6 +337,14 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace
+
+      # La demo tiene su propio workspace, así que `--workspace` no la alcanza:
+      # en macOS y Windows se comprueba aparte, que es donde importa que el
+      # framework se pueda consumir de verdad.
+      - name: Check and test the demo consumer
+        run: |
+          cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
+          cargo test --manifest-path examples/petclinic-rust/Cargo.toml
 
       - name: Test SQLx SQLite adapter
         run: cargo test -p linda-starter-data --features sqlx

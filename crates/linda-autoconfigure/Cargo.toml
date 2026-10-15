@@ -9,4 +9,4 @@ keywords = ["autoconfiguration", "framework", "conditions", "spring-boot"]
 description = "Auto-configuración condicional para Linda, con el modelo de condiciones de Spring Boot."
 
 [dependencies]
-linda-core = { path = "../linda-core" }
+linda-core.workspace = true

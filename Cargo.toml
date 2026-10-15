@@ -8,6 +8,10 @@ strip = true
 
 [workspace]
 resolver = "2"
+# Solo la biblioteca. La demo (`examples/petclinic-rust`) queda excluida: es una
+# aplicación que consume el framework como lo haría cualquiera, con su propio
+# workspace, así que lo que se empaqueta y se publica no la incluye ni depende de
+# ella. La guarda `tools/check-library-packaging.py` lo comprueba.
 members = [
     "crates/linda-core",
     "crates/linda-macros",
@@ -21,8 +25,8 @@ members = [
     "crates/starters/linda-starter-validation",
     "crates/linda",
     "crates/linda-cli",
-    "examples/petclinic-rust",
 ]
+exclude = ["examples/petclinic-rust"]
 
 [workspace.package]
 version = "0.1.0"
@@ -62,3 +66,21 @@ tower-http = { version = "0.5", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
+
+# El framework, para que cada crate lo tome con `nombre.workspace = true`.
+# La versión tiene que coincidir con la de [workspace.package] (`0.1.0`):
+# `cargo publish` reescribe cada dependencia interna a una versión del registro,
+# así que una dependencia sin versión no se puede publicar. La guarda
+# tools/check-library-packaging.py comprueba que no se desalineen.
+linda-core = { version = "0.1.0", path = "crates/linda-core" }
+linda-macros = { version = "0.1.0", path = "crates/linda-macros" }
+linda-autoconfigure = { version = "0.1.0", path = "crates/linda-autoconfigure" }
+linda-autoconfigure-macros = { version = "0.1.0", path = "crates/linda-autoconfigure-macros" }
+linda-starter-web = { version = "0.1.0", path = "crates/starters/linda-starter-web" }
+linda-starter-data = { version = "0.1.0", path = "crates/starters/linda-starter-data" }
+linda-starter-security = { version = "0.1.0", path = "crates/starters/linda-starter-security" }
+linda-starter-actuator = { version = "0.1.0", path = "crates/starters/linda-starter-actuator" }
+linda-starter-test = { version = "0.1.0", path = "crates/starters/linda-starter-test" }
+linda-starter-validation = { version = "0.1.0", path = "crates/starters/linda-starter-validation" }
+linda = { version = "0.1.0", path = "crates/linda" }
+cargo-linda = { version = "0.1.0", path = "crates/linda-cli" }

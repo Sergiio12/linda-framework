@@ -13,10 +13,10 @@ async-trait.workspace = true
 axum.workspace = true
 http.workspace = true
 http-body-util.workspace = true
-linda-core = { path = "../../linda-core" }
-linda-macros = { path = "../../linda-macros" }
-linda-starter-data = { path = "../linda-starter-data" }
-linda-starter-web = { path = "../linda-starter-web" }
+linda-core.workspace = true
+linda-macros.workspace = true
+linda-starter-data.workspace = true
+linda-starter-web.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
