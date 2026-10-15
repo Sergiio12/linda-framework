@@ -26,6 +26,8 @@ Los shims no adivinan. `shim_toml.rs` modela tablas anidadas, inline tables y ar
 
 `tools/check-doc-test-counts.py` comprueba las cifras que esta documentación publica: cada vez que un módulo se anota con su cobertura (`cron.rs` (24 tests), por ejemplo) cuenta los `#[test]` y `#[tokio::test]` reales del fichero y falla si no coinciden, de modo que una cifra obsoleta rompe el CI en vez de quedarse en pie. El job de calidad lo ejecuta en cada push.
 
+`crates/linda-core/tests/parsers_never_panic.rs` (9 tests) es el arnés de robustez: genera entradas deterministas —multibyte, caracteres de control, sintaxis a medias, extremos de `i64`— contra todos los parsers que leen texto del usuario (cron y sus zonas horarias, duraciones, booleanos, `.env`, rutas base, nombres de cabecera y el codificador de QR) y falla con el input exacto que hizo entrar en pánico a alguno. Sin semilla aleatoria de verdad: el generador es un xorshift con semilla fija, así que un fallo se reproduce solo. Destapó que `CronZone::parse` partía por la mitad un carácter multibyte (una errata como `-日;` tumbaba el proceso en vez de rechazar la zona).
+
 Los crates llevan pruebas unitarias y de integración junto a sus módulos. El workspace incluye pruebas de `ApplicationContext`, perfiles, grafo de dependencias, expansión de macros, rutas, validación, seguridad, SQLx/SQLite, drivers SQLx PostgreSQL/MySQL, Actuator, CLI y `cargo-linda` watcher. Petclinic Rust incorpora tests de controllers/macros, validación de solicitudes y transacciones; Petclinic Angular prueba el cliente HTTP REST, manejo RFC 9457, health check, filtrado del listado, validación/alta del formulario y shell.
 
 Con la feature `test` de la fachada:
