@@ -23,3 +23,10 @@ examples/petclinic-rust/logs/
 # Python bytecode from the helper scripts under `crates/linda-cli/tests`.
 __pycache__/
 **/__pycache__/
+# The workspace publishes libraries, so it commits no `Cargo.lock`: cargo
+# writes one next to the manifest whenever it resolves (`cargo build`, the
+# licence audit, a CI checkout). To pin the graph, generate it against
+# crates.io on a machine with network (`cargo generate-lockfile`) and commit
+# that one -- never one resolved against a local registry mirror, whose
+# entries carry no crates.io checksums.
+Cargo.lock
