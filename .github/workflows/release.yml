@@ -26,8 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check that every crate packages
-        run: bash tools/publish-crates.sh
+      - name: Check library manifests before publishing
+        run: python3 tools/check-library-packaging.py
       - name: Publish to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -38,7 +38,9 @@ jobs:
             echo "disable publishing from the workflow dispatch inputs." >&2
             exit 1
           fi
-          bash tools/publish-crates.sh --dry-run
+          # Cada publicación verifica su artefacto después de que sus
+          # dependencias internas se hayan publicado. Un dry-run global previo
+          # impediría la primera release: aún no existen en el registro.
           bash tools/publish-crates.sh --execute
 
   binaries:

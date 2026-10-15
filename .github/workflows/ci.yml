@@ -79,9 +79,9 @@ jobs:
 
       - name: Check the framework packages as a library
         run: |
-          # `--package` empaqueta los 12 crates de verdad: es lo que prueba que
-          # cada uno se puede publicar y consumir por versión.
-          python3 tools/check-library-packaging.py --package
+          # No exige crates internos en crates.io antes de la primera publicación.
+          # La verificación del artefacto se hace al publicar, en orden topológico.
+          python3 tools/check-library-packaging.py
       - name: Check the licences of every dependency
         run: python3 tools/check-licenses.py
 

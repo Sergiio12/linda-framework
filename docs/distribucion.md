@@ -88,7 +88,11 @@ miembros es un `path` sin versión, que los pines del `[workspace.dependencies]`
 coinciden con la versión del workspace y que la demo está fuera, con su propio
 workspace y pidiendo el framework por versión. `--package` es la prueba real:
 cargo construye cada artefacto desde su manifiesto reescrito, que es lo que hace
-`cargo publish`. El CI lo ejecuta en cada push.
+`cargo publish`. **Requiere que las dependencias internas de esa versión ya estén
+en el registro**: no sirve como requisito previo a la primera publicación.
+El CI ejecuta la guarda de manifiestos en cada push; la release publica en orden
+topológico y Cargo verifica cada artefacto cuando sus dependencias ya existen.
+No se ejecuta un `--dry-run` global antes, por el mismo motivo.
 
 ## Cortar una release
 
@@ -99,7 +103,7 @@ cargo construye cada artefacto desde su manifiesto reescrito, que es lo que hace
 El workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml)
 hace el resto:
 
-1. **`crates`** comprueba que cada crate empaqueta (`tools/publish-crates.sh`),
+1. **`crates`** comprueba los manifiestos (`tools/check-library-packaging.py`),
    pasa un `cargo publish --dry-run` y publica en crates.io **en el orden que
    impone el registro**. El orden no está escrito a mano: se calcula del grafo
    de `cargo metadata`, así que un crate nuevo entra solo. Los paquetes con
