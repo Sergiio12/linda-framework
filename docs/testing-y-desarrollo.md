@@ -66,7 +66,7 @@ npm test -- --watch=false
 npm run build
 ```
 
-La versión mínima declarada en el workspace es Rust 1.88 (`edition = 2021`). La red de seguridad sin registro ni red, que el CI ejecuta en el job de calidad y que no necesita cargo:
+La versión mínima declarada en el workspace es Rust 1.88 (`edition = 2021`). El job de calidad ejecuta Clippy además con `-D clippy::incompatible_msrv`: compara cada API usada con su tabla de estabilización y cubre así las combinaciones de features que el job MSRV no compila (los drivers PostgreSQL y MySQL, por ejemplo), aunque la comprobación de verdad del MSRV sigue siendo el compilador 1.88 de ese job. La red de seguridad sin registro ni red, que el CI ejecuta en el job de calidad y que no necesita cargo:
 
 ```sh
 RUSTC=/ruta/a/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
