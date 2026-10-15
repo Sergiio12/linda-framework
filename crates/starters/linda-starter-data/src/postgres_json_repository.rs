@@ -814,6 +814,28 @@ mod tests {
                 "ON CONFLICT (\"id\") DO UPDATE SET \"payload\" = EXCLUDED.\"payload\""
             )
         );
+
+        // The other builders come from the same kind of literal, so the whole set
+        // is swept for the stray backslash the servers reject: a new builder with
+        // the same slip fails here instead of at the first live run.
+        let statements = [
+            repository.select_by_id_statement(),
+            repository.select_all_statement(),
+            repository.select_count_statement(),
+            repository.select_page_statement(),
+            repository.exists_by_id_statement(),
+            repository.select_by_ids_statement(2),
+            repository.select_ids_by_ids_statement(2),
+            repository.delete_by_id_statement(),
+            repository.delete_by_ids_statement(2),
+            repository.delete_all_statement(),
+        ];
+        for statement in statements {
+            assert!(
+                !statement.contains('\\'),
+                "a literal backslash is not SQL: {statement}"
+            );
+        }
     }
 
     #[tokio::test]
