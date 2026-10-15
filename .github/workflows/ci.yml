@@ -76,6 +76,8 @@ jobs:
 
       - name: Check the package metadata every crate needs to publish
         run: bash tools/check-package-metadata.sh
+      - name: Check the licences of every dependency
+        run: python3 tools/check-licenses.py
 
       - name: Format and verify Rust sources
         shell: bash
