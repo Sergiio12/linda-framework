@@ -724,8 +724,10 @@ fn project_main(starters: &[String], server_port: u16) -> String {
         starters.iter().any(|starter| starter == "data") && database_backend.is_none();
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
     if has_in_memory_data {
+        // Only the trait is imported: the repository itself is named by its
+        // fully qualified path below, as every other generated record store is.
         source.push_str(
-            r#"use linda::data::{InMemoryRepository, Repository};
+            r#"use linda::data::Repository;
 
 #[derive(Clone, linda::Repository)]
 struct GeneratedRecord {
@@ -821,6 +823,12 @@ impl SqliteRecord<i64> for GeneratedRecord {
 struct DevelopmentDiagnostics;
 
 impl DevelopmentDiagnostics {
+    /// The bean value registered below; `PROFILES` and `BEAN_NAME` come from
+    /// the macro, the constructor stays in the application's hands.
+    fn new() -> Self {
+        Self
+    }
+
     fn describe(&self) -> String {
         String::from("development diagnostics enabled")
     }
@@ -835,10 +843,20 @@ struct ApplicationProperties {
     name: String,
 }
 
-/// The routes this application registers, as `/actuator/mappings` publishes them.
+"#,
+    );
+    if has_actuator {
+        // Only the actuator reads the list, so an application without it does not
+        // carry a constant nothing uses.
+        source.push_str(
+            r#"/// The routes this application registers, as `/actuator/mappings` publishes them.
 const APPLICATION_ROUTES: &[(&str, &str)] = &[("/", "GET")];
 
-#[linda_application]
+"#,
+        );
+    }
+    source.push_str(
+        r#"#[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
 "#,
     );
@@ -923,7 +941,12 @@ async fn nightly() {
             value: "generated starter record".to_owned(),
         })
         .await?;
-    let _records = repository.find_all().await?;
+    // Reading the records back is what makes the example whole: the loop shows
+    // the round trip and, by naming both fields, keeps the generated struct
+    // free of dead-code warnings.
+    for record in repository.find_all().await? {
+        linda::log_info!(target: "app", "record {} holds {}", record.id, record.value);
+    }
 "#,
         );
     }
