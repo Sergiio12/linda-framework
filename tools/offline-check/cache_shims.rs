@@ -117,8 +117,17 @@ impl EnvironmentBuilder {
 }
 
 /// What went wrong while binding a configuration prefix.
+///
+/// The three variants mirror `linda-core`'s own enum: `cache.rs` only builds
+/// `InvalidValue`, but its tests match on the error and would stop covering
+/// the other spellings of failure if the stand-in carried fewer of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigurationPropertiesError {
+    /// A property the prefix declares was absent from the environment.
+    MissingProperty {
+        /// Property that was not found.
+        key: String,
+    },
     /// A value did not parse in the expected shape.
     InvalidValue {
         /// Property that failed.
@@ -128,11 +137,19 @@ pub enum ConfigurationPropertiesError {
         /// What it should have been.
         expected: &'static str,
     },
+    /// A property was read as a single value where a table was required.
+    ExpectedObject {
+        /// Property that was read with the wrong shape.
+        key: String,
+    },
 }
 
 impl fmt::Display for ConfigurationPropertiesError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ConfigurationPropertiesError::MissingProperty { key } => {
+                write!(formatter, "missing configuration property `{key}`")
+            }
             ConfigurationPropertiesError::InvalidValue {
                 key,
                 value,
@@ -140,6 +157,10 @@ impl fmt::Display for ConfigurationPropertiesError {
             } => write!(
                 formatter,
                 "configuration property `{key}` must be `{expected}` but was `{value}`"
+            ),
+            ConfigurationPropertiesError::ExpectedObject { key } => write!(
+                formatter,
+                "configuration property `{key}` must be a table, not a single value"
             ),
         }
     }

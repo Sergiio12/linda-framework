@@ -65,6 +65,9 @@ jobs:
       - name: Exercise POSIX installer with a mocked toolchain
         run: bash tests/install-smoke.sh
 
+      - name: Run the offline check harness
+        run: bash tools/offline-check/run.sh
+
       - name: Format and verify Rust sources
         shell: bash
         run: |
