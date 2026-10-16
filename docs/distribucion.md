@@ -186,7 +186,7 @@ instalado):
 ```sh
 tools/package-release.sh                    # archivo + checksum + arranque, en dist/
 tools/package-release.sh --tag v0.1.0       # exige que el tag cuadre con la versión
-tools/publish-crates.sh                     # empaqueta cada crate, sin subir nada
+tools/publish-crates.sh                     # lista archivos; no compila ni publica
 tools/publish-crates.sh --dry-run           # `cargo publish --dry-run` (necesita red)
 tools/publish-crates.sh --execute           # publica, en orden
 ```
@@ -250,3 +250,15 @@ python3 tools/check-powershell-syntax.py
 - El instalador de checkout (`install.sh`) sigue siendo la vía para desarrollar
   el framework: valida la versión de Rust, ejecuta formato, comprobaciones,
   tests y Clippy, y después instala la CLI y compila el ejemplo.
+
+### Pruebas del controlador de publicación sin red
+
+```sh
+python3 tests/publish-crates-smoke.py -v
+```
+
+El CI ejecuta estas pruebas con un `cargo` simulado: comprueban el orden de
+las dependencias, la exclusión de crates no publicables, la reanudación por
+nombre exacto, el modo dry-run y la detención al primer fallo. No requieren
+token ni acceden al registro. No sustituyen la compilación y verificación
+real del paquete que realiza `cargo publish`.

@@ -65,6 +65,9 @@ jobs:
       - name: Exercise POSIX installer with a mocked toolchain
         run: bash tests/install-smoke.sh
 
+      - name: Test publication ordering and failure handling without a registry
+        run: python3 tests/publish-crates-smoke.py -v
+
       - name: Run the offline check harness
         run: bash tools/offline-check/run.sh
 

@@ -2,7 +2,7 @@
 # Publica los crates del workspace en el orden que exige el registro.
 #
 # `cargo publish` resuelve las dependencias contra crates.io, así que un crate
-# solo se puede publicar cuando todos sus dependientes del workspace ya están
+# solo se puede publicar cuando todas sus dependencias del workspace ya están
 # allí. El orden no se escribe a mano: se calcula del grafo real de
 # `cargo metadata`, de modo que un crate nuevo entra solo y nadie tiene que
 # recordar dónde va. Los paquetes con `publish = false` (el ejemplo Petclinic)
@@ -10,7 +10,7 @@
 #
 # Uso (desde la raíz del repositorio; el token va en `CARGO_REGISTRY_TOKEN`):
 #
-#   tools/publish-crates.sh                # comprueba: empaqueta cada crate, sin subir nada
+#   tools/publish-crates.sh                # comprueba la lista de archivos de cada crate, sin compilar ni subir
 #   tools/publish-crates.sh --dry-run      # `cargo publish --dry-run` (necesita red y los
 #                                          # crates ya publicados para resolver)
 #   tools/publish-crates.sh --execute      # publica de verdad, en orden
@@ -68,7 +68,7 @@ done
 
 command -v cargo >/dev/null 2>&1 || { printf 'publish-crates: falta cargo\n' >&2; exit 1; }
 
-# Orden topológico: un crate sale cuando todos sus dependientes del workspace que
+# Orden topológico: un crate sale cuando todas sus dependencias del workspace que
 # aún quedan ya salieron. Los `publish = false` no entran en la lista.
 order="$(cargo metadata --no-deps --format-version 1 2>/dev/null | python3 -c '
 import json, sys
@@ -106,11 +106,11 @@ if [ "$allow_dirty" -eq 1 ]; then
 fi
 
 if [ -n "$from" ]; then
-    printf '%s\n' "$order" | grep -qx "$from" || {
+    printf '%s\n' "$order" | grep -Fxq -- "$from" || {
         printf 'publish-crates: %s no es un crate publicable (¿está escrito igual que en Cargo.toml?)\n' "$from" >&2
         exit 2
     }
-    order="$(printf '%s\n' "$order" | sed -n "/^$from\$/,\$p")"
+    order="$(printf '%s\n' "$order" | awk -v start="$from" '$0 == start { found=1 } found')"
 fi
 
 count="$(printf '%s\n' "$order" | wc -l | tr -d ' ')"
@@ -124,9 +124,9 @@ while IFS= read -r crate; do
     case "$mode" in
         check)
             printf '[%s/%s] %s: cargo package --list\n' "$index" "$count" "$crate"
-            if ! cargo package -p "$crate" --list "${dirty_arguments[@]}" >/dev/null 2>&1; then
+            if ! output="$(cargo package -p "$crate" --list "${dirty_arguments[@]}" 2>&1)"; then
                 printf 'publish-crates: `cargo package -p %s` falló\n' "$crate" >&2
-                cargo package -p "$crate" --list "${dirty_arguments[@]}" 2>&1 | tail -n 20 >&2
+                printf '%s\n' "$output" | tail -n 20 >&2
                 status=1
                 break
             fi
@@ -158,7 +158,7 @@ done <<<"$order"
 
 if [ "$status" -eq 0 ]; then
     case "$mode" in
-        check) printf 'publish-crates: %s crate(s) empaquetan; modo --dry-run o --execute para subirlos\n' "$count" ;;
+        check) printf 'publish-crates: %s crate(s) tienen lista de archivos válida; modo --dry-run o --execute para subirlos\n' "$count" ;;
         dry-run) printf 'publish-crates: %s crate(s) pasan el dry-run; usa --execute con el token\n' "$count" ;;
         execute) printf 'publish-crates: %s crate(s) publicados\n' "$count" ;;
     esac
