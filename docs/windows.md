@@ -404,3 +404,13 @@ dir "C:\Program Files (x86)\Windows Kits\10\Lib"
 El primero lista las instalaciones con su versión y `isComplete`; el segundo,
 solo las que tienen el toolset: la tuya debe aparecer. Con `cargo build -v`
 se ve la ruta real de `link.exe` y las rutas `/LIBPATH` que recibe.
+
+### Instalación local sin acceso a GitHub
+
+`install-release.ps1 -ArchivePath .\linda-0.1.0-x86_64-pc-windows-msvc.zip`
+no consulta la última release: basta con conservar el `.sha256` junto al ZIP.
+`-Version 0.1.0` es opcional en modo local; si se indica, el binario debe
+reportar esa versión. El instalador exige un único `cargo-linda.exe` y prueba
+su identidad con `--version` antes de sustituir una instalación existente.
+El SHA-256 comprueba integridad, no autenticidad: usa archivos y checksums de
+una fuente de confianza. No ejecutes archivos de terceros desconocidos.

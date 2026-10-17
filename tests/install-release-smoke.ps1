@@ -31,11 +31,17 @@ if (-not (Test-Path -LiteralPath $installer)) {
 $workspace = Join-Path ([IO.Path]::GetTempPath()) ('linda-smoke-' + [Guid]::NewGuid().ToString('N'))
 $target = 'x86_64-pc-windows-msvc'
 $failures = 0
+# Any accidental network access must fail even when the host has internet.
+function Invoke-RestMethod { throw 'network access forbidden in offline smoke tests' }
+function Invoke-WebRequest { throw 'network access forbidden in offline smoke tests' }
 
 function New-Archive {
     param([string] $Name, [string] $BinarySource, [switch] $WithChecksum, [switch] $WrongChecksum)
 
     $folder = Join-Path $workspace "linda-9.9.9-$target"
+    if (Test-Path -LiteralPath $folder) {
+        Remove-Item -LiteralPath $folder -Recurse -Force
+    }
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $folder 'README.md') -Value 'stand-in' -Encoding Ascii
     if ($BinarySource) {
@@ -96,32 +102,45 @@ Invoke-Case -Name 'archive without a checksum' -Archive $noChecksum -Expected @(
 $wrong = New-Archive -Name 'wrong-checksum' -BinarySource $null -WithChecksum -WrongChecksum
 Invoke-Case -Name 'wrong checksum' -Archive $wrong -Expected @('SHA-256 mismatch')
 
+# A malformed checksum is not treated as a valid digest.
+$malformed = New-Archive -Name 'malformed' -BinarySource $null -WithChecksum
+[IO.File]::WriteAllText("${malformed}.sha256", 'not-a-sha256')
+Invoke-Case -Name 'malformed checksum' -Archive $malformed -Expected @('invalid SHA-256')
+
 # 4. A verified archive that does not contain the binary.
 $empty = New-Archive -Name 'without-binary' -BinarySource $null -WithChecksum
 Invoke-Case -Name 'archive without cargo-linda.exe' -Archive $empty -Expected @('cargo-linda.exe')
 
-# 5. A verified archive with a binary that answers `--version`: the installer
-#    copies it, runs it and reports success. `pwsh` stands in for the real
-#    binary here because it exits 0 for `--version`.
+# Multiple candidate executables are ambiguous, even with a valid archive hash.
+$duplicateFolder = Join-Path $workspace 'duplicates'
+foreach ($name in @('one', 'two')) {
+    $directory = Join-Path $duplicateFolder $name
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $directory 'cargo-linda.exe'), 'not executable')
+}
+$duplicateArchive = Join-Path $workspace 'duplicates.zip'
+Compress-Archive -LiteralPath $duplicateFolder -DestinationPath $duplicateArchive
+$digest = (Get-FileHash -LiteralPath $duplicateArchive -Algorithm SHA256).Hash
+[IO.File]::WriteAllText("${duplicateArchive}.sha256", $digest)
+Invoke-Case -Name 'duplicate binaries' -Archive $duplicateArchive -Expected @('multiple cargo-linda.exe')
+
+# 5. A foreign executable with a valid checksum must not replace an installation.
 $standIn = (Get-Command pwsh -ErrorAction SilentlyContinue).Source
 if ($standIn) {
-    $good = New-Archive -Name 'good' -BinarySource $standIn -WithChecksum
+    $foreign = New-Archive -Name 'foreign' -BinarySource $standIn -WithChecksum
     $installDir = Join-Path $workspace 'installed'
-    $output = & $installer -ArchivePath $good -InstallDir $installDir -NoPathUpdate *>&1
-    $code = $LASTEXITCODE
+    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
     $installed = Join-Path $installDir 'cargo-linda.exe'
-    if ($code -ne 0) {
-        Write-Host "FAIL valid archive: the installer failed with exit $code"
-        Write-Host ($output | Out-String)
-        $failures++
-    } elseif (-not (Test-Path -LiteralPath $installed)) {
-        Write-Host "FAIL valid archive: nothing was installed at $installed"
+    [IO.File]::WriteAllText($installed, 'existing-installation')
+    Invoke-Case -Name 'foreign binary' -Archive $foreign -Expected @('binary')
+    if ([IO.File]::ReadAllText($installed) -ne 'existing-installation') {
+        Write-Host 'FAIL foreign binary: existing installation was overwritten'
         $failures++
     } else {
-        Write-Host 'ok   valid archive installs the binary and runs it'
+        Write-Host 'ok   existing installation preserved'
     }
 } else {
-    Write-Host 'skip valid archive: no pwsh to stand in for the binary'
+    Write-Host 'skip foreign binary: no pwsh available'
 }
 
 Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue

@@ -12,7 +12,8 @@ The generated projects are Rust applications and still need a toolchain to
 build; the binary itself does not.
 
 .PARAMETER Version
-Version to install (`0.1.0`). Defaults to the latest published release.
+Version to install (`0.1.0`). Defaults to the latest published release for
+downloads. Local archives never query GitHub; the version is optional.
 
 .PARAMETER InstallDir
 Where to put `cargo-linda.exe`. Defaults to `$env:CARGO_HOME\bin`, or
@@ -90,7 +91,7 @@ if (-not $InstallDir) {
 }
 
 $Version = $Version.TrimStart('v')
-if (-not $Version) {
+if (-not $Version -and -not $ArchivePath) {
     $latest = "https://api.github.com/repos/$repository/releases/latest"
     try {
         $release = Invoke-RestMethod -Uri $latest -Headers @{ 'User-Agent' = 'linda-install-release' }
@@ -99,7 +100,7 @@ if (-not $Version) {
         Fail "could not read the latest version from $latest ($($_.Exception.Message)); pass -Version x.y.z"
     }
 }
-if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+if ($Version -and $Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
     Fail "invalid version '$Version'; expected x.y.z"
 }
 
@@ -133,6 +134,9 @@ try {
         $expected = ((Get-Content -LiteralPath "${archive}.sha256" -Raw) -split '\s+')[0]
     }
 
+    if ($expected -notmatch '^[a-fA-F0-9]{64}$') {
+        Fail 'invalid SHA-256 checksum; expected 64 hexadecimal characters'
+    }
     $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $expected.ToLowerInvariant()) {
         Fail "SHA-256 mismatch: expected $($expected.ToLowerInvariant()), downloaded $actual"
@@ -140,9 +144,32 @@ try {
     Write-Host "Checksum verified ($($actual.Substring(0, 16))...)"
 
     Expand-Archive -LiteralPath $archive -DestinationPath $temporary -Force
-    $binary = Get-ChildItem -LiteralPath $temporary -Recurse -Filter 'cargo-linda.exe' -File | Select-Object -First 1
-    if (-not $binary) {
+    $binaries = @(Get-ChildItem -LiteralPath $temporary -Recurse -Filter 'cargo-linda.exe' -File)
+    if ($binaries.Count -eq 0) {
         Fail "$(Split-Path -Leaf $archive) does not contain cargo-linda.exe"
+    }
+
+    if ($binaries.Count -ne 1) {
+        Fail 'archive contains multiple cargo-linda.exe files'
+    }
+    $binary = $binaries[0]
+    # Verify the candidate BEFORE overwriting an existing installation.
+    Unblock-File -LiteralPath $binary.FullName -ErrorAction SilentlyContinue
+    try {
+        $reported = & $binary.FullName --version
+        $candidateExit = $LASTEXITCODE
+    } catch {
+        Fail "the candidate binary does not run: $($_.Exception.Message)"
+    }
+    if ($candidateExit -ne 0) {
+        Fail 'the candidate binary does not run'
+    }
+    $identity = ($reported | Out-String).Trim()
+    if ($identity -notmatch '^cargo-linda ([0-9]+\.[0-9]+\.[0-9]+)$') {
+        Fail "unexpected binary identity: $identity"
+    }
+    if ($Version -and $Matches[1] -ne $Version) {
+        Fail "binary version mismatch: expected $Version, got $($Matches[1])"
     }
 
     if (-not (Test-Path -LiteralPath $InstallDir)) {
@@ -154,10 +181,6 @@ try {
     # which turns the first run into a security prompt.
     Unblock-File -LiteralPath $destination -ErrorAction SilentlyContinue
 
-    $reported = & $destination --version
-    if ($LASTEXITCODE -ne 0) {
-        Fail "the installed binary does not run: $destination"
-    }
     Write-Host "Installed: $destination"
     Write-Host $reported
 
