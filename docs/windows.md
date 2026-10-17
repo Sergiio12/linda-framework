@@ -1,0 +1,416 @@
+# Windows: qué instalar, dónde y cómo
+
+Linda es un workspace de Rust con un frontend Angular. En Windows 10 u 11 (64
+bits) necesita cuatro cosas: las **herramientas C++ de Visual Studio** (aportan
+el enlazador y las bibliotecas del CRT), **Rust**, **Git** y **Node.js**. Esta
+guía dice qué versión, dónde se instala cada una, cómo instalarla y cómo
+comprobarlo; al final explica qué hacer cuando `cargo build` falla con
+
+```text
+LINK : fatal error LNK1104: no se puede abrir el archivo 'msvcrt.lib'
+error: could not compile `serde_core` (build script) due to 1 previous error
+```
+
+Ese error no es del proyecto: sale en los *build scripts* de crates de terceros
+(`proc-macro2`, `quote`, `serde`, `serde_core`) porque falta un componente de
+Visual Studio. Suele aparecer en racimo, con `error: build failed, waiting for
+other jobs to finish...`, porque esos *build scripts* se enlazan a la vez.
+
+## Qué necesitas
+
+| Pieza | Versión | Para qué | Dónde queda |
+| --- | --- | --- | --- |
+| Windows | 10 x64 (22H2) u 11 | — | — |
+| Herramientas C++ de Visual Studio: los componentes **MSVC Build Tools for x64/x86 (Latest)** y **Windows 11 SDK** | **Build Tools de Visual Studio 2022** (recomendado) o Visual Studio 2026 | `link.exe`, `cl.exe`, `msvcrt.lib`, `ucrt.lib`, `kernel32.lib`… | Build Tools 2022: `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools`; el IDE, en `C:\Program Files\Microsoft Visual Studio\<2022 o 18>\<edición>`; el SDK, en `C:\Program Files (x86)\Windows Kits\10`. `vswhere` da la ruta exacta |
+| Rust con `rustup` | estable 1.88 o posterior, host `x86_64-pc-windows-msvc`, con `rustfmt` y `clippy` | compilar el workspace | `%USERPROFILE%\.cargo\bin` y `%USERPROFILE%\.rustup` |
+| Git | cualquiera reciente | clonar y actualizar el repositorio | `C:\Program Files\Git` |
+| Node.js | `^22.22.3`, `^24.15.0` o `>=26` | la aplicación Angular (`examples/petclinic-angular`) | `C:\Program Files\nodejs` |
+
+Qué **no** necesitas: CMake, NASM, Perl, OpenSSL, Python, Docker ni el CLI de
+Angular instalado globalmente. El adaptador SQLite compila SQLite desde C con
+el `cl.exe` de MSVC, y las dependencias criptográficas (`ring`) publicadas en
+crates.io traen los objetos ensamblados para Windows, así que no piden NASM ni
+Perl. PostgreSQL y MySQL solo hacen falta si usas esos adaptadores.
+
+La versión de Node es estricta: `examples/petclinic-angular/.npmrc` activa
+`engine-strict`, así que con un Node más antiguo `npm ci` termina con
+`EBADENGINE` en lugar de instalar. `.nvmrc` fija 22.22.3.
+
+**Windows 10.** Las páginas de requisitos de Microsoft para Visual Studio 2022 y
+2026 ya solo listan Windows 11 y Windows Server como sistemas compatibles:
+Windows 10 dejó de recibir soporte en octubre de 2025 y esas páginas retiran un
+sistema operativo cuando termina su ciclo. En la práctica las herramientas de
+compilación se instalan y funcionan en Windows 10 22H2 (`winver` te dice la
+versión), pero estás fuera del soporte de Microsoft: es una razón más para
+preferir la edición estable y madura (Build Tools 2022) a una vista previa, y
+para pasar a Windows 11 a medio plazo.
+
+## Paso a paso en Windows 10
+
+Abre **PowerShell**. Para el paso 1 hace falta ejecutarlo **como
+administrador**. `winget` viene con Windows 10 reciente (paquete *App
+Installer* de Microsoft Store); si `winget --version` no existe, usa los
+enlaces de descarga manual de cada paso.
+
+### 1. Visual Studio: el toolset MSVC y el Windows SDK
+
+Es lo que falla en el error de arriba. `msvcrt.lib`, `vcruntime.lib` y
+`oldnames.lib` salen del componente **MSVC Build Tools for x64/x86 (Latest)**
+(ID `Microsoft.VisualStudio.Component.VC.Tools.x86.x64`), no del Windows SDK; el
+SDK aporta `ucrt.lib` y las bibliotecas de Win32 (`kernel32.lib`…): componente
+**Windows 11 SDK** (ID `Microsoft.VisualStudio.Component.Windows11SDK.26100`).
+
+> **Trampa habitual.** En la carga de trabajo «Desktop development with C++»
+> (ID `Microsoft.VisualStudio.Workload.VCTools` en Build Tools), el toolset
+> `VC.Tools.x86.x64` y el SDK figuran como *recomendados*, no como
+> *requeridos*. Por línea de comandos, `--add` instala solo lo requerido: si
+> añades el workload sin `--includeRecommended` (o desmarcas esos dos en el
+> instalador gráfico) no tendrás `msvcrt.lib`. Añade siempre los componentes por
+> ID, como abajo.
+
+**Recomendado en Windows 10: Build Tools de Visual Studio 2022.** Es el mismo
+toolset y SDK que instala `rustup-init` (con Visual Studio 2022 Community), la
+combinación que documenta `ring` como soportada en Windows, y una edición
+estable que convive con cualquier otra instalación. En PowerShell como
+administrador:
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools --source winget --force --override "--wait --passive --norestart --addProductLang En-us --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.26100"
+```
+
+Tarda unos minutos y descarga varios GB. `Microsoft.VisualStudio.BuildTools`
+(sin `2022`) es Visual Studio 2026 y acepta los mismos componentes. Al terminar,
+en el menú Inicio aparece la carpeta **Visual Studio 2022** con *Developer
+PowerShell for VS 2022*: es la consola donde conviene compilar si hay más de una
+instalación (ver «Dónde abrir cada consola»).
+
+**Si ya tienes Visual Studio** (2022, 2026 o *Insiders*) y prefieres arreglarlo
+en vez de instalar otro, añade los componentes a *esa* instalación. Primero
+averigua su ruta:
+
+```powershell
+& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -all -prerelease -products '*' -property installationPath
+```
+
+Y, con la ruta que salga, en PowerShell como administrador:
+
+```powershell
+& "C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe" modify `
+    --installPath "C:\Program Files\Microsoft Visual Studio\18\Insiders" `
+    --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+    --add Microsoft.VisualStudio.Component.Windows11SDK.26100 `
+    --addProductLang En-us `
+    --passive --norestart
+```
+
+Si después sigue fallando, repara esa instalación y vuelve a ejecutar el
+comando anterior:
+
+```powershell
+& "C:\Program Files (x86)\Microsoft Visual Studio\Installer\setup.exe" repair `
+    --installPath "C:\Program Files\Microsoft Visual Studio\18\Insiders" --passive --norestart
+```
+
+**Con el instalador gráfico** (alternativa a la línea de comandos): descarga
+[`vs_buildtools.exe` de 2022](https://aka.ms/vs/17/release/vs_buildtools.exe)
+(sin IDE; la edición 2026 es
+[`vs_buildtools.exe`](https://aka.ms/vs/stable/vs_buildtools.exe)) o
+[`vs_community.exe`](https://aka.ms/vs/stable/vs_community.exe) (2026, con IDE) y,
+en una instalación existente, abre *Visual Studio Installer* → **Modificar**.
+
+1. Pestaña **Cargas de trabajo**: marca **Desarrollo para el escritorio con C++**
+   (*Desktop development with C++*).
+2. En el panel derecho, *Detalles de la instalación*, comprueba que siguen
+   marcados **MSVC Build Tools for x64/x86 (Latest)** (en 2022, *MSVC v143 - VS
+   2022 C++ x64/x86 build tools (Latest)*) y **Windows 11 SDK**. Si no aparecen,
+   búscalos en la pestaña **Componentes individuales** por el nombre en inglés o
+   por el número de versión del SDK.
+3. Pestaña **Paquetes de idioma**: añade **English** además de Español. Los
+   mensajes del enlazador saldrán en inglés, que es lo que conviene para
+   buscarlos y para reportarlos; Rust lo recomienda en su guía.
+4. **Instalar**/**Modificar**. Cuando termine, cierra todas las consolas y abre
+   una nueva: las variables de entorno se calculan al arrancar la consola.
+
+*Insiders* es el canal de vista previa de Visual Studio. Funciona, pero tiene la
+versión más alta de la máquina, y `rustc` elige por versión: si queda a medio
+instalar, gana a una estable sana (ver «Hay más de una instalación de Visual
+Studio» más abajo).
+
+### 2. Rust
+
+```powershell
+winget install --id Rustlang.Rustup
+```
+
+Abre una consola **nueva** (para que vea `%USERPROFILE%\.cargo\bin`) y comprueba:
+
+```powershell
+rustup default stable-x86_64-pc-windows-msvc
+rustc -vV
+rustup component add rustfmt clippy
+```
+
+`rustc -vV` debe decir `host: x86_64-pc-windows-msvc`. `rustfmt` y `clippy` ya
+vienen en el perfil por defecto; `install.ps1` ejecuta `cargo fmt` y
+`cargo clippy`. Instalación manual: <https://rustup.rs>, `rustup-init.exe`,
+opción 1 (instalación estándar). Si no hay Visual Studio, `rustup-init` se
+ofrece a instalar Visual Studio Community, que no es gratuito para cualquier uso
+(consulta su licencia).
+
+### 3. Git
+
+```powershell
+winget install --id Git.Git
+```
+
+### 4. Node.js
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS
+node --version
+```
+
+`node --version` tiene que cumplir `^22.22.3 || ^24.15.0 || >=26` (la versión LTS
+actual de winget es la 24). Con un Node más antiguo, actualízalo: `npm ci`
+fallará si no. Instalación manual: <https://nodejs.org>.
+
+### 5. Clonar y comprobar
+
+```powershell
+git clone https://github.com/Sergiio12/linda-framework.git
+cd linda-framework
+powershell -ExecutionPolicy Bypass -File tools\check-windows-toolchain.ps1
+```
+
+El comprobador dice qué toolset y qué SDK va a usar `rustc`, si falta alguna de
+las bibliotecas y, en ese caso, imprime el comando que lo arregla. Debe terminar
+con `Result: the toolchain resolves every library rustc asks for.` Después, para
+el backend en Rust:
+
+```powershell
+cargo build
+cargo test --workspace
+```
+
+`install.ps1` hace todo lo anterior y más (formato, Clippy, instala `cargo-linda`
+y compila la demo); ejecuta el comprobador antes de empezar y se detiene si
+falla. Un Windows 10 de fábrica tiene la política de ejecución `Restricted` y
+rechaza `.\install.ps1`; omítela solo para ese proceso:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+`-SkipToolchainCheck` (o `LINDA_SKIP_TOOLCHAIN_CHECK=1`) salta el comprobador
+para quien enlace de otra forma, y los smoke tests lo usan porque simulan el
+compilador y no enlazan nada. `cargo-linda` queda en
+`%USERPROFILE%\.cargo\bin\cargo-linda.exe` y se invoca como `cargo linda`.
+
+Y para el frontend Angular:
+
+```powershell
+cd examples\petclinic-angular
+npm ci
+npm run preview:api    # en otra terminal: backend de prueba en el puerto 8080
+npm start              # el dashboard en el puerto 4200
+```
+
+## Solo la CLI, sin toolchain
+
+Si lo que quieres es `cargo linda` —generar proyectos, arrancar el Initializr— y
+no compilar el framework, la release trae el binario ya compilado y no necesitas
+ni Rust ni Visual Studio:
+
+```powershell
+irm https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.ps1 | iex
+```
+
+Descarga el archivo `linda-<versión>-x86_64-pc-windows-msvc.zip`, **comprueba su
+SHA-256** contra el publicado al lado y copia `cargo-linda.exe` en
+`%USERPROFILE%\.cargo\bin`, añadiéndolo al `Path` del usuario si no estaba (abre
+una terminal nueva después). Si el checksum no cuadra, no instala nada y falla
+diciendo por qué. Parámetros útiles: `-Version 0.1.0` para fijar una versión,
+`-InstallDir C:\tools\linda` para otro destino, `-NoPathUpdate` para no tocar el
+`Path`, y `-ArchivePath .\linda-0.1.0-x86_64-pc-windows-msvc.zip` para instalar
+desde un archivo ya descargado (sin red) cuando lleve su `.sha256` al lado o le
+pases `-Checksum`.
+
+Los proyectos que genere son aplicaciones Rust: **para compilarlos sí hace falta
+Rust** (y, con SQLite, el compilador C; ver «[Qué necesitas](#qué-necesitas)»).
+`install-release.ps1` también funciona en Windows PowerShell 5.1, no solo en
+`pwsh`.
+
+Para construir ese archivo en tu propia máquina, desde el checkout:
+
+```powershell
+cargo build --release -p cargo-linda
+.\tools\package-release.ps1 -Tag v0.1.0
+```
+
+`package-release.ps1` compila (o reutiliza lo compilado con `-SkipBuild`), arma el
+`.zip` con su `.sha256` y **verifica el resultado** abriendo el archivo y
+ejecutando el binario que contiene antes de darlo por bueno. Es el equivalente
+para Windows de `tools/package-release.sh`, que además produce el `.tar.gz`.
+
+## Dónde abrir cada consola
+
+Cualquier PowerShell o `cmd` nuevo sirve para `cargo`, `install.ps1` y `npm`: no
+hace falta abrir el *Developer Command Prompt*. Lo que hace `rustc` para
+encontrar el enlazador (está en el código de `cc-rs`, el crate que usa) depende
+de la consola:
+
+| Consola | Qué hace `rustc` |
+| --- | --- |
+| *Developer Command Prompt* o *Developer PowerShell* (definen `VCINSTALLDIR`) | Usa el `PATH` y el `LIB` que hereda, **tal cual**. Si ese `LIB` está obsoleto, el build falla aunque la instalación esté bien. |
+| Cualquier otra (PowerShell, `cmd`, Terminal) | **Ignora `LIB`**: enumera las instalaciones de Visual Studio, toma la de versión más alta que tenga `link.exe` (sin mirar si le faltan bibliotecas), su toolset por defecto (`VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt`), la `ucrt` más nueva del SDK y el SDK más nuevo que tenga `um\x64\kernel32.lib`. |
+
+De ahí salen tres consejos:
+
+- Si falla en un *Developer prompt*, prueba en una consola normal: puede que el
+  `LIB` heredado sea lo que está mal y no la instalación.
+- Si hay varias instalaciones (por ejemplo Build Tools 2022 y un VS 2026
+  *Insiders*), la consola normal usa la de versión más alta. Para no depender de
+  esa elección, compila desde el *Developer PowerShell* de la que quieres:
+  *Developer PowerShell for VS 2022* en el menú Inicio. Define `VCINSTALLDIR`, así
+  que `rustc` usa esa instalación y no mira las demás.
+- Un *Developer prompt* abierto antes de instalar o reparar componentes conserva
+  el entorno viejo: ciérralo y abre uno nuevo.
+
+## Si `cargo build` falla con `LNK1104`
+
+Ejecuta el comprobador desde la raíz del repositorio. Funciona desde cualquier
+consola y repite la elección de `rustc` de la tabla anterior:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\check-windows-toolchain.ps1
+```
+
+Imprime las instalaciones de Visual Studio que ve (la que `rustc` elegirá va
+marcada con `>`), el toolset por defecto de cada una con lo que le falta, los
+SDK, y cada biblioteca resuelta o no. Si falta algo termina con el comando
+exacto: un `setup.exe modify` para la instalación afectada, o el `winget` de
+arriba si no hay ninguna. Ejemplo (ilustrativo) de una instalación a medias:
+
+```text
+Visual Studio installations (rustc takes the newest one that has a link.exe; > marks it):
+  > Visual Studio Community 2026 Insiders  18.x  [preview]
+      C:\Program Files\Microsoft Visual Studio\18\Insiders
+      toolset 14.51.36231: link.exe present; missing msvcrt.lib, vcruntime.lib, oldnames.lib
+  FAIL  msvcrt.lib  not found in any of the folders above  (MSVC toolset)
+```
+
+Parámetros útiles: `-ToolchainOnly` (omite las comprobaciones de Rust, Git y
+Node.js), `-Architecture x86|arm64`, `-VisualStudioRoot`, `-WindowsKitsRoot` y
+`-VsWherePath` (los tres últimos los usa el smoke test para analizar una
+máquina falsa). Sin `-ToolchainOnly`, comprueba además `rustc` (1.88 o
+posterior, host MSVC, `rustfmt` y `clippy`), Git y Node.js, y avisa con el
+comando de `winget` de lo que falte.
+
+### Hay más de una instalación de Visual Studio
+
+`rustc` toma la de versión más alta que tenga `link.exe`, **sin comprobar que
+estén sus bibliotecas**. Una instalación *Insiders* o a medias que sea la más
+nueva gana a una estable sana y falla con `LNK1104: msvcrt.lib`, aunque
+instales después otra buena. Salidas, de la más robusta a la más frágil:
+
+1. Compilar desde el *Developer PowerShell* de la instalación sana (por ejemplo
+   *Developer PowerShell for VS 2022*): define `VCINSTALLDIR` y `rustc` usa esa
+   instalación sin mirar las demás.
+2. Repararla o completarla con el `setup.exe modify` de arriba.
+3. Quitarla desde *Visual Studio Installer* si ya no la usas.
+4. En una consola normal, forzar el toolset de la sana con la versión de su
+   `VC\Tools\MSVC\<versión>`: `rustc` solo considera las instalaciones que
+   tienen esa versión exacta.
+
+   ```powershell
+   $env:VCToolsVersion = "14.44.35207"   # la versión de la instalación sana
+   cargo build
+   ```
+
+   No sirve en un *Developer prompt* ni si las dos instalaciones tienen esa
+   misma versión de toolset.
+
+### El `LIB` de la consola es lo que está mal
+
+En un *Developer prompt* con instalación completa, el comprobador lo dice
+(`this prompt is what is wrong`) e imprime el `LIB` correcto:
+
+```bat
+set LIB=<toolset>\lib\x64;<SDK>\Lib\<versión>\ucrt\x64;<SDK>\Lib\<versión>\um\x64;%LIB%
+```
+
+La salida más simple es abrir una consola normal o un *Developer PowerShell*
+nuevo (`VsDevCmd.bat` recalcula `LIB` con lo que haya instalado).
+
+### El fichero existe pero está fuera del alcance
+
+Si localizas a mano la biblioteca en una carpeta que `rustc` no usa (`where /r
+"C:\Program Files" msvcrt.lib`) y no quieres reinstalar, añade esa carpeta de
+forma permanente para el proyecto, sin depender de `LIB`, en
+`.cargo/config.toml`:
+
+```toml
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=/LIBPATH:C:\\Program Files\\Microsoft Visual Studio\\18\\Insiders\\VC\\Tools\\MSVC\\14.51.36231\\lib\\x64"]
+```
+
+Es un parche de entorno, no del repositorio: úsalo para desbloquearte, no como
+configuración final.
+
+### Avisos de arquitectura
+
+`LNK4272: library machine type 'x86' conflicts with target machine type 'x86_64'`
+significa que hay una carpeta de 32 bits delante de la de 64 en `LIB`. Abre el
+prompt de x64 (`-arch=x64`) y comprueba con `-Architecture x64`; el script
+avisa si `VSCMD_ARG_TGT_ARCH` no coincide con la arquitectura revisada.
+
+### `link: extra operand`
+
+Si `where link` apunta a `…\Git\usr\bin\link.exe`, es el `link` de Unix de Git
+y no el enlazador de MSVC. Quita esa carpeta del principio del `PATH`.
+
+### Sin Visual Studio
+
+El harness offline (`tools/offline-check/run.sh`) compila los tests con un
+`rustc` suelto y **no usa `link.exe`**, así que sirve para validar el workspace
+sin toolchain MSVC. Para desarrollo normal en Windows, instalar los componentes
+de arriba es el camino corto; cambiar a `*-pc-windows-gnu` exige un MinGW aparte
+y no es la combinación que comprueba el CI del proyecto.
+
+## Referencia: de dónde sale cada biblioteca
+
+`rustc` no pasa rutas de bibliotecas: pasa nombres, y el enlazador los busca en
+`LIB`. Estas son las que pide al enlazar un binario con `std`:
+
+| Biblioteca | La aporta | Carpeta habitual |
+| --- | --- | --- |
+| `msvcrt.lib`, `vcruntime.lib`, `oldnames.lib` | Toolset MSVC (`VC.Tools.x86.x64`) | `…\VC\Tools\MSVC\<versión>\lib\<arch>` |
+| `ucrt.lib` (o `libucrt.lib`) | Windows SDK, UCRT | `…\Windows Kits\10\Lib\<versión>\ucrt\<arch>` |
+| `kernel32.lib`, `userenv.lib`, `ws2_32.lib`, `ntdll.lib`, `dbghelp.lib` | Windows SDK, um | `…\Windows Kits\10\Lib\<versión>\um\<arch>` |
+
+Dos consecuencias útiles para leer el error: `msvcrt.lib` **no** viene del
+Windows SDK, así que si falta el problema está en el toolset (o en `LIB`) aunque
+el SDK esté completo; y el SDK y el toolset pueden ser de versiones distintas.
+
+### Comprobaciones a mano
+
+```bat
+"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -all -prerelease -products * -format text
+"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -all -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+dir "C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Tools\MSVC\14.51.36231\lib\x64\msvcrt.lib"
+dir "C:\Program Files (x86)\Windows Kits\10\Lib"
+```
+
+El primero lista las instalaciones con su versión y `isComplete`; el segundo,
+solo las que tienen el toolset: la tuya debe aparecer. Con `cargo build -v`
+se ve la ruta real de `link.exe` y las rutas `/LIBPATH` que recibe.
+
+### Instalación local sin acceso a GitHub
+
+`install-release.ps1 -ArchivePath .\linda-0.1.0-x86_64-pc-windows-msvc.zip`
+no consulta la última release: basta con conservar el `.sha256` junto al ZIP.
+`-Version 0.1.0` es opcional en modo local; si se indica, el binario debe
+reportar esa versión. El instalador exige un único `cargo-linda.exe` y prueba
+su identidad con `--version` antes de sustituir una instalación existente.
+El SHA-256 comprueba integridad, no autenticidad: usa archivos y checksums de
+una fuente de confianza. No ejecutes archivos de terceros desconocidos.

@@ -9,6 +9,7 @@ import {
   merge,
   Observable,
   of,
+  shareReplay,
   Subject,
   switchMap,
   tap,
@@ -20,6 +21,38 @@ export type ApiHealthState = 'checking' | 'online' | 'degraded' | 'offline';
 
 interface HealthReport {
   status: 'UP' | 'DOWN';
+  /** One entry per indicator, present unless the endpoint hides them. */
+  components?: Record<string, HealthComponentReport>;
+  /**
+   * Names of the probes the backend serves under `/health/<name>`.
+   *
+   * The aggregate publishes them so a reader does not have to guess the routes;
+   * an older backend leaves the field out, which is the same as having none.
+   */
+  groups?: string[];
+}
+
+/** One indicator of a health report: its state and, when it travels, why. */
+interface HealthComponentReport {
+  status?: 'UP' | 'DOWN';
+  details?: string | null;
+}
+
+/**
+ * One probe under `/actuator/health/<group>`.
+ *
+ * The aggregate report names its groups and each of them is then requested, so the
+ * footer shows what the backend really serves instead of a list kept here. A group
+ * answers `503` when one of its indicators is down, which is a reading and not a
+ * failure — the probe reports the components that failed, with their detail when
+ * the endpoint shows it.
+ */
+export interface HealthGroupProbeReport {
+  /** Group name, as it appears in the route. */
+  name: string;
+  status: 'UP' | 'DOWN' | 'UNKNOWN';
+  /** Components the group reported as down: `name` or `name: detail`. */
+  failing: string[];
 }
 
 /** Nested `/actuator/info` document published by Linda. */
@@ -42,6 +75,14 @@ interface MetricMeasurement {
 
 interface MetricSnapshot {
   measurements?: MetricMeasurement[];
+  /** Labels the series of this metric carry, with the values seen for each. */
+  availableTags?: MetricTag[];
+}
+
+/** One `availableTags` entry of `/actuator/metrics/{name}`. */
+interface MetricTag {
+  tag?: string;
+  values?: string[];
 }
 
 /** One entry of the Linda extension `/actuator/events`. */
@@ -441,6 +482,41 @@ export interface StartupReport {
   steps: StartupStepReport[];
 }
 
+/**
+ * What a readable health report says about the API.
+ *
+ * Anything that is not `UP` is degraded, which is what a backend with a failing
+ * indicator answers.
+ */
+function healthStateOf(report: HealthReport): ApiHealthState {
+  return report.status === 'UP' ? 'online' : 'degraded';
+}
+
+/**
+ * What a health read that failed means.
+ *
+ * A degraded backend answers `503` with the same document a healthy one carries,
+ * so the body is still usable: it is where the probes come from. A network error,
+ * or any other status, leaves the API without a reading at all.
+ */
+function healthReadFailure(error: unknown): { report: HealthReport | null; state: ApiHealthState } {
+  if (error instanceof HttpErrorResponse && error.status === 503) {
+    const body =
+      typeof error.error === 'object' && error.error !== null
+        ? (error.error as HealthReport)
+        : null;
+    return { report: body, state: 'degraded' };
+  }
+  return { report: null, state: 'offline' };
+}
+
+/** The components of a report that are down, `name: detail` when there is one. */
+function failingComponents(report: HealthReport): string[] {
+  return Object.entries(report.components ?? {})
+    .filter(([, component]) => component?.status === 'DOWN')
+    .map(([name, component]) => (component?.details ? `${name}: ${component.details}` : name));
+}
+
 /** One row of `/actuator/mappings`: a path and the methods it accepts. */
 export interface MappingRowReport {
   path: string;
@@ -521,6 +597,12 @@ export class ApiHealthService {
   readonly applicationVersion = signal<string | null>(null);
   /** Latest `linda_http_requests_total` counter value, or `null` when unknown. */
   readonly requestCount = signal<number | null>(null);
+  /**
+   * Labels the counter carries — `application`, `instance`, `method`, `status`,
+   * `uri` — so the footer can say that `?tag=key:value` narrows the read. Empty
+   * before the first answer, and for a backend that tags nothing.
+   */
+  readonly requestTags = signal<string[]>([]);
   /** Active backend profiles reported as `spring.profiles`, or `null`. */
   readonly activeProfiles = signal<string | null>(null);
   /** Whole seconds the backend has been running, or `null` when unknown. */
@@ -583,6 +665,15 @@ export class ApiHealthService {
   readonly jobsBoardAvailable = signal<boolean | null>(null);
   /** Whether a read of the jobs board is in flight. */
   readonly loadingJobsBoard = signal(false);
+  /** Health probes the backend serves; empty before the route table is read. */
+  readonly healthGroups = signal<HealthGroupProbeReport[]>([]);
+  /**
+   * Whether the backend serves any health group; `null` before the first look.
+   *
+   * `false` means the route table carries nothing under `/health/`, which is an
+   * older backend or one whose exposure policy left the groups out — not an error.
+   */
+  readonly healthGroupsAvailable = signal<boolean | null>(null);
   /** `name/action` of the control call in flight; `null` when none is. */
   readonly controllingJob = signal<string | null>(null);
   /** Outcome of the last control call, in one sentence; `null` before the first. */
@@ -621,9 +712,20 @@ export class ApiHealthService {
 
     merge(timer(0, 30_000), this.refreshRequests)
       .pipe(
-        switchMap(() =>
-          forkJoin({
-            health: this.healthState(),
+        switchMap(() => {
+          // One read of the aggregate answers both what the API state is and which
+          // probes it publishes, so the two questions share a request.
+          const healthRead = this.http
+            .get<HealthReport>(`${this.actuatorBaseUrl}/actuator/health`)
+            .pipe(
+              map((report) => ({ report, state: healthStateOf(report) })),
+              // A degraded backend answers `503` with the same document a healthy
+              // one carries, so the body is still usable.
+              catchError((error: unknown) => of(healthReadFailure(error))),
+              shareReplay(1),
+            );
+          return forkJoin({
+            health: healthRead.pipe(map((read) => read.state)),
             info: this.http
               .get<InfoReport>(`${this.actuatorBaseUrl}/actuator/info`)
               .pipe(catchError(() => of(null))),
@@ -632,7 +734,12 @@ export class ApiHealthService {
                 `${this.actuatorBaseUrl}/actuator/metrics/linda_http_requests_total`,
               )
               .pipe(
-                map((snapshot) => requestCountOf(snapshot)),
+                // One read answers both what the counter says and which labels it
+                // carries, so the footer's tooltip costs no extra request.
+                map((snapshot) => ({
+                  count: requestCountOf(snapshot),
+                  tags: metricTagKeysOf(snapshot),
+                })),
                 catchError(() => of(null)),
               ),
             events: this.http.get<EventsReport>(`${this.actuatorBaseUrl}/actuator/events`).pipe(
@@ -667,13 +774,24 @@ export class ApiHealthService {
               map((report) => cacheSummaryOf(report)),
               catchError(() => of(null)),
             ),
+            // The probes move with the poll, so a dependency that goes down shows
+            // up in the footer without reloading the page. They hang from the same
+            // aggregate read as the state, which is one request and not two.
+            healthGroups: healthRead.pipe(
+              switchMap((read) =>
+                read.report === null
+                  ? of<HealthGroupProbeReport[]>([])
+                  : this.probeHealthGroups(read.report),
+              ),
+              catchError(() => of<HealthGroupProbeReport[]>([])),
+            ),
             // The tail, not the file: a log grows without bound and the panel only
             // shows the end of it anyway.
             logFile: this.http
               .get<LogFileReport>(`${this.actuatorBaseUrl}/actuator/logfile?format=json&lines=200`)
               .pipe(catchError(() => of(null))),
-          }),
-        ),
+          });
+        }),
         takeUntilDestroyed(destroyRef),
       )
       .subscribe(
@@ -688,6 +806,7 @@ export class ApiHealthService {
           conditions,
           environment,
           caches,
+          healthGroups,
           logFile,
         }) => {
           this.state.set(health);
@@ -700,7 +819,8 @@ export class ApiHealthService {
             this.uptimeSeconds.set(Number.isFinite(uptime) && uptime >= 0 ? uptime : null);
           }
           if (requestCount !== null) {
-            this.requestCount.set(requestCount);
+            this.requestCount.set(requestCount.count);
+            this.requestTags.set(requestCount.tags);
           }
           // A backend without the Linda extension keeps the last known total.
           if (events !== null) {
@@ -735,6 +855,9 @@ export class ApiHealthService {
           if (caches !== null && caches.caches > 0) {
             this.caches.set(caches);
           }
+          // The probe list is replaced whole, so a group that disappeared from a
+          // configuration reload stops being a footer chip.
+          this.healthGroups.set(healthGroups);
         },
       );
   }
@@ -972,6 +1095,54 @@ export class ApiHealthService {
   }
 
   /**
+   * Reads the health probes a report announces, one per group, in report order.
+   *
+   * The aggregate names its groups, so the probes are the routes the backend says
+   * it serves and not a list kept on this side. A probe that answers `503` is
+   * reported with the components that failed instead of as an error, and one that
+   * cannot be reached at all is `UNKNOWN`: a probe with no answer is not the same
+   * as a probe that says no.
+   */
+  private probeHealthGroups(report: HealthReport): Observable<HealthGroupProbeReport[]> {
+    const groups = (report.groups ?? []).filter((name) => name.trim().length > 0);
+    this.healthGroupsAvailable.set(groups.length > 0);
+    return groups.length === 0
+      ? of<HealthGroupProbeReport[]>([])
+      : forkJoin(groups.map((group) => this.probeHealthGroup(group)));
+  }
+
+  /** One probe: the group's answer, or the failed components behind a `503`. */
+  private probeHealthGroup(name: string): Observable<HealthGroupProbeReport> {
+    return this.http.get<HealthReport>(this.healthGroupUrl(name)).pipe(
+      map((report): HealthGroupProbeReport => ({
+        name,
+        status: report.status,
+        failing: failingComponents(report),
+      })),
+      catchError((error: unknown) => {
+        // A probe that is down answers `503` with the same document, so the body
+        // is what names the components; anything else — a `404` for a route that
+        // moved, a connection error — leaves the probe without an answer.
+        const body =
+          error instanceof HttpErrorResponse && typeof error.error === 'object'
+            ? (error.error as HealthReport | null)
+            : null;
+        if (body?.status === 'DOWN') {
+          return of<HealthGroupProbeReport>({
+            name,
+            status: 'DOWN',
+            failing: failingComponents(body),
+          });
+        }
+        if (body?.status === 'UP') {
+          return of<HealthGroupProbeReport>({ name, status: 'UP', failing: [] });
+        }
+        return of<HealthGroupProbeReport>({ name, status: 'UNKNOWN', failing: [] });
+      }),
+    );
+  }
+
+  /**
    * Reads the endpoint index for the panel.
    *
    * The index is the discovery document: it says what the backend publishes, at
@@ -1051,15 +1222,12 @@ export class ApiHealthService {
     );
   }
 
-  private healthState(): Observable<ApiHealthState> {
-    return this.http.get<HealthReport>(`${this.actuatorBaseUrl}/actuator/health`).pipe(
-      map((report): ApiHealthState => (report.status === 'UP' ? 'online' : 'degraded')),
-      catchError((error: unknown) =>
-        of<ApiHealthState>(
-          error instanceof HttpErrorResponse && error.status === 503 ? 'degraded' : 'offline',
-        ),
-      ),
-    );
+  /**
+   * A probe path, with the group name encoded: names are path segments and may not
+   * need encoding, but a name with a space would be a broken URL otherwise.
+   */
+  private healthGroupUrl(name: string): string {
+    return `${this.actuatorBaseUrl}/actuator/health/${encodeURIComponent(name)}`;
   }
 }
 
@@ -1279,6 +1447,14 @@ function eventCountOf(report: EventsReport): number {
     (total, event) => total + (typeof event.publications === 'number' ? event.publications : 0),
     0,
   );
+}
+
+/** The tag keys a metric read describes, sorted; `[]` when it is untagged. */
+function metricTagKeysOf(snapshot: MetricSnapshot): string[] {
+  return (snapshot.availableTags ?? [])
+    .map((tag) => tag.tag)
+    .filter((tag): tag is string => typeof tag === 'string')
+    .sort();
 }
 
 function requestCountOf(snapshot: MetricSnapshot): number | null {

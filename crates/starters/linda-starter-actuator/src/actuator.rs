@@ -1,8 +1,7 @@
 use crate::{
-    HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry, MetricError,
-    MetricsRegistry,
+    group_report, HealthCheck, HealthRegistry, HealthReport, HealthStatus, InfoError, InfoRegistry,
 };
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{Path, Query, RawQuery, Request, State};
 use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, HOST};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
@@ -12,19 +11,38 @@ use axum::{Json, Router};
 use linda_core::cache::{CacheDescription, CacheManager};
 use linda_core::endpoints::{EndpointError, EndpointExposure, EndpointSettings};
 pub use linda_core::endpoints::{EndpointInfo, ACTUATOR_ENDPOINTS};
+use linda_core::health::{HealthGroup, HealthGroupError, HealthSettings};
 use linda_core::mappings::{MappingOrigin, Mappings, RouteMapping};
+use linda_core::metrics::{parse_metric_tags, MetricError, MetricSettings, MetricsRegistry};
 use linda_core::qr::{encode as encode_qr, local_ipv4, reachable_url};
 use linda_core::{
     duration_iso8601, duration_micros, format_timestamp, json_string_literal, masked_value,
     ApplicationContext, BeanDefinition, ConfigurationPropertiesBinding, ConfigurationSources,
     Environment, ExchangeRecorder, HttpExchange, LogLevel, LogRegistry, StartupRecorder,
 };
+use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
+
+/// Tag carrying the HTTP method of an instrumented request.
+pub const HTTP_METHOD_TAG: &str = "method";
+/// Tag carrying the route template an instrumented request matched.
+///
+/// The template (`/pets/:id`) and not the URI: a path parameter would otherwise make
+/// every value of it a series of its own.
+pub const HTTP_URI_TAG: &str = "uri";
+/// Tag carrying the status an instrumented request answered with.
+pub const HTTP_STATUS_TAG: &str = "status";
+/// Value of [`HTTP_URI_TAG`] for what cannot be told apart: a request that matched no
+/// route, and one whose template overflowed the limit of distinct templates.
+pub const HTTP_OTHER_URI: &str = "none";
+/// How many distinct route templates [`Actuator::instrument_router`] tags by
+/// default; Spring Boot's `management.metrics.web.server.max-uri-tags`.
+pub use linda_core::metrics::DEFAULT_MAX_URI_TAGS;
 
 /// Prometheus counter name recorded by [`Actuator::instrument_router`].
 pub const HTTP_REQUESTS_TOTAL_METRIC: &str = "linda_http_requests_total";
@@ -39,7 +57,11 @@ pub const CACHE_CLEARS_TOTAL_METRIC: &str = "linda_cache_clears_total";
 pub const CONFIG_REFRESH_TOTAL_METRIC: &str = "linda_config_refresh_total";
 
 /// Actuator state exposing health, info, metrics, and introspection endpoints.
-#[derive(Clone, Default)]
+///
+/// `Default` is written out instead of derived because the HTTP metric URI limit
+/// defaults to [`DEFAULT_MAX_URI_TAGS`], and its `0` means something (no `uri` tag)
+/// rather than «unset».
+#[derive(Clone)]
 pub struct Actuator {
     health: HealthRegistry,
     metrics: MetricsRegistry,
@@ -62,7 +84,33 @@ pub struct Actuator {
     /// Where the endpoints live and which of them are served.
     endpoints: EndpointSettings,
     active_profiles: Vec<String>,
-    expose_health_details: bool,
+    /// The health groups and what a health report shows.
+    health_settings: HealthSettings,
+    /// How many distinct route templates the HTTP metrics tag by their `uri`;
+    /// `0` leaves the tag out, which is Spring's `max-uri-tags = 0`.
+    http_metric_uri_limit: usize,
+}
+
+impl Default for Actuator {
+    fn default() -> Self {
+        Self {
+            health: HealthRegistry::default(),
+            metrics: MetricsRegistry::default(),
+            info: InfoRegistry::default(),
+            application_context: None,
+            log_registry: None,
+            configuration_sources: None,
+            qr_url: None,
+            cache_manager: None,
+            exchanges: None,
+            startup: None,
+            routes: Vec::new(),
+            endpoints: EndpointSettings::default(),
+            active_profiles: Vec::new(),
+            health_settings: HealthSettings::default(),
+            http_metric_uri_limit: DEFAULT_MAX_URI_TAGS,
+        }
+    }
 }
 
 impl Actuator {
@@ -92,8 +140,29 @@ impl Actuator {
     /// before or after this builder call are both visible. Without a context the
     /// endpoints answer with empty collections instead of failing, which keeps
     /// Actuator usable in applications that do not build a context.
+    ///
+    /// A [`MetricsRegistry`] bean is adopted here — the metrics auto-configuration
+    /// registers one, and an application may register its own — so the numbers the
+    /// application records and the numbers these endpoints serve are the same
+    /// series, the way Spring Boot's actuator serves the context's `MeterRegistry`.
+    /// An explicit [`Actuator::with_metrics_registry`] afterwards wins.
     pub fn with_application_context(mut self, context: ApplicationContext) -> Self {
+        if let Ok(bean) = context.get::<MetricsRegistry>() {
+            self.metrics = bean.as_ref().clone();
+        }
         self.application_context = Some(context);
+        self
+    }
+
+    /// Uses `registry` for the metrics endpoints instead of the actuator's own.
+    ///
+    /// A registry is a handle: the one passed in keeps the series it already
+    /// records, so an application that measured something during its startup finds
+    /// that series in `/actuator/metrics` and in the Prometheus document. Without
+    /// this call the actuator adopts the registry of the attached context, or keeps
+    /// a private one when neither exists.
+    pub fn with_metrics_registry(mut self, registry: MetricsRegistry) -> Self {
+        self.metrics = registry;
         self
     }
 
@@ -222,8 +291,34 @@ impl Actuator {
 
     /// The mappings table this actuator publishes: the application's routes plus
     /// its own exposed endpoints.
+    ///
+    /// The health rows are the groups: the endpoint table declares the aggregate and
+    /// the two standard probes, and a group added in configuration is one route more
+    /// — so the rows are rebuilt from the group table instead of trusting a table
+    /// fixed at compile time. The document answers «what does this server answer?»,
+    /// and a configured probe is one of the answers.
     pub fn mappings(&self) -> Mappings {
-        Mappings::from_routes(self.routes.clone()).with_actuator_endpoints(&self.endpoints)
+        let mappings =
+            Mappings::from_routes(self.routes.clone()).with_actuator_endpoints(&self.endpoints);
+        if !self.endpoints.is_exposed("health") {
+            return mappings;
+        }
+        // The health routes are the groups: the table declares the aggregate and the
+        // two standard probes, and a deployment that replaced its group set would
+        // leave those rows describing paths nobody answers — so the rows are rebuilt
+        // from the groups this application actually serves. A group added in
+        // configuration is one more row of the `health` endpoint, because this
+        // document answers what the server responds and the server responds it.
+        mappings.without_endpoint("health").with_routes(
+            std::iter::once(self.endpoints.path_of("/health"))
+                .chain(
+                    self.health_settings
+                        .group_names()
+                        .into_iter()
+                        .map(|name| self.endpoints.path_of(&format!("/health/{name}"))),
+                )
+                .map(|path| RouteMapping::from_actuator(path, "GET", "health")),
+        )
     }
 
     /// Starts keeping a startup timeline of `capacity` steps.
@@ -354,14 +449,90 @@ impl Actuator {
         Ok(self)
     }
 
-    /// Controls whether `/actuator/health` includes diagnostic error messages.
+    /// Controls whether the health reports include diagnostic error messages.
     ///
     /// Details are hidden by default because health-check errors may contain
     /// internal addresses or secrets. Enable them only when endpoint access is
-    /// restricted to trusted clients.
+    /// restricted to trusted clients. A group may override this for itself with
+    /// [`HealthGroup::with_show_details`].
     pub fn expose_health_details(mut self, expose: bool) -> Self {
-        self.expose_health_details = expose;
+        self.health_settings = self.health_settings.with_show_details(expose);
         self
+    }
+
+    /// Uses `settings` for the health endpoint: its groups and what a report shows.
+    ///
+    /// The defaults are the two probes — `liveness`, which reports nothing, and
+    /// `readiness`, which reports every indicator — with details hidden and
+    /// components listed.
+    pub fn with_health_settings(mut self, settings: HealthSettings) -> Self {
+        self.health_settings = settings;
+        self
+    }
+
+    /// Reads `management.endpoint.health.*` from `environment`.
+    ///
+    /// The groups and the two switches live there, so a deployment can add a probe
+    /// for its own dependencies — `[management.endpoint.health.group.database]
+    /// include = "sqlite"` becomes `/actuator/health/database` — and decide what a
+    /// report shows without a recompilation. A malformed value fails the startup
+    /// with the key that carried it.
+    pub fn with_health_environment(
+        mut self,
+        environment: &Environment,
+    ) -> Result<Self, HealthGroupError> {
+        self.health_settings = HealthSettings::from_environment(environment)?;
+        Ok(self)
+    }
+
+    /// Sets how many distinct route templates the HTTP metrics tag by their `uri`.
+    ///
+    /// Past the limit a request is counted under `uri="none"`, the way Spring Boot
+    /// does it: the point of the tag is to answer «which route is slow?», and an
+    /// unbounded label turns that answer into a leak. `0` leaves the tag out
+    /// entirely, which is also Spring's meaning for `max-uri-tags = 0`.
+    pub fn with_http_metric_uri_limit(mut self, limit: usize) -> Self {
+        self.http_metric_uri_limit = limit;
+        self
+    }
+
+    /// Applies `management.metrics.*` — Spring Boot's `MetricsProperties`.
+    ///
+    /// The common tags go to the registry the actuator records through, so the HTTP
+    /// meters and anything the application records share them, and the `max-uri-tags`
+    /// property sets the limit the `uri` tag respects. Call it before building the
+    /// router: the limit is read when the meters are installed.
+    ///
+    /// ```no_run
+    /// # use linda_starter_actuator::Actuator;
+    /// # use linda_core::Environment;
+    /// # fn configure(environment: &Environment) -> Result<(), Box<dyn std::error::Error>> {
+    /// let actuator = Actuator::new().with_metric_environment(environment)?;
+    /// # let _ = actuator;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_metric_environment(
+        mut self,
+        environment: &Environment,
+    ) -> Result<Self, linda_core::metrics::MetricError> {
+        let settings = MetricSettings::from_environment(environment)?;
+        self.metrics = self
+            .metrics
+            .with_common_tags(settings.common_tags().to_vec())?;
+        self.http_metric_uri_limit = settings.max_uri_tags();
+        Ok(self)
+    }
+
+    /// Adds one health group, refusing a name that is already taken.
+    pub fn with_health_group(mut self, group: HealthGroup) -> Result<Self, HealthGroupError> {
+        self.health_settings = self.health_settings.with_group(group)?;
+        Ok(self)
+    }
+
+    /// The health groups and switches in effect.
+    pub fn health_settings(&self) -> &HealthSettings {
+        &self.health_settings
     }
 
     /// Sets the timeout applied independently to each registered health check.
@@ -401,13 +572,21 @@ impl Actuator {
         };
         let mut router = Router::new().route(&index, get(index_endpoint));
         if settings.is_exposed("health") {
-            router = router
-                .route(&settings.path_of("/health"), get(health_endpoint))
-                .route(
-                    &settings.path_of("/health/liveness"),
-                    get(liveness_endpoint),
-                )
-                .route(&settings.path_of("/health/readiness"), get(health_endpoint));
+            router = router.route(&settings.path_of("/health"), get(health_endpoint));
+            // One static route per group, so the paths stay literal — the two probes
+            // included — and a request for a group nobody configured falls through to
+            // the router's own `404` like any other path that is not a route.
+            for name in self.health_settings.group_names() {
+                let group = name.to_owned();
+                let path = settings.path_of(&format!("/health/{group}"));
+                router = router.route(
+                    &path,
+                    get(move |State(actuator): State<Actuator>| {
+                        let group = group.clone();
+                        async move { health_group_endpoint(actuator, &group).await }
+                    }),
+                );
+            }
         }
         if settings.is_exposed("info") {
             router = router.route(&settings.path_of("/info"), get(info_endpoint));
@@ -526,7 +705,11 @@ impl Actuator {
             HTTP_REQUEST_DURATION_SECONDS_METRIC,
         )?;
         Ok(router.layer(from_fn_with_state(
-            self.metrics.clone(),
+            HttpMetrics {
+                registry: self.metrics.clone(),
+                uri_limit: self.http_metric_uri_limit,
+                uris: Arc::new(RwLock::new(BTreeSet::new())),
+            },
             record_http_metrics,
         )))
     }
@@ -736,50 +919,159 @@ async fn record_http_exchange(
     response
 }
 
+/// What the HTTP metrics middleware needs: the registry it records into, and the
+/// bounded set of route templates it is allowed to label with.
+#[derive(Clone)]
+struct HttpMetrics {
+    registry: MetricsRegistry,
+    /// `0` leaves the `uri` tag out; otherwise how many templates are distinct
+    /// enough to be worth a series.
+    uri_limit: usize,
+    /// Templates seen so far, so the limit counts distinct routes and not requests.
+    uris: Arc<RwLock<BTreeSet<String>>>,
+}
+
 async fn record_http_metrics(
-    State(metrics): State<MetricsRegistry>,
+    State(metrics): State<HttpMetrics>,
     request: Request,
     next: Next,
 ) -> Response {
+    let method = request.method().as_str().to_owned();
+    let uri = uri_tag(&metrics, &request);
     let started = Instant::now();
     let response = next.run(request).await;
-    let _ = metrics.increment(HTTP_REQUESTS_TOTAL_METRIC);
-    let _ = metrics.observe(
+    let status = response.status().as_u16().to_string();
+
+    let mut tags: Vec<(String, String)> = vec![
+        (HTTP_METHOD_TAG.to_owned(), method),
+        (HTTP_STATUS_TAG.to_owned(), status),
+    ];
+    if let Some(uri) = uri {
+        tags.push((HTTP_URI_TAG.to_owned(), uri));
+    }
+    let _ = metrics
+        .registry
+        .add_with(HTTP_REQUESTS_TOTAL_METRIC, 1, tags.clone());
+    let _ = metrics.registry.observe_with(
         HTTP_REQUEST_DURATION_SECONDS_METRIC,
         started.elapsed().as_secs_f64(),
+        tags,
     );
     response
 }
 
-async fn liveness_endpoint() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        Json(HealthReport {
-            status: HealthStatus::Up,
-            components: Default::default(),
-        }),
-    )
+/// The `uri` tag of one request: its matched route template, or `none`.
+///
+/// The template comes from the router (`MatchedPath`), which is what makes
+/// `/pets/:id` one series instead of one per pet id. A request that matched no route
+/// — a `404` — has no template, and neither has one whose template arrived after the
+/// limit was reached: both are `none`, which keeps the number of series bounded by
+/// configuration rather than by traffic.
+fn uri_tag(metrics: &HttpMetrics, request: &Request) -> Option<String> {
+    if metrics.uri_limit == 0 {
+        return None;
+    }
+    let Some(matched) = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|matched| matched.as_str().to_owned())
+    else {
+        return Some(HTTP_OTHER_URI.to_owned());
+    };
+    let mut known = metrics.uris.write();
+    if known.contains(&matched) {
+        return Some(matched);
+    }
+    if known.len() < metrics.uri_limit {
+        known.insert(matched.clone());
+        return Some(matched);
+    }
+    Some(HTTP_OTHER_URI.to_owned())
 }
 
+/// The aggregate report: every indicator, and `503` when one of them is down.
+///
+/// This is what `/actuator/health` has always answered. A probe asks a narrower
+/// question, which is what the groups under it are for, so this document also
+/// names them: the probes are routes, and a client that wants to read them should
+/// not have to guess their paths. The field is additive — a reader that only
+/// looks at `status` keeps working — and it is what the dashboard footer uses to
+/// show one chip per probe.
 async fn health_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+    let settings = actuator.health_settings();
     let mut report: HealthReport = actuator.health.report().await;
-    let status = if report.status == HealthStatus::Up {
+    let status = health_status_code(report.status);
+    let groups = settings.group_names();
+    shape_report(
+        &mut report,
+        settings.show_details(),
+        settings.show_components(),
+    );
+    let mut payload = match serde_json::to_value(&report) {
+        Ok(payload) => payload,
+        // The shape is fixed strings and strings, so this arm is for a report that
+        // cannot be serialized at all: it is answered with the status alone instead
+        // of an empty body.
+        Err(_) => serde_json::json!({ "status": report.status }),
+    };
+    if let Some(object) = payload.as_object_mut() {
+        object.insert("groups".to_owned(), serde_json::json!(groups));
+    }
+    (status, Json(payload))
+}
+
+/// One health group: the indicators it reports, and `503` when one of them is down.
+///
+/// `liveness` reports nothing, so it stays `UP` while the process answers — the
+/// difference between a probe that restarts a container and one that takes it out of
+/// the load balancer. The route only exists for a configured group, so the not-found
+/// branch is a guard against a table that changed under the router rather than a
+/// path a client can reach by guessing.
+async fn health_group_endpoint(actuator: Actuator, name: &str) -> Response {
+    let settings = actuator.health_settings();
+    let Some(group) = settings.group(name) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": format!("no health group named `{name}` is registered"),
+                "groups": settings.group_names(),
+            })),
+        )
+            .into_response();
+    };
+    let report = group_report(group, &actuator.health_registry().report().await);
+    let status = health_status_code(report.status);
+    let mut report = report;
+    shape_report(
+        &mut report,
+        settings.details_of(group),
+        settings.show_components(),
+    );
+    (status, Json(report)).into_response()
+}
+
+/// `503` for anything but `UP`, which is what a probe acts on.
+fn health_status_code(status: HealthStatus) -> StatusCode {
+    if status == HealthStatus::Up {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
-    };
-    if !actuator.expose_health_details {
+    }
+}
+
+/// Applies what the endpoint shows: diagnostics and the component list.
+///
+/// Both are decided by configuration, so they are applied to the copy a response
+/// serializes instead of to the registry's own report.
+fn shape_report(report: &mut HealthReport, show_details: bool, show_components: bool) {
+    if !show_details {
         for component in report.components.values_mut() {
             component.details = None;
         }
     }
-    (status, Json(report))
-}
-
-/// Names response of `/actuator/metrics`.
-#[derive(Debug, Serialize)]
-struct MetricNames {
-    names: Vec<String>,
+    if !show_components {
+        report.components.clear();
+    }
 }
 
 /// Error body returned for an unknown metric name.
@@ -1188,16 +1480,18 @@ async fn conditions_endpoint(State(actuator): State<Actuator>) -> impl IntoRespo
     if let Some(context) = actuator.application_context() {
         let report = context.conditions();
         for entry in report.positive_matches() {
+            let matched = condition_match(&entry);
             positive_matches
                 .entry(entry.name)
                 .or_insert_with(Vec::new)
-                .push(condition_match(&entry));
+                .push(matched);
         }
         for entry in report.negative_matches() {
+            let matched = condition_match(&entry);
             negative_matches
                 .entry(entry.name)
                 .or_insert_with(Vec::new)
-                .push(condition_match(&entry));
+                .push(matched);
         }
     }
     let context = ConditionsContext {
@@ -1695,7 +1989,7 @@ fn job_description(job: linda_core::JobDescription) -> JobDescription {
             .last_duration
             .map(|duration| duration.as_millis() as u64),
         last_error: job.last_error,
-        runs: job.runs.iter().map(job_run_description).collect(),
+        runs: job.history.iter().map(job_run_description).collect(),
     }
 }
 
@@ -1777,18 +2071,44 @@ async fn info_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
     )
 }
 
-async fn metrics_index_endpoint(State(actuator): State<Actuator>) -> impl IntoResponse {
+async fn metrics_index_endpoint(State(actuator): State<Actuator>) -> Response {
     (
         StatusCode::OK,
-        Json(MetricNames {
-            names: actuator.metrics.names(),
-        }),
+        [(CONTENT_TYPE, "application/json")],
+        actuator.metrics.names_json(),
     )
+        .into_response()
 }
 
-async fn metric_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>) -> Response {
-    match actuator.metrics.metric(&name) {
-        Some(metric) => (StatusCode::OK, Json(metric)).into_response(),
+async fn metric_endpoint(
+    State(actuator): State<Actuator>,
+    Path(name): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let tags = match parse_metric_tags(query.as_deref().unwrap_or_default()) {
+        Ok(tags) => tags,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                [(CONTENT_TYPE, "application/json")],
+                Json(serde_json::json!({
+                    "error": error.to_string(),
+                    "query": query,
+                    "expected": "tag=key:value, once per key",
+                })),
+            )
+                .into_response();
+        }
+    };
+    // A filter that matches no series and a name nobody registered are the same
+    // answer: «nothing measures that», which is the `404` Spring Boot returns too.
+    match actuator.metrics.metric_with(&name, &tags) {
+        Some(metric) => (
+            StatusCode::OK,
+            [(CONTENT_TYPE, "application/json")],
+            metric.to_json(),
+        )
+            .into_response(),
         None => (
             StatusCode::NOT_FOUND,
             Json(UnknownMetric {
@@ -1917,6 +2237,8 @@ mod tests {
     use axum::body::Body;
     use http::Request;
     use http_body_util::BodyExt;
+    use linda_core::health::HealthGroups;
+    use linda_core::StartupStep;
     use tower::ServiceExt;
 
     struct UnhealthyDatabase;
@@ -1929,6 +2251,20 @@ mod tests {
 
         async fn check(&self) -> Result<(), String> {
             Err("private-db.internal:5432 password=example".to_owned())
+        }
+    }
+
+    /// The other half of a group: an indicator that answers `UP`.
+    struct HealthyCache;
+
+    #[async_trait::async_trait]
+    impl HealthCheck for HealthyCache {
+        fn name(&self) -> &'static str {
+            "cache"
+        }
+
+        async fn check(&self) -> Result<(), String> {
+            Ok(())
         }
     }
 
@@ -2096,6 +2432,101 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_aggregate_announces_the_groups_named_under_it() {
+        let (status, body) = get_health(&Actuator::new()).await;
+
+        assert_eq!(status, StatusCode::OK);
+        // The two standard probes, so the names of the routes a client can read
+        // travel with the report itself instead of being guessed.
+        assert!(
+            body.contains("\"groups\":[\"liveness\",\"readiness\"]"),
+            "{body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_group_reports_only_the_indicators_it_includes() {
+        let actuator = Actuator::new()
+            .with_health_check(HealthyCache)
+            .expect("register cache health check")
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            .with_health_group(HealthGroup::new("cache").with_include("cache"))
+            .expect("register cache group");
+
+        let (aggregate_status, aggregate_body) = get_health(&actuator).await;
+        let (group_status, group_body) = get_endpoint(&actuator, "/actuator/health/cache").await;
+
+        // The application as a whole is down because of the database, and the probe
+        // that only asks about the cache is not.
+        assert_eq!(aggregate_status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(aggregate_body.contains("\"database\""));
+        assert_eq!(group_status, StatusCode::OK);
+        assert!(group_body.contains("\"status\":\"UP\""));
+        assert!(group_body.contains("\"cache\""));
+        assert!(!group_body.contains("\"database\""), "{group_body}");
+    }
+
+    #[tokio::test]
+    async fn a_group_broken_by_one_of_its_indicators_answers_503() {
+        let actuator = Actuator::new()
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            .with_health_group(HealthGroup::new("database").with_include("database"))
+            .expect("register database group");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/health/database").await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(body.contains("\"status\":\"DOWN\""));
+    }
+
+    #[tokio::test]
+    async fn a_group_keeps_its_details_hidden_until_they_are_enabled() {
+        let actuator = Actuator::new()
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            .with_health_group(
+                HealthGroup::new("database")
+                    .with_include("database")
+                    .with_show_details(true),
+            )
+            .expect("register database group");
+
+        let (_, detailed) = get_endpoint(&actuator, "/actuator/health/database").await;
+        let (_, aggregate) = get_health(&actuator).await;
+
+        // A probe may show its diagnostics even when the aggregate hides them, which
+        // is the point of deciding it per group.
+        assert!(detailed.contains("private-db.internal:5432"), "{detailed}");
+        assert!(!aggregate.contains("private-db.internal:5432"));
+    }
+
+    #[tokio::test]
+    async fn a_group_without_components_shows_nothing_but_its_status() {
+        let actuator = Actuator::new()
+            .with_health_check(UnhealthyDatabase)
+            .expect("register database health check")
+            // The switches come first: `with_health_settings` replaces the whole
+            // configuration, groups included.
+            .with_health_settings(HealthSettings::default().with_show_components(false))
+            .with_health_group(HealthGroup::new("database").with_include("database"))
+            .expect("register database group");
+
+        let (status, body) = get_endpoint(&actuator, "/actuator/health/database").await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(body, "{\"status\":\"DOWN\",\"components\":{}}");
+    }
+
+    #[tokio::test]
+    async fn a_group_nobody_configured_is_not_a_route() {
+        let (status, _) = get_endpoint(&Actuator::new(), "/actuator/health/ghost").await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn instrumented_router_records_request_count_and_duration() {
         let actuator = Actuator::new();
         let application = Router::new().route("/ok", get(|| async { "ok" }));
@@ -2125,9 +2556,84 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
         let rendered = actuator.metrics_registry().render_prometheus();
-        assert!(rendered.contains("linda_http_requests_total 2\n"));
-        assert!(rendered.contains("linda_http_request_duration_seconds_count 2\n"));
-        assert!(rendered.contains("linda_http_request_duration_seconds_bucket{le=\"+Inf\"} 2\n"));
+        // The route template of the request that matched, and `none` for the one
+        // that matched nothing — every request is counted, and the label says which
+        // question the count answers.
+        assert!(
+            rendered.contains(
+                "linda_http_requests_total{method=\"GET\",status=\"200\",uri=\"/ok\"} 1\n"
+            ),
+            "{rendered}"
+        );
+        assert!(
+            rendered.contains(
+                "linda_http_requests_total{method=\"GET\",status=\"404\",uri=\"none\"} 1\n"
+            ),
+            "{rendered}"
+        );
+        assert!(rendered.contains(
+            "linda_http_request_duration_seconds_count{method=\"GET\",status=\"200\",uri=\"/ok\"} 1\n"
+        ));
+        assert!(rendered.contains("linda_http_request_duration_seconds_bucket{method=\"GET\",status=\"200\",uri=\"/ok\",le=\"+Inf\"} 1\n"));
+    }
+
+    #[tokio::test]
+    async fn the_http_metric_labels_stop_at_the_configured_uri_limit() {
+        let actuator = Actuator::new().with_http_metric_uri_limit(1);
+        let application = Router::new()
+            .route("/one", get(|| async { "one" }))
+            .route("/two", get(|| async { "two" }));
+        let application = actuator
+            .instrument_router(application)
+            .expect("instrument application router");
+        for path in ["/one", "/two", "/two"] {
+            let response = application
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(path)
+                        .body(Body::empty())
+                        .expect("request"),
+                )
+                .await
+                .expect("response");
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+
+        // The first template took the only slot; the rest is one series, so a route
+        // that appears later cannot grow the label without bound.
+        let all = actuator
+            .metrics_registry()
+            .metric(HTTP_REQUESTS_TOTAL_METRIC)
+            .expect("the counter");
+        assert_eq!(all.measurements[0].value, 3.0);
+        assert!(all.available_tags.iter().any(|tag| tag.tag == HTTP_URI_TAG
+            && tag.values == vec!["/one".to_owned(), HTTP_OTHER_URI.to_owned()]));
+    }
+
+    #[tokio::test]
+    async fn the_http_metric_uri_tag_can_be_turned_off() {
+        let actuator = Actuator::new().with_http_metric_uri_limit(0);
+        let application = Router::new().route("/ok", get(|| async { "ok" }));
+        let application = actuator
+            .instrument_router(application)
+            .expect("instrument application router");
+        application
+            .oneshot(
+                Request::builder()
+                    .uri("/ok")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+
+        let rendered = actuator.metrics_registry().render_prometheus();
+        assert!(
+            rendered.contains("linda_http_requests_total{method=\"GET\",status=\"200\"} 1\n"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("uri="));
     }
 
     #[test]
@@ -2149,17 +2655,6 @@ mod tests {
             .metrics_registry()
             .render_prometheus()
             .contains(HTTP_REQUESTS_TOTAL_METRIC));
-    }
-
-    #[test]
-    fn formats_floats_without_trailing_zeros() {
-        let mut output = String::new();
-        push_float(&mut output, 0.0);
-        output.push(' ');
-        push_float(&mut output, 2.5);
-        output.push(' ');
-        push_float(&mut output, 4.0);
-        assert_eq!(output, "0 2.5 4");
     }
 
     #[tokio::test]
@@ -2527,7 +3022,6 @@ mod tests {
     /// first, which is what turns `/actuator/env` into an origin report.
     #[tokio::test]
     async fn env_endpoint_lists_configuration_files_in_precedence_order() {
-        use linda_core::EnvironmentBuilder;
         use std::fs;
 
         let directory = tempfile::tempdir().expect("temporary directory");
@@ -2875,9 +3369,9 @@ mod tests {
             post_endpoint(&actuator, "/actuator/refresh", serde_json::json!({})).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert!(body.contains("\"rebound\":[\"actuator::tests::"));
-        assert!(body.contains("ServerProperties\"]"));
-        assert!(body.contains("\"rebindErrors\":{}"));
+        assert!(body.contains("\"rebound\":[\""), "{body}");
+        assert!(body.contains("ServerProperties\"]"), "{body}");
+        assert!(body.contains("\"rebindErrors\":{}"), "{body}");
         assert_eq!(context.get::<ServerProperties>().expect("bean").port, 9090);
     }
 
@@ -2927,11 +3421,17 @@ mod tests {
         let (status, body) = get_endpoint(&actuator, "/actuator/events").await;
 
         assert_eq!(status, StatusCode::OK);
-        assert!(body.contains("\"type\":\"actuator::tests::"));
-        assert!(body
-            .contains("events_endpoint_reports_types_with_listeners_and_publications::PetCreated"));
-        assert!(body.contains("\"listeners\":2,\"publications\":1"));
-        assert!(body.contains("\"listeners\":0,\"publications\":1"));
+        assert!(body.contains("\"type\":\""), "{body}");
+        assert!(body.contains("PetCreated\""), "{body}");
+        assert!(body.contains("PetDeleted\""), "{body}");
+        assert!(
+            body.contains("\"listeners\":2,\"publications\":1"),
+            "{body}"
+        );
+        assert!(
+            body.contains("\"listeners\":0,\"publications\":1"),
+            "{body}"
+        );
         drop((subscription, other));
     }
 
@@ -3212,7 +3712,10 @@ mod tests {
             "linda.queue",
             &PropertyCondition::present("queue.url"),
             &context,
-            |context| context.register(1_u8),
+            |context| {
+                context.register(1_u8)?;
+                Ok(())
+            },
         )
         .expect("queue configuration");
         record_unconditional("linda.web", &context);
@@ -3339,6 +3842,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_health_group_is_a_row_of_the_route_table() {
+        let actuator = Actuator::new()
+            .with_health_group(HealthGroup::new("database").with_include("sqlite"))
+            .expect("register database group");
+
+        let (_, body) = get_endpoint(&actuator, "/actuator/mappings").await;
+
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        let mappings = document["mappings"].as_array().expect("mappings");
+        let probe = mappings
+            .iter()
+            .find(|entry| entry["path"] == "/actuator/health/database")
+            .expect("the configured probe is a row of the server's routes");
+        assert_eq!(probe["methods"], serde_json::json!(["GET"]));
+        assert_eq!(probe["origin"], "actuator");
+        assert_eq!(probe["endpoint"], "health");
+        // The two standard probes keep their rows: a group added in configuration
+        // extends the set instead of replacing it.
+        assert!(mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health/liveness"));
+    }
+
+    #[tokio::test]
+    async fn a_group_set_without_the_standard_probes_publishes_no_row_for_them() {
+        let actuator = Actuator::new()
+            .with_health_settings(HealthSettings::default().with_groups(HealthGroups::empty()));
+
+        let (_, body) = get_endpoint(&actuator, "/actuator/mappings").await;
+
+        let document: serde_json::Value = serde_json::from_str(&body).expect("json");
+        let mappings = document["mappings"].as_array().expect("mappings");
+        // The document describes what the server answers, so a probe that is not
+        // served is not in it; the aggregate is, because that route is still there.
+        assert!(mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health"));
+        assert!(!mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health/liveness"));
+        assert!(!mappings
+            .iter()
+            .any(|entry| entry["path"] == "/actuator/health/readiness"));
+    }
+
+    #[tokio::test]
     async fn mappings_endpoint_takes_one_origin_and_rejects_anything_else() {
         let actuator = Actuator::new().with_routes([RouteMapping::new("/pets", "GET")]);
 
@@ -3348,10 +3897,7 @@ mod tests {
         assert_eq!(document["origin"], "application");
         assert_eq!(document["returned"], 1);
         assert_eq!(document["mappings"][0]["path"], "/pets");
-        assert_eq!(
-            document["routesByOrigin"]["actuator"].as_u64().unwrap() > 0,
-            true
-        );
+        assert!(document["routesByOrigin"]["actuator"].as_u64().unwrap() > 0);
 
         let (status, body) = get_endpoint(&actuator, "/actuator/mappings?origin=framework").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -3579,7 +4125,8 @@ mod tests {
     async fn a_bad_base_path_is_rejected_with_the_value_in_the_message() {
         let error = Actuator::new()
             .with_management_base_path("/act uator")
-            .expect_err("a path with a space cannot prefix a route");
+            .err()
+            .expect("a path with a space cannot prefix a route");
 
         let message = error.to_string();
         assert!(message.contains("/act uator"), "{message}");
@@ -3687,7 +4234,8 @@ mod tests {
 
         let error = Actuator::new()
             .with_management_environment(&environment)
-            .expect_err("the property is invalid");
+            .err()
+            .expect("the property is invalid");
 
         assert!(error.to_string().contains("/manage/../secrets"), "{error}");
     }
@@ -3994,6 +4542,7 @@ mod tests {
         assert!(content.ends_with('\n'));
     }
 
+    #[tokio::test]
     async fn loggers_endpoint_lists_levels_root_and_configured_targets() {
         use linda_core::{LogLevel, LogRegistry};
 
@@ -4165,6 +4714,64 @@ mod tests {
             "0.0.0.0:8080"
         );
         assert_eq!(masked_value("keyring.name", "demo"), "demo");
+    }
+
+    #[tokio::test]
+    async fn metric_endpoint_filters_and_describes_the_tags_of_a_metric() {
+        let actuator = Actuator::new();
+        actuator
+            .metrics_registry()
+            .add_with("linda_requests_total", 2, [("route", "/pets")])
+            .expect("counter series");
+        actuator
+            .metrics_registry()
+            .add_with("linda_requests_total", 1, [("route", "/pets/:id")])
+            .expect("counter series");
+
+        // Without a filter the document aggregates the series and says which tags
+        // they carry, so a reader can drill down without guessing the keys.
+        let (status, body) =
+            get_endpoint(&actuator, "/actuator/metrics/linda_requests_total").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            "{\"name\":\"linda_requests_total\",\"kind\":\"counter\",\
+             \"measurements\":[{\"statistic\":\"COUNT\",\"value\":3.0}],\
+             \"availableTags\":[{\"tag\":\"route\",\"values\":[\"/pets\",\"/pets/:id\"]}]}"
+        );
+
+        // `?tag=key:value` narrows it, percent escapes and all.
+        let (status, body) = get_endpoint(
+            &actuator,
+            "/actuator/metrics/linda_requests_total?tag=route:%2Fpets",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body.contains("\"value\":2.0"), "{body}");
+        assert!(body.contains("\"values\":[\"/pets\"]"), "{body}");
+
+        // A filter nobody satisfies is the same answer as a name nobody registered.
+        let (status, _) = get_endpoint(
+            &actuator,
+            "/actuator/metrics/linda_requests_total?tag=route:/ghost",
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
+        // A filter that cannot be read is named instead of being ignored.
+        for malformed in [
+            "?tag=route",
+            "?tag=with%20space:value",
+            "?tag=route:/pets&tag=route:/pets/:id",
+        ] {
+            let (status, body) = get_endpoint(
+                &actuator,
+                &format!("/actuator/metrics/linda_requests_total{malformed}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{malformed}: {body}");
+            assert!(body.contains("\"expected\""), "{body}");
+        }
     }
 
     #[tokio::test]

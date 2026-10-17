@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_crates:
+        description: Publish the workspace crates to crates.io
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  # Los crates van antes que la release a propósito: un binario publicado
+  # genera proyectos que dependen de `linda = "<versión>"` de crates.io, así que
+  # anunciar la descarga antes de que existan los crates deja a quien la usa con
+  # un proyecto que no compila.
+  crates:
+    name: Publish the crates
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.publish_crates
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check library manifests before publishing
+        run: python3 tools/check-library-packaging.py
+      - name: Publish to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRY_TOKEN is not set: configure the repository secret or" >&2
+            echo "disable publishing from the workflow dispatch inputs." >&2
+            exit 1
+          fi
+          # Cada publicación verifica su artefacto después de que sus
+          # dependencias internas se hayan publicado. Un dry-run global previo
+          # impediría la primera release: aún no existen en el registro.
+          bash tools/publish-crates.sh --execute
+
+  binaries:
+    name: Package ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install the cross linker
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >>"$GITHUB_ENV"
+      - name: Package the binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # El empaquetado de Windows usa el script nativo, que es el que usaria
+          # quien construya la release en su maquina; asi el propio workflow
+          # comprueba que funciona.
+          $arguments = @{ Target = '${{ matrix.target }}'; Out = 'dist' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+              $arguments.Tag = $env:GITHUB_REF_NAME
+          }
+          & ./tools/package-release.ps1 @arguments
+          if ($LASTEXITCODE -ne 0) { throw 'package-release.ps1 failed' }
+          exit 0
+
+      - name: Install from the archive it just built
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # El camino completo del usuario: descomprimir, verificar el SHA-256,
+          # instalar y ejecutar. Es la prueba que no se puede hacer fuera de
+          # Windows.
+          $zip = Get-ChildItem -LiteralPath dist -Filter 'linda-*.zip' | Select-Object -First 1
+          $installDir = Join-Path $env:RUNNER_TEMP 'linda-install'
+          & ./install-release.ps1 -ArchivePath $zip.FullName -InstallDir $installDir -NoPathUpdate
+          if ($LASTEXITCODE -ne 0) { throw 'install-release.ps1 failed on a good archive' }
+          $installed = Join-Path $installDir 'cargo-linda.exe'
+          if (-not (Test-Path -LiteralPath $installed)) { throw "nothing installed at $installed" }
+          & $installed --version
+          if ($LASTEXITCODE -ne 0) { throw 'the installed binary does not run' }
+          exit 0
+
+      - name: Refuse a tampered archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem -LiteralPath dist -Filter 'linda-*.zip' | Select-Object -First 1).FullName
+          $copy = Join-Path $env:RUNNER_TEMP 'tampered.zip'
+          Copy-Item -LiteralPath $zip -Destination $copy -Force
+          Copy-Item -LiteralPath "${zip}.sha256" -Destination "${copy}.sha256" -Force
+          $bytes = [IO.File]::ReadAllBytes($copy)
+          $bytes[$bytes.Length - 1] = [byte]($bytes[$bytes.Length - 1] -bxor 0xFF)
+          [IO.File]::WriteAllBytes($copy, $bytes)
+          & ./install-release.ps1 -ArchivePath $copy -InstallDir (Join-Path $env:RUNNER_TEMP 'nope') -NoPathUpdate
+          if ($LASTEXITCODE -eq 0) { throw 'the installer accepted a tampered archive' }
+          Write-Host 'ok: the installer refused the tampered archive'
+          exit 0
+
+      - name: Package the binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_argument=""
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            tag_argument="--tag $GITHUB_REF_NAME"
+          fi
+          bash tools/package-release.sh --target "${{ matrix.target }}" --out dist $tag_argument
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linda-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Create the release
+    needs: [crates, binaries]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Check the checksums of every archive
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -l
+          # Los dos formatos, y solo ellos: los `.sha256` sueltos no entran.
+          shopt -s nullglob
+          archives=(linda-*.tar.gz linda-*.zip)
+          if [ "${#archives[@]}" -eq 0 ]; then
+            echo "no archives were uploaded" >&2
+            exit 1
+          fi
+          sha256sum "${archives[@]}" >SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+          || gh release upload "$GITHUB_REF_NAME" dist/* --clobber

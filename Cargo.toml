@@ -1,5 +1,17 @@
+# El perfil que se distribuye. `strip` quita los símbolos del binario que se
+# descarga quien usa la CLI (no hay depuración que hacer sobre una release) y
+# `lto = "thin"` recorta algo más el tamaño sin el coste del LTO completo, que
+# multiplicaría el tiempo de compilación de cada push en CI.
+[profile.release]
+lto = "thin"
+strip = true
+
 [workspace]
 resolver = "2"
+# Solo la biblioteca. La demo (`examples/petclinic-rust`) queda excluida: es una
+# aplicación que consume el framework como lo haría cualquiera, con su propio
+# workspace, así que lo que se empaqueta y se publica no la incluye ni depende de
+# ella. La guarda `tools/check-library-packaging.py` lo comprueba.
 members = [
     "crates/linda-core",
     "crates/linda-macros",
@@ -13,13 +25,14 @@ members = [
     "crates/starters/linda-starter-validation",
     "crates/linda",
     "crates/linda-cli",
-    "examples/petclinic-rust",
 ]
+exclude = ["examples/petclinic-rust"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/Sergiio12/linda-framework"
 rust-version = "1.88"
 
 [workspace.dependencies]
@@ -38,10 +51,36 @@ serde_json = "1"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "migrate"] }
 syn = { version = "2", features = ["full", "extra-traits"] }
 thiserror = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tokio = { version = "1", features = [
+    "io-util",
+    "macros",
+    "rt-multi-thread",
+    "net",
+    "signal",
+    "sync",
+    "time",
+] }
 toml = "0.8"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.5", features = ["cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 url = "2"
+
+# El framework, para que cada crate lo tome con `nombre.workspace = true`.
+# La versión tiene que coincidir con la de [workspace.package] (`0.1.0`):
+# `cargo publish` reescribe cada dependencia interna a una versión del registro,
+# así que una dependencia sin versión no se puede publicar. La guarda
+# tools/check-library-packaging.py comprueba que no se desalineen.
+linda-core = { version = "0.1.0", path = "crates/linda-core" }
+linda-macros = { version = "0.1.0", path = "crates/linda-macros" }
+linda-autoconfigure = { version = "0.1.0", path = "crates/linda-autoconfigure" }
+linda-autoconfigure-macros = { version = "0.1.0", path = "crates/linda-autoconfigure-macros" }
+linda-starter-web = { version = "0.1.0", path = "crates/starters/linda-starter-web" }
+linda-starter-data = { version = "0.1.0", path = "crates/starters/linda-starter-data" }
+linda-starter-security = { version = "0.1.0", path = "crates/starters/linda-starter-security" }
+linda-starter-actuator = { version = "0.1.0", path = "crates/starters/linda-starter-actuator" }
+linda-starter-test = { version = "0.1.0", path = "crates/starters/linda-starter-test" }
+linda-starter-validation = { version = "0.1.0", path = "crates/starters/linda-starter-validation" }
+linda = { version = "0.1.0", path = "crates/linda" }
+cargo-linda = { version = "0.1.0", path = "crates/linda-cli" }

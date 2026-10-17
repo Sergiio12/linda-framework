@@ -130,7 +130,14 @@ pub const MIN_VERSION: u8 = 1;
 /// Largest supported version.
 pub const MAX_VERSION: u8 = 10;
 /// Blank modules drawn around the code, required by scanners.
-pub const QUIET_ZONE: usize = 2;
+///
+/// ISO/IEC 18004 asks for four modules of quiet zone on every side of the
+/// symbol, and the margin is what a detector uses to find it: with two, a
+/// version-10 code at four modules failed OpenCV's detector here while zxing
+/// still read it, which is the kind of difference a phone camera turns into an
+/// extra attempt. Every rendering below -- terminal, SVG, PNG -- takes the
+/// margin from this constant.
+pub const QUIET_ZONE: usize = 4;
 
 /// Encoding options; [`QrOptions::default`] picks the version and the mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -793,7 +800,7 @@ fn build_codewords(data: &[u8], version: u8, level: ErrorCorrection) -> Vec<u8> 
     let capacity_bits = data_codewords * 8;
     let remaining = capacity_bits.saturating_sub(bits.len());
     bits.push(0, remaining.min(4));
-    while bits.len() % 8 != 0 {
+    while !bits.len().is_multiple_of(8) {
         bits.push(0, 1);
     }
     let mut payload = bits.into_bytes();
@@ -1836,7 +1843,7 @@ mod tests {
         // The quiet zone is black now and a known dark module is white.
         assert!(!pixels[0], "quiet zone is black when inverted");
         assert_eq!(
-            pixels[(QUIET_ZONE + 0) * width + QUIET_ZONE],
+            pixels[QUIET_ZONE * width + QUIET_ZONE],
             code.is_dark(0, 0),
             "a dark module is white when inverted"
         );
@@ -1928,5 +1935,127 @@ mod tests {
         assert!(panel.ends_with("http://192.168.1.20:8080\n"));
         let code = encode(url).expect("encode");
         assert_eq!(panel.lines().count(), 1 + code.size + 2 * QUIET_ZONE + 1);
+    }
+
+    /// The margin is the standard's four modules, and the constant says so.
+    ///
+    /// The number is pinned on its own because a margin that is too narrow is
+    /// invisible to this module: every test above reads the matrix back with the
+    /// test's own reader, which finds the symbol at any margin. The two-module
+    /// margin this once had passed all of them and failed third-party detectors
+    /// instead (OpenCV refused a version-10 code at large module sizes), and
+    /// ISO/IEC 18004 asks for four on every side.
+    #[test]
+    fn the_quiet_zone_is_the_four_modules_of_the_standard() {
+        assert_eq!(QUIET_ZONE, 4, "ISO/IEC 18004 quiet zone");
+        let code = encode("http://192.168.1.20:8080").expect("encode");
+        // The margin is added on both sides, in modules and in pixels.
+        assert_eq!(code.rendered_width(), code.size + 2 * QUIET_ZONE);
+        let (width, height, _) = png_pixels(&code.to_png(3, false));
+        assert_eq!(
+            (width, height),
+            (code.rendered_width() * 3, code.rendered_width() * 3)
+        );
+        let svg_side = code.rendered_width() * 3;
+        assert!(code
+            .to_svg(3, false)
+            .contains(&format!("width=\"{svg_side}\" height=\"{svg_side}\"")));
+    }
+
+    /// Every rendering leaves the margin empty: the first and last dark module
+    /// sit `QUIET_ZONE` modules away from the edge, in all three outputs.
+    #[test]
+    fn every_rendering_leaves_the_quiet_zone_empty() {
+        let code = encode("http://192.168.1.20:8080").expect("encode");
+        let size = code.size;
+        let margin = QUIET_ZONE;
+
+        // PNG, at four pixels per module: the dark pixels of the symbol start
+        // and end exactly where the margin does.
+        let module_pixels = 4;
+        let png = code.to_png(module_pixels, false);
+        let (width, height, pixels) = png_pixels(&png);
+        assert_eq!(
+            (width, height),
+            (
+                code.rendered_width() * module_pixels,
+                code.rendered_width() * module_pixels
+            )
+        );
+        let mut columns = [usize::MAX, 0];
+        let mut rows = [usize::MAX, 0];
+        for y in 0..height {
+            for x in 0..width {
+                // A 1-bit greyscale image is white where the bit is set.
+                if !pixels[y * width + x] {
+                    columns[0] = columns[0].min(x);
+                    columns[1] = columns[1].max(x);
+                    rows[0] = rows[0].min(y);
+                    rows[1] = rows[1].max(y);
+                }
+            }
+        }
+        assert_eq!(
+            columns,
+            [margin * module_pixels, (margin + size) * module_pixels - 1],
+            "horizontal margin in the PNG"
+        );
+        assert_eq!(
+            rows,
+            [margin * module_pixels, (margin + size) * module_pixels - 1],
+            "vertical margin in the PNG"
+        );
+
+        // SVG: every subpath starts inside the margin, and the last one ends
+        // within it.
+        let svg = code.to_svg(module_pixels, false);
+        let mut lefts = Vec::new();
+        for subpath in svg.split('M').skip(1) {
+            if let Some(end) = subpath.find(['h', 'v']) {
+                let mut numbers = subpath[..end]
+                    .split(' ')
+                    .map(|number| number.parse::<usize>().expect("coordinate"));
+                lefts.push(numbers.next().expect("x"));
+            }
+        }
+        assert_eq!(
+            lefts.len(),
+            code.dark_modules(),
+            "one subpath per dark module"
+        );
+        assert_eq!(
+            (lefts.iter().min(), lefts.iter().max()),
+            (
+                Some(&(margin * module_pixels)),
+                Some(&((margin + size - 1) * module_pixels))
+            ),
+            "horizontal margin in the SVG"
+        );
+
+        // Terminal: each matrix line keeps its indentation, and the two
+        // rendering lines the top margin occupies are blank.
+        let ascii = code.render_ascii();
+        let indentation = "  ".repeat(margin);
+        let matrix_lines: Vec<&str> = ascii.lines().filter(|line| !line.is_empty()).collect();
+        assert_eq!(matrix_lines.len(), size);
+        for line in matrix_lines {
+            assert!(
+                line.starts_with(&indentation) && line.ends_with(&indentation),
+                "{line:?}"
+            );
+            assert_eq!(line.trim().len(), size);
+        }
+        let half_blocks = code.render(false);
+        assert_eq!(half_blocks.lines().count(), code.rendered_lines());
+        for line in half_blocks.lines() {
+            assert!(
+                line.is_empty() || line.starts_with(&" ".repeat(margin)),
+                "{line:?}"
+            );
+        }
+        assert!(
+            half_blocks.lines().take(margin / 2).all(str::is_empty),
+            "the top margin is drawn, not trimmed away"
+        );
     }
 }

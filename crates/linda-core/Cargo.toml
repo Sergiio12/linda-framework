@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["framework", "backend", "config", "scheduler", "metrics"]
+description = "Núcleo de Linda: configuración, contexto de aplicación, ciclo de vida, eventos, planificador, caché, métricas y logging."
 
 [dependencies]
 parking_lot.workspace = true

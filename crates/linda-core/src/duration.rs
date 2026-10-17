@@ -60,13 +60,13 @@ pub fn format_duration(duration: Duration) -> String {
         return "0ms".to_owned();
     }
     let mut formatted = String::new();
-    if millis % 86_400_000 == 0 {
+    if millis.is_multiple_of(86_400_000) {
         let _ = write!(formatted, "{}d", millis / 86_400_000);
-    } else if millis % 3_600_000 == 0 {
+    } else if millis.is_multiple_of(3_600_000) {
         let _ = write!(formatted, "{}h", millis / 3_600_000);
-    } else if millis % 60_000 == 0 {
+    } else if millis.is_multiple_of(60_000) {
         let _ = write!(formatted, "{}m", millis / 60_000);
-    } else if millis % 1_000 == 0 {
+    } else if millis.is_multiple_of(1_000) {
         let _ = write!(formatted, "{}s", millis / 1_000);
     } else {
         let _ = write!(formatted, "{millis}ms");

@@ -11,7 +11,39 @@ Esta guía explica cómo instalar el workspace, crear un backend, configurar el 
 
 Los instaladores del repositorio **no instalan Rust**: validan que exista y que sea estable, ejecutan las comprobaciones del workspace, instalan `cargo-linda` y compilan Petclinic.
 
-### Unix, macOS y Linux
+En Windows, Rust enlaza con MSVC: `link.exe`, `msvcrt.lib` y el resto de bibliotecas del CRT salen de las herramientas C++ de Visual Studio, no solo del Windows SDK. Si falta el componente del toolset (o la instalación más nueva está a medias) el build muere con `LNK1104: no se puede abrir el archivo 'msvcrt.lib'`. [Windows: qué instalar, dónde y cómo](docs/windows.md) lista las versiones exactas, los comandos de instalación y qué consola usar; `tools/check-windows-toolchain.ps1` (que `install.ps1` ejecuta antes de empezar, desde cualquier PowerShell) repite la elección de `rustc` y dice exactamente qué falta y con qué comando se instala.
+
+### Sin toolchain: el binario ya compilado
+
+Si solo quieres la CLI, la última release se instala sin instalar Rust:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.sh | sh
+```
+
+El script comprueba el SHA-256 publicado junto al archivo antes de dejarlo en
+`~/.cargo/bin`, y no instala nada si no coincide. Los proyectos que genere sí
+necesitan un toolchain de Rust para compilarse. Detalles en
+[Distribución y releases](docs/distribucion.md).
+
+En Windows, el mismo instalador en PowerShell (funciona en Windows PowerShell
+5.1 y en `pwsh`, y deja el binario en `%USERPROFILE%\.cargo\bin`):
+
+```powershell
+irm https://raw.githubusercontent.com/Sergiio12/linda-framework/main/install-release.ps1 | iex
+```
+
+Para construir el `.zip` de Windows en tu máquina, `tools\package-release.ps1`;
+[Windows: qué instalar, dónde y cómo](docs/windows.md) cubre el toolchain, el
+comprobador de MSVC y esta vía sin toolchain.
+
+Lo mismo, compilando desde crates.io:
+
+```sh
+cargo install cargo-linda
+```
+
+### Unix, macOS y Linux (desde el checkout)
 
 Desde la raíz del checkout:
 
@@ -26,6 +58,8 @@ Desde la raíz del checkout:
 ```powershell
 .\install.ps1
 ```
+
+Si PowerShell responde que la ejecución de scripts está deshabilitada (es la política `Restricted` de un Windows 10 de fábrica), ejecútalo con la política omitida solo para ese proceso: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. Funciona desde cualquier PowerShell; el instalador no exige un *Developer prompt*.
 
 También se puede instalar la CLI sin ejecutar el instalador completo:
 
@@ -251,4 +285,4 @@ cargo install cargo-expand
 cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust
 ```
 
-El instalador comprueba formato, build, tests, Clippy, instala la CLI y compila la demo. La expansión con `cargo expand` es opcional en los scripts de instalación cuando la herramienta no está instalada. Ver [Pruebas y desarrollo](docs/testing-y-desarrollo.md).
+El instalador comprueba formato, build, tests, Clippy, instala la CLI y compila la demo. En Windows, el propio instalador ejecuta el comprobador del toolchain MSVC y se detiene nombrando el componente que falta y el comando que lo instala, en vez de dejar que el error salga a mitad de un enlazado ([Windows](docs/windows.md)). La expansión con `cargo expand` es opcional en los scripts de instalación cuando la herramienta no está instalada. Ver [Pruebas y desarrollo](docs/testing-y-desarrollo.md).

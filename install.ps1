@@ -1,3 +1,12 @@
+# Installs Linda on Windows: validates the toolchain, runs the workspace gates,
+# installs `cargo-linda`, and builds the Petclinic demo. Pass
+# `-SkipToolchainCheck` (or set `LINDA_SKIP_TOOLCHAIN_CHECK=1`) to skip the MSVC
+# preflight (tools/check-windows-toolchain.ps1), which is what the smoke tests do:
+# they simulate the compiler and do not need a linker (see docs/windows.md).
+param(
+    [switch]$SkipToolchainCheck
+)
+
 $ErrorActionPreference = 'Stop'
 
 function Invoke-Cargo {
@@ -14,9 +23,32 @@ if (-not (Get-Command rustc -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     throw 'cargo not found. Install the Rust toolchain from https://rustup.rs and reopen PowerShell.'
 }
-if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -and
+# On Windows `cargo` links with MSVC. `tools/check-windows-toolchain.ps1` makes the
+# selection `rustc` makes (the PATH and LIB of a Developer prompt when there is
+# one, the newest Visual Studio installation otherwise) and checks that every
+# library the linker needs is there. A missing component is therefore reported
+# here, with the command that installs it, instead of as an `LNK1104` halfway
+# through a build. It works from any PowerShell; no Developer prompt is needed.
+$SkipToolchain = $SkipToolchainCheck -or ($env:LINDA_SKIP_TOOLCHAIN_CHECK -eq '1')
+if ($env:OS -eq 'Windows_NT') {
+    if (-not $SkipToolchain) {
+        $ToolchainChecker = Join-Path $PSScriptRoot 'tools\check-windows-toolchain.ps1'
+        $ToolchainExitCode = 0
+        try {
+            & $ToolchainChecker -ToolchainOnly
+            $ToolchainExitCode = $LASTEXITCODE
+        } catch {
+            # A checker that cannot run must not block the installer: cargo
+            # reports any real problem by itself.
+            Write-Warning "The toolchain check could not run ($($_.Exception.Message)); continuing."
+        }
+        if ($null -ne $ToolchainExitCode -and $ToolchainExitCode -ne 0) {
+            throw 'The MSVC toolchain check failed: the lines above say what is missing and how to install it. docs/windows.md has the full guide.'
+        }
+    }
+} elseif (-not (Get-Command cl.exe -ErrorAction SilentlyContinue) -and
     -not (Get-Command cc -ErrorAction SilentlyContinue)) {
-    throw 'A C compiler (Visual Studio Build Tools or cc) is required for the optional SQLite adapter.'
+    throw 'A C compiler (cc) is required for the optional SQLite adapter.'
 }
 
 $rustcVersion = (& rustc --version).Trim()
@@ -34,28 +66,33 @@ if ($rustcMajor -lt 1 -or ($rustcMajor -eq 1 -and $rustcMinor -lt 88)) {
 }
 
 Write-Host "Using $rustcVersion"
-Write-Host 'Checking formatting…'
+Write-Host 'Checking formatting...'
 Invoke-Cargo fmt --all '--' --check
-Write-Host 'Checking workspace…'
+Write-Host 'Checking workspace...'
 Invoke-Cargo check --workspace
-Write-Host 'Checking optional facade and SQLx features…'
+Write-Host 'Checking optional facade and SQLx features...'
 Invoke-Cargo check -p linda --all-features
 Invoke-Cargo check -p linda-starter-data --features sqlx
-Write-Host 'Running workspace tests…'
+Write-Host 'Running workspace tests...'
 Invoke-Cargo test --workspace
 Invoke-Cargo test -p linda-starter-data --features sqlx
-Write-Host 'Running Clippy…'
+# La demo es un consumidor con su propio workspace: ni `--workspace` ni `--all`
+# la alcanzan, asi que se pide aparte.
+Write-Host 'Checking the Petclinic demo...'
+Invoke-Cargo fmt --manifest-path examples/petclinic-rust/Cargo.toml '--' --check
+Invoke-Cargo test --manifest-path examples/petclinic-rust/Cargo.toml
+Write-Host 'Running Clippy...'
 Invoke-Cargo clippy --workspace --all-targets '--' -D warnings
 Invoke-Cargo clippy -p linda-starter-data --features sqlx --all-targets '--' -D warnings
 if (Get-Command cargo-expand -ErrorAction SilentlyContinue) {
-    Write-Host 'Inspecting Petclinic macro expansion…'
+    Write-Host 'Inspecting Petclinic macro expansion...'
     Invoke-Cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust | Out-Null
 } else {
     Write-Host 'cargo-expand not installed; skipping optional macro-expansion inspection.'
 }
-Write-Host 'Installing cargo-linda…'
+Write-Host 'Installing cargo-linda...'
 Invoke-Cargo install --path crates/linda-cli --force
-Write-Host 'Building Petclinic demo…'
+Write-Host 'Building Petclinic demo...'
 Invoke-Cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
 Write-Host 'Linda is installed. Start the demo with:'
 Write-Host '  cargo run --release --manifest-path examples/petclinic-rust/Cargo.toml'

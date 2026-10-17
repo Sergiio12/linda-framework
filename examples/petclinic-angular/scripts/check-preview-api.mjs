@@ -208,6 +208,106 @@ const detail = await request('GET', `/actuator/jobs/${encodeURIComponent(parked.
 if (JSON.stringify(detail.body) !== JSON.stringify(parked)) {
   failures.push(`GET /actuator/jobs/${parked.name} disagrees with the row the listing publishes`);
 }
+// The aggregate names the probes it serves, and every name in that list is a chip
+// the dashboard draws: a group announced with no route behind it would show up as
+// `UNKNOWN` in the footer, which is the same as a lie told politely.
+const aggregate = await get('/actuator/health');
+const announcedGroups = Array.isArray(aggregate.groups) ? aggregate.groups : [];
+if (announcedGroups.length === 0) {
+  failures.push('GET /actuator/health announces no health group to probe');
+}
+for (const group of announcedGroups) {
+  const probe = await request('GET', `/actuator/health/${encodeURIComponent(group)}`);
+  // A probe that says no answers `503` with its report, which is a reading and not
+  // a failure; anything else without a report is.
+  if (probe.status !== 200 && probe.status !== 503) {
+    failures.push(
+      `GET /actuator/health/${group} answered ${probe.status}: ${probe.text.slice(0, 120)}`,
+    );
+    continue;
+  }
+  if (probe.body?.status !== 'UP' && probe.body?.status !== 'DOWN') {
+    failures.push(
+      `GET /actuator/health/${group} does not answer a health report: ${probe.text.slice(0, 120)}`,
+    );
+  }
+}
+
+// A metric is tagged, and `?tag=key:value` narrows the read to the series carrying
+// that tag. The stub keeps the same model the registry does, so the endpoint is held
+// to the three answers a reader depends on: the labels a series carries, the `400` a
+// filter that cannot be read gets, and the `404` one that matches nothing gets.
+const requests = await get('/actuator/metrics/linda_http_requests_total');
+const total = requests.measurements?.[0]?.value ?? 0;
+const tagKeys = (requests.availableTags ?? []).map((tag) => tag.tag);
+for (const key of ['application', 'instance', 'method', 'status', 'uri']) {
+  if (!tagKeys.includes(key)) {
+    failures.push(`GET /actuator/metrics/linda_http_requests_total does not tag \`${key}\``);
+  }
+}
+if (!(total >= 1)) {
+  failures.push(`GET /actuator/metrics/linda_http_requests_total counts ${total} requests`);
+}
+const filtered = await request(
+  'GET',
+  '/actuator/metrics/linda_http_requests_total?tag=method:GET&tag=status:200',
+);
+if (filtered.status !== 200) {
+  failures.push(
+    `a filtered metric read answered ${filtered.status}: ${filtered.text.slice(0, 120)}`,
+  );
+} else {
+  const counted = filtered.body?.measurements?.[0]?.value ?? 0;
+  // The filter cannot count more than the whole, and the check's own requests are
+  // the ones it counts, so it counts at least itself.
+  if (!(counted >= 1 && counted <= total + 2)) {
+    failures.push(`the \`method:GET,status:200\` filter counts ${counted} of ${total} requests`);
+  }
+  const filteredKeys = (filtered.body?.availableTags ?? []).map((tag) => tag.tag);
+  if (!filteredKeys.includes('uri')) {
+    failures.push('a filtered read stops describing the tags it did not filter on');
+  }
+}
+const unanswered = await request(
+  'GET',
+  '/actuator/metrics/linda_http_requests_total?tag=uri:/ghost',
+);
+if (unanswered.status !== 404 || unanswered.body?.error !== 'unknown metric') {
+  failures.push(
+    `a filter that matches nothing answered ${unanswered.status}: ${unanswered.text.slice(0, 120)}`,
+  );
+}
+for (const [query, complaint] of [
+  ['tag=method', 'is not a tag filter'],
+  ['tag=method:GET&tag=method:POST', 'is filtered twice'],
+]) {
+  const malformed = await request('GET', `/actuator/metrics/linda_http_requests_total?${query}`);
+  if (malformed.status !== 400 || !malformed.body?.error?.includes(complaint)) {
+    failures.push(`\`?${query}\` answered ${malformed.status}: ${malformed.text.slice(0, 120)}`);
+  }
+}
+
+// A metric the application records itself — here through the listener the example
+// installs for `PetSaved` — appears in the listing the first time there is something
+// to count, and carries the common tags of the table. That is the difference between
+// a number the framework keeps and a number the application keeps.
+const saved = await request('POST', '/api/v1/pets', { name: 'Nube', species: 'cat' });
+if (saved.status !== 201) {
+  failures.push(`POST /api/v1/pets answered ${saved.status}: ${saved.text.slice(0, 120)}`);
+} else {
+  const application = await request(
+    'GET',
+    '/actuator/metrics/petclinic_pets_saved_total?tag=application:petclinic',
+  );
+  const counted = application.body?.measurements?.[0]?.value ?? 0;
+  if (application.status !== 200 || !(counted >= 1)) {
+    failures.push(
+      `the counter the application records is not in the listing after a save: ` +
+        `${application.status} ${application.text.slice(0, 120)}`,
+    );
+  }
+}
+
 const ghost = await request('GET', '/actuator/jobs/ghost');
 if (ghost.status !== 404 || ghost.body?.error !== 'no job named `ghost` is registered') {
   failures.push(`GET /actuator/jobs/ghost answered ${ghost.status}: ${ghost.text.slice(0, 120)}`);
@@ -223,6 +323,7 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `preview API answers all ${answered} declared routes, and the single-job read ` +
-    'matches the row the listing publishes',
+  `preview API answers all ${answered} declared routes, its ${announcedGroups.length} ` +
+    'announced health groups report, its metrics narrow by tag, and the single-job ' +
+    'read matches the row the listing publishes',
 );

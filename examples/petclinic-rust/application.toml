@@ -51,3 +51,40 @@ backoff-multiplier = 2
 # wants to wait for one. The limit is per attempt: a query that outlives it is
 # cut, counted as a failure, and retried like any other.
 timeout = "15s"
+
+# Health probes a deployment reads without a recompilation. The aggregate
+# `/actuator/health` keeps reporting every indicator; the groups below are the
+# narrower questions a probe asks. Details are on so a failing check says why —
+# the framework hides them by default because a diagnostic can name an internal
+# address, so a real deployment turns them on only behind its own access control.
+[management.endpoint.health]
+show-details = true
+
+# A probe of its own for the dependency that matters: `include` names the
+# indicators it reports, so `/actuator/health/database` answers about the pool and
+# nothing else. Naming an indicator nobody registered is not an error — the group
+# simply reports fewer components — because the registry a deployment runs with is
+# not known when its configuration is written.
+[management.endpoint.health.group.database]
+include = "sqlite"
+
+# A group written in configuration extends the default of its name: readiness still
+# reports every indicator except the one excluded here. The uptime indicator is
+# always up, so it only adds noise to a probe that has to decide whether traffic
+# can be taken.
+[management.endpoint.health.group.readiness]
+exclude = "uptime"
+
+# Tags every metric of this application carries, the way Micrometer's common tags
+# do: with them a Prometheus scrape or `/actuator/metrics` already says which
+# instance answered, so a dashboard does not have to join anything. A measurement
+# that names a key itself keeps its own value.
+[management.metrics.tags]
+application = "petclinic"
+instance = "petclinic-rust-1"
+
+[management.metrics.web.server]
+# Route templates the `uri` tag of the HTTP metrics distinguishes. The listing and
+# the detail routes are two series here; past the limit Linda records one `none`
+# series instead of letting a long tail of URLs grow the registry without bound.
+max-uri-tags = 25

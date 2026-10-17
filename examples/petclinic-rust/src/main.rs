@@ -47,7 +47,7 @@ impl DemoDataset {
         format!("{} demo pets available", self.pets.len())
     }
 }
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// Development-only audit trail registered through auto-configuration.
@@ -114,7 +114,7 @@ impl linda::autoconfigure::AutoConfiguration for AuditTrailAutoConfiguration {
             .lock()
             .expect("audit trail listeners")
             .extend([saved_subscription, deleted_subscription]);
-        context.register_named_arc("audit_trail", audit_trail)?;
+        context.register_named_arc("audit_trail", audit_trail, Vec::new())?;
         Ok(())
     }
 }
@@ -564,6 +564,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `enabled = false` turns every cache into one that stores nothing without
     // touching this wiring — the name and type keep showing in `/actuator/caches`.
     linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
+    // Two counters of the application's own, recorded through the registry bean the
+    // standard set has just registered: every `PetSaved` and `PetDeleted` the bus
+    // publishes bumps one, so `/actuator/metrics` reports what this service does and
+    // not only what the framework does — and the series carries the common tags of
+    // `[management.metrics.tags]`, because the bean was built from that table.
+    // Dropping a subscription unsubscribes, so the pair is kept as a bean.
+    let metrics = context.get::<linda::core::MetricsRegistry>()?;
+    let saved_metrics = metrics.clone();
+    let saved_counter = context.on_event::<PetSaved>(move |_| {
+        let _ = saved_metrics.increment("petclinic_pets_saved_total");
+    });
+    let deleted_metrics = metrics.clone();
+    let deleted_counter = context.on_event::<PetDeleted>(move |_| {
+        let _ = deleted_metrics.increment("petclinic_pets_deleted_total");
+    });
+    context.register_named_arc(
+        "metrics_listeners",
+        Arc::new(vec![saved_counter, deleted_counter]),
+        Vec::new(),
+    )?;
     startup.record_step("context", context_started.elapsed());
     // The manager is resolved by type; the bean name belongs to the
     // auto-configuration, which is why the dependency below names it from there.
@@ -598,6 +618,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Duration::from_secs(15),
         move || {
             let repository = inventory_repository.clone();
+            let audit_trail = audit_trail.clone();
             async move {
                 let count = repository
                     .find_all()
@@ -673,6 +694,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // `management.endpoints.web.*` moves the endpoints and narrows the set;
         // a base path that cannot prefix a route fails the startup here.
         .with_management_environment(&context.environment())?
+        // `management.endpoint.health.*`: the two probes plus the `database` group
+        // the table configures, which is served as `/actuator/health/database`. A
+        // malformed group — a bad name, an unknown field, a wildcard in the middle of
+        // a pattern — fails this startup instead of leaving a probe that answers a
+        // different question than it names.
+        .with_health_environment(&context.environment())?
+        // `management.metrics.*`: the common tags every measurement carries and the
+        // number of route templates the HTTP metrics label with. Malformed settings
+        // fail the startup here, with the property and the value that carried them.
+        .with_metric_environment(&context.environment())?
         .with_configuration_sources(configuration_sources)
         .with_health_check(linda::SqliteHealthCheck::new(database))?
         .with_uptime_health_check()?
@@ -783,7 +814,7 @@ mod tests {
                 .build(),
         );
         assert!(DemoDataset::matches_active_profile(
-            development.environment()
+            &development.environment()
         ));
         let registered = development
             .register_named_if_profile(
@@ -806,7 +837,7 @@ mod tests {
                 .build(),
         );
         assert!(!DemoDataset::matches_active_profile(
-            production.environment()
+            &production.environment()
         ));
         let skipped = production
             .register_named_if_profile(
@@ -992,6 +1023,71 @@ mod tests {
         assert_eq!(
             context.scheduler().descriptions()[0].state,
             linda::core::JobState::Stopped
+        );
+    }
+
+    #[test]
+    fn the_table_extends_the_health_probes_with_a_group_of_its_own() {
+        let environment =
+            linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])
+                .expect("environment");
+        let settings =
+            linda::core::HealthSettings::from_environment(&environment).expect("health settings");
+
+        // The two probes are still there — a group written in the table extends the
+        // default of its name instead of replacing the set — and the table added one.
+        assert_eq!(
+            settings.group_names(),
+            vec!["database", "liveness", "readiness"]
+        );
+        assert!(settings.show_details(), "the table turns diagnostics on");
+        let database = settings.group("database").expect("the database group");
+        assert!(database.selects("sqlite"));
+        assert!(!database.selects("uptime"), "a probe answers one question");
+        let readiness = settings.group("readiness").expect("readiness");
+        assert!(readiness.selects("sqlite"), "the default include stayed");
+        assert!(!readiness.selects("uptime"), "and the table narrowed it");
+        let liveness = settings.group("liveness").expect("liveness");
+        assert!(
+            !liveness.selects("sqlite"),
+            "liveness never consults a dependency"
+        );
+
+        // What the group is for: the same registry, a different answer. The
+        // aggregate is down while the probe the deployment watches stays up.
+        let report = linda::HealthReport {
+            status: linda::HealthStatus::Down,
+            components: [
+                (
+                    "sqlite".to_owned(),
+                    linda::ComponentHealth {
+                        status: linda::HealthStatus::Up,
+                        details: None,
+                    },
+                ),
+                (
+                    "cache".to_owned(),
+                    linda::ComponentHealth {
+                        status: linda::HealthStatus::Down,
+                        details: Some("listing cache is rebuilding".to_owned()),
+                    },
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        assert_eq!(report.status, linda::HealthStatus::Down);
+        let narrowed = linda::group_report(database, &report);
+        assert_eq!(narrowed.status, linda::HealthStatus::Up);
+        assert_eq!(narrowed.components.len(), 1);
+        assert!(narrowed.components.contains_key("sqlite"));
+        // Readiness reports everything but the indicator the table excluded, so the
+        // failing cache decides it.
+        let readiness_report = linda::group_report(readiness, &report);
+        assert_eq!(readiness_report.status, linda::HealthStatus::Down);
+        assert_eq!(
+            readiness_report.components["cache"].details.as_deref(),
+            Some("listing cache is rebuilding")
         );
     }
 
@@ -1231,7 +1327,8 @@ mod tests {
             .build();
 
         let error = ClinicProperties::from_environment(&environment)
-            .expect_err("reject a malformed boolean");
+            .err()
+            .expect("reject a malformed boolean");
 
         assert_eq!(
             error.to_string(),
@@ -1244,7 +1341,8 @@ mod tests {
             .build();
         assert_eq!(
             ClinicProperties::from_environment(&empty)
-                .expect_err("reject a missing name")
+                .err()
+                .expect("reject a missing name")
                 .to_string(),
             "missing configuration property `clinic.name`"
         );
@@ -1385,6 +1483,17 @@ mod tests {
         Arc::new(PetRepository::new(sqlite_repository))
     }
 
+    fn register_service_dependencies(context: &linda::core::ApplicationContext) {
+        context
+            .register(context.event_bus().clone())
+            .expect("event bus registration");
+        let caches = linda::core::CacheManager::new();
+        let pet_cache = caches.cache::<Vec<Pet>>("pets").expect("create pets cache");
+        context
+            .register_named_arc("pet_cache", pet_cache, Vec::new())
+            .expect("cache registration");
+    }
+
     #[linda_data_test]
     async fn configuration_macro_registers_sync_async_named_and_dependent_beans() {
         let sync_context = linda::core::ApplicationContext::default();
@@ -1494,6 +1603,7 @@ mod tests {
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("repository registration");
+        register_service_dependencies(&context);
         let service = PetService::from_context(&context).expect("component constructor");
         assert!(service.all().await.expect("empty repository").is_empty());
     }
@@ -1512,6 +1622,7 @@ mod tests {
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("mock repository registration");
+        register_service_dependencies(&context);
         let service = PetService::from_context(&context).expect("service slice constructor");
 
         assert_eq!(service.all().await.expect("list mocked pets"), vec![pet]);
@@ -1633,6 +1744,7 @@ mod tests {
         context
             .register_named_arc("pet_repository", repository, Vec::new())
             .expect("repository registration");
+        register_service_dependencies(&context);
         let service = Arc::new(PetService::from_context(&context).expect("service constructor"));
         context
             .register_named_arc("pet_service", service, vec!["pet_repository".to_owned()])

@@ -742,8 +742,8 @@ fn write_property(
     }
     fs::write(&path, &updated)?;
     match value {
-        Some(_) => print!("updated {file}\n"),
-        None => print!("updated {file} (removed {key})\n"),
+        Some(_) => println!("updated {file}"),
+        None => println!("updated {file} (removed {key})"),
     }
     // Reloading the way the application does is the only honest confirmation:
     // a write that another source overrides, or that no selected profile loads,
@@ -752,17 +752,17 @@ fn write_property(
     match environment.get(key) {
         Some(winner) => {
             let origin = environment.origin(key).unwrap_or("unknown");
-            print!("{} = {} ({origin})\n", key, masked_value(key, winner));
+            println!("{} = {} ({origin})", key, masked_value(key, winner));
             if origin != file {
-                print!(
-                    "note: another source wins over {file}; `cargo linda config get {key}` shows the order\n"
+                println!(
+                    "note: another source wins over {file}; `cargo linda config get {key}` shows the order"
                 );
             }
         }
-        None if value.is_some() => print!(
-            "note: {file} was written but `{key}` does not resolve with the selected profiles\n"
+        None if value.is_some() => println!(
+            "note: {file} was written but `{key}` does not resolve with the selected profiles"
         ),
-        None => print!("{key} is no longer set\n"),
+        None => println!("{key} is no longer set"),
     }
     Ok(())
 }
@@ -1137,7 +1137,7 @@ fn top_level_end(lines: &[DocumentLine]) -> usize {
         .enumerate()
         .filter(|(_, line)| !matches!(line, DocumentLine::Other))
         .map(|(index, _)| index)
-        .last()
+        .next_back()
         .map(|index| index + 1)
         .unwrap_or(0)
 }

@@ -43,6 +43,8 @@ mod exchange;
 mod logging;
 #[path = "../../crates/linda-core/src/mappings.rs"]
 mod mappings;
+#[path = "../../crates/linda-core/src/metrics.rs"]
+mod metrics;
 #[path = "../../crates/linda-core/src/property_sources.rs"]
 mod property_sources;
 #[path = "../../crates/linda-core/src/refresh.rs"]
@@ -79,6 +81,11 @@ pub use exchange::{
 // them at the root of whatever crate compiles them: this one.
 pub use logging::*;
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
+pub use metrics::{
+    parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
+    MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
+    COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
+};
 pub use property_sources::*;
 pub use refresh::*;
 pub use schedule::*;

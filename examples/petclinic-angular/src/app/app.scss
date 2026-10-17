@@ -358,6 +358,46 @@
   white-space: nowrap;
 }
 
+/* The health probes of the backend, one chip per group. */
+.probe-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.probe-chip {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Green when the probe says the instance is healthy, coral when it says no, and
+   neutral when it could not be read at all — which is not the same answer. */
+.probe-chip--up {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+/* The coral of the palette is the alert colour this theme already has, so a probe
+   that is down is coral and not a new red nobody defined. */
+.probe-chip--down {
+  background: #f6e4dd;
+  border-color: var(--coral);
+  color: #8c3a24;
+}
+
+.probe-chip--unknown {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--muted);
+}
+
 /* An attempt in flight, which is a different thing from a job that is running. */
 .job-running {
   margin-left: 0.35rem;

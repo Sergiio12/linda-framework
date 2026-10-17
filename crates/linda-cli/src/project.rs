@@ -336,6 +336,7 @@ pub(super) fn scaffold_project(
     )
 }
 
+#[allow(dead_code)]
 pub(super) fn scaffold_project_with_metadata(
     name: &str,
     destination: &Path,
@@ -473,6 +474,19 @@ max-entries = 64
 #base-path = "/manage"
 #exposure.include = "health,info,metrics,prometheus"
 #exposure.exclude = "env"
+
+# Las métricas se leen por series: `management.metrics.tags.*` añade etiquetas
+# comunes a todas las medidas —así un scrape dice de qué instancia viene el número
+# sin tocar el código— y `/actuator/metrics/{nombre}?tag=clave:valor` acota la
+# lectura a las series que llevan esa etiqueta. `max-uri-tags` decide cuántas
+# plantillas de ruta distintas distinguen las métricas HTTP (0 deja fuera `uri`).
+# El registro es un bean: `context.get::<MetricsRegistry>()` mide desde cualquier
+# parte de la aplicación y el actuator sirve esas mismas series.
+#[management.metrics.tags]
+#instance = "app-1"
+#
+#[management.metrics.web.server]
+#max-uri-tags = 100
 
 # El planificador también se ajusta sin recompilar. Además de las claves
 # globales, `scheduling.jobs.<nombre>` reprograma un trabajo registrado campo a
@@ -710,8 +724,10 @@ fn project_main(starters: &[String], server_port: u16) -> String {
         starters.iter().any(|starter| starter == "data") && database_backend.is_none();
     let mut source = String::from("use linda::linda_application;\nuse linda::core::Environment;\n");
     if has_in_memory_data {
+        // Only the trait is imported: the repository itself is named by its
+        // fully qualified path below, as every other generated record store is.
         source.push_str(
-            r#"use linda::data::{InMemoryRepository, Repository};
+            r#"use linda::data::Repository;
 
 #[derive(Clone, linda::Repository)]
 struct GeneratedRecord {
@@ -807,6 +823,12 @@ impl SqliteRecord<i64> for GeneratedRecord {
 struct DevelopmentDiagnostics;
 
 impl DevelopmentDiagnostics {
+    /// The bean value registered below; `PROFILES` and `BEAN_NAME` come from
+    /// the macro, the constructor stays in the application's hands.
+    fn new() -> Self {
+        Self
+    }
+
     fn describe(&self) -> String {
         String::from("development diagnostics enabled")
     }
@@ -821,10 +843,20 @@ struct ApplicationProperties {
     name: String,
 }
 
-/// The routes this application registers, as `/actuator/mappings` publishes them.
+"#,
+    );
+    if has_actuator {
+        // Only the actuator reads the list, so an application without it does not
+        // carry a constant nothing uses.
+        source.push_str(
+            r#"/// The routes this application registers, as `/actuator/mappings` publishes them.
 const APPLICATION_ROUTES: &[(&str, &str)] = &[("/", "GET")];
 
-#[linda_application]
+"#,
+        );
+    }
+    source.push_str(
+        r#"#[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
 "#,
     );
@@ -870,10 +902,13 @@ async fn nightly() {
     let context = linda::core::ApplicationContext::new(environment.clone());
     let application = context.register_configuration_properties::<ApplicationProperties>()?;
     // The standard auto-configurations: the cache manager built from `[cache]`
-    // (`/actuator/caches`, swept on `cache.sweep-interval`) and the logging
-    // registry the `log_*!` macros write through — the same instance
-    // `/actuator/loggers` changes at runtime. `/actuator/conditions` explains
-    // both decisions, under `linda.cache` and `linda.logging`.
+    // (`/actuator/caches`, swept on `cache.sweep-interval`), the logging registry
+    // the `log_*!` macros write through — the same instance `/actuator/loggers`
+    // changes at runtime — and the metrics registry carrying the common tags of
+    // `[management.metrics.tags]`, which the actuator adopts from the context, so
+    // `context.get::<linda::core::MetricsRegistry>()?` measures the same series
+    // `/actuator/metrics` serves. `/actuator/conditions` explains every decision,
+    // under `linda.cache`, `linda.logging`, and `linda.metrics`.
     linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
     startup.record_step("context", context_started.elapsed());
     // Profile-gated beans keep development-only wiring out of production: the
@@ -906,7 +941,12 @@ async fn nightly() {
             value: "generated starter record".to_owned(),
         })
         .await?;
-    let _records = repository.find_all().await?;
+    // Reading the records back is what makes the example whole: the loop shows
+    // the round trip and, by naming both fields, keeps the generated struct
+    // free of dead-code warnings.
+    for record in repository.find_all().await? {
+        linda::log_info!(target: "app", "record {} holds {}", record.id, record.value);
+    }
 "#,
         );
     }
@@ -1105,15 +1145,6 @@ async fn nightly() {
                 ""
             }
         ));
-    } else if has_actuator {
-        // The actuator branch above already created, started, and logged the
-        // context, so the non-web path only reports readiness.
-        source.push_str(
-            r#"    linda::log_info!(target: "app", "{} application context started", application.name);
-    Ok(())
-}
-"#,
-        );
     } else {
         // No actuator means no context yet; `application` was bound straight
         // from the environment, so this is the only place that creates one.

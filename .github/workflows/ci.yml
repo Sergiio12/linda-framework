@@ -65,11 +65,44 @@ jobs:
       - name: Exercise POSIX installer with a mocked toolchain
         run: bash tests/install-smoke.sh
 
+      - name: Test publication ordering and failure handling without a registry
+        run: python3 tests/publish-crates-smoke.py -v
+
+      - name: Run the offline check harness
+        run: bash tools/offline-check/run.sh
+
+      - name: Render the generated main templates
+        run: python3 crates/linda-cli/tests/render_main_templates.py
+
+      - name: Check the documented test counts
+        run: python3 tools/check-doc-test-counts.py
+
+      - name: Check the package metadata every crate needs to publish
+        run: bash tools/check-package-metadata.sh
+
+      - name: Check the framework packages as a library
+        run: |
+          # No exige crates internos en crates.io antes de la primera publicación.
+          # La verificación del artefacto se hace al publicar, en orden topológico.
+          python3 tools/check-library-packaging.py
+      - name: Check the licences of every dependency
+        run: python3 tools/check-licenses.py
+
+      - name: Check the PowerShell scripts parse and interpolate safely
+        run: |
+          # `"$archive.sha256"` is valid PowerShell that interpolates the
+          # `.sha256` *property*; the tree-sitter grammar plus a lint catches it
+          # on every push instead of on a Windows machine.
+          python3 -m pip install --quiet tree-sitter tree-sitter-powershell pyyaml
+          python3 tools/check-powershell-syntax.py
+
       - name: Format and verify Rust sources
         shell: bash
         run: |
           set -euo pipefail
           format_log="$(mktemp)"
+          # La demo vive en su propio workspace, así que `--all` no la formatea.
+          CARGO_TERM_COLOR=never cargo fmt --manifest-path examples/petclinic-rust/Cargo.toml -- --check
           if CARGO_TERM_COLOR=never cargo fmt --all -- --check >"$format_log" 2>&1; then
             cat "$format_log"
           else
@@ -116,6 +149,9 @@ jobs:
             fi
           }
           run_logged workspace-check cargo check --workspace
+          # La demo es un consumidor con su propio workspace: lo que se comprueba
+          # del framework no la incluye, así que se pide explícitamente.
+          run_logged demo-check cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
           run_logged facade-check cargo check -p linda --all-features
           run_logged test-facade-check cargo check -p linda --no-default-features --features test
           run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
@@ -183,6 +219,7 @@ jobs:
             fi
           }
           run_logged workspace-tests cargo test --workspace
+          run_logged demo-tests cargo test --manifest-path examples/petclinic-rust/Cargo.toml
           run_logged sqlx-tests cargo test -p linda-starter-data --features sqlx
           run_logged actuator-sqlx-tests cargo test -p linda-starter-actuator --features sqlx
           run_logged data-multi-database-tests env \
@@ -227,10 +264,16 @@ jobs:
               return "$status"
             fi
           }
-          run_logged workspace-clippy cargo clippy --workspace --all-targets -- -D warnings
-          run_logged sqlx-clippy cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
-          run_logged external-database-clippy cargo clippy -p linda-starter-data --features postgres,mysql --all-targets -- -D warnings
-          run_logged actuator-sqlx-clippy cargo clippy -p linda-starter-actuator --features sqlx --all-targets -- -D warnings
+          run_logged workspace-clippy cargo clippy --workspace --all-targets -- \
+            -D warnings -D clippy::incompatible_msrv
+          run_logged demo-clippy cargo clippy --manifest-path examples/petclinic-rust/Cargo.toml --all-targets -- \
+            -D warnings -D clippy::incompatible_msrv
+          run_logged sqlx-clippy cargo clippy -p linda-starter-data --features sqlx --all-targets -- \
+            -D warnings -D clippy::incompatible_msrv
+          run_logged external-database-clippy cargo clippy -p linda-starter-data --features postgres,mysql --all-targets -- \
+            -D warnings -D clippy::incompatible_msrv
+          run_logged actuator-sqlx-clippy cargo clippy -p linda-starter-actuator --features sqlx --all-targets -- \
+            -D warnings -D clippy::incompatible_msrv
 
       - name: Inspect generated macro expansion
         run: |
@@ -298,11 +341,24 @@ jobs:
       - name: Run workspace tests
         run: cargo test --workspace
 
+      # La demo tiene su propio workspace, así que `--workspace` no la alcanza:
+      # en macOS y Windows se comprueba aparte, que es donde importa que el
+      # framework se pueda consumir de verdad.
+      - name: Check and test the demo consumer
+        run: |
+          cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
+          cargo test --manifest-path examples/petclinic-rust/Cargo.toml
+
       - name: Test SQLx SQLite adapter
         run: cargo test -p linda-starter-data --features sqlx
 
       - name: Check all facade features
         run: cargo check -p linda --all-features
+
+      - name: Exercise the MSVC toolchain checker over a fake toolchain
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: tests/check-windows-toolchain-smoke.ps1
 
   msrv:
     name: Minimum supported Rust 1.88
@@ -364,35 +420,42 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Parse installer without executing it
+      - name: Parse every PowerShell script without executing it
         shell: pwsh
         run: |
-          $tokens = $null
-          $parseErrors = $null
-          $scriptPath = Join-Path $PWD "install.ps1"
-          [System.Management.Automation.Language.Parser]::ParseFile(
-              $scriptPath,
-              [ref]$tokens,
-              [ref]$parseErrors
-          ) | Out-Null
-          if ($parseErrors.Count -gt 0) {
-              $parseErrors | ForEach-Object { Write-Error $_ }
+          # La lista se descubre, no se escribe: un script nuevo queda cubierto
+          # sin que nadie se acuerde de añadirlo aquí.
+          $failed = $false
+          $checked = 0
+          Get-ChildItem -Path . -Recurse -Filter *.ps1 -File |
+              Where-Object { $_.FullName -notmatch "[\\/]node_modules[\\/]" } |
+              ForEach-Object {
+                  $checked++
+                  $tokens = $null
+                  $parseErrors = $null
+                  [System.Management.Automation.Language.Parser]::ParseFile(
+                      $_.FullName,
+                      [ref]$tokens,
+                      [ref]$parseErrors
+                  ) | Out-Null
+                  if ($parseErrors.Count -gt 0) {
+                      $parseErrors | ForEach-Object { Write-Error "$($_.Extent.File): $($_.Message)" }
+                      $failed = $true
+                  }
+              }
+          if ($failed) {
               exit 1
           }
-          $testScriptPath = Join-Path $PWD "tests/install-smoke.ps1"
-          $testTokens = $null
-          $testParseErrors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-              $testScriptPath,
-              [ref]$testTokens,
-              [ref]$testParseErrors
-          ) | Out-Null
-          if ($testParseErrors.Count -gt 0) {
-              $testParseErrors | ForEach-Object { Write-Error $_ }
-              exit 1
-          }
-          Write-Host "PowerShell installer and smoke-test syntax are valid."
+          Write-Host "PowerShell syntax is valid in $checked script(s)."
 
       - name: Exercise PowerShell installer with a mocked toolchain
         shell: pwsh
-        run: ./tests/install-smoke.ps1
+        run: |
+          & ./tests/install-smoke.ps1
+          exit $LASTEXITCODE
+
+      - name: Exercise the release installer against bad archives
+        shell: pwsh
+        run: |
+          & ./tests/install-release-smoke.ps1
+          exit $LASTEXITCODE

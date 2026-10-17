@@ -31,6 +31,13 @@ describe('ApiHealthService', () => {
       name: 'linda_http_requests_total',
       kind: 'counter',
       measurements: [{ statistic: 'COUNT', value: 42.0 }],
+      availableTags: [
+        { tag: 'uri', values: ['/api/v1/pets'] },
+        { tag: 'method', values: ['GET'] },
+        { tag: 'application', values: ['petclinic'] },
+        { tag: 'status', values: ['200'] },
+        { tag: 'instance', values: ['petclinic-rust-1'] },
+      ],
     },
     events: object = {
       events: [
@@ -130,6 +137,115 @@ describe('ApiHealthService', () => {
       .flush(logFile, { status: 200, statusText: 'OK' });
   }
 
+  describe('the health probes', () => {
+    /** Starts a poll and answers the aggregate report the probes hang from. */
+    async function pollWithHealth(health: object): Promise<void> {
+      vi.useFakeTimers();
+      service.startPolling(TestBed.inject(DestroyRef));
+      await vi.advanceTimersByTimeAsync(0);
+      http.expectOne('/actuator/health').flush(health);
+      flushActuatorDetails();
+    }
+
+    it('reads one probe per group the aggregate announces', async () => {
+      await pollWithHealth({ status: 'UP', groups: ['liveness', 'database'] });
+
+      http.expectOne('/actuator/health/liveness').flush({ status: 'UP', components: {} });
+      http
+        .expectOne('/actuator/health/database')
+        .flush({ status: 'UP', components: { sqlite: { status: 'UP' } } });
+
+      expect(service.healthGroups()).toEqual([
+        { name: 'liveness', status: 'UP', failing: [] },
+        { name: 'database', status: 'UP', failing: [] },
+      ]);
+      expect(service.healthGroupsAvailable()).toBe(true);
+    });
+
+    it('reads a probe that is down from the body of its 503', async () => {
+      await pollWithHealth({ status: 'DOWN', groups: ['readiness'] });
+
+      // A probe that says no answers `503` with the same document a `200` carries,
+      // so the failing component and its detail survive the error channel.
+      http.expectOne('/actuator/health/readiness').flush(
+        {
+          status: 'DOWN',
+          components: {
+            sqlite: { status: 'UP' },
+            cache: { status: 'DOWN', details: 'rebuilding' },
+          },
+        },
+        { status: 503, statusText: 'Service Unavailable' },
+      );
+
+      expect(service.healthGroups()).toEqual([
+        { name: 'readiness', status: 'DOWN', failing: ['cache: rebuilding'] },
+      ]);
+    });
+
+    it('reads the probes of a degraded backend, which is where they matter most', async () => {
+      vi.useFakeTimers();
+      service.startPolling(TestBed.inject(DestroyRef));
+      await vi.advanceTimersByTimeAsync(0);
+      // The aggregate itself is `503`: the state is degraded and the document says
+      // which probes exist.
+      http
+        .expectOne('/actuator/health')
+        .flush(
+          { status: 'DOWN', groups: ['database'], components: { database: { status: 'DOWN' } } },
+          { status: 503, statusText: 'Service Unavailable' },
+        );
+      flushActuatorDetails();
+      http
+        .expectOne('/actuator/health/database')
+        .flush(
+          { status: 'DOWN', components: { database: { status: 'DOWN', details: 'locked' } } },
+          { status: 503, statusText: 'Service Unavailable' },
+        );
+
+      expect(service.state()).toBe('degraded');
+      expect(service.healthGroups()).toEqual([
+        { name: 'database', status: 'DOWN', failing: ['database: locked'] },
+      ]);
+    });
+
+    it('reports a probe that cannot be read at all as unknown', async () => {
+      await pollWithHealth({ status: 'UP', groups: ['database'] });
+
+      http
+        .expectOne('/actuator/health/database')
+        .flush(
+          { detail: 'GET /actuator/health/database is not mapped' },
+          { status: 404, statusText: 'Not Found' },
+        );
+
+      // A probe without an answer is not a probe that says no.
+      expect(service.healthGroups()).toEqual([
+        { name: 'database', status: 'UNKNOWN', failing: [] },
+      ]);
+    });
+
+    it('shows no chips for a backend that announces no groups', async () => {
+      await pollWithHealth({ status: 'UP' });
+
+      expect(service.healthGroups()).toEqual([]);
+      expect(service.healthGroupsAvailable()).toBe(false);
+      http.expectNone('/actuator/health/liveness');
+    });
+
+    it('replaces the list whole, so a probe that stopped existing stops showing', async () => {
+      await pollWithHealth({ status: 'UP', groups: ['database'] });
+      http.expectOne('/actuator/health/database').flush({ status: 'UP', components: {} });
+      expect(service.healthGroups()).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      http.expectOne('/actuator/health').flush({ status: 'UP', groups: [] });
+      flushActuatorDetails();
+
+      expect(service.healthGroups()).toEqual([]);
+    });
+  });
+
   it('polls the same-origin health endpoint and reports an online API', async () => {
     vi.useFakeTimers();
     service.startPolling(TestBed.inject(DestroyRef));
@@ -141,6 +257,9 @@ describe('ApiHealthService', () => {
     flushActuatorDetails();
 
     expect(service.state()).toBe('online');
+    // The probes travel with the poll, so the footer chips move with it; this
+    // backend announces none, which is a footer without chips and not an error.
+    expect(service.healthGroups()).toEqual([]);
   });
 
   it('publishes the application identity and request counter from the actuator', async () => {
@@ -155,6 +274,9 @@ describe('ApiHealthService', () => {
     expect(service.applicationVersion()).toBe('0.1.0');
     expect(service.applicationLabel()).toBe('petclinic-rust 0.1.0');
     expect(service.requestCount()).toBe(42);
+    // The labels come sorted, so the footer's tooltip reads the same on every poll
+    // whatever order the backend listed them in.
+    expect(service.requestTags()).toEqual(['application', 'instance', 'method', 'status', 'uri']);
     expect(service.activeProfiles()).toBe('dev,local');
     expect(service.uptimeSeconds()).toBe(125);
     expect(service.eventCount()).toBe(4);

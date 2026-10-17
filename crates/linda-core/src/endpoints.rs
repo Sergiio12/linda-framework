@@ -155,7 +155,7 @@ pub const ACTUATOR_ENDPOINTS: &[EndpointInfo] = &[
         path: "/metrics",
         methods: "GET",
         routes: &[route("/metrics", "GET"), route("/metrics/:name", "GET")],
-        description: "Metric names, and a snapshot per metric under `/metrics/{name}`.",
+        description: "Metric names, and a snapshot per metric under `/metrics/{name}`, which `?tag=key:value` narrows.",
     },
     EndpointInfo {
         id: "prometheus",
@@ -624,8 +624,7 @@ mod tests {
     fn a_wildcard_stands_for_every_endpoint_in_either_list() {
         assert!(EndpointExposure::from_patterns(Some("*"), None).is_exposed("logfile"));
         assert!(
-            EndpointExposure::from_patterns(Some("health"), Some("*")).is_exposed("health")
-                == false,
+            !EndpointExposure::from_patterns(Some("health"), Some("*")).is_exposed("health"),
             "`*` excluded hides everything, even what the include list names"
         );
         assert!(!EndpointExposure::from_patterns(None, Some("*")).is_exposed("health"));

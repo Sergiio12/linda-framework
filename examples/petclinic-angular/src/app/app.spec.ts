@@ -8,6 +8,7 @@ import { ApiHealthService, ApiHealthState, JobAction } from './core/api-health.s
 const applicationName = signal<string | null>('petclinic-rust');
 const applicationVersion = signal<string | null>('0.1.0');
 const requestCount = signal<number | null>(42);
+const requestTags = signal<string[]>([]);
 const activeProfiles = signal<string | null>('dev');
 const uptimeSeconds = signal<number | null>(125);
 const eventCount = signal<number | null>(3);
@@ -154,12 +155,17 @@ const logFile = signal<{
 } | null>(null);
 const logFileAvailable = signal<boolean | null>(null);
 const readingLogFile = signal(false);
+const healthGroups = signal<
+  { name: string; status: 'UP' | 'DOWN' | 'UNKNOWN'; failing: string[] }[]
+>([]);
+const healthGroupsAvailable = signal<boolean | null>(null);
 
 const healthStub = {
   state: signal<ApiHealthState>('online'),
   applicationName,
   applicationVersion,
   requestCount,
+  requestTags,
   activeProfiles,
   uptimeSeconds,
   eventCount,
@@ -183,6 +189,8 @@ const healthStub = {
   logFile,
   logFileAvailable,
   readingLogFile,
+  healthGroups,
+  healthGroupsAvailable,
   exchanges,
   exchangesAvailable,
   loadingExchanges,
@@ -235,6 +243,7 @@ describe('App', () => {
     applicationName.set('petclinic-rust');
     applicationVersion.set('0.1.0');
     requestCount.set(42);
+    requestTags.set([]);
     activeProfiles.set('dev');
     uptimeSeconds.set(125);
     eventCount.set(3);
@@ -269,6 +278,8 @@ describe('App', () => {
     loadingStartup.set(false);
     mappings.set(null);
     mappingsAvailable.set(null);
+    healthGroups.set([]);
+    healthGroupsAvailable.set(null);
     loadingMappings.set(false);
     jobsBoard.set(null);
     jobsBoardAvailable.set(null);
@@ -1032,6 +1043,26 @@ describe('App', () => {
     expect(html.textContent).toContain('petclinic_rust::CorsProperties');
   });
 
+  it('names the labels of the request counter in the footer tooltip', () => {
+    requestTags.set(['application', 'method', 'status', 'uri']);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const stats = (fixture.nativeElement as HTMLElement).querySelector('.backend-stats');
+
+    // The counter is narrowable by tag, and the footer says by which ones instead of
+    // leaving the reader to guess the label names.
+    expect(stats?.getAttribute('title')).toContain('application, method, status, uri');
+    expect(stats?.getAttribute('title')).toContain('?tag=key:value');
+  });
+
+  it('shows no tooltip for a counter that carries no label', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const stats = (fixture.nativeElement as HTMLElement).querySelector('.backend-stats');
+
+    expect(stats?.getAttribute('title')).toBe('');
+  });
+
   it('counts the backend caches in the footer', () => {
     caches.set({ caches: 1, entries: 1, hitRatio: 0.5 });
     const fixture = TestBed.createComponent(App);
@@ -1042,6 +1073,37 @@ describe('App', () => {
 
     expect(stats).toContain('1 entrada en caché');
     expect(stats).toContain('50% aciertos');
+  });
+
+  it('shows one chip per health probe the backend announces', () => {
+    healthGroups.set([
+      { name: 'liveness', status: 'UP', failing: [] },
+      { name: 'database', status: 'DOWN', failing: ['sqlite: locked'] },
+      { name: 'cache', status: 'UNKNOWN', failing: [] },
+    ]);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const chips = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.probe-chip'),
+    );
+
+    expect(chips.map((chip) => chip.textContent)).toEqual(['liveness', 'database', 'cache']);
+    // The colour is the answer: healthy, failing, or without a reading at all.
+    expect(chips.map((chip) => chip.className)).toEqual([
+      'probe-chip probe-chip--up',
+      'probe-chip probe-chip--down',
+      'probe-chip probe-chip--unknown',
+    ]);
+    // The chip is a name and a colour; the sentence behind it says what failed.
+    expect(chips[1].getAttribute('title')).toBe('Sonda database: no sana — sqlite: locked');
+    expect(chips[2].getAttribute('title')).toContain('sin respuesta');
+  });
+
+  it('leaves the footer without chips when the backend announces no probes', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).querySelector('.probe-chips')).toBeNull();
   });
 
   it('offers to empty the caches and shows the outcome', () => {

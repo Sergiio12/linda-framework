@@ -167,7 +167,7 @@ where
     fn upsert_batch_statement(&self, count: usize) -> String {
         let value_pairs = anonymous_value_pairs(count);
         format!(
-            "INSERT INTO `{}` (`id`, `payload`) VALUES {value_pairs} \\
+            "INSERT INTO `{}` (`id`, `payload`) VALUES {value_pairs} \
              ON DUPLICATE KEY UPDATE `payload` = VALUES(`payload`)",
             self.table_name
         )
@@ -784,6 +784,61 @@ mod tests {
                 .expect("system clock after Unix epoch")
                 .as_nanos()
         )
+    }
+
+    /// Mirrors the PostgreSQL check: `\\` in the literal would put a backslash in
+    /// the MySQL statement, which no server accepts. The lazy pool keeps this
+    /// offline, so `cargo test` fails without touching `LINDA_TEST_MYSQL_URL`.
+    #[tokio::test]
+    async fn upsert_statements_are_one_line_of_sql() {
+        let repository = MySqlJsonRepository::<Record, String> {
+            database: MySqlDatabase::from_pool(
+                sqlx::mysql::MySqlPoolOptions::new()
+                    .connect_lazy("mysql://linda:linda@127.0.0.1:3306/linda")
+                    .expect("build a lazy pool"),
+            ),
+            table_name: "linda_json_records".to_owned(),
+            entity: std::marker::PhantomData,
+        };
+
+        assert_eq!(
+            repository.upsert_statement(),
+            concat!(
+                "INSERT INTO `linda_json_records` (`id`, `payload`) ",
+                "VALUES (?, ?) ",
+                "ON DUPLICATE KEY UPDATE `payload` = VALUES(`payload`)"
+            )
+        );
+        assert_eq!(
+            repository.upsert_batch_statement(2),
+            concat!(
+                "INSERT INTO `linda_json_records` (`id`, `payload`) ",
+                "VALUES (?, ?), (?, ?) ",
+                "ON DUPLICATE KEY UPDATE `payload` = VALUES(`payload`)"
+            )
+        );
+
+        // The other builders come from the same kind of literal, so the whole set
+        // is swept for the stray backslash the servers reject: a new builder with
+        // the same slip fails here instead of at the first live run.
+        let statements = [
+            repository.select_by_id_statement(),
+            repository.select_all_statement(),
+            repository.select_count_statement(),
+            repository.select_page_statement(),
+            repository.exists_by_id_statement(),
+            repository.select_by_ids_statement(2),
+            repository.select_ids_by_ids_statement(2),
+            repository.delete_by_id_statement(),
+            repository.delete_by_ids_statement(2),
+            repository.delete_all_statement(),
+        ];
+        for statement in statements {
+            assert!(
+                !statement.contains('\\'),
+                "a literal backslash is not SQL: {statement}"
+            );
+        }
     }
 
     #[tokio::test]

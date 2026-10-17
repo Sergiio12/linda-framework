@@ -37,7 +37,20 @@
 <footer class="site-footer">
   <span>Hecho para quienes siempre mueven la cola.</span>
   @if (backendLabel(); as backend) {
-    <span class="backend-stats" role="status">{{ backend }}</span>
+    <span class="backend-stats" role="status" [title]="requestTagsTitle()">{{ backend }}</span>
+  }
+  <!-- The probes the backend announces in its own health report: a chip per group,
+       named and coloured by what it answered. -->
+  @if (apiHealth.healthGroups().length > 0) {
+    <span class="probe-chips" role="status" aria-label="Sondas de salud">
+      @for (probe of apiHealth.healthGroups(); track probe.name) {
+        <span
+          [class]="'probe-chip probe-chip--' + probe.status.toLowerCase()"
+          [title]="probeTitle(probe)"
+          >{{ probe.name }}</span
+        >
+      }
+    </span>
   }
   <span class="footer-actions">
     @if (refreshLabel(); as refresh) {

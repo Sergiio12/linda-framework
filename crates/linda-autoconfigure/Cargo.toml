@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["autoconfiguration", "framework", "conditions", "spring-boot"]
+description = "Auto-configuración condicional para Linda, con el modelo de condiciones de Spring Boot."
 
 [dependencies]
-linda-core = { path = "../linda-core" }
+linda-core.workspace = true

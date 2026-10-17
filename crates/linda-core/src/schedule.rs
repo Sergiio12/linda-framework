@@ -2234,12 +2234,12 @@ mod tests {
         assert_eq!(RetryPolicy::attempts(2).with_multiplier(0).multiplier, 1);
 
         // An ambitious policy slows the job down instead of overflowing: the
-        // multiplication saturates at `Duration`'s maximum.
+        // factor saturates at `u32::MAX`, so the wait stops growing there.
         let huge = RetryPolicy::attempts(200)
             .with_backoff(Duration::from_secs(1))
             .with_multiplier(1_000_000);
         assert!(huge.delay_before(200) > Duration::from_secs(1));
-        assert_eq!(huge.delay_before(200), Duration::MAX);
+        assert_eq!(huge.delay_before(200), Duration::from_secs(u32::MAX as u64));
     }
 
     #[test]
@@ -2524,7 +2524,7 @@ mod tests {
                         let attempt = runs.fetch_add(1, Ordering::SeqCst) + 1;
                         // Every second run fails, so the history has to keep both
                         // kinds apart and remember which error belonged to which run.
-                        if attempt % 2 == 0 {
+                        if attempt.is_multiple_of(2) {
                             Err(format!("attempt {attempt} failed"))
                         } else {
                             Ok(())
@@ -2660,9 +2660,10 @@ mod tests {
         );
         assert!(parked >= 1, "the counters it already had are kept");
 
-        // … and one that does not park it is what hands it back.
+        // … and new settings that no longer park it are what hand it back; a
+        // plain `reschedule` keeps the park, as it keeps the retries.
         scheduler
-            .reschedule("tick", JobTiming::FixedRate(TICK), Duration::ZERO)
+            .reschedule_with_settings("tick", JobTiming::FixedRate(TICK), JobSettings::default())
             .expect("unpark by reschedule");
         assert_eq!(
             scheduler.description_of("tick").expect("job").state,
@@ -3128,7 +3129,7 @@ mod tests {
         let executions = scheduler.descriptions()[0].executions;
         // Each cycle costs at least the run plus the delay, so a fixed-delay job
         // cannot run more often than `elapsed / (run + delay)`.
-        let maximum = (elapsed.as_millis() / (TICK * 3).as_millis() as u128) as u64 + 1;
+        let maximum = (elapsed.as_millis() / (TICK * 3).as_millis()) as u64 + 1;
         assert!(
             executions <= maximum,
             "fixed delay ran {executions} times in {elapsed:?}"

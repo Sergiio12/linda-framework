@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["cli", "cargo-subcommand", "scaffolding", "generator"]
+description = "CLI de Linda: genera proyectos, ejecuta la aplicación con recarga y administra su configuración."
 
 [[bin]]
 name = "cargo-linda"
@@ -12,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 axum.workspace = true
 ctrlc = "3"
-linda-core = { path = "../linda-core" }
+linda-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
@@ -23,4 +26,7 @@ zip = { version = "2.4", default-features = false, features = ["deflate"] }
 libc = "0.2"
 
 [dev-dependencies]
+# The Initializr tests drive the real router in-process.
+http-body-util.workspace = true
 toml.workspace = true
+tower.workspace = true

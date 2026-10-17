@@ -155,9 +155,12 @@ impl CronZone {
         };
         let (hours_text, minutes_text) = match digits.split_once(':') {
             Some((hours, minutes)) => (hours, minutes),
-            // `+0230` and `+02` are the same offset with fewer separators.
+            // `+0230` and `+02` are the same offset with fewer separators. The
+            // length is in bytes, so the split only happens when byte two starts
+            // a character: a multibyte one (a typo, `-日;`) has to fall through to
+            // the rejection instead of slicing through the middle of it.
             None if digits.len() <= 2 => (digits, ""),
-            None if digits.len() == 4 => (&digits[..2], &digits[2..]),
+            None if digits.len() == 4 && digits.is_char_boundary(2) => (&digits[..2], &digits[2..]),
             None => (digits, ""),
         };
         let hours = parse_zone_part(hours_text)
@@ -719,6 +722,7 @@ fn millis_of(moment: SystemTime) -> i64 {
 }
 
 /// Days since 1970-01-01 for a civil date (Howard Hinnant's `days_from_civil`).
+#[allow(dead_code)]
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -1185,6 +1189,13 @@ mod tests {
         let named = CronZone::parse("Europe/Madrid").expect_err("no database");
         assert!(named.to_string().contains("Europe/Madrid"), "{named}");
         assert!(named.to_string().contains("named zones"), "{named}");
+        // Byte lengths are not character lengths: `-日;` is four bytes long, and
+        // splitting it in the middle used to panic instead of rejecting the text.
+        for spelling in ["-日;", "+日;", "-月", "+１２３４", "-0中4"] {
+            let error = CronZone::parse(spelling).expect_err(spelling);
+            assert!(!error.to_string().is_empty(), "{spelling}");
+        }
+
         for (spelling, expected) in [
             ("+15:00", "largest offset"),
             ("+02:60", "below 60"),

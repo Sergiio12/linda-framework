@@ -9,6 +9,7 @@ use syn::{
 };
 
 #[derive(Clone)]
+#[allow(clippy::large_enum_variant)]
 enum Rule {
     Required,
     Email,

@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["database", "sqlx", "repository", "postgresql", "mysql"]
+description = "Starter de datos de Linda: contratos Repository y adaptadores SQLx (SQLite, PostgreSQL, MySQL)."
 
 [features]
 default = []
@@ -21,6 +24,6 @@ thiserror.workspace = true
 sqlx = { workspace = true, optional = true }
 
 [dev-dependencies]
-linda-macros = { path = "../../linda-macros" }
+linda-macros.workspace = true
 tempfile = "3"
 tokio.workspace = true

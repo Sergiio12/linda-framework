@@ -17,9 +17,13 @@ mod environment;
 mod event;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
+/// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
+pub mod health;
 mod logging;
 /// The route mappings table behind `/actuator/mappings`.
 pub mod mappings;
+/// Counters, gauges, histograms, and the tags that tell their series apart.
+pub mod metrics;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
@@ -59,11 +63,20 @@ pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
     masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
 };
+pub use health::{
+    HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
+    LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
+};
 pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
     StdoutSink, TeeSink,
 };
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
+pub use metrics::{
+    parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
+    MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
+    COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
+};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE, MASKED_VALUE,

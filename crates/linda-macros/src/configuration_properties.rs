@@ -191,7 +191,7 @@ fn expand_field(field: &mut Field) -> syn::Result<TokenStream2> {
 ///
 /// `bool` fields share Linda's relaxed spellings through
 /// [`linda::core::parse_boolean`]; every other type parses with `FromStr`.
-fn parse_expression(key: &TokenStream2, ty: &Type, source: TokenStream2) -> TokenStream2 {
+fn parse_expression(_key: &TokenStream2, ty: &Type, source: TokenStream2) -> TokenStream2 {
     if is_bool_type(ty) {
         quote!(::linda::core::parse_boolean(key.as_str(), #source)?)
     } else {
@@ -211,11 +211,11 @@ fn expand_scalar(key: &TokenStream2, ty: &Type, default: &Option<LitStr>) -> Tok
     let parsed = parse_expression(key, ty, quote!(raw));
     let missing = match default {
         Some(default) => parse_expression(key, ty, quote!(#default)),
-        None => quote!(
+        None => quote!({
             return ::std::result::Result::Err(
                 ::linda::core::ConfigurationPropertiesError::MissingProperty { key },
             );
-        ),
+        }),
     };
     quote!({
         let key = #key;
@@ -241,11 +241,11 @@ fn expand_list(key: &TokenStream2, ty: &Type, default: &Option<LitStr>) -> Token
     let parsed = parse_list(key, ty, quote!(raw));
     let missing = match default {
         Some(default) => parse_list(key, ty, quote!(#default)),
-        None => quote!(
+        None => quote!({
             return ::std::result::Result::Err(
                 ::linda::core::ConfigurationPropertiesError::MissingProperty { key },
             );
-        ),
+        }),
     };
     quote!({
         let key = #key;
@@ -268,8 +268,12 @@ fn expand_optional_list(key: &TokenStream2, ty: &Type) -> TokenStream2 {
 }
 
 /// Parses a comma-separated value into `Vec<ty>`, ignoring empty segments.
+///
+/// The element expression is the `Result` itself, never a `?`: it runs inside
+/// `.map()`, whose closure returns the element type, and `?` is only legal in a
+/// closure that returns a `Result`. Collecting then assembles the `Vec`.
 fn parse_list(key: &TokenStream2, ty: &Type, source: TokenStream2) -> TokenStream2 {
-    let element = parse_expression(key, ty, quote!(segment));
+    let element = parse_list_element(key, ty, quote!(segment));
     quote!(
         #source
             .split(',')
@@ -281,6 +285,25 @@ fn parse_list(key: &TokenStream2, ty: &Type, source: TokenStream2) -> TokenStrea
                 ::linda::core::ConfigurationPropertiesError,
             >>()?
     )
+}
+
+/// Renders one comma-separated segment as a `Result<ty, ConfigurationPropertiesError>`.
+///
+/// Same spellings as [`parse_expression`], but without the trailing `?`.
+fn parse_list_element(_key: &TokenStream2, ty: &Type, source: TokenStream2) -> TokenStream2 {
+    if is_bool_type(ty) {
+        quote!(::linda::core::parse_boolean(key.as_str(), #source))
+    } else {
+        quote!(
+            <#ty as ::std::str::FromStr>::from_str(#source).map_err(|_| {
+                ::linda::core::ConfigurationPropertiesError::InvalidValue {
+                    key: key.clone(),
+                    value: ::std::string::ToString::to_string(&#source),
+                    expected: ::std::stringify!(#ty),
+                }
+            })
+        )
+    }
 }
 
 fn expand_nested(key: &TokenStream2, ty: &Type) -> TokenStream2 {
@@ -426,6 +449,9 @@ fn parse_options(attributes: TokenStream) -> syn::Result<PropertiesOptions> {
 
 fn normalized_prefix(prefix: &LitStr) -> syn::Result<LitStr> {
     let value = prefix.value();
+    if value.is_empty() {
+        return Ok(LitStr::new("", prefix.span()));
+    }
     let segments = value.split('.').map(str::trim).collect::<Vec<_>>();
     if segments.iter().any(|segment| segment.is_empty()) {
         return Err(syn::Error::new_spanned(

@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
+keywords = ["actuator", "observability", "metrics", "health-check"]
+description = "Starter de operación de Linda: endpoints Actuator para salud, métricas, tareas, rutas y diagnósticos."
 
 [features]
 default = []
@@ -14,8 +17,8 @@ mysql = ["dep:linda-starter-data", "linda-starter-data/mysql"]
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
-linda-core = { path = "../../linda-core" }
-linda-starter-data = { path = "../linda-starter-data", optional = true }
+linda-core.workspace = true
+linda-starter-data = { workspace = true, optional = true }
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -25,7 +28,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 http.workspace = true
-linda-autoconfigure = { path = "../../linda-autoconfigure" }
+linda-autoconfigure.workspace = true
 http-body-util.workspace = true
 tempfile = "3"
 tower.workspace = true
