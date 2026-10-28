@@ -1033,3 +1033,57 @@ fn generate_slice_scaffolds_domain_use_case_controller_and_sql_migration() {
     // Refuses overwrite without `--force`.
     assert!(super::codegen::generate_command(&gen_args).is_err());
 }
+
+#[test]
+fn scaffold_supports_git_crates_io_and_explicit_path_dependency_sources() {
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    // 1. Clean Architecture project consuming Linda via GitHub + branch
+    let git_dest = dir.path().join("external-git-app");
+    let git_args = [
+        "external-git-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--source".to_string(),
+        "git".to_string(),
+        "--git-branch".to_string(),
+        "main".to_string(),
+        "--path".to_string(),
+        git_dest.to_string_lossy().into_owned(),
+    ];
+    super::project::create_project_command(&git_args).expect("scaffold git-backed project");
+    let git_toml = std::fs::read_to_string(git_dest.join("Cargo.toml")).unwrap();
+    assert!(
+        git_toml.contains(
+            "linda = { git = \"https://github.com/Sergiio12/linda-framework.git\", branch = \"main\""
+        ),
+        "{git_toml}"
+    );
+
+    // 2. Minimal project consuming Linda from crates.io
+    let reg_dest = dir.path().join("external-crates-app");
+    let reg_args = [
+        "external-crates-app".to_string(),
+        "--source".to_string(),
+        "crates-io".to_string(),
+        "--path".to_string(),
+        reg_dest.to_string_lossy().into_owned(),
+    ];
+    super::project::create_project_command(&reg_args).expect("scaffold crates-io project");
+    let reg_toml = std::fs::read_to_string(reg_dest.join("Cargo.toml")).unwrap();
+    assert!(reg_toml.contains("linda = { version = \""), "{reg_toml}");
+
+    // 3. Reject conflicting `--git-branch` + `--git-tag`
+    let bad_args = [
+        "bad-app".to_string(),
+        "--source".to_string(),
+        "git".to_string(),
+        "--git-branch".to_string(),
+        "main".to_string(),
+        "--git-tag".to_string(),
+        "v0.1.0".to_string(),
+    ];
+    assert!(super::project::create_project_command(&bad_args).is_err());
+}

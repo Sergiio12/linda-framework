@@ -17,8 +17,8 @@ use std::process::ExitCode;
 
 const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
-  cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
-  cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
+  cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
+  cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

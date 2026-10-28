@@ -43,6 +43,8 @@ pub enum DomainErrorKind {
     Unauthorized,
     /// Caller lacks permission for the operation (`403 Forbidden`).
     Forbidden,
+    /// Caller exceeded configured request quota (`429 Too Many Requests`).
+    RateLimited,
     /// Execution exceeded its deadline budget (`504 Gateway Timeout`).
     Timeout,
     /// Downstream dependency is temporarily unavailable (`503 Service Unavailable`).
@@ -60,6 +62,7 @@ impl DomainErrorKind {
             Self::Conflict | Self::Concurrency => 409,
             Self::Unauthorized => 401,
             Self::Forbidden => 403,
+            Self::RateLimited => 429,
             Self::Timeout => 504,
             Self::Unavailable => 503,
             Self::Infrastructure => 500,
@@ -76,6 +79,7 @@ impl DomainErrorKind {
             Self::InvariantViolation => "Domain Invariant Violation",
             Self::Unauthorized => "Authentication Required",
             Self::Forbidden => "Access Denied",
+            Self::RateLimited => "Too Many Requests",
             Self::Timeout => "Execution Deadline Exceeded",
             Self::Unavailable => "Service Temporarily Unavailable",
             Self::Infrastructure => "Internal Server Error",
@@ -198,6 +202,15 @@ impl DomainError {
     /// Authenticated principal lacks required role or permission.
     pub fn forbidden(message: impl Into<String>) -> Self {
         Self::new(DomainErrorKind::Forbidden, "auth.forbidden", message)
+    }
+
+    /// Caller exceeded configured rate limit (`429 Too Many Requests`).
+    pub fn rate_limited(message: impl Into<String>) -> Self {
+        Self::new(
+            DomainErrorKind::RateLimited,
+            "resilience.rate_limited",
+            message,
+        )
     }
 
     /// Operation exceeded its configured execution deadline.

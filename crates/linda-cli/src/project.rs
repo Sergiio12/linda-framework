@@ -301,6 +301,11 @@ pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn
     let mut write_dotenv = false;
     let mut with_dbeaver = false;
     let mut with_agents = false;
+    let mut source_mode: Option<String> = None;
+    let mut linda_path: Option<PathBuf> = None;
+    let mut git_url: Option<String> = None;
+    let mut git_branch: Option<String> = None;
+    let mut git_tag: Option<String> = None;
     let mut used_extended_flags = false;
 
     let mut index = 1;
@@ -366,6 +371,46 @@ pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn
                 with_agents = true;
                 used_extended_flags = true;
             }
+            "--source" => {
+                index += 1;
+                let value = arguments.get(index).ok_or_else(|| {
+                    input_error("`--source` requires `auto`, `git`, `crates-io`, or `path`")
+                })?;
+                source_mode = Some(value.clone());
+                used_extended_flags = true;
+            }
+            "--git-url" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--git-url` requires a repository URL"))?;
+                git_url = Some(value.clone());
+                used_extended_flags = true;
+            }
+            "--git-branch" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--git-branch` requires a branch name"))?;
+                git_branch = Some(value.clone());
+                used_extended_flags = true;
+            }
+            "--git-tag" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--git-tag` requires a tag name"))?;
+                git_tag = Some(value.clone());
+                used_extended_flags = true;
+            }
+            "--linda-path" => {
+                index += 1;
+                let value = arguments.get(index).ok_or_else(|| {
+                    input_error("`--linda-path` requires a path to `crates/linda`")
+                })?;
+                linda_path = Some(PathBuf::from(value));
+                used_extended_flags = true;
+            }
             option => return Err(input_error(format!("unexpected option `{option}`"))),
         }
         index += 1;
@@ -380,6 +425,13 @@ pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn
         None => std::env::current_dir()?.join(name),
     };
     if used_extended_flags {
+        let dependency_source = crate::clean_scaffold::DependencySource::from_cli_flags(
+            source_mode.as_deref(),
+            linda_path,
+            git_url,
+            git_branch,
+            git_tag,
+        )?;
         let req = crate::clean_scaffold::ScaffoldRequest {
             name: name.clone(),
             destination: destination.clone(),
@@ -389,6 +441,7 @@ pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn
             edition: DEFAULT_RUST_EDITION.to_owned(),
             server_port,
             architecture,
+            dependency_source,
             custom_db_url,
             write_dotenv,
             with_dbeaver,

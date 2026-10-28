@@ -218,6 +218,14 @@ Para garantizar entrega *at-least-once* de eventos de dominio y ejecución *effe
 - **`OutboxSqlCatalog`**: genera DDL y sentencias parametrizadas de encolado, reclamación concurrente sin bloqueo (`FOR UPDATE SKIP LOCKED` en PostgreSQL, MySQL 8, MariaDB 10.6+ y Oracle; `WITH (UPDLOCK, READPAST, ROWLOCK)` en Microsoft SQL Server; `BEGIN IMMEDIATE` compatible con SQLite WAL), marcado como despachado y envío a *dead-letter* para los **6 dialectos SQL**.
 - **`InMemoryOutboxStore`** e **`InMemoryIdempotencyStore`**: adaptadores en proceso deterministas con validación de huella (`payload_hash`) que devuelven conflicto (`DomainError::conflict`) si una misma `Idempotency-Key` se reutiliza con un payload distinto.
 
+### Mapeo Relacional por Columnas en los 6 Motores (`linda_starter_data::relational`)
+
+Más allá de `SqliteRecord` y de los repositorios JSON, `linda-starter-data` incorpora un contrato relacional por columnas uniforme para los **6 motores**:
+
+- **`RelationalRecordContract` y `RelationalPlanner<R>`**: declara `TABLE_NAME`, `ID_COLUMN`, `ID_KIND` y `COLUMNS` (`SqlColumnKind::{Int64, Float64, Bool, Text, Bytes}`), validando léxicamente cada identificador y generando DDL nativo, `SELECT` paginado parametrizado y `UPSERT`/`MERGE` nativo por dialecto.
+- **`PostgresRelationalRepository<R, Id>`** y **`MySqlRelationalRepository<R, Id>`** (también para MariaDB mediante `from_mariadb`): implementan `Repository<R, Id>` directamente sobre pools `sqlx` reales decodificando cada columna con su tipo binario exacto.
+- **`AsyncSqlWireDriver` y `WireRelationalRepository<R, Id, D>`** (junto con `SyncSqlWireDriver` y `RecordingWireDriver`): puerto de ejecución por cable para conectar clientes TDS de **Microsoft SQL Server** (`tiberius`) o clientes Net8/ODPI-C de **Oracle Database** (`oracle`/`sibyl`) bajo el mismo contrato `Repository<R, Id>`.
+
 ## Errores y límites
 
 - Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción. `RepositoryError` implementa `From<SqlxError>` (envoltorio de los adapters) y `From<sqlx::Error>` (error crudo de SQLx), de modo que sirve tanto para `?` sobre operaciones de repositorio como sobre `begin`/`commit`/`rollback`; `SqlxError::into_inner()` devuelve el error SQLx envuelto.

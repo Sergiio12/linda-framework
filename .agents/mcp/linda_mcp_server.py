@@ -234,6 +234,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "openapi_spec_builder",
+        "description": "Preview an OpenAPI 3.1.0 specification with RFC 9457 ProblemDetails from Linda REST endpoints indexed in the local knowledge graph.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "default": "Linda Clean API"},
+                "version": {"type": "string", "default": "0.1.0"},
+            },
+        },
+    },
+    {
+        "name": "distribution_advisor",
+        "description": "Generate Cargo.toml dependency snippets and `cargo linda new --source` commands for consuming or distributing Linda across external projects (git, crates-io, path, or Windows 10 offline archive).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": ["git", "crates-io", "path", "windows10-offline"],
+                    "default": "git",
+                },
+                "project": {"type": "string", "default": "mi-servicio"},
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+            },
+        },
+    },
 ]
 
 
@@ -433,6 +464,50 @@ class LindaMcpServer:
                 "recommended_sql_min_connections": max(sql_max // 4, 1),
                 "sqlite_wal_ntfs": True,
             }
+        elif name == "openapi_spec_builder":
+            title = str(args.get("title", "Linda Clean API"))
+            ver = str(args.get("version", "0.1.0"))
+            rows = conn.execute(
+                "SELECT name, metadata_json FROM nodes WHERE kind = 'endpoint' ORDER BY name LIMIT 50"
+            ).fetchall()
+            paths: dict[str, dict] = {}
+            for r in rows:
+                meta = json.loads(r["metadata_json"] or "{}")
+                p = meta.get("path", r["name"])
+                m = str(meta.get("method", "GET")).lower()
+                paths.setdefault(p, {})[m] = {
+                    "operationId": f"{m}_{p.strip('/').replace('/', '_')}",
+                    "responses": {
+                        "200": {"description": "Successful response"},
+                        "default": {"$ref": "#/components/schemas/ProblemDetails"},
+                    },
+                }
+            payload = {
+                "openapi": "3.1.0",
+                "jsonSchemaDialect": "https://spec.openapis.org/oas/3.1/dialect/base",
+                "info": {"title": title, "version": ver},
+                "paths": paths,
+                "components": {"schemas": {"ProblemDetails": {"type": "object"}}},
+            }
+        elif name == "distribution_advisor":
+            mode = str(args.get("mode", "git")).lower()
+            proj = str(args.get("project", "mi-servicio"))
+            eng = str(args.get("engine", "postgres")).lower()
+            data_feat = "data-sqlx" if eng == "sqlite" else f"data-{eng}"
+            act_feat = "actuator-sqlx" if eng == "sqlite" else f"actuator-{eng}"
+            if mode == "crates-io":
+                dep = f'linda = {{ version = "0.1.0", features = ["web", "{data_feat}", "{act_feat}", "validation"] }}'
+                cli_cmd = f"cargo linda new {proj} --architecture clean --db {eng} --source crates-io --with-env --dbeaver --agents"
+            elif mode == "path":
+                dep = f'linda = {{ path = "../linda-framework/crates/linda", features = ["web", "{data_feat}", "{act_feat}", "validation"] }}'
+                cli_cmd = f"cargo linda new {proj} --architecture clean --db {eng} --source path --with-env --dbeaver --agents"
+            elif mode == "windows10-offline":
+                dep = 'powershell -ExecutionPolicy Bypass -File .\\tools\\package-release.ps1 -Target x86_64-pc-windows-msvc -Out dist'
+                cli_cmd = ".\\install.ps1 -FromArchive .\\dist\\linda-0.1.0-x86_64-pc-windows-msvc.zip"
+            else:
+                dep = f'linda = {{ git = "https://github.com/Sergiio12/linda-framework.git", branch = "main", features = ["web", "{data_feat}", "{act_feat}", "validation"] }}'
+                cli_cmd = f"cargo linda new {proj} --architecture clean --db {eng} --source git --git-branch main --with-env --dbeaver --agents"
+            payload = {"mode": mode, "cargo_toml_snippet": dep, "cli_command": cli_cmd}
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -553,8 +628,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 10
+        assert tools_res and len(tools_res["result"]["tools"]) == 12
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (10 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (12 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

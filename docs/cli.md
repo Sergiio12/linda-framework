@@ -226,6 +226,12 @@ Motores soportados en `--db` (y en **Linda Initializr** vía `cargo linda ui`):
 - `mssql` (`data-mssql` / `actuator-mssql`, cadenas URI `mssql://` o ADO.NET/SSPI en Windows 10)
 - `oracle` (`data-oracle` / `actuator-oracle`, `SELECT 1 FROM DUAL` y autogeneración DBeaver)
 
+Opciones de origen de dependencia para proyectos externos (`--source`):
+- `--source auto` (por defecto): usa `path` si `cargo-linda` corre desde un checkout local del framework o `version` de `crates.io` en binarios instalados de release.
+- `--source git [--git-url <url>] [--git-branch <rama> | --git-tag <tag>]`: genera `linda = { git = "...", ... }` listo para compartir entre equipos sin depender de `crates.io`.
+- `--source crates-io`: fuerza `linda = { version = "0.1.0", ... }`.
+- `--source path [--linda-path <dir>]`: enlaza contra una ruta local explícita.
+
 ### `cargo linda generate slice`, `cargo linda doctor` y `cargo linda migrate status`
 
 - `cargo linda generate slice <PascalName> [--fields campo:Tipo,...] [--path <dir>] [--force]`: genera de forma incremental un *vertical slice* completo sobre un proyecto Clean Architecture existente (`src/domain/<entidad>.rs`, `src/application/<entidad>_use_cases.rs`, `src/presentation/<entidad>_controller.rs` y la siguiente migración `migrations/<N>_create_<plural>.sql` adaptada al dialecto SQL detectado en `Cargo.toml`), enlazándolo automáticamente en los `mod.rs` correspondientes sin sobrescribir ficheros previos salvo con `--force`.

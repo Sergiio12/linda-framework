@@ -262,3 +262,27 @@ las dependencias, la exclusión de crates no publicables, la reanudación por
 nombre exacto, el modo dry-run y la detención al primer fallo. No requieren
 token ni acceden al registro. No sustituyen la compilación y verificación
 real del paquete que realiza `cargo publish`.
+
+## Consumo en proyectos externos con `--source` (`git`, `crates-io`, `path`)
+
+Cuando creas un servicio nuevo con `cargo linda new` o `cargo linda init`, puedes elegir explícitamente cómo debe resolver `Cargo.toml` la dependencia `linda`, evitando editar manifiestos a mano al compartir repositorios con tu equipo:
+
+```powershell
+# 1. Consumir desde GitHub (sin publicar aún en crates.io) — ideal para equipos
+cargo linda new ventas-api `
+  --architecture clean `
+  --db postgres `
+  --source git `
+  --git-branch main `
+  --with-env --dbeaver --agents
+
+# 2. Consumir fijando un tag inmutable de release
+cargo linda new cobros-api --architecture clean --db mssql --source git --git-tag v0.1.0
+
+# 3. Consumir desde crates.io (una vez ejecutado tools/publish-crates.sh --execute)
+cargo linda new catalogo-api --architecture clean --db sqlite --source crates-io
+
+# 4. Desarrollo local monorepo apuntando a un checkout específico en Windows 10
+cargo linda new lab-api --source path --linda-path C:\dev\linda-framework\crates\linda
+```
+

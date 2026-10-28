@@ -174,6 +174,21 @@ La aplicación de referencia `examples/petclinic-rust` aplica esta división en 
   - `TokenBucketRateLimiter` y `KeyedRateLimiter<K>` (capacidad LRU aproximada acotada frente a ataques de cardinalidad de claves, mapeando rechazos a `429 RateLimited`).
   - `Bulkhead` con permisos RAII (`BulkheadPermit`) que liberan su slot incluso ante `panic` o cancelación de tarea asíncrona, y `BackoffPolicy` determinista sin punto flotante.
 
+## Trazabilidad W3C / OpenTelemetry, OpenAPI 3.1 y Coordinación Distribuida
+
+Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter-web` integran tres módulos adicionales sin dependencias C externas:
+
+- **Trazabilidad distribuida (`linda_core::telemetry` y `linda_starter_web::telemetry`)**:
+  - Parser y propagador estricto de **W3C Trace Context** (`traceparent` `00-<trace_id>-<span_id>-<flags>` y `tracestate`).
+  - `Tracer` con *ring buffer* acotado y exportación nativa **OTLP/HTTP JSON** (`Tracer::render_otlp_traces_json`) compatible con `/v1/traces` de OpenTelemetry Collector, Jaeger, Grafana Tempo y .NET Aspire Dashboard en Windows 10.
+  - Middleware Axum `trace_requests(router, tracer)` y ruta diagnóstica `with_otlp_traces_route`.
+- **OpenAPI 3.1.0 e interfaz interactiva autocontenida (`linda_core::openapi` y `WebApplication::with_openapi_ui`)**:
+  - Generación de documentos **OpenAPI 3.1.0** (`https://spec.openapis.org/oas/3.1/dialect/base`) normalizando parámetros `:id`/`{id}`, esquema compartido **RFC 9457 `ProblemDetails`** y esquema JWT `bearerAuth`.
+  - Explorador interactivo HTML sin CDNs externos (`WebApplication::with_openapi_ui("/docs")`) con ejecución en vivo, token Bearer y generador de comandos tanto para **`curl`** como para **Windows 10 PowerShell (`Invoke-RestMethod`)**.
+- **Coordinación distribuida (`linda_core::distributed`)**:
+  - Codec de protocolo **RESP2/RESP3** (`RespFrame`, `RespCommand`) para **Redis / Valkey** (`GET`, `SET PX`, bloqueo atómico `SET NX PX` y desbloqueo Lua con verificación de propietario).
+  - Puertos `DistributedCachePort`, `DistributedLockPort` con *fencing tokens* monotónicos (`InMemoryDistributedLock`), `DistributedRateLimiter` (`429 Too Many Requests`) y catálogo **`SqlAdvisoryLockCatalog`** (`pg_try_advisory_lock` en PostgreSQL, `GET_LOCK` en MySQL/MariaDB y `sp_getapplock` en Microsoft SQL Server).
+
 ## Configuración y condiciones
 
 `Environment::from_directory` superpone archivos TOML y variables del proceso. Las condiciones de `linda-autoconfigure` evalúan el entorno activo en runtime. Las macros `conditional_on_*` consultan variables durante la compilación del crate consumidor: no leen TOML de la aplicación ni cambian según una petición.

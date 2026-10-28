@@ -11,6 +11,8 @@ mod context;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
 mod dependency;
+/// Distributed cache, cluster rate-limiting, fencing locks, Redis/Valkey RESP codec & SQL advisory locks.
+pub mod distributed;
 /// `.env` files read as variables that are not exported.
 pub mod dotenv;
 mod duration;
@@ -28,6 +30,8 @@ mod logging;
 pub mod mappings;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
 pub mod metrics;
+/// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
+pub mod openapi;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
@@ -37,6 +41,8 @@ pub mod resilience;
 mod schedule;
 /// The startup timeline behind `/actuator/startup`.
 pub mod startup;
+/// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
+pub mod telemetry;
 
 pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
@@ -58,6 +64,10 @@ pub use context::{
 };
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use dependency::{DependencyError, DependencyGraph};
+pub use distributed::{
+    DistributedCachePort, DistributedLockPort, DistributedRateLimiter, InMemoryDistributedCache,
+    InMemoryDistributedLock, LockLease, RespCommand, RespError, RespFrame, SqlAdvisoryLockCatalog,
+};
 pub use dotenv::DotEnvError;
 pub use duration::{format_duration, parse_duration};
 pub use endpoints::{
@@ -91,6 +101,10 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use openapi::{
+    render_openapi_explorer_html, OpenApi31Spec, OpenApiEndpointSpec, OpenApiParamSpec,
+    ParameterLocation, OPENAPI_31_DIALECT,
+};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE,
@@ -112,3 +126,7 @@ pub use schedule::{
     ShutdownReport,
 };
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
+pub use telemetry::{
+    ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
+    TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
+};

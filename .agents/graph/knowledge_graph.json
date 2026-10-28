@@ -2,29 +2,29 @@
   "project": "linda-framework",
   "schema_version": "1.0.0",
   "summary": {
-    "total_nodes": 3593,
-    "total_edges": 3792,
+    "total_nodes": 3846,
+    "total_edges": 4051,
     "layer_violations": 0,
     "nodes_by_kind": {
       "angular_service": 14,
       "crate": 13,
       "endpoint": 13,
-      "enum": 73,
-      "function": 2965,
+      "enum": 83,
+      "function": 3170,
       "macro": 20,
       "migration": 1,
-      "module": 112,
-      "struct": 338,
-      "trait": 21,
+      "module": 118,
+      "struct": 365,
+      "trait": 26,
       "type_alias": 23
     },
     "nodes_by_layer": {
       "application": 13,
-      "cli": 327,
+      "cli": 332,
       "composition-root": 43,
       "domain": 6,
-      "framework-core": 1577,
-      "framework-starter": 1407,
+      "framework-core": 1725,
+      "framework-starter": 1507,
       "frontend": 14,
       "infrastructure": 21,
       "presentation": 26,
@@ -32,11 +32,11 @@
     },
     "edges_by_relation": {
       "CALLS_ENDPOINT": 6,
-      "CONTAINS": 112,
-      "DEFINES": 3440,
+      "CONTAINS": 118,
+      "DEFINES": 3687,
       "DEPENDS_ON": 26,
       "EXPOSES_ENDPOINT": 16,
-      "IMPLEMENTS_TRAIT": 74,
+      "IMPLEMENTS_TRAIT": 80,
       "IMPORTS": 109,
       "INJECTS": 8,
       "MIGRATES_TABLE": 1
@@ -189,14 +189,14 @@
       "id": "endpoint:cargo-linda:GET:/api/v1/items",
       "name": "GET /api/v1/items",
       "crate": "cargo-linda",
-      "file": "crates/linda-cli/src/clean_scaffold.rs:929",
+      "file": "crates/linda-cli/src/clean_scaffold.rs:1124",
       "handler": "GET /api/v1/items -> list"
     },
     {
       "id": "endpoint:cargo-linda:GET:/api/v1/items/:id",
       "name": "GET /api/v1/items/:id",
       "crate": "cargo-linda",
-      "file": "crates/linda-cli/src/clean_scaffold.rs:934",
+      "file": "crates/linda-cli/src/clean_scaffold.rs:1129",
       "handler": "GET /api/v1/items/:id -> get"
     },
     {
@@ -245,7 +245,7 @@
       "id": "endpoint:cargo-linda:POST:/api/v1/items",
       "name": "POST /api/v1/items",
       "crate": "cargo-linda",
-      "file": "crates/linda-cli/src/clean_scaffold.rs:939",
+      "file": "crates/linda-cli/src/clean_scaffold.rs:1134",
       "handler": "POST /api/v1/items -> create"
     },
     {

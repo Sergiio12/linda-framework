@@ -10,7 +10,9 @@ pub mod migration_engine;
 pub mod outbox;
 pub mod pool_config;
 pub mod query_builder;
+pub mod relational;
 mod repository;
+mod sqlx_relational;
 
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use dbeaver::{
@@ -32,10 +34,19 @@ pub use query_builder::{
     BuiltQuery, DeleteBuilder, InsertBuilder, QueryBuildError, QueryBuilder, SelectBuilder,
     SortDirection, SqlValue, UpdateBuilder, UpsertBuilder,
 };
+pub use relational::{
+    RecordingWireDriver, RelationalColumn, RelationalDecodeError, RelationalPlanner,
+    RelationalRecordContract, RelationalRow, SqlColumnKind, SyncSqlWireDriver,
+};
 pub use repository::{
     Entity, InMemoryRepository, Page, PageRequest, PageRequestError, Repository, RepositoryError,
     RepositoryHandle,
 };
+#[cfg(any(feature = "mysql", feature = "mariadb"))]
+pub use sqlx_relational::MySqlRelationalRepository;
+#[cfg(feature = "postgres")]
+pub use sqlx_relational::PostgresRelationalRepository;
+pub use sqlx_relational::{AsyncSqlWireDriver, WireRelationalRepository};
 
 #[cfg(any(
     feature = "sqlite",

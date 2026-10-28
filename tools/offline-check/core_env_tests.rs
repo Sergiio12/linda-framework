@@ -15,10 +15,16 @@
 
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
+#[path = "../../crates/linda-core/src/distributed.rs"]
+pub mod distributed;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
+#[path = "../../crates/linda-core/src/openapi.rs"]
+pub mod openapi;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
+#[path = "../../crates/linda-core/src/telemetry.rs"]
+pub mod telemetry;
 #[path = "../../crates/linda-core/src/configuration.rs"]
 mod configuration;
 // The reload engine reads the same files `Environment` does, so its tests run

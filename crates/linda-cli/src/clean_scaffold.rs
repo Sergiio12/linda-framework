@@ -34,6 +34,123 @@ impl ArchitectureStyle {
     }
 }
 
+/// Default Git URL used when `--source git` is requested without `--git-url`.
+pub(super) const DEFAULT_LINDA_GIT_URL: &str = "https://github.com/Sergiio12/linda-framework.git";
+
+/// How the generated `Cargo.toml` resolves the `linda` facade crate.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub(super) enum DependencySource {
+    /// Uses local `crates/linda` path if `cargo-linda` lives inside a checkout, else `crates.io`.
+    #[default]
+    Auto,
+    /// Forces `version = "<pkg_version>"` from `crates.io` (or configured Cargo registry).
+    CratesIo,
+    /// Forces a local filesystem `path = "..."` dependency.
+    LocalPath(Option<PathBuf>),
+    /// Emits `git = "..."` with optional `branch` or `tag` for multi-repo consumption without `crates.io`.
+    Git {
+        url: String,
+        branch: Option<String>,
+        tag: Option<String>,
+    },
+}
+
+impl DependencySource {
+    pub(super) fn from_cli_flags(
+        mode: Option<&str>,
+        linda_path: Option<PathBuf>,
+        git_url: Option<String>,
+        git_branch: Option<String>,
+        git_tag: Option<String>,
+    ) -> Result<Self, Box<dyn Error>> {
+        if git_branch.is_some() && git_tag.is_some() {
+            return Err(input_error(
+                "specify either `--git-branch` or `--git-tag`, not both",
+            ));
+        }
+        let normalized_mode = match mode {
+            Some(m) => m.trim().to_ascii_lowercase(),
+            None if git_url.is_some() || git_branch.is_some() || git_tag.is_some() => {
+                "git".to_owned()
+            }
+            None if linda_path.is_some() => "path".to_owned(),
+            None => "auto".to_owned(),
+        };
+
+        match normalized_mode.as_str() {
+            "auto" => Ok(Self::Auto),
+            "crates-io" | "crates" | "registry" => {
+                if git_url.is_some()
+                    || git_branch.is_some()
+                    || git_tag.is_some()
+                    || linda_path.is_some()
+                {
+                    return Err(input_error(
+                        "`--source crates-io` cannot be combined with `--git-*` or `--linda-path`",
+                    ));
+                }
+                Ok(Self::CratesIo)
+            }
+            "path" | "local" => {
+                if git_url.is_some() || git_branch.is_some() || git_tag.is_some() {
+                    return Err(input_error(
+                        "`--source path` cannot be combined with `--git-*` options",
+                    ));
+                }
+                Ok(Self::LocalPath(linda_path))
+            }
+            "git" | "github" => {
+                if linda_path.is_some() {
+                    return Err(input_error(
+                        "`--source git` cannot be combined with `--linda-path`",
+                    ));
+                }
+                let url = git_url.unwrap_or_else(|| DEFAULT_LINDA_GIT_URL.to_owned());
+                if url.trim().is_empty() {
+                    return Err(input_error("`--git-url` must not be empty"));
+                }
+                Ok(Self::Git {
+                    url,
+                    branch: git_branch,
+                    tag: git_tag,
+                })
+            }
+            other => Err(input_error(format!(
+                "unknown `--source` mode `{other}` (expected `auto`, `git`, `crates-io`, or `path`)"
+            ))),
+        }
+    }
+
+    pub(super) fn to_cargo_toml_spec(&self) -> io::Result<String> {
+        match self {
+            Self::Auto => Ok(linda_dependency_source()),
+            Self::CratesIo => Ok(format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))),
+            Self::LocalPath(explicit) => {
+                let resolved = match explicit {
+                    Some(p) => p.clone(),
+                    None => crate::project::local_linda_package_path().ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "`--source path` requested, but no local `crates/linda` checkout was found; pass `--linda-path <dir>`",
+                        )
+                    })?,
+                };
+                let normalized = resolved.to_string_lossy().replace('\\', "/");
+                Ok(format!("path = \"{}\"", toml_string(&normalized)))
+            }
+            Self::Git { url, branch, tag } => {
+                let mut spec = format!("git = \"{}\"", toml_string(url));
+                if let Some(br) = branch {
+                    spec.push_str(&format!(", branch = \"{}\"", toml_string(br)));
+                } else if let Some(tg) = tag {
+                    spec.push_str(&format!(", tag = \"{}\"", toml_string(tg)));
+                }
+                Ok(spec)
+            }
+        }
+    }
+}
+
 /// Extended options accepted by `cargo linda new` and `cargo linda init`.
 #[derive(Clone, Debug)]
 pub(super) struct ScaffoldRequest {
@@ -45,6 +162,7 @@ pub(super) struct ScaffoldRequest {
     pub edition: String,
     pub server_port: u16,
     pub architecture: ArchitectureStyle,
+    pub dependency_source: DependencySource,
     pub custom_db_url: Option<String>,
     pub write_dotenv: bool,
     pub with_dbeaver: bool,
@@ -67,6 +185,7 @@ impl ScaffoldRequest {
             edition: DEFAULT_RUST_EDITION.to_owned(),
             server_port: DEFAULT_SERVER_PORT,
             architecture: ArchitectureStyle::Clean,
+            dependency_source: DependencySource::Auto,
             custom_db_url: None,
             write_dotenv: true,
             with_dbeaver: true,
@@ -115,6 +234,11 @@ pub(super) fn init_project_command(arguments: &[String]) -> Result<(), Box<dyn E
     let mut write_dotenv = true;
     let mut with_dbeaver = true;
     let mut with_agents = true;
+    let mut source_mode: Option<String> = None;
+    let mut linda_path: Option<PathBuf> = None;
+    let mut git_url: Option<String> = None;
+    let mut git_branch: Option<String> = None;
+    let mut git_tag: Option<String> = None;
 
     let mut index = 0;
     while index < arguments.len() {
@@ -123,7 +247,8 @@ pub(super) fn init_project_command(arguments: &[String]) -> Result<(), Box<dyn E
                 println!(
                     "Usage: cargo linda init [--name <pkg>] [--path <dir>] [--db sqlite|postgres|mysql|mariadb|mssql|oracle]\n\
                      \x20      [--db-url <url>] [--architecture clean|minimal] [--starters <list>]\n\
-                     \x20      [--port <u16>] [--no-env] [--no-dbeaver] [--no-agents]"
+                     \x20      [--source auto|git|crates-io|path] [--git-url <url>] [--git-branch <br>] [--git-tag <tag>]\n\
+                     \x20      [--linda-path <dir>] [--port <u16>] [--no-env] [--no-dbeaver] [--no-agents]"
                 );
                 return Ok(());
             }
@@ -190,6 +315,50 @@ pub(super) fn init_project_command(arguments: &[String]) -> Result<(), Box<dyn E
             "--dbeaver" => with_dbeaver = true,
             "--no-agents" => with_agents = false,
             "--agents" => with_agents = true,
+            "--source" => {
+                index += 1;
+                source_mode = Some(
+                    arguments
+                        .get(index)
+                        .ok_or_else(|| {
+                            input_error("`--source` requires `auto`, `git`, `crates-io`, or `path`")
+                        })?
+                        .clone(),
+                );
+            }
+            "--git-url" => {
+                index += 1;
+                git_url = Some(
+                    arguments
+                        .get(index)
+                        .ok_or_else(|| input_error("`--git-url` requires a repository URL"))?
+                        .clone(),
+                );
+            }
+            "--git-branch" => {
+                index += 1;
+                git_branch = Some(
+                    arguments
+                        .get(index)
+                        .ok_or_else(|| input_error("`--git-branch` requires a branch name"))?
+                        .clone(),
+                );
+            }
+            "--git-tag" => {
+                index += 1;
+                git_tag = Some(
+                    arguments
+                        .get(index)
+                        .ok_or_else(|| input_error("`--git-tag` requires a tag name"))?
+                        .clone(),
+                );
+            }
+            "--linda-path" => {
+                index += 1;
+                linda_path = Some(PathBuf::from(arguments.get(index).ok_or_else(|| {
+                    input_error("`--linda-path` requires a path to `crates/linda`")
+                })?));
+            }
             other => return Err(input_error(format!("unexpected option `{other}`"))),
         }
         index += 1;
@@ -223,9 +392,18 @@ pub(super) fn init_project_command(arguments: &[String]) -> Result<(), Box<dyn E
         apply_db_shorthand(&mut resolved_starters, "sqlite")?;
     }
 
+    let dep_source = DependencySource::from_cli_flags(
+        source_mode.as_deref(),
+        linda_path,
+        git_url,
+        git_branch,
+        git_tag,
+    )?;
+
     let mut req = ScaffoldRequest::defaults_for(derived_name.clone(), destination.clone());
     req.starters = resolved_starters;
     req.architecture = architecture;
+    req.dependency_source = dep_source;
     req.server_port = server_port;
     req.custom_db_url = custom_db_url;
     req.write_dotenv = write_dotenv;
@@ -274,6 +452,7 @@ pub(super) fn scaffold_clean_or_minimal(req: &ScaffoldRequest) -> io::Result<()>
             &req.edition,
             req.server_port,
         )?;
+        override_cargo_toml_dependency_source(&req.destination, &req.dependency_source)?;
         write_optional_addons(req)?;
         return Ok(());
     }
@@ -302,10 +481,26 @@ pub(super) fn scaffold_clean_or_minimal(req: &ScaffoldRequest) -> io::Result<()>
         )?;
         move_dir_contents(&temp_sub, &req.destination)?;
         let _ = fs::remove_dir_all(&temp_sub);
+        override_cargo_toml_dependency_source(&req.destination, &req.dependency_source)?;
     }
 
     write_optional_addons(req)?;
     Ok(())
+}
+
+fn override_cargo_toml_dependency_source(
+    destination: &Path,
+    dependency_source: &DependencySource,
+) -> io::Result<()> {
+    if matches!(dependency_source, DependencySource::Auto) {
+        return Ok(());
+    }
+    let cargo_toml_path = destination.join("Cargo.toml");
+    let raw = fs::read_to_string(&cargo_toml_path)?;
+    let default_spec = linda_dependency_source();
+    let desired_spec = dependency_source.to_cargo_toml_spec()?;
+    let updated = raw.replacen(&default_spec, &desired_spec, 1);
+    fs::write(cargo_toml_path, updated)
 }
 
 fn move_dir_contents(from: &Path, to: &Path) -> io::Result<()> {
@@ -345,7 +540,7 @@ fn scaffold_clean_layers(req: &ScaffoldRequest) -> io::Result<()> {
         .map(|s| format!("\"{s}\""))
         .collect::<Vec<_>>()
         .join(", ");
-    let linda_source = linda_dependency_source();
+    let linda_source = req.dependency_source.to_cargo_toml_spec()?;
     let desc_line = if req.description.is_empty() {
         String::new()
     } else {

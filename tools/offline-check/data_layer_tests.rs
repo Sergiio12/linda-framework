@@ -38,3 +38,5 @@ pub mod migration_engine;
 pub mod dbeaver;
 #[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]
 pub mod outbox;
+#[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
+pub mod relational;

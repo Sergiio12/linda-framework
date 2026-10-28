@@ -447,6 +447,7 @@ fn create_project_archive_with_style(
             edition: edition.to_owned(),
             server_port,
             architecture,
+            dependency_source: crate::clean_scaffold::DependencySource::Auto,
             custom_db_url: None,
             write_dotenv,
             with_dbeaver,
