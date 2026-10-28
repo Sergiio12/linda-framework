@@ -19,6 +19,8 @@ mod environment;
 mod event;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
+/// Software-firmware-hardware topology, `CachePadded<T>`, and runtime pool sizing.
+pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
 pub mod health;
 mod logging;
@@ -30,6 +32,8 @@ mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
 mod refresh;
+/// Distributed-systems fault-tolerance (`CircuitBreaker`, `TokenBucketRateLimiter`, `Bulkhead`, `BackoffPolicy`).
+pub mod resilience;
 mod schedule;
 /// The startup timeline behind `/actuator/startup`.
 pub mod startup;
@@ -70,6 +74,9 @@ pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
     masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
 };
+pub use hardware::{
+    CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
+};
 pub use health::{
     HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
     LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
@@ -93,6 +100,11 @@ pub use refresh::{
     ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,
     FileStamp, PropertyChange, PropertyChangeKind, RebindReport, RefreshError, RefreshOutcome,
     RefreshProperties, RefreshReport, Reload, SourceStamp, WatchedRefresh,
+};
+pub use resilience::{
+    BackoffPolicy, Bulkhead, BulkheadPermit, BulkheadSnapshot, CircuitBreaker,
+    CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerSnapshot, CircuitState,
+    KeyedRateLimiter, RateLimitDecision, TokenBucketRateLimiter,
 };
 pub use schedule::{
     JobDescription, JobFuture, JobRun, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,

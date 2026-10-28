@@ -341,8 +341,7 @@ pub(super) fn parse_arguments(arguments: &[String]) -> Result<ConfigOptions, Box
                 ConfigCommand::Diff { against, .. } => {
                     if against.is_some() {
                         return Err(input_error(format!(
-                            "`config diff` compares two environments, but `{}` is a third one\n\n{USAGE}",
-                            other
+                            "`config diff` compares two environments, but `{other}` is a third one\n\n{USAGE}"
                         )));
                     }
                     *against = Some(PathBuf::from(other));
@@ -1948,8 +1947,7 @@ mod tests {
                 .expect_err(&format!("{arguments_under_test:?} must be rejected"));
             assert!(
                 error.to_string().contains(expected),
-                "{arguments_under_test:?}: {} does not mention {expected}",
-                error
+                "{arguments_under_test:?}: {error} does not mention {expected}"
             );
         }
     }

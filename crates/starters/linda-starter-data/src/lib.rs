@@ -7,6 +7,7 @@ mod any_database;
 pub mod dbeaver;
 pub mod dialect;
 pub mod migration_engine;
+pub mod outbox;
 pub mod pool_config;
 pub mod query_builder;
 mod repository;
@@ -21,6 +22,10 @@ pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
     MigrationEngineError, MigrationPlan, MigrationScript, MigrationStatusReport,
     DEFAULT_MIGRATION_TABLE,
+};
+pub use outbox::{
+    IdempotencyOutcome, InMemoryIdempotencyStore, InMemoryOutboxStore, OutboxMessage,
+    OutboxSqlCatalog, OutboxStatus,
 };
 pub use pool_config::{DatabasePoolConfig, PoolLeaseGuard, PoolMetricsSnapshot, PoolTelemetry};
 pub use query_builder::{

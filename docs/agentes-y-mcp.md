@@ -6,7 +6,7 @@ La carpeta [`.agents/`](../.agents/README.md) en la raíz del repositorio integr
 
 1. **Servidor MCP Open-Source (`.agents/mcp/linda_mcp_server.py`)**:
    - Implementa el protocolo estándar **Model Context Protocol (JSON-RPC 2.0 sobre `stdio`)** con soporte simultáneo para encabezados `Content-Length` y líneas JSONL, además de modo binario `msvcrt` nativo en Windows 10.
-   - Expone **8 herramientas MCP** (`graph_summary`, `graph_query_entity`, `graph_crate_dependencies`, `graph_impact_analysis`, `graph_shortest_path`, `architecture_audit`, `sql_dialect_helper`, `scaffold_command_builder`), recursos documentales (`linda://manuals/*`, `linda://graph/*`) y prompts arquitectónicos.
+   - Expone **10 herramientas MCP** (`graph_summary`, `graph_query_entity`, `graph_crate_dependencies`, `graph_impact_analysis`, `graph_shortest_path`, `architecture_audit`, `sql_dialect_helper`, `scaffold_command_builder`, `generate_slice_command`, `hardware_tuning_advisor`), recursos documentales (`linda://manuals/*`, `linda://graph/*`) y prompts arquitectónicos.
    - Incluye descriptores listos en `.agents/mcp.json` y `.agents/config/{claude_desktop_config,vscode_mcp,cursor_mcp}.json`, junto con lanzadores `.agents/mcp/start-mcp.{ps1,sh}`.
 
 2. **Base de Datos de Grafos Local (`.agents/graph/`)**:

@@ -10,7 +10,12 @@
 
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
+#[path = "../../crates/linda-core/src/hardware.rs"]
+pub mod hardware;
+#[path = "../../crates/linda-core/src/resilience.rs"]
+pub mod resilience;
 pub use architecture::redact_connection_url;
+pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 
 /// Minimal `EventBus` stand-in so `architecture.rs` compiles in the zero-dep CLI shim.
 #[derive(Clone, Default)]

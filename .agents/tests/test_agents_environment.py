@@ -133,7 +133,7 @@ class AgentsEnvironmentTests(unittest.TestCase):
         responses = decode_framed_stream(proc.stdout)
         self.assertEqual(len(responses), 6)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 8)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 10)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

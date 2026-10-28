@@ -23,6 +23,9 @@ mod error;
 #[path = "{root}/crates/linda-cli/src/clean_scaffold.rs"]
 #[allow(dead_code)]
 mod clean_scaffold;
+#[path = "{root}/crates/linda-cli/src/codegen.rs"]
+#[allow(dead_code)]
+mod codegen;
 #[path = "{root}/crates/linda-cli/src/project.rs"]
 #[allow(dead_code)]
 mod project;
@@ -53,6 +56,15 @@ fn main() {{
                 args.push("web,actuator,validation,security,test".to_string());
             }}
             project::create_project_command(&args).expect("scaffold clean variant");
+            let slice_args = vec![
+                "slice".to_string(),
+                "OrderLine".to_string(),
+                "--fields".to_string(),
+                "sku:String,quantity:i64,unit_price:f64".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&slice_args).expect("generate OrderLine vertical slice");
         }}
     }}
 }}
@@ -84,9 +96,12 @@ def main() -> None:
             checked_variants += 1
             for rel in [
                 "src/domain/mod.rs",
+                "src/domain/order_line.rs",
                 "src/application/mod.rs",
+                "src/application/order_line_use_cases.rs",
                 "src/infrastructure/mod.rs",
                 "src/presentation/mod.rs",
+                "src/presentation/order_line_controller.rs",
                 "src/main.rs",
             ]:
                 rs_path = variant / rel

@@ -131,6 +131,16 @@ pub(super) fn doctor_command(arguments: &[String]) -> Result<(), Box<dyn Error>>
 
 pub(super) fn inspect_workspace(root: &Path) -> DoctorReport {
     let mut items = Vec::new();
+    let hw = linda_core::hardware::HardwareProfile::detect();
+    let tuning = hw.recommend_tuning(linda_core::hardware::WorkloadKind::MixedWebSql);
+    items.push(DoctorItem {
+        id: "hardware.cpu",
+        level: CheckLevel::Ok,
+        summary: format!(
+            "{} logical core(s) ({}/{}, {}-byte cache line, recommended SQL max_connections={})",
+            hw.logical_cores, hw.arch, hw.os, hw.cache_line_bytes, tuning.sql_pool_max_connections
+        ),
+    });
     items.push(probe_rustc());
     items.push(probe_c_toolchain());
     items.extend(inspect_project_files(root));

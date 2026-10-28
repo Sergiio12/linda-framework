@@ -162,6 +162,18 @@ Primitivas principales:
 
 La aplicación de referencia `examples/petclinic-rust` aplica esta división en cuatro módulos (`src/domain/`, `src/application/`, `src/infrastructure/`, `src/presentation/`) coordinados desde un *Composition Root* explícito en `src/main.rs`.
 
+## Simbiosis Software-Hardware y Resiliencia (`linda_core::hardware` y `linda_core::resilience`)
+
+`linda-core` incluye además primitivas sin dependencias externas para optimizar contención en hardware multinúcleo (especialmente estaciones y servidores **Windows 10** x86_64/ARM64) y aislar fallos en sistemas distribuidos:
+
+- **`linda_core::hardware`**:
+  - `CachePadded<T>`: alineación garantizada a línea de caché (`64` bytes en `x86_64` Windows 10/Linux y `128` bytes en `aarch64`/`powerpc64`/`s390x`) para eliminar *false sharing* entre contadores atómicos y telemetría de pools.
+  - `HardwareProfile::detect()` y `RuntimeTuningPlan`: inspecciona núcleos lógicos/físicos, topología de caché y entorno de ejecución (Windows 10 IOCP, procfs/sysfs Linux o contenedores) para dimensionar workers Tokio y pools SQL (`WorkloadKind::CpuBound`, `MixedWebSql`, `IoHeavy`, `EmbeddedEdge`).
+- **`linda_core::resilience`**:
+  - `CircuitBreaker` (`Closed` / `Open` / `HalfOpen`) con sondas acotadas y conversión directa de `CircuitBreakerError` a `DomainError` (`503 Unavailable`).
+  - `TokenBucketRateLimiter` y `KeyedRateLimiter<K>` (capacidad LRU aproximada acotada frente a ataques de cardinalidad de claves, mapeando rechazos a `429 RateLimited`).
+  - `Bulkhead` con permisos RAII (`BulkheadPermit`) que liberan su slot incluso ante `panic` o cancelación de tarea asíncrona, y `BackoffPolicy` determinista sin punto flotante.
+
 ## Configuración y condiciones
 
 `Environment::from_directory` superpone archivos TOML y variables del proceso. Las condiciones de `linda-autoconfigure` evalúan el entorno activo en runtime. Las macros `conditional_on_*` consultan variables durante la compilación del crate consumidor: no leen TOML de la aplicación ni cambian según una petición.

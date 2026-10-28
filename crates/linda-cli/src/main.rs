@@ -1,4 +1,5 @@
 mod clean_scaffold;
+mod codegen;
 mod config;
 mod dev;
 mod doctor;
@@ -18,6 +19,7 @@ const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
   cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
+  cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\
              actuator,actuator-sqlx,actuator-postgres,actuator-mysql,actuator-mariadb,actuator-mssql,actuator-oracle,validation,test\n\
@@ -54,6 +56,7 @@ async fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
     match arguments.first().map(String::as_str) {
         Some("new") => project::create_project_command(&arguments[1..]),
         Some("init") => clean_scaffold::init_project_command(&arguments[1..]),
+        Some("generate" | "gen") => codegen::generate_command(&arguments[1..]),
         Some("doctor") => doctor::doctor_command(&arguments[1..]),
         Some("ui") => ui::run_command(&arguments[1..]).await,
         Some("run") => dev::run_command(&arguments[1..]),

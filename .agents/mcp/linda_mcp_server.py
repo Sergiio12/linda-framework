@@ -205,6 +205,35 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "required": ["name", "engine"],
         },
     },
+    {
+        "name": "generate_slice_command",
+        "description": "Build a `cargo linda generate slice` command to scaffold a new Clean Architecture vertical slice (Domain + UseCase + Controller + SQL migration).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "entity": {"type": "string", "description": "PascalCase entity name, e.g. Invoice"},
+                "fields": {
+                    "type": "string",
+                    "description": "Comma-separated snake_case:Type fields, e.g. customer:String,total_cents:i64",
+                },
+            },
+            "required": ["entity", "fields"],
+        },
+    },
+    {
+        "name": "hardware_tuning_advisor",
+        "description": "Detect host CPU cores, OS/Windows 10 runtime characteristics, cache-line size, and recommend Tokio worker & SQL connection pool sizing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workload": {
+                    "type": "string",
+                    "enum": ["cpu", "mixed_web_sql", "io", "embedded_edge"],
+                    "default": "mixed_web_sql",
+                }
+            },
+        },
+    },
 ]
 
 
@@ -366,6 +395,44 @@ class LindaMcpServer:
                     f"--with-env --dbeaver --agents"
                 ),
             }
+        elif name == "generate_slice_command":
+            ent = str(args["entity"])
+            flds = str(args["fields"])
+            payload = {
+                "command": f"cargo linda generate slice {ent} --fields {flds}",
+                "generated_layers": [
+                    "src/domain/<snake>.rs",
+                    "src/application/<snake>_use_cases.rs",
+                    "src/presentation/<snake>_controller.rs",
+                    "migrations/<next>_create_<plural>.sql",
+                ],
+            }
+        elif name == "hardware_tuning_advisor":
+            import platform
+
+            cores = os.cpu_count() or 1
+            arch = platform.machine().lower()
+            cache_line = 128 if arch in ("aarch64", "arm64", "ppc64le", "s390x") else 64
+            workload = str(args.get("workload", "mixed_web_sql")).lower()
+            if workload == "embedded_edge":
+                sql_max = min(max(cores + 2, 2), 6)
+            elif workload == "cpu":
+                sql_max = min(max(cores + 2, 4), 16)
+            elif workload == "io":
+                sql_max = min(max(cores * 3 + 4, 8), 96)
+            else:
+                sql_max = min(max(cores * 2 + 4, 6), 64)
+            payload = {
+                "logical_cores": cores,
+                "arch": arch,
+                "os": sys.platform,
+                "cache_line_bytes": cache_line,
+                "workload": workload,
+                "recommended_tokio_workers": cores,
+                "recommended_sql_max_connections": sql_max,
+                "recommended_sql_min_connections": max(sql_max // 4, 1),
+                "sqlite_wal_ntfs": True,
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -486,8 +553,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 8
+        assert tools_res and len(tools_res["result"]["tools"]) == 10
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (8 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (10 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

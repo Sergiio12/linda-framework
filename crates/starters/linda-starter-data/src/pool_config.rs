@@ -118,6 +118,20 @@ impl DatabasePoolConfig {
         self
     }
 
+    /// Tunes `max_connections`, `min_connections`, and `sqlite_wal` using the
+    /// detected [`linda_core::HardwareProfile`] and [`linda_core::WorkloadKind`].
+    pub fn with_hardware_tuning(
+        mut self,
+        profile: &linda_core::HardwareProfile,
+        workload: linda_core::WorkloadKind,
+    ) -> Self {
+        let plan = profile.recommend_tuning(workload);
+        self.max_connections = plan.sql_pool_max_connections;
+        self.min_connections = plan.sql_pool_min_connections;
+        self.sqlite_wal = plan.sqlite_wal_recommended;
+        self
+    }
+
     /// Controls SQLite WAL mode on file-backed databases.
     pub const fn with_sqlite_wal(mut self, enabled: bool) -> Self {
         self.sqlite_wal = enabled;

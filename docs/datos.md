@@ -209,6 +209,14 @@ Además de los repositorios tipados por motor, `linda-starter-data` incluye una 
 
 - `MigrationPlan` normaliza finales de línea CRLF (`\r\n` -> `\n`) antes de calcular el checksum FNV-1a de 64 bits, garantizando paridad exacta entre estaciones **Windows 10** (`core.autocrlf=true`) y runners Linux, y separa lotes `GO` de SQL Server y bloques PL/SQL `/` de Oracle.
 - `dbeaver::write_dbeaver_workspace` (y `OracleDatabase::export_dbeaver_workspace` / `MssqlDatabase::to_dbeaver_datasource`) genera `.dbeaver/data-sources.json` y `.dbeaver/project-description.xml` con los drivers oficiales de DBeaver (`postgres-jdbc`, `mysql8`, `mariaDB`, `sqlite_jdbc`, `mssql_jdbc_ms`, `oracle_thin` con `oracle.jdbc.fanEnabled=false` en Windows 10) y `save-password: false` para no exponer secretos en Git.
+- `DatabasePoolConfig::with_hardware_tuning(&HardwareProfile::detect(), WorkloadKind::MixedWebSql)` dimensiona automáticamente `max_connections`, `min_connections` y `sqlite_wal` según la topología real de CPU del host.
+
+### Transactional Outbox e Idempotencia (`linda_starter_data::outbox`)
+
+Para garantizar entrega *at-least-once* de eventos de dominio y ejecución *effectively-once* de mutaciones HTTP/mensajería sin acoplarse a un único motor:
+
+- **`OutboxSqlCatalog`**: genera DDL y sentencias parametrizadas de encolado, reclamación concurrente sin bloqueo (`FOR UPDATE SKIP LOCKED` en PostgreSQL, MySQL 8, MariaDB 10.6+ y Oracle; `WITH (UPDLOCK, READPAST, ROWLOCK)` en Microsoft SQL Server; `BEGIN IMMEDIATE` compatible con SQLite WAL), marcado como despachado y envío a *dead-letter* para los **6 dialectos SQL**.
+- **`InMemoryOutboxStore`** e **`InMemoryIdempotencyStore`**: adaptadores en proceso deterministas con validación de huella (`payload_hash`) que devuelven conflicto (`DomainError::conflict`) si una misma `Idempotency-Key` se reutiliza con un payload distinto.
 
 ## Errores y límites
 

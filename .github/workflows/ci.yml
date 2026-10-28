@@ -88,6 +88,9 @@ jobs:
       - name: Check the licences of every dependency
         run: python3 tools/check-licenses.py
 
+      - name: Verify .agents Knowledge Graph and MCP stdio server
+        run: python3 .agents/tests/test_agents_environment.py
+
       - name: Check the PowerShell scripts parse and interpolate safely
         run: |
           # `"$archive.sha256"` is valid PowerShell that interpolates the
@@ -185,6 +188,17 @@ jobs:
             --starters web,actuator-mysql --path "$mysql_project_dir"
           CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
             cargo check --manifest-path "$mysql_project_dir/Cargo.toml"
+
+          clean_project_dir="$RUNNER_TEMP/linda-clean-generated"
+          cargo run --quiet -p cargo-linda -- new linda-clean-generated \
+            --architecture clean --db postgres \
+            --starters web,validation,actuator,security,test \
+            --with-env --dbeaver --agents --path "$clean_project_dir"
+          cargo run --quiet -p cargo-linda -- generate slice OrderLine \
+            --fields sku:String,quantity:i64,unit_price:f64 \
+            --path "$clean_project_dir"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo test --manifest-path "$clean_project_dir/Cargo.toml"
 
       - name: Run workspace and SQLx tests
         shell: bash

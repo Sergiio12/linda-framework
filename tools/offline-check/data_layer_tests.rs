@@ -9,10 +9,17 @@ mod environment_shims;
 
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
+#[path = "../../crates/linda-core/src/hardware.rs"]
+pub mod hardware;
+#[path = "../../crates/linda-core/src/resilience.rs"]
+pub mod resilience;
 #[path = "../../crates/linda-core/src/event.rs"]
 pub mod event;
 
 pub use architecture::redact_connection_url;
+pub use hardware::{
+    CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
+};
 pub use environment_shims::{
     parse_boolean, parse_duration, ConfigurationProperties, ConfigurationPropertiesError,
     Environment, EnvironmentBuilder,
@@ -29,3 +36,5 @@ pub mod pool_config;
 pub mod migration_engine;
 #[path = "../../crates/starters/linda-starter-data/src/dbeaver.rs"]
 pub mod dbeaver;
+#[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]
+pub mod outbox;

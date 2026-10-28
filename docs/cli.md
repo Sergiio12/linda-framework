@@ -226,8 +226,9 @@ Motores soportados en `--db` (y en **Linda Initializr** vía `cargo linda ui`):
 - `mssql` (`data-mssql` / `actuator-mssql`, cadenas URI `mssql://` o ADO.NET/SSPI en Windows 10)
 - `oracle` (`data-oracle` / `actuator-oracle`, `SELECT 1 FROM DUAL` y autogeneración DBeaver)
 
-### `cargo linda doctor` y `cargo linda migrate status`
+### `cargo linda generate slice`, `cargo linda doctor` y `cargo linda migrate status`
 
-- `cargo linda doctor [--path <dir>] [--json]`: audita versión estable de `rustc` (`>= 1.88.0`), compilador nativo (`cl.exe` MSVC en Windows 10 o `cc` POSIX), presencia de las 4 capas Clean Architecture, exclusión de `.env` en `.gitignore`, integridad y orden de `migrations/*.sql`, descriptor `.dbeaver/data-sources.json` y espacio `.agents/`.
+- `cargo linda generate slice <PascalName> [--fields campo:Tipo,...] [--path <dir>] [--force]`: genera de forma incremental un *vertical slice* completo sobre un proyecto Clean Architecture existente (`src/domain/<entidad>.rs`, `src/application/<entidad>_use_cases.rs`, `src/presentation/<entidad>_controller.rs` y la siguiente migración `migrations/<N>_create_<plural>.sql` adaptada al dialecto SQL detectado en `Cargo.toml`), enlazándolo automáticamente en los `mod.rs` correspondientes sin sobrescribir ficheros previos salvo con `--force`.
+- `cargo linda doctor [--path <dir>] [--json]`: inspecciona la topología de CPU y línea de caché del host (`hardware.cpu`), versión estable de `rustc` (`>= 1.88.0`), compilador nativo (`cl.exe` MSVC en Windows 10 o `cc` POSIX), presencia de las 4 capas Clean Architecture, exclusión de `.env` en `.gitignore`, integridad y orden de `migrations/*.sql`, descriptor `.dbeaver/data-sources.json` y espacio `.agents/`.
 - `cargo linda migrate status [--path <dir>]`: enumera las migraciones SQL ordenadas por versión junto con su suma de verificación `FNV-1a` normalizando finales de línea `CRLF`/`LF` entre Windows 10 y Linux.
 

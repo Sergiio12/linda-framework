@@ -55,16 +55,18 @@ pub(super) fn migration_status(arguments: &[String]) -> Result<(), Box<dyn Error
         );
         return Ok(());
     }
-    println!("{:<16} {:<18} {}", "VERSION", "CHECKSUM(FNV1A)", "FILENAME");
+    println!("{:<16} {:<18} FILENAME", "VERSION", "CHECKSUM(FNV1A)");
     for (version, checksum, filename) in entries {
         println!("{version:<16} {checksum:016x}   {filename}");
     }
     Ok(())
 }
 
+pub(super) type MigrationStatusRow = (u128, u64, String);
+
 pub(super) fn collect_migration_statuses(
     migrations_dir: &Path,
-) -> Result<Vec<(u128, u64, String)>, Box<dyn Error>> {
+) -> Result<Vec<MigrationStatusRow>, Box<dyn Error>> {
     if !migrations_dir.is_dir() {
         return Ok(Vec::new());
     }

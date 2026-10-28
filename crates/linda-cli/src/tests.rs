@@ -983,3 +983,53 @@ fn doctor_and_migrate_status_verify_clean_project_and_crlf_checksums() {
         .iter()
         .any(|i| i.id == "migrations" && i.level == super::doctor::CheckLevel::Fail));
 }
+
+#[test]
+fn generate_slice_scaffolds_domain_use_case_controller_and_sql_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("slice-demo");
+    let new_args = [
+        "slice-demo".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--starters".to_string(),
+        "web,validation".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ];
+    super::project::create_project_command(&new_args).expect("scaffold base clean project");
+
+    let gen_args = [
+        "slice".to_string(),
+        "CustomerInvoice".to_string(),
+        "--fields".to_string(),
+        "customer_name:String,total_cents:i64,paid:bool".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ];
+    super::codegen::generate_command(&gen_args).expect("generate CustomerInvoice slice");
+
+    assert!(dest.join("src/domain/customer_invoice.rs").is_file());
+    assert!(dest
+        .join("src/application/customer_invoice_use_cases.rs")
+        .is_file());
+    assert!(dest
+        .join("src/presentation/customer_invoice_controller.rs")
+        .is_file());
+    assert!(dest
+        .join("migrations/2_create_customer_invoices.sql")
+        .is_file());
+
+    let domain_mod = std::fs::read_to_string(dest.join("src/domain/mod.rs")).unwrap();
+    assert!(domain_mod.contains("pub mod customer_invoice;"));
+    let ctrl_src =
+        std::fs::read_to_string(dest.join("src/presentation/customer_invoice_controller.rs"))
+            .unwrap();
+    assert!(ctrl_src.contains("#[rest_controller(\"/api/v1/customer_invoices\")]"));
+    assert!(ctrl_src.contains("ValidatedJson<CreateCustomerInvoiceRequest>"));
+
+    // Refuses overwrite without `--force`.
+    assert!(super::codegen::generate_command(&gen_args).is_err());
+}
