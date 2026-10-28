@@ -19,6 +19,12 @@
 #[path = "../../crates/linda-cli/src/error.rs"]
 mod error;
 
+#[path = "../../crates/linda-cli/src/clean_scaffold.rs"]
+mod clean_scaffold;
+
+#[path = "../../crates/linda-cli/src/doctor.rs"]
+mod doctor;
+
 #[path = "../../crates/linda-cli/src/project.rs"]
 mod project;
 

@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Automated End-to-End Test Suite for Fase 5 (`.agents`).
+
+Verifies:
+1. Knowledge graph SQLite & JSON indexing, zero Clean Architecture violations,
+   recursive CTE `v_crate_dependency_closure`, and cross-stack `CALLS_ENDPOINT`.
+2. Graph query engine (`summary`, `find`, `deps`, `impact`, `path`, `endpoints`).
+3. Full MCP JSON-RPC 2.0 protocol over both `Content-Length` framed stdio and
+   JSONL stdio (`initialize`, `tools/list`, all 8 tools, `resources/*`, `prompts/*`).
+4. Open-source plugins (`clean_arch_guard`, `sql_migration_auditor`,
+   `endpoint_parity_inspector`) and DBeaver addon (`dbeaver-workspace-sync`).
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+AGENTS_DIR = pathlib.Path(__file__).resolve().parents[1]
+REPO_ROOT = AGENTS_DIR.parent
+sys.path.insert(0, str(AGENTS_DIR / "graph"))
+sys.path.insert(0, str(AGENTS_DIR / "plugins"))
+sys.path.insert(0, str(AGENTS_DIR / "addons"))
+
+from query import KnowledgeGraphClient  # noqa: E402
+from clean_arch_guard import audit_directory  # noqa: E402
+from sql_migration_auditor import audit_migrations  # noqa: E402
+
+
+def encode_framed_rpc(msg: dict) -> bytes:
+    raw = json.dumps(msg).encode("utf-8")
+    return f"Content-Length: {len(raw)}\r\n\r\n".encode("ascii") + raw
+
+
+def decode_framed_stream(data: bytes) -> list[dict]:
+    out = []
+    idx = 0
+    while idx < len(data):
+        hdr_end = data.find(b"\r\n\r\n", idx)
+        if hdr_end == -1:
+            break
+        header = data[idx:hdr_end].decode("ascii")
+        length = int(header.split(":", 1)[1].strip())
+        body_start = hdr_end + 4
+        body = data[body_start : body_start + length]
+        out.append(json.loads(body.decode("utf-8")))
+        idx = body_start + length
+    return out
+
+
+class AgentsEnvironmentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        res = subprocess.run(
+            [sys.executable, str(AGENTS_DIR / "graph/indexer.py")],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert "0 Clean Architecture violations" in res.stdout, res.stdout
+        cls.client = KnowledgeGraphClient(AGENTS_DIR / "graph/knowledge_graph.sqlite")
+
+    def test_knowledge_graph_summary_and_schema(self) -> None:
+        summary = self.client.summary()
+        self.assertGreater(summary["total_nodes"], 3000)
+        self.assertGreater(summary["total_edges"], 3200)
+        self.assertEqual(summary["layer_violations"], 0)
+        self.assertGreaterEqual(summary["nodes_by_kind"]["crate"], 13)
+        self.assertIn("CALLS_ENDPOINT", summary["edges_by_relation"])
+
+    def test_crate_dependency_closure_and_impact_analysis(self) -> None:
+        deps = self.client.crate_dependencies("linda")
+        self.assertIn("linda-core", deps["direct_dependencies"])
+        self.assertIn("linda-starter-data", deps["direct_dependencies"])
+
+        core_deps = self.client.crate_dependencies("linda-core")
+        reverse_names = {item["crate"] for item in core_deps["reverse_dependents"]}
+        self.assertIn("linda-starter-web", reverse_names)
+        self.assertIn("linda-starter-data", reverse_names)
+
+        impact = self.client.impact_analysis("DomainError")
+        self.assertGreaterEqual(len(impact["seeds"]), 1)
+
+        path_res = self.client.shortest_path("crate:linda", "crate:linda-core")
+        self.assertTrue(path_res["found"])
+
+    def test_mcp_server_content_length_framed_protocol(self) -> None:
+        requests = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "sql_dialect_helper", "arguments": {"engine": "oracle"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "graph_query_entity", "arguments": {"query": "DatabasePoolConfig"}},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "resources/read",
+                "params": {"uri": "linda://manuals/01-arquitectura-limpia-y-solid"},
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "prompts/get",
+                "params": {
+                    "name": "new-clean-use-case",
+                    "arguments": {"entity": "Invoice", "engine": "mssql"},
+                },
+            },
+        ]
+        stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
+        proc = subprocess.run(
+            [sys.executable, str(AGENTS_DIR / "mcp/linda_mcp_server.py")],
+            input=stdin_bytes,
+            capture_output=True,
+            check=True,
+        )
+        responses = decode_framed_stream(proc.stdout)
+        self.assertEqual(len(responses), 6)  # notification yields no response
+        self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
+        self.assertEqual(len(responses[1]["result"]["tools"]), 8)
+
+        oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
+        self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
+        self.assertEqual(oracle_info["dbeaver_driver"], "oracle_thin")
+
+        pool_entities = json.loads(responses[3]["result"]["content"][0]["text"])
+        self.assertGreaterEqual(len(pool_entities), 1)
+
+        manual_text = responses[4]["result"]["contents"][0]["text"]
+        self.assertIn("Clean Architecture", manual_text)
+
+        prompt_msg = responses[5]["result"]["messages"][0]["content"]["text"]
+        self.assertIn("Invoice", prompt_msg)
+
+    def test_plugins_and_dbeaver_addon(self) -> None:
+        petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
+        self.assertTrue(petclinic_audit["compliant"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            bad_domain = tmp_path / "src/domain"
+            bad_domain.mkdir(parents=True)
+            (bad_domain / "mod.rs").write_text("use sqlx::SqlitePool;\n", encoding="utf-8")
+            bad_report = audit_directory(tmp_path)
+            self.assertFalse(bad_report["compliant"])
+            self.assertEqual(len(bad_report["violations"]), 1)
+
+            mig_dir = tmp_path / "migrations"
+            mig_dir.mkdir()
+            (mig_dir / "1_init.sql").write_text("CREATE TABLE t (id INT);\r\n", encoding="utf-8")
+            mig_report = audit_migrations(mig_dir)
+            self.assertTrue(mig_report["valid"])
+            self.assertEqual(mig_report["count"], 1)
+
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(AGENTS_DIR / "addons/dbeaver-workspace-sync.py"),
+                    "--output-root",
+                    str(tmp_path),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            ds = json.loads((tmp_path / ".dbeaver/data-sources.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(ds["connections"]), 7)
+            for conn_cfg in ds["connections"].values():
+                self.assertFalse(conn_cfg["save-password"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

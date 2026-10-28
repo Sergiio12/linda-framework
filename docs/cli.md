@@ -193,3 +193,41 @@ El código nunca codifica `127.0.0.1` ni `0.0.0.0`: cuando la aplicación escuch
 Además, todo proyecto con un starter `actuator*` —que es el que crea un contexto— arranca con las auto-configuraciones estándar (`linda::autoconfigure::apply_all(&standard(), &context)`) y una tabla `[cache]` en `application.toml` con `default-ttl = "30s"` y `max-entries = 64`; `/actuator/caches` informa del gestor y `/actuator/conditions` explica las decisiones bajo `linda.cache` y `linda.logging`. Con `logging.file.name` (y `logging.file.max-size`, `max-files`) esas mismas auto-configuraciones copian cada línea aceptada a un archivo que rota, servido por `/actuator/logfile`. El bloque `[management.endpoints.web]` se genera comentado, con un ejemplo de `base-path` y de `exposure.include`/`exclude`: sin él los endpoints ya cuelgan de `/actuator` y responden todos, y la plantilla llama a `with_management_environment(&context.environment())` para que quitar los comentarios baste. La plantilla también enciende la línea de tiempo del arranque: crea el `StartupRecorder` antes de leer la configuración (para que el paso `environment` mida algo), graba `environment`, `context` y `http`, y le pasa el mismo recorder al Actuator, así que `/actuator/startup` responde desde el primer arranque. La plantilla publica además sus rutas en `/actuator/mappings`: la constante `APPLICATION_ROUTES` que el propio `main.rs` usa para montar el router es la que se pasa a `with_routes`, de modo que el mapa no puede describir una ruta que el proyecto no sirva. El proyecto también arranca el registro de peticiones: la plantilla construye el actuator con `with_exchange_recording(50)` y aplica `record_exchanges` al router de la aplicación **antes** de fusionarlo con el del actuator, así que `/actuator/httpexchanges` responde desde el primer arranque y cada petición —incluidos los `404`— queda registrada con sus cabeceras enmascaradas. El `sweep-interval` queda comentado en la tabla generada: es opt-in, para que un proyecto sin cachés propias no programe un trabajo que barra el vacío. El bloque `[scheduling]`/`[scheduling.jobs.nightly]` también va comentado, junto al trabajo cron que la plantilla ya registra: enseña cómo un despliegue mueve la cadencia (o le pone un huso fijo con `zone`, o le da tres intentos con espera creciente con `max-attempts`/`backoff`) sin recompilar, y `/actuator/jobs` publica la cadencia y la política de reintentos en vigor.
 
 Cada `actuator-*` implica la funcionalidad `actuator` y el driver de su motor. `data-postgres`/`actuator-postgres` y `data-mysql`/`actuator-mysql` generan pools SQLx externos y una aplicación de ejemplo que persiste y relee un registro dentro de una transacción `#[transactional]` con el repository JSON de ese motor; con PostgreSQL/MySQL, ejecuta `docker compose up -d db` para el contenedor de desarrollo o configura `LINDA_DATABASE_URL` con la URL de un servidor administrado. SQLite sigue disponible embebido, en memoria o en archivo.
+
+## Scaffolding Clean Architecture, Multi-Motor, DBeaver y Diagnóstico (`Fase 4`)
+
+### `cargo linda new` extendido y `cargo linda init`
+
+Además del modo compacto por defecto (`--architecture minimal`), el generador permite inicializar proyectos web Rust con una estructura estricta de **Clean Architecture de 4 capas** (`src/domain/`, `src/application/`, `src/infrastructure/` y `src/presentation/`), preconfigurando `Cargo.toml`, `application.toml`, `.env` activo, `.dbeaver/data-sources.json` y `.agents/`:
+
+```powershell
+# Nuevo proyecto Clean Architecture en Windows 10 (PowerShell) o Linux/macOS
+cargo linda new facturacion-api `
+  --architecture clean `
+  --db mssql `
+  --db-url "Server=localhost,1433;Database=facturacion;Integrated Security=true;TrustServerCertificate=true" `
+  --starters web,actuator,validation,security,test `
+  --port 8090 `
+  --with-env `
+  --dbeaver `
+  --agents
+
+# Inicializar un directorio vacío o existente sin sobreescribir un Cargo.toml previo
+mkdir inventario-service
+cd inventario-service
+cargo linda init --db oracle --dbeaver --agents
+```
+
+Motores soportados en `--db` (y en **Linda Initializr** vía `cargo linda ui`):
+- `sqlite` (`data-sqlx` / `actuator-sqlx`, modo `WAL` y `busy_timeout` en NTFS Windows 10)
+- `postgres` (`data-postgres` / `actuator-postgres`)
+- `mysql` (`data-mysql` / `actuator-mysql`)
+- `mariadb` (`data-mariadb` / `actuator-mariadb`)
+- `mssql` (`data-mssql` / `actuator-mssql`, cadenas URI `mssql://` o ADO.NET/SSPI en Windows 10)
+- `oracle` (`data-oracle` / `actuator-oracle`, `SELECT 1 FROM DUAL` y autogeneración DBeaver)
+
+### `cargo linda doctor` y `cargo linda migrate status`
+
+- `cargo linda doctor [--path <dir>] [--json]`: audita versión estable de `rustc` (`>= 1.88.0`), compilador nativo (`cl.exe` MSVC en Windows 10 o `cc` POSIX), presencia de las 4 capas Clean Architecture, exclusión de `.env` en `.gitignore`, integridad y orden de `migrations/*.sql`, descriptor `.dbeaver/data-sources.json` y espacio `.agents/`.
+- `cargo linda migrate status [--path <dir>]`: enumera las migraciones SQL ordenadas por versión junto con su suma de verificación `FNV-1a` normalizando finales de línea `CRLF`/`LF` entre Windows 10 y Linux.
+

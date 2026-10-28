@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Verify that every Clean Architecture variant scaffolded by `cargo-linda`
+produces valid Rust AST across all 4 layers + `main.rs`, valid JSON for DBeaver
+and `.agents/mcp.json`, and valid `.env` files across all 6 database engines
+plus in-memory."""
+
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+
+import tree_sitter_rust as tsrust
+from tree_sitter import Language, Parser
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+LANG = Language(tsrust.language())
+PARSER = Parser(LANG)
+
+DRIVER_RS = r"""
+#[path = "{root}/crates/linda-cli/src/error.rs"]
+mod error;
+#[path = "{root}/crates/linda-cli/src/clean_scaffold.rs"]
+#[allow(dead_code)]
+mod clean_scaffold;
+#[path = "{root}/crates/linda-cli/src/project.rs"]
+#[allow(dead_code)]
+mod project;
+
+fn main() {{
+    let out = std::env::args().nth(1).expect("output dir");
+    let engines = ["none", "sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"];
+    for engine in engines {{
+        for with_extras in [false, true] {{
+            let slug = format!("svc-{{engine}}-{{}}", if with_extras {{ "full" }} else {{ "base" }});
+            let dest = std::path::PathBuf::from(&out).join(&slug);
+            let mut args = vec![
+                slug.clone(),
+                "--architecture".to_string(),
+                "clean".to_string(),
+                "--with-env".to_string(),
+                "--dbeaver".to_string(),
+                "--agents".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            if engine != "none" {{
+                args.push("--db".to_string());
+                args.push(engine.to_string());
+            }}
+            if with_extras {{
+                args.push("--starters".to_string());
+                args.push("web,actuator,validation,security,test".to_string());
+            }}
+            project::create_project_command(&args).expect("scaffold clean variant");
+        }}
+    }}
+}}
+"""
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="linda-clean-render-") as tmp:
+        tmp_path = pathlib.Path(tmp)
+        driver_src = tmp_path / "driver.rs"
+        driver_bin = tmp_path / "driver"
+        out_dir = tmp_path / "generated"
+        out_dir.mkdir()
+
+        driver_src.write_text(DRIVER_RS.format(root=ROOT.as_posix()), encoding="utf-8")
+        env = os.environ.copy()
+        env["CARGO_MANIFEST_DIR"] = str(ROOT / "crates/linda-cli")
+        env["CARGO_PKG_VERSION"] = "0.1.0"
+        subprocess.run(
+            ["rustc", "--edition=2021", str(driver_src), "-o", str(driver_bin)],
+            check=True,
+            env=env,
+        )
+        subprocess.run([str(driver_bin), str(out_dir)], check=True)
+
+        checked_rs = 0
+        checked_variants = 0
+        for variant in sorted(out_dir.iterdir()):
+            checked_variants += 1
+            for rel in [
+                "src/domain/mod.rs",
+                "src/application/mod.rs",
+                "src/infrastructure/mod.rs",
+                "src/presentation/mod.rs",
+                "src/main.rs",
+            ]:
+                rs_path = variant / rel
+                assert rs_path.is_file(), f"missing {rs_path}"
+                tree = PARSER.parse(rs_path.read_bytes())
+                assert not tree.root_node.has_error, f"AST syntax error in {rs_path}"
+                checked_rs += 1
+
+            mcp = json.loads((variant / ".agents/mcp.json").read_text(encoding="utf-8"))
+            assert "mcpServers" in mcp
+
+            if "-none-" not in variant.name:
+                dbeaver = json.loads(
+                    (variant / ".dbeaver/data-sources.json").read_text(encoding="utf-8")
+                )
+                assert "connections" in dbeaver and len(dbeaver["connections"]) == 1
+
+        print(
+            f"Clean Architecture templates verified: {checked_variants} variants, "
+            f"{checked_rs} Rust layer files parsed with 0 syntax errors"
+        )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,27 @@
+# `.agents` — Entorno Contextual de Agentes IA, MCP y Grafo de Conocimiento de Linda Framework
+
+Esta carpeta proporciona a desarrolladores y agentes de IA comprensión contextual completa, herramientas abiertas **MCP (Model Context Protocol)**, plugins de verificación arquitectónica, addons optimizados para **Windows 10** y una **base de datos de grafos local** (`graph/knowledge_graph.sqlite` + `graph/knowledge_graph.json`) sin requerir dependencias externas ni conexión a internet.
+
+## Inicio Rápido
+
+### En Windows 10 / 11 (PowerShell)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\.agents\addons\windows10-dev-setup.ps1 -RefreshGraph
+python .\.agents\graph\query.py summary
+```
+
+### En Linux / macOS
+```sh
+python3 .agents/graph/indexer.py
+python3 .agents/mcp/linda_mcp_server.py --self-test
+python3 .agents/graph/query.py summary
+```
+
+## Contenido
+
+- **`mcp.json` y `config/`**: Configuraciones listas para conectar `linda-context-mcp` y servidores MCP open-source (`filesystem`, `git`, `sqlite`) en Claude Code/Desktop, VS Code Copilot, Cursor, Windsurf y Zed.
+- **`mcp/`**: Servidor MCP JSON-RPC 2.0 (`linda_mcp_server.py`, licencia MIT/Apache-2.0, compatible con framing `Content-Length` y JSONL, modo binario `msvcrt` en Windows 10) con 8 tools, recursos `linda://manuals/*` y prompts guiados.
+- **`graph/`**: Base de datos local de grafos en SQLite (`knowledge_graph.sqlite`, inspeccionable también desde **DBeaver**) e instantánea JSON (`knowledge_graph.json`), indexando los crates, módulos, capas Clean Architecture, tipos, traits, inyecciones `#[inject]`, endpoints REST, migraciones SQL y llamadas del frontend Angular.
+- **`plugins/`**: `clean_arch_guard.py`, `sql_migration_auditor.py` y `endpoint_parity_inspector.py`.
+- **`addons/`**: `windows10-dev-setup.ps1`, `dbeaver-workspace-sync.py` y hooks `pre-commit-hook.{ps1,sh}`.
+- **`manuals/`**: 5 manuales técnicos exhaustivos sobre Clean Architecture & SOLID, catálogo de crates, conectividad multi-motor SQL + DBeaver, CLI/instalador Windows 10 y protocolo MCP.

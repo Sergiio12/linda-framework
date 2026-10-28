@@ -1,4 +1,4 @@
-use crate::SqlxError;
+use crate::{DatabasePoolConfig, SqlDialect, SqlxError};
 use sqlx::mysql::{MySqlPool, MySqlPoolOptions};
 use sqlx::{MySql, Transaction};
 
@@ -15,11 +15,29 @@ impl MySqlDatabase {
     /// SQLx pool through [`MySqlDatabase::from_pool`]. A pool size of zero is
     /// clamped to one connection.
     pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self, SqlxError> {
+        let config = DatabasePoolConfig::new(database_url).with_max_connections(max_connections);
+        Self::connect_with_config(&config).await
+    }
+
+    /// Connects using a full [`DatabasePoolConfig`] (`min_connections`,
+    /// `acquire_timeout`, `idle_timeout`, `max_lifetime`, `test_before_acquire`).
+    pub async fn connect_with_config(config: &DatabasePoolConfig) -> Result<Self, SqlxError> {
+        let max_conns = config.max_connections.max(1);
         let pool = MySqlPoolOptions::new()
-            .max_connections(max_connections.max(1))
-            .connect(database_url)
+            .max_connections(max_conns)
+            .min_connections(config.min_connections.min(max_conns))
+            .acquire_timeout(config.acquire_timeout)
+            .idle_timeout(config.idle_timeout)
+            .max_lifetime(config.max_lifetime)
+            .test_before_acquire(config.test_before_acquire)
+            .connect(&config.url)
             .await?;
         Ok(Self { pool })
+    }
+
+    /// Returns [`SqlDialect::MySql`].
+    pub const fn dialect(&self) -> SqlDialect {
+        SqlDialect::MySql
     }
 
     /// Wraps an existing SQLx MySQL pool.

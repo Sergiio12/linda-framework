@@ -176,6 +176,24 @@ async fn starter_options() -> Json<Vec<StarterOption>> {
             category: "Datos",
         },
         StarterOption {
+            id: "data-mariadb",
+            title: "MariaDB",
+            description: "Pool nativo para MariaDB, documentos JSON validados y migraciones.",
+            category: "Datos",
+        },
+        StarterOption {
+            id: "data-mssql",
+            title: "Microsoft SQL Server",
+            description: "Adaptador MSSQL (URI/ADO.NET/SSPI Windows 10), pool y migraciones GO.",
+            category: "Datos",
+        },
+        StarterOption {
+            id: "data-oracle",
+            title: "Oracle Database",
+            description: "Adaptador Oracle SQL / PL-SQL, pool y compatibilidad DBeaver.",
+            category: "Datos",
+        },
+        StarterOption {
             id: "security",
             title: "Seguridad",
             description: "JWT, roles, hashing de contraseñas, OAuth2 PKCE y CORS.",
@@ -206,6 +224,24 @@ async fn starter_options() -> Json<Vec<StarterOption>> {
             category: "Operación",
         },
         StarterOption {
+            id: "actuator-mariadb",
+            title: "Health de MariaDB",
+            description: "MariaDB integrado con health check de Actuator.",
+            category: "Operación",
+        },
+        StarterOption {
+            id: "actuator-mssql",
+            title: "Health de SQL Server",
+            description: "Microsoft SQL Server con health check de Actuator.",
+            category: "Operación",
+        },
+        StarterOption {
+            id: "actuator-oracle",
+            title: "Health de Oracle",
+            description: "Oracle Database (`SELECT 1 FROM DUAL`) con health check.",
+            category: "Operación",
+        },
+        StarterOption {
             id: "validation",
             title: "Validación",
             description: "Reglas para requests y respuestas Problem Details RFC 9457.",
@@ -231,6 +267,14 @@ struct CreateProjectRequest {
     description: String,
     #[serde(default = "default_server_port")]
     server_port: u16,
+    #[serde(default)]
+    architecture: Option<String>,
+    #[serde(default)]
+    with_env: bool,
+    #[serde(default)]
+    dbeaver: bool,
+    #[serde(default)]
+    agents: bool,
     starters: Vec<String>,
 }
 
@@ -302,14 +346,23 @@ async fn generate_project(Json(request): Json<CreateProjectRequest>) -> Result<R
 
     let starters = super::project::parse_starters(&request.starters.join(","))
         .map_err(|error| UiError::bad_request(error.to_string()))?;
+    let architecture = match request.architecture.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => crate::clean_scaffold::ArchitectureStyle::parse(raw)
+            .map_err(|error| UiError::bad_request(error.to_string()))?,
+        _ => crate::clean_scaffold::ArchitectureStyle::Minimal,
+    };
 
-    let archive = create_project_archive(
+    let archive = create_project_archive_with_style(
         &name,
         &version,
         &description,
         &edition,
         server_port,
         &starters,
+        architecture,
+        request.with_env,
+        request.dbeaver,
+        request.agents,
     )
     .map_err(|error| {
         eprintln!("cargo-linda: failed to create Initializr archive: {error}");
@@ -328,6 +381,7 @@ async fn generate_project(Json(request): Json<CreateProjectRequest>) -> Result<R
     Ok(response)
 }
 
+#[allow(dead_code)]
 fn create_project_archive(
     name: &str,
     version: &str,
@@ -336,21 +390,72 @@ fn create_project_archive(
     server_port: u16,
     starters: &[String],
 ) -> Result<Vec<u8>, Box<dyn Error>> {
+    create_project_archive_with_style(
+        name,
+        version,
+        description,
+        edition,
+        server_port,
+        starters,
+        crate::clean_scaffold::ArchitectureStyle::Minimal,
+        false,
+        false,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_project_archive_with_style(
+    name: &str,
+    version: &str,
+    description: &str,
+    edition: &str,
+    server_port: u16,
+    starters: &[String],
+    architecture: crate::clean_scaffold::ArchitectureStyle,
+    write_dotenv: bool,
+    with_dbeaver: bool,
+    with_agents: bool,
+) -> Result<Vec<u8>, Box<dyn Error>> {
     super::project::validate_project_name(name)?;
     super::project::validate_project_metadata(version, description)?;
     super::project::validate_rust_edition(edition)?;
     super::project::validate_server_port(server_port)?;
     let staging = tempfile::tempdir()?;
     let project_root = staging.path().join(name);
-    super::project::scaffold_project_with_options(
-        name,
-        &project_root,
-        starters,
-        version,
-        description,
-        edition,
-        server_port,
-    )?;
+    if architecture == crate::clean_scaffold::ArchitectureStyle::Minimal
+        && !write_dotenv
+        && !with_dbeaver
+        && !with_agents
+    {
+        super::project::scaffold_project_with_options(
+            name,
+            &project_root,
+            starters,
+            version,
+            description,
+            edition,
+            server_port,
+        )?;
+    } else {
+        let req = crate::clean_scaffold::ScaffoldRequest {
+            name: name.to_owned(),
+            destination: project_root.clone(),
+            starters: starters.to_vec(),
+            version: version.to_owned(),
+            description: description.to_owned(),
+            edition: edition.to_owned(),
+            server_port,
+            architecture,
+            custom_db_url: None,
+            write_dotenv,
+            with_dbeaver,
+            with_agents,
+            allow_existing_dir: false,
+        };
+        crate::clean_scaffold::scaffold_clean_or_minimal(&req)
+            .map_err(|e| -> Box<dyn Error> { e.to_string().into() })?;
+    }
 
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);

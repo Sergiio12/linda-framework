@@ -15,7 +15,7 @@ pub use tokio;
 #[cfg(feature = "web")]
 pub use linda_starter_web as web;
 #[cfg(feature = "web")]
-pub use linda_starter_web::{HttpResponse, WebApplication};
+pub use linda_starter_web::{ApiError, HttpResponse, WebApplication};
 
 #[cfg(feature = "data")]
 pub use linda_starter_data as data;
@@ -30,8 +30,14 @@ pub use linda_starter_security::{
 
 #[cfg(feature = "actuator")]
 pub use linda_starter_actuator as actuator;
+#[cfg(feature = "actuator-mariadb")]
+pub use linda_starter_actuator::MariaDbHealthCheck;
+#[cfg(feature = "actuator-mssql")]
+pub use linda_starter_actuator::MssqlHealthCheck;
 #[cfg(feature = "actuator-mysql")]
 pub use linda_starter_actuator::MySqlHealthCheck;
+#[cfg(feature = "actuator-oracle")]
+pub use linda_starter_actuator::OracleHealthCheck;
 #[cfg(feature = "actuator-postgres")]
 pub use linda_starter_actuator::PostgresHealthCheck;
 #[cfg(feature = "actuator-sqlx")]

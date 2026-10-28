@@ -1,6 +1,7 @@
-use crate::SqlxError;
-use sqlx::sqlite::SqlitePoolOptions;
+use crate::{DatabasePoolConfig, SqlDialect, SqlxError};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Sqlite, SqlitePool, Transaction};
+use std::str::FromStr;
 use std::time::Duration;
 
 /// A managed SQLx SQLite connection pool.
@@ -17,18 +18,52 @@ impl SqliteDatabase {
     /// separate database. File-backed databases use the requested pool size,
     /// clamped to at least one connection.
     pub async fn connect(database_url: &str, max_connections: u32) -> Result<Self, SqlxError> {
-        let pool_options = SqlitePoolOptions::new();
-        let pool_options = if is_in_memory_database_url(database_url) {
-            pool_options
+        let config = DatabasePoolConfig::new(database_url).with_max_connections(max_connections);
+        Self::connect_with_config(&config).await
+    }
+
+    /// Opens a SQLite pool using a full [`DatabasePoolConfig`] (applying WAL,
+    /// `busy_timeout`, `foreign_keys`, and lifecycle timeouts on file-backed DBs).
+    pub async fn connect_with_config(config: &DatabasePoolConfig) -> Result<Self, SqlxError> {
+        let in_memory = is_in_memory_database_url(&config.url);
+        let pool_options = SqlitePoolOptions::new()
+            .acquire_timeout(config.acquire_timeout)
+            .test_before_acquire(config.test_before_acquire);
+
+        if in_memory {
+            let pool = pool_options
                 .max_connections(1)
                 .min_connections(1)
                 .idle_timeout(None::<Duration>)
                 .max_lifetime(None::<Duration>)
-        } else {
-            pool_options.max_connections(max_connections.max(1))
-        };
-        let pool = pool_options.connect(database_url).await?;
+                .connect(&config.url)
+                .await?;
+            return Ok(Self { pool });
+        }
+
+        let mut connect_options = SqliteConnectOptions::from_str(&config.url)?
+            .foreign_keys(true)
+            .busy_timeout(config.sqlite_busy_timeout)
+            .statement_cache_capacity(config.statement_cache_capacity);
+        if config.sqlite_wal {
+            connect_options = connect_options
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Normal);
+        }
+
+        let pool = pool_options
+            .max_connections(config.max_connections.max(1))
+            .min_connections(config.min_connections.min(config.max_connections.max(1)))
+            .idle_timeout(config.idle_timeout)
+            .max_lifetime(config.max_lifetime)
+            .connect_with(connect_options)
+            .await?;
         Ok(Self { pool })
+    }
+
+    /// Returns [`SqlDialect::Sqlite`].
+    pub const fn dialect(&self) -> SqlDialect {
+        SqlDialect::Sqlite
     }
 
     /// Returns a reference to the underlying SQLx pool.

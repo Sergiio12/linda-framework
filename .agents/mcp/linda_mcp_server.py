@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Linda Framework — Open-Source Model Context Protocol (MCP) Server.
+
+Zero-external-dependency MCP server (JSON-RPC 2.0 over stdio, supporting both
+`Content-Length` LSP/MCP headers and newline-delimited JSON-RPC 2.0) optimized
+for Windows 10 (`msvcrt` binary stdio mode), Linux, and macOS.
+
+Exposes:
+- Tools:
+  1. `graph_summary`
+  2. `graph_query_entity`
+  3. `graph_crate_dependencies`
+  4. `graph_impact_analysis`
+  5. `graph_shortest_path`
+  6. `architecture_audit`
+  7. `sql_dialect_helper`
+  8. `scaffold_command_builder`
+- Resources:
+  - `linda://graph/summary`
+  - `linda://graph/endpoints`
+  - `linda://manuals/<slug>`
+- Prompts:
+  - `new-clean-use-case`
+  - `add-database-adapter`
+  - `windows10-troubleshooting`
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import sys
+import json
+from typing import Any, BinaryIO, Dict, List, Optional
+
+AGENTS_DIR = pathlib.Path(__file__).resolve().parents[1]
+REPO_ROOT = AGENTS_DIR.parent
+sys.path.insert(0, str(AGENTS_DIR / "graph"))
+sys.path.insert(0, str(AGENTS_DIR / "plugins"))
+
+from query import KnowledgeGraphClient  # noqa: E402
+
+PROTOCOL_VERSION = "2024-11-05"
+SERVER_INFO = {"name": "linda-context-mcp", "version": "0.1.0"}
+
+DIALECT_SPECS: Dict[str, Dict[str, Any]] = {
+    "sqlite": {
+        "starter": "data-sqlx",
+        "actuator": "actuator-sqlx",
+        "placeholder": "?1",
+        "ping": "SELECT 1",
+        "default_url": "sqlite://app.db?mode=rwc",
+        "dbeaver_driver": "sqlite_jdbc",
+        "windows10_notes": "Enables PRAGMA journal_mode=WAL and busy_timeout=5000ms automatically on NTFS.",
+    },
+    "postgres": {
+        "starter": "data-postgres",
+        "actuator": "actuator-postgres",
+        "placeholder": "$1",
+        "ping": "SELECT 1",
+        "default_url": "postgres://linda:linda@localhost:5432/linda",
+        "dbeaver_driver": "postgres-jdbc",
+        "windows10_notes": "Native async Tokio TCP pool with statement caching.",
+    },
+    "mysql": {
+        "starter": "data-mysql",
+        "actuator": "actuator-mysql",
+        "placeholder": "?",
+        "ping": "SELECT 1",
+        "default_url": "mysql://linda:linda@localhost:3306/linda",
+        "dbeaver_driver": "mysql8",
+        "windows10_notes": "Uses InnoDB UTF8MB4 JSON/LONGTEXT document & relational storage.",
+    },
+    "mariadb": {
+        "starter": "data-mariadb",
+        "actuator": "actuator-mariadb",
+        "placeholder": "?",
+        "ping": "SELECT 1",
+        "default_url": "mariadb://linda:linda@localhost:3306/linda",
+        "dbeaver_driver": "mariaDB",
+        "windows10_notes": "Native MariaDB wire protocol with CHECK (JSON_VALID(payload)) & RETURNING.",
+    },
+    "mssql": {
+        "starter": "data-mssql",
+        "actuator": "actuator-mssql",
+        "placeholder": "@p1",
+        "ping": "SELECT 1",
+        "default_url": "mssql://sa:LindaDev_2026!@localhost:1433/linda?trustServerCertificate=true",
+        "adonet_windows10": "Server=localhost,1433;Database=linda;Integrated Security=true;TrustServerCertificate=true",
+        "dbeaver_driver": "mssql_jdbc_ms",
+        "windows10_notes": "Supports both mssql:// URIs and Windows 10 SSPI / ADO.NET connection strings plus GO batch splitting.",
+    },
+    "oracle": {
+        "starter": "data-oracle",
+        "actuator": "actuator-oracle",
+        "placeholder": ":1",
+        "ping": "SELECT 1 FROM DUAL",
+        "default_url": "oracle://linda:linda@localhost:1521/FREEPDB1",
+        "dbeaver_driver": "oracle_thin",
+        "windows10_notes": "Supports Oracle Thin/OCI URLs, PL/SQL `/` block splitting, INSERT ALL ... SELECT 1 FROM DUAL, and DBeaver export.",
+    },
+}
+
+
+TOOLS_SCHEMA: List[Dict[str, Any]] = [
+    {
+        "name": "graph_summary",
+        "description": "Return node, edge, Clean Architecture layer, and violation counts from the local Linda knowledge graph.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "graph_query_entity",
+        "description": "Search crates, modules, structs, enums, traits, functions, macros, or HTTP endpoints and inspect incoming/outgoing graph edges.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Symbol or substring to search"},
+                "kind": {
+                    "type": "string",
+                    "description": "Optional node kind filter (crate, module, struct, enum, trait, function, macro, endpoint, migration)",
+                },
+                "layer": {
+                    "type": "string",
+                    "description": "Optional Clean Architecture layer filter (domain, application, infrastructure, presentation, framework-core, framework-starter, cli)",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "graph_crate_dependencies",
+        "description": "Return direct dependencies, transitive dependency closure, and reverse dependents for a workspace crate.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "crate_name": {"type": "string", "description": "Crate name, e.g. linda-starter-data or linda-core"}
+            },
+            "required": ["crate_name"],
+        },
+    },
+    {
+        "name": "graph_impact_analysis",
+        "description": "Compute downstream blast radius across layers and crates when modifying a symbol, trait, or crate.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "Symbol name or node ID"}
+            },
+            "required": ["target"],
+        },
+    },
+    {
+        "name": "graph_shortest_path",
+        "description": "Find the shortest semantic relationship path between any two entities in the codebase graph.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source": {"type": "string"},
+                "target": {"type": "string"},
+            },
+            "required": ["source", "target"],
+        },
+    },
+    {
+        "name": "architecture_audit",
+        "description": "Audit Clean Architecture inward-dependency compliance (Domain -> Use Cases -> Infrastructure/Presentation) on a directory.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Relative path from workspace root (defaults to examples/petclinic-rust)",
+                }
+            },
+        },
+    },
+    {
+        "name": "sql_dialect_helper",
+        "description": "Return Linda dialect metadata, connection strings, DBeaver driver IDs, and Windows 10 tuning notes for PostgreSQL, MySQL, MariaDB, MSSQL, Oracle, or SQLite.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                }
+            },
+            "required": ["engine"],
+        },
+    },
+    {
+        "name": "scaffold_command_builder",
+        "description": "Generate validated `cargo linda new` / `cargo linda init` commands for Windows 10 PowerShell and POSIX shells.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                },
+                "port": {"type": "integer", "default": 8080},
+            },
+            "required": ["name", "engine"],
+        },
+    },
+]
+
+
+class LindaMcpServer:
+    def __init__(self, root: pathlib.Path = REPO_ROOT) -> None:
+        self.root = root.resolve()
+        self.graph = KnowledgeGraphClient(AGENTS_DIR / "graph/knowledge_graph.sqlite")
+
+    def list_resources(self) -> List[Dict[str, Any]]:
+        resources: List[Dict[str, Any]] = [
+            {
+                "uri": "linda://graph/summary",
+                "name": "Linda Knowledge Graph Summary",
+                "description": "Live node, edge, crate, and Clean Architecture summary.",
+                "mimeType": "application/json",
+            },
+            {
+                "uri": "linda://graph/endpoints",
+                "name": "Indexed REST Endpoints",
+                "description": "All HTTP routes exposed by #[rest_controller] handlers.",
+                "mimeType": "application/json",
+            },
+        ]
+        manuals_dir = AGENTS_DIR / "manuals"
+        if manuals_dir.is_dir():
+            for md in sorted(manuals_dir.glob("*.md")):
+                resources.append(
+                    {
+                        "uri": f"linda://manuals/{md.stem}",
+                        "name": md.stem,
+                        "description": f"Technical manual: {md.name}",
+                        "mimeType": "text/markdown",
+                    }
+                )
+        return resources
+
+    def read_resource(self, uri: str) -> Dict[str, Any]:
+        if uri == "linda://graph/summary":
+            return {
+                "contents": [
+                    {
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": json.dumps(self.graph.summary(), indent=2),
+                    }
+                ]
+            }
+        if uri == "linda://graph/endpoints":
+            return {
+                "contents": [
+                    {
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": json.dumps(self.graph.endpoints(), indent=2),
+                    }
+                ]
+            }
+        if uri.startswith("linda://manuals/"):
+            slug = uri.removeprefix("linda://manuals/")
+            safe_slug = "".join(c for c in slug if c.isalnum() or c in "-_")
+            md_path = AGENTS_DIR / "manuals" / f"{safe_slug}.md"
+            if md_path.is_file():
+                return {
+                    "contents": [
+                        {
+                            "uri": uri,
+                            "mimeType": "text/markdown",
+                            "text": md_path.read_text(encoding="utf-8"),
+                        }
+                    ]
+                }
+        raise ValueError(f"Unknown resource URI: {uri}")
+
+    def list_prompts(self) -> List[Dict[str, Any]]:
+        return [
+            {
+                "name": "new-clean-use-case",
+                "description": "Step-by-step Clean Architecture guide to add a new Domain Entity, Port, Use Case, SQL Adapter, and REST Controller.",
+                "arguments": [
+                    {"name": "entity", "description": "PascalCase entity name", "required": True},
+                    {"name": "engine", "description": "Database engine slug", "required": False},
+                ],
+            },
+            {
+                "name": "windows10-troubleshooting",
+                "description": "Diagnose MSVC linker, NTFS long paths, SQLite WAL locks, and PowerShell execution policy on Windows 10.",
+                "arguments": [],
+            },
+        ]
+
+    def get_prompt(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+        if name == "new-clean-use-case":
+            entity = arguments.get("entity", "Order")
+            engine = arguments.get("engine", "postgres")
+            text = (
+                f"Design and implement `{entity}` strictly following Linda Clean Architecture:\n"
+                f"1. `src/domain/`: Pure `{entity}` struct, `try_new` invariants returning `DomainError`, and `{entity}Repository` port.\n"
+                f"2. `src/application/`: `{entity}UseCases` (`#[component]`) injecting `Arc<{entity}Repository>` and `Arc<EventBus>`.\n"
+                f"3. `src/infrastructure/`: `{engine}` adapter using `DatabasePoolConfig` and numbered SQL migration in `migrations/`.\n"
+                f"4. `src/presentation/`: `#[derive(linda::Validate)]` request DTO, `#[rest_controller]`, and `ApiError` RFC 9457 responses."
+            )
+            return {
+                "description": f"Clean Architecture blueprint for {entity}",
+                "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+            }
+        if name == "windows10-troubleshooting":
+            text = (
+                "Run `powershell -ExecutionPolicy Bypass -File .agents/addons/windows10-dev-setup.ps1` "
+                "and `cargo linda doctor` to verify Rust >= 1.88 stable, Visual Studio C++ Build Tools (`cl.exe`), "
+                "NTFS `LongPathsEnabled`, and SQLite WAL mode."
+            )
+            return {
+                "description": "Windows 10 diagnostics workflow",
+                "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+            }
+        raise ValueError(f"Unknown prompt: {name}")
+
+    def call_tool(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        if name == "graph_summary":
+            payload = self.graph.summary()
+        elif name == "graph_query_entity":
+            payload = self.graph.find_entities(
+                query=str(args["query"]),
+                kind=args.get("kind"),
+                layer=args.get("layer"),
+            )
+        elif name == "graph_crate_dependencies":
+            payload = self.graph.crate_dependencies(str(args["crate_name"]))
+        elif name == "graph_impact_analysis":
+            payload = self.graph.impact_analysis(str(args["target"]))
+        elif name == "graph_shortest_path":
+            payload = self.graph.shortest_path(str(args["source"]), str(args["target"]))
+        elif name == "architecture_audit":
+            from clean_arch_guard import audit_directory
+
+            rel = args.get("path", "examples/petclinic-rust")
+            target_dir = (self.root / rel).resolve()
+            if not str(target_dir).startswith(str(self.root)):
+                raise ValueError("path must remain inside repository root")
+            payload = audit_directory(target_dir)
+        elif name == "sql_dialect_helper":
+            engine = str(args["engine"]).lower()
+            if engine not in DIALECT_SPECS:
+                raise ValueError(f"Unsupported engine `{engine}`")
+            payload = {"engine": engine, **DIALECT_SPECS[engine]}
+        elif name == "scaffold_command_builder":
+            proj = str(args["name"])
+            eng = str(args["engine"]).lower()
+            port = int(args.get("port", 8080))
+            payload = {
+                "powershell_windows10": (
+                    f"cargo linda new {proj} --architecture clean --db {eng} "
+                    f"--starters web,actuator,validation,security,test --port {port} "
+                    f"--with-env --dbeaver --agents"
+                ),
+                "posix_sh": (
+                    f"cargo linda new {proj} --architecture clean --db {eng} "
+                    f"--starters web,actuator,validation,security,test --port {port} "
+                    f"--with-env --dbeaver --agents"
+                ),
+            }
+        else:
+            raise ValueError(f"Unknown tool `{name}`")
+
+        return {
+            "content": [{"type": "text", "text": json.dumps(payload, indent=2, ensure_ascii=False)}],
+            "isError": False,
+        }
+
+    def handle_rpc(self, msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        method = msg.get("method", "")
+        req_id = msg.get("id")
+        params = msg.get("params") or {}
+
+        # Notifications do not carry an `id` and expect no response.
+        if req_id is None:
+            return None
+
+        try:
+            if method == "initialize":
+                result: Any = {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "capabilities": {
+                        "tools": {"listChanged": False},
+                        "resources": {"subscribe": False, "listChanged": False},
+                        "prompts": {"listChanged": False},
+                    },
+                    "serverInfo": SERVER_INFO,
+                }
+            elif method == "ping":
+                result = {}
+            elif method == "tools/list":
+                result = {"tools": TOOLS_SCHEMA}
+            elif method == "tools/call":
+                result = self.call_tool(params.get("name", ""), params.get("arguments") or {})
+            elif method == "resources/list":
+                result = {"resources": self.list_resources()}
+            elif method == "resources/read":
+                result = self.read_resource(params.get("uri", ""))
+            elif method == "prompts/list":
+                result = {"prompts": self.list_prompts()}
+            elif method == "prompts/get":
+                result = self.get_prompt(params.get("name", ""), params.get("arguments") or {})
+            else:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32601, "message": f"Method not found: {method}"},
+                }
+            return {"jsonrpc": "2.0", "id": req_id, "result": result}
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": str(exc)},
+            }
+
+
+def _configure_windows_binary_stdio() -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+        msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
+
+
+def _read_message(stream: BinaryIO) -> Optional[ Tuple[Dict[str, Any], str] ]:
+    first_line = stream.readline()
+    if not first_line:
+        return None
+    stripped = first_line.strip()
+    if not stripped:
+        return _read_message(stream)
+
+    if stripped.lower().startswith(b"content-length:"):
+        length = int(stripped.split(b":", 1)[1].strip())
+        while True:
+            hdr = stream.readline()
+            if not hdr or hdr in (b"\r\n", b"\n"):
+                break
+        body = stream.read(length)
+        return json.loads(body.decode("utf-8")), "framed"
+
+    return json.loads(stripped.decode("utf-8")), "jsonl"
+
+
+def _write_message(stream: BinaryIO, payload: Dict[str, Any], mode: str) -> None:
+    encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    if mode == "framed":
+        header = f"Content-Length: {len(encoded)}\r\n\r\n".encode("ascii")
+        stream.write(header + encoded)
+    else:
+        stream.write(encoded + b"\n")
+    stream.flush()
+
+
+def serve_stdio() -> int:
+    _configure_windows_binary_stdio()
+    server = LindaMcpServer()
+    stdin = sys.stdin.buffer
+    stdout = sys.stdout.buffer
+
+    while True:
+        item = _read_message(stdin)
+        if item is None:
+            return 0
+        msg, mode = item
+        resp = server.handle_rpc(msg)
+        if resp is not None:
+            _write_message(stdout, resp, mode)
+
+
+if __name__ == "__main__":
+    if "--self-test" in sys.argv:
+        srv = LindaMcpServer()
+        init_res = srv.handle_rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        tools_res = srv.handle_rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        sum_res = srv.handle_rpc(
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
+        )
+        assert init_res and "result" in init_res
+        assert tools_res and len(tools_res["result"]["tools"]) == 8
+        assert sum_res and not sum_res["result"]["isError"]
+        print("linda-context-mcp self-test passed (8 MCP tools, resources, and local SQLite graph ready).")
+        sys.exit(0)
+    sys.exit(serve_stdio())

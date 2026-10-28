@@ -8,6 +8,19 @@
 //! end to end offline. The real crate remains the source of truth, and the real
 //! workspace test suite is what a normal checkout runs.
 
+#[path = "../../crates/linda-core/src/architecture.rs"]
+pub mod architecture;
+pub use architecture::redact_connection_url;
+
+/// Minimal `EventBus` stand-in so `architecture.rs` compiles in the zero-dep CLI shim.
+#[derive(Clone, Default)]
+pub struct EventBus;
+
+impl EventBus {
+    pub fn publish<E: 'static>(&self, _event: E) -> usize {
+        0
+    }
+}
 // The QR encoder lives in `qr.rs`, needs nothing but `std`, and is the same code
 // the CLI, `/actuator/qr` and the dashboard draw with — so the shim links the
 // real module instead of faking a second encoder. `crates/linda-cli/src/qr.rs`

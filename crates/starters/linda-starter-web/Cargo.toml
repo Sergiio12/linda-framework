@@ -11,6 +11,7 @@ description = "Starter web de Linda: routers Axum, capas de intercambio y servid
 [dependencies]
 axum.workspace = true
 http.workspace = true
+linda-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

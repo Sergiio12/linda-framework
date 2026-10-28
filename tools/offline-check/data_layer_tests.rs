@@ -1,0 +1,31 @@
+//! Compiles and runs the real multi-engine database connectivity modules of
+//! `linda-starter-data` (`dialect`, `query_builder`, `pool_config`,
+//! `migration_engine`, `dbeaver`) directly under `rustc` without crates.io.
+
+extern crate self as linda_core;
+
+#[path = "cache_shims.rs"]
+mod environment_shims;
+
+#[path = "../../crates/linda-core/src/architecture.rs"]
+pub mod architecture;
+#[path = "../../crates/linda-core/src/event.rs"]
+pub mod event;
+
+pub use architecture::redact_connection_url;
+pub use environment_shims::{
+    parse_boolean, parse_duration, ConfigurationProperties, ConfigurationPropertiesError,
+    Environment, EnvironmentBuilder,
+};
+pub use event::*;
+
+#[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
+pub mod dialect;
+#[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
+pub mod query_builder;
+#[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
+pub mod pool_config;
+#[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]
+pub mod migration_engine;
+#[path = "../../crates/starters/linda-starter-data/src/dbeaver.rs"]
+pub mod dbeaver;

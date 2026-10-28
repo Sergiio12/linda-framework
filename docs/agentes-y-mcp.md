@@ -1,0 +1,19 @@
+# Entorno de Agentes IA, Servidor MCP y Grafo de Conocimiento (`.agents`)
+
+La carpeta [`.agents/`](../.agents/README.md) en la raíz del repositorio integra un entorno completo y de código abierto (MIT / Apache-2.0) para desarrollo asistido por agentes IA, auditoría arquitectónica continua y exploración semántica del código en **Windows 10**, Linux y macOS.
+
+## Componentes Principales
+
+1. **Servidor MCP Open-Source (`.agents/mcp/linda_mcp_server.py`)**:
+   - Implementa el protocolo estándar **Model Context Protocol (JSON-RPC 2.0 sobre `stdio`)** con soporte simultáneo para encabezados `Content-Length` y líneas JSONL, además de modo binario `msvcrt` nativo en Windows 10.
+   - Expone **8 herramientas MCP** (`graph_summary`, `graph_query_entity`, `graph_crate_dependencies`, `graph_impact_analysis`, `graph_shortest_path`, `architecture_audit`, `sql_dialect_helper`, `scaffold_command_builder`), recursos documentales (`linda://manuals/*`, `linda://graph/*`) y prompts arquitectónicos.
+   - Incluye descriptores listos en `.agents/mcp.json` y `.agents/config/{claude_desktop_config,vscode_mcp,cursor_mcp}.json`, junto con lanzadores `.agents/mcp/start-mcp.{ps1,sh}`.
+
+2. **Base de Datos de Grafos Local (`.agents/graph/`)**:
+   - `indexer.py` analiza de forma determinista los crates del workspace, `examples/petclinic-rust`, migraciones SQL y el frontend Angular, generando `knowledge_graph.sqlite` (con índices y vista recursiva `v_crate_dependency_closure`, inspeccionable desde **DBeaver**) y `knowledge_graph.json`.
+   - `query.py` ofrece consultas de sub-milisegundo desde terminal (`summary`, `find`, `deps`, `impact`, `path`, `endpoints`, `violations`).
+
+3. **Plugins, Addons y Manuales Técnicos (`.agents/{plugins,addons,manuals}/`)**:
+   - **Plugins**: `clean_arch_guard.py` (regla de dependencias Clean Architecture), `sql_migration_auditor.py` (ordenación y checksums `FNV-1a` normalizando `CRLF`/`LF`) y `endpoint_parity_inspector.py`.
+   - **Addons**: `windows10-dev-setup.ps1` (diagnóstico de `rustc`, `cl.exe`, `LongPathsEnabled` en NTFS y DBeaver), `dbeaver-workspace-sync.py` y hooks `pre-commit-hook.{ps1,sh}`.
+   - **Manuales**: 5 guías técnicas en `.agents/manuals/` cubriendo Clean Architecture & SOLID, catálogo de los 12 crates, conectividad multi-motor SQL (`PostgreSQL`, `MySQL`, `MariaDB`, `MSSQL`, `Oracle`, `SQLite`) + DBeaver, CLI/instalador en Windows 10 y protocolo MCP.

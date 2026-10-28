@@ -11,6 +11,7 @@ description = "Starter de validación de Linda: restricciones declarativas y err
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
+linda-core.workspace = true
 linda-macros.workspace = true
 serde.workspace = true
 

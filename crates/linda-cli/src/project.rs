@@ -13,41 +13,114 @@ const VALID_STARTERS: &[&str] = &[
     "data-sqlx",
     "data-postgres",
     "data-mysql",
+    "data-mariadb",
+    "data-mssql",
+    "data-oracle",
     "security",
     "actuator",
     "actuator-sqlx",
     "actuator-postgres",
     "actuator-mysql",
+    "actuator-mariadb",
+    "actuator-mssql",
+    "actuator-oracle",
     "validation",
     "test",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DatabaseBackend {
+pub(super) enum DatabaseBackend {
     Sqlite,
     Postgres,
     MySql,
+    MariaDb,
+    Mssql,
+    Oracle,
 }
 
 impl DatabaseBackend {
-    fn from_starter(starter: &str) -> Option<Self> {
+    pub(super) fn from_starter(starter: &str) -> Option<Self> {
         match starter {
             "data-sqlx" | "actuator-sqlx" => Some(Self::Sqlite),
             "data-postgres" | "actuator-postgres" => Some(Self::Postgres),
             "data-mysql" | "actuator-mysql" => Some(Self::MySql),
+            "data-mariadb" | "actuator-mariadb" => Some(Self::MariaDb),
+            "data-mssql" | "actuator-mssql" => Some(Self::Mssql),
+            "data-oracle" | "actuator-oracle" => Some(Self::Oracle),
             _ => None,
         }
     }
 
-    fn default_url(self) -> &'static str {
+    pub(super) fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "sqlite" | "sqlite3" | "sqlx" => Some(Self::Sqlite),
+            "postgres" | "postgresql" | "pg" => Some(Self::Postgres),
+            "mysql" => Some(Self::MySql),
+            "mariadb" | "maria" => Some(Self::MariaDb),
+            "mssql" | "sqlserver" | "sql-server" => Some(Self::Mssql),
+            "oracle" | "oraclesql" | "oracle-sql" => Some(Self::Oracle),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn slug(self) -> &'static str {
+        match self {
+            Self::Sqlite => "sqlite",
+            Self::Postgres => "postgres",
+            Self::MySql => "mysql",
+            Self::MariaDb => "mariadb",
+            Self::Mssql => "mssql",
+            Self::Oracle => "oracle",
+        }
+    }
+
+    pub(super) const fn data_starter(self) -> &'static str {
+        match self {
+            Self::Sqlite => "data-sqlx",
+            Self::Postgres => "data-postgres",
+            Self::MySql => "data-mysql",
+            Self::MariaDb => "data-mariadb",
+            Self::Mssql => "data-mssql",
+            Self::Oracle => "data-oracle",
+        }
+    }
+
+    pub(super) const fn actuator_starter(self) -> &'static str {
+        match self {
+            Self::Sqlite => "actuator-sqlx",
+            Self::Postgres => "actuator-postgres",
+            Self::MySql => "actuator-mysql",
+            Self::MariaDb => "actuator-mariadb",
+            Self::Mssql => "actuator-mssql",
+            Self::Oracle => "actuator-oracle",
+        }
+    }
+
+    pub(super) const fn health_check_type(self) -> &'static str {
+        match self {
+            Self::Sqlite => "SqliteHealthCheck",
+            Self::Postgres => "PostgresHealthCheck",
+            Self::MySql => "MySqlHealthCheck",
+            Self::MariaDb => "MariaDbHealthCheck",
+            Self::Mssql => "MssqlHealthCheck",
+            Self::Oracle => "OracleHealthCheck",
+        }
+    }
+
+    pub(super) fn default_url(self) -> &'static str {
         match self {
             Self::Sqlite => "sqlite::memory:",
             Self::Postgres => "postgres://linda:linda@localhost:5432/linda",
             Self::MySql => "mysql://linda:linda@localhost:3306/linda",
+            Self::MariaDb => "mariadb://linda:linda@localhost:3306/linda",
+            Self::Mssql => {
+                "mssql://sa:LindaDev_2026!@localhost:1433/linda?trustServerCertificate=true"
+            }
+            Self::Oracle => "oracle://linda:linda@localhost:1521/FREEPDB1",
         }
     }
 
-    fn migration(self) -> &'static str {
+    pub(super) fn migration(self) -> &'static str {
         match self {
             Self::Sqlite => {
                 "CREATE TABLE generated_records (id INTEGER PRIMARY KEY, value TEXT NOT NULL);\n"
@@ -58,10 +131,19 @@ impl DatabaseBackend {
             Self::MySql => {
                 "CREATE TABLE generated_records (id VARBINARY(512) NOT NULL PRIMARY KEY, payload LONGTEXT NOT NULL) ENGINE=InnoDB;\n"
             }
+            Self::MariaDb => {
+                "CREATE TABLE IF NOT EXISTS `generated_records` (`id` VARBINARY(512) NOT NULL PRIMARY KEY, `payload` LONGTEXT NOT NULL CHECK (JSON_VALID(`payload`))) ENGINE=InnoDB;\n"
+            }
+            Self::Mssql => {
+                "IF OBJECT_ID(N'[generated_records]', N'U') IS NULL CREATE TABLE [generated_records] ([id] NVARCHAR(512) NOT NULL PRIMARY KEY, [payload] NVARCHAR(MAX) NOT NULL CHECK (ISJSON([payload]) = 1));\nGO\n"
+            }
+            Self::Oracle => {
+                "BEGIN EXECUTE IMMEDIATE 'CREATE TABLE \"generated_records\" (\"id\" VARCHAR2(512 CHAR) PRIMARY KEY, \"payload\" CLOB NOT NULL CHECK (\"payload\" IS JSON))'; EXCEPTION WHEN OTHERS THEN IF SQLCODE != -955 THEN RAISE; END IF; END;\n/\n"
+            }
         }
     }
 
-    fn local_compose_file(self) -> Option<&'static str> {
+    pub(super) fn local_compose_file(self) -> Option<&'static str> {
         match self {
             Self::Sqlite => None,
             Self::Postgres => Some(
@@ -107,6 +189,59 @@ volumes:
   mysql_data:
 "#,
             ),
+            Self::MariaDb => Some(
+                r#"services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: linda
+      MARIADB_USER: linda
+      MARIADB_PASSWORD: linda
+      MARIADB_ROOT_PASSWORD: local-root-password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  mariadb_data:
+"#,
+            ),
+            Self::Mssql => Some(
+                r#"services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "LindaDev_2026!"
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+volumes:
+  mssql_data:
+"#,
+            ),
+            Self::Oracle => Some(
+                r#"services:
+  db:
+    image: gvenzl/oracle-free:23-slim
+    environment:
+      ORACLE_PASSWORD: "linda"
+      APP_USER: "linda"
+      APP_USER_PASSWORD: "linda"
+    ports:
+      - "1521:1521"
+    volumes:
+      - oracle_data:/opt/oracle/oradata
+volumes:
+  oracle_data:
+"#,
+            ),
         }
     }
 }
@@ -119,7 +254,7 @@ fn validate_database_starters(starters: &[String]) -> Result<(), Box<dyn Error>>
     {
         if selected_backend.is_some_and(|selected| selected != backend) {
             return Err(input_error(
-                "select only one SQL database backend: SQLite, PostgreSQL, or MySQL",
+                "select only one SQL database backend: SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, or Oracle",
             ));
         }
         selected_backend = Some(backend);
@@ -134,7 +269,13 @@ fn has_actuator_starter(starters: &[String]) -> bool {
     starters.iter().any(|starter| {
         matches!(
             starter.as_str(),
-            "actuator" | "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+            "actuator"
+                | "actuator-sqlx"
+                | "actuator-postgres"
+                | "actuator-mysql"
+                | "actuator-mariadb"
+                | "actuator-mssql"
+                | "actuator-oracle"
         )
     })
 }
@@ -153,6 +294,15 @@ pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn
 
     let mut starters = vec!["web".to_owned()];
     let mut explicit_path = None;
+    let mut architecture = crate::clean_scaffold::ArchitectureStyle::Minimal;
+    let mut db_shorthand: Option<String> = None;
+    let mut custom_db_url: Option<String> = None;
+    let mut server_port = DEFAULT_SERVER_PORT;
+    let mut write_dotenv = false;
+    let mut with_dbeaver = false;
+    let mut with_agents = false;
+    let mut used_extended_flags = false;
+
     let mut index = 1;
     while index < arguments.len() {
         match arguments[index].as_str() {
@@ -170,16 +320,85 @@ pub(super) fn create_project_command(arguments: &[String]) -> Result<(), Box<dyn
                     .ok_or_else(|| input_error("`--path` requires a directory"))?;
                 explicit_path = Some(PathBuf::from(value));
             }
+            "--architecture" | "--arch" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--architecture` requires `clean` or `minimal`"))?;
+                architecture = crate::clean_scaffold::ArchitectureStyle::parse(value)?;
+                used_extended_flags = true;
+            }
+            "--db" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--db` requires a database engine"))?;
+                db_shorthand = Some(value.clone());
+                used_extended_flags = true;
+            }
+            "--db-url" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--db-url` requires a connection URL"))?;
+                custom_db_url = Some(value.clone());
+                used_extended_flags = true;
+            }
+            "--port" => {
+                index += 1;
+                let value = arguments
+                    .get(index)
+                    .ok_or_else(|| input_error("`--port` requires a TCP port"))?;
+                server_port = value
+                    .parse::<u16>()
+                    .map_err(|_| input_error(format!("invalid TCP port `{value}`")))?;
+                used_extended_flags = true;
+            }
+            "--with-env" => {
+                write_dotenv = true;
+                used_extended_flags = true;
+            }
+            "--dbeaver" => {
+                with_dbeaver = true;
+                used_extended_flags = true;
+            }
+            "--agents" => {
+                with_agents = true;
+                used_extended_flags = true;
+            }
             option => return Err(input_error(format!("unexpected option `{option}`"))),
         }
         index += 1;
+    }
+
+    if let Some(db) = &db_shorthand {
+        crate::clean_scaffold::apply_db_shorthand(&mut starters, db)?;
     }
 
     let destination = match explicit_path {
         Some(path) => path,
         None => std::env::current_dir()?.join(name),
     };
-    scaffold_project(name, &destination, &starters)?;
+    if used_extended_flags {
+        let req = crate::clean_scaffold::ScaffoldRequest {
+            name: name.clone(),
+            destination: destination.clone(),
+            starters,
+            version: "0.1.0".to_owned(),
+            description: String::new(),
+            edition: DEFAULT_RUST_EDITION.to_owned(),
+            server_port,
+            architecture,
+            custom_db_url,
+            write_dotenv,
+            with_dbeaver,
+            with_agents,
+            allow_existing_dir: false,
+        };
+        crate::clean_scaffold::scaffold_clean_or_minimal(&req)?;
+    } else {
+        scaffold_project(name, &destination, &starters)?;
+    }
     println!(
         "Created Linda application `{name}` at {}",
         destination.display()
@@ -400,7 +619,11 @@ pub(super) fn scaffold_project_with_options(
     let database_backend = selected_database_backend(starters);
     let database_serde_dependency = if matches!(
         database_backend,
-        Some(DatabaseBackend::Postgres) | Some(DatabaseBackend::MySql)
+        Some(DatabaseBackend::Postgres)
+            | Some(DatabaseBackend::MySql)
+            | Some(DatabaseBackend::MariaDb)
+            | Some(DatabaseBackend::Mssql)
+            | Some(DatabaseBackend::Oracle)
     ) {
         "serde = { version = \"1\", features = [\"derive\"] }\n"
     } else {
@@ -512,7 +735,13 @@ max-entries = 64
     let watcher_starter = starters.iter().any(|starter| {
         matches!(
             starter.as_str(),
-            "actuator" | "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+            "actuator"
+                | "actuator-sqlx"
+                | "actuator-postgres"
+                | "actuator-mysql"
+                | "actuator-mariadb"
+                | "actuator-mssql"
+                | "actuator-oracle"
         )
     });
     let mut dev_config = String::new();
@@ -556,6 +785,9 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
                 | "actuator-sqlx"
                 | "actuator-postgres"
                 | "actuator-mysql"
+                | "actuator-mariadb"
+                | "actuator-mssql"
+                | "actuator-oracle"
         )
     }) {
         readme.push_str(&format!(
@@ -595,6 +827,19 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
                 "guarda/lee el ejemplo con `MySqlJsonRepository` dentro de un ",
                 "método `#[transactional]`.\n",
             ),
+            DatabaseBackend::MariaDb => concat!(
+                "\nLinda se conecta a MariaDB usando `database.url` de ",
+                "`application.toml`; `LINDA_DATABASE_URL` permite apuntar a una ",
+                "instancia externa con `MariaDbJsonRepository` y `#[transactional]`.\n",
+            ),
+            DatabaseBackend::Mssql => concat!(
+                "\nLinda se conecta a Microsoft SQL Server (MSSQL) usando `database.url` de ",
+                "`application.toml` (URI o ADO.NET/SSPI en Windows 10) con `MssqlJsonRepository` y `#[transactional]`.\n",
+            ),
+            DatabaseBackend::Oracle => concat!(
+                "\nLinda se conecta a Oracle Database usando `database.url` de ",
+                "`application.toml` con `OracleJsonRepository`, `#[transactional]` y compatibilidad DBeaver.\n",
+            ),
         };
         readme.push_str(database_readme);
         if backend.local_compose_file().is_some() {
@@ -606,7 +851,12 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
     if starters.iter().any(|starter| {
         matches!(
             starter.as_str(),
-            "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+            "actuator-sqlx"
+                | "actuator-postgres"
+                | "actuator-mysql"
+                | "actuator-mariadb"
+                | "actuator-mssql"
+                | "actuator-oracle"
         )
     }) {
         readme.push_str("El health check de Actuator comprueba la base de datos configurada.\n");
@@ -617,7 +867,13 @@ Ejecuta con `cargo run` o usa `cargo linda run` para reiniciar al cambiar el có
         && starters.iter().any(|starter| {
             matches!(
                 starter.as_str(),
-                "actuator" | "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+                "actuator"
+                    | "actuator-sqlx"
+                    | "actuator-postgres"
+                    | "actuator-mysql"
+                    | "actuator-mariadb"
+                    | "actuator-mssql"
+                    | "actuator-oracle"
             )
         });
     if serves_actuator {
@@ -707,12 +963,21 @@ fn project_main(starters: &[String], server_port: u16) -> String {
     let has_sqlite_data = database_backend == Some(DatabaseBackend::Sqlite);
     let has_json_database = matches!(
         database_backend,
-        Some(DatabaseBackend::Postgres) | Some(DatabaseBackend::MySql)
+        Some(DatabaseBackend::Postgres)
+            | Some(DatabaseBackend::MySql)
+            | Some(DatabaseBackend::MariaDb)
+            | Some(DatabaseBackend::Mssql)
+            | Some(DatabaseBackend::Oracle)
     );
     let has_database_health_check = starters.iter().any(|starter| {
         matches!(
             starter.as_str(),
-            "actuator-sqlx" | "actuator-postgres" | "actuator-mysql"
+            "actuator-sqlx"
+                | "actuator-postgres"
+                | "actuator-mysql"
+                | "actuator-mariadb"
+                | "actuator-mssql"
+                | "actuator-oracle"
         )
     });
     let has_actuator = has_database_health_check || has_actuator_starter(starters);
@@ -742,7 +1007,10 @@ struct GeneratedRecord {
         let (database_type, repository_type) = match database_backend {
             Some(DatabaseBackend::Postgres) => ("PostgresDatabase", "PostgresJsonRepository"),
             Some(DatabaseBackend::MySql) => ("MySqlDatabase", "MySqlJsonRepository"),
-            _ => unreachable!("a JSON database requires the PostgreSQL or MySQL starter"),
+            Some(DatabaseBackend::MariaDb) => ("MariaDbDatabase", "MariaDbJsonRepository"),
+            Some(DatabaseBackend::Mssql) => ("MssqlDatabase", "MssqlJsonRepository"),
+            Some(DatabaseBackend::Oracle) => ("OracleDatabase", "OracleJsonRepository"),
+            _ => unreachable!("a JSON database requires a server SQL starter"),
         };
         source.push_str(&format!(
             r#"#[derive(Clone, linda::Repository, serde::Serialize, serde::Deserialize)]
@@ -1017,6 +1285,81 @@ async fn nightly() {
         .await?;
 "#,
         ),
+        Some(DatabaseBackend::MariaDb) => source.push_str(
+            r#"    let database_url = environment.get_or(
+        "database.url",
+        "mariadb://linda:linda@localhost:3306/linda",
+    );
+    let database = linda::data::MariaDbDatabase::connect(&database_url, 10).await?;
+    database.run_migrations("migrations").await?;
+    database.ping().await?;
+    let repository = linda::data::MariaDbJsonRepository::<GeneratedRecord, i64>::new(
+        database.clone(),
+        "generated_records",
+    )
+    .await?;
+    let store = GeneratedStore { repository };
+    let _records = store
+        .replace_all(
+            &database,
+            vec![GeneratedRecord {
+                id: 1,
+                value: "generated starter record".to_owned(),
+            }],
+        )
+        .await?;
+"#,
+        ),
+        Some(DatabaseBackend::Mssql) => source.push_str(
+            r#"    let database_url = environment.get_or(
+        "database.url",
+        "mssql://sa:LindaDev_2026!@localhost:1433/linda?trustServerCertificate=true",
+    );
+    let database = linda::data::MssqlDatabase::connect(&database_url, 10).await?;
+    database.run_migrations("migrations").await?;
+    database.ping().await?;
+    let repository = linda::data::MssqlJsonRepository::<GeneratedRecord, i64>::new(
+        database.clone(),
+        "generated_records",
+    )
+    .await?;
+    let store = GeneratedStore { repository };
+    let _records = store
+        .replace_all(
+            &database,
+            vec![GeneratedRecord {
+                id: 1,
+                value: "generated starter record".to_owned(),
+            }],
+        )
+        .await?;
+"#,
+        ),
+        Some(DatabaseBackend::Oracle) => source.push_str(
+            r#"    let database_url = environment.get_or(
+        "database.url",
+        "oracle://linda:linda@localhost:1521/FREEPDB1",
+    );
+    let database = linda::data::OracleDatabase::connect(&database_url, 10).await?;
+    database.run_migrations("migrations").await?;
+    database.ping().await?;
+    let repository = linda::data::OracleJsonRepository::<GeneratedRecord, i64>::new(
+        database.clone(),
+        "generated_records",
+    )
+    .await?;
+    let store = GeneratedStore { repository };
+    let _records = store
+        .replace_all(
+            &database,
+            vec![GeneratedRecord {
+                id: 1,
+                value: "generated starter record".to_owned(),
+            }],
+        )
+        .await?;
+"#,
+        ),
         None => {}
     }
     if has_web {
@@ -1037,6 +1380,11 @@ async fn nightly() {
                     "linda::PostgresHealthCheck::new(database.clone())"
                 }
                 Some(DatabaseBackend::MySql) => "linda::MySqlHealthCheck::new(database.clone())",
+                Some(DatabaseBackend::MariaDb) => {
+                    "linda::MariaDbHealthCheck::new(database.clone())"
+                }
+                Some(DatabaseBackend::Mssql) => "linda::MssqlHealthCheck::new(database.clone())",
+                Some(DatabaseBackend::Oracle) => "linda::OracleHealthCheck::new(database.clone())",
                 None => unreachable!("a database health check requires a database starter"),
             };
             source.push_str(&format!(

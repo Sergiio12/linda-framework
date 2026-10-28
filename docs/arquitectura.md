@@ -122,6 +122,46 @@ El contrato `Repository` contiene operaciones genéricas. Los métodos por defec
 
 Las operaciones que necesitan atomicidad crean una transacción interna; las variantes `*_in_transaction` de los cuatro adapters SQLx usan una transacción proporcionada por el llamador, que también controla el commit o el rollback. El macro `#[transactional]` reconoce `&SqliteDatabase`, `&PostgresDatabase` y `&MySqlDatabase` y genera el mismo envoltorio begin/commit/rollback para los tres; no propaga transacciones entre llamadas ni admite anidamiento.
 
+## Clean Architecture y SOLID en Linda (`linda_core::architecture`)
+
+Para proyectos empresariales que requieren separación estricta de responsabilidades e inversión de dependencias, `linda-core` expone el módulo `architecture` (reexportado en la raíz de `linda` y `linda::core`) sin arrastrar dependencias de HTTP ni motores SQL al núcleo de negocio:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Presentación (`presentation/`)                                          │
+│   DTOs con `#[derive(Validate)]`, `PetController` (`#[rest_controller]`),│
+│   conversión `DomainError` ──▶ `ApiError` / `ProblemDetails` (RFC 9457) │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │ depende hacia adentro
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Aplicación / Casos de Uso (`application/`)                              │
+│   `UseCase` / `AsyncUseCase`, `ExecutionContext`, `SequenceGenerator`,  │
+│   servicios (`PetService`) orquestando puertos abstractos               │
+└───────────────┬───────────────────────────────────────┬─────────────────┘
+                │ usa contratos                         │ implementa puertos
+                ▼                                       ▼
+┌───────────────────────────────────┐   ┌─────────────────────────────────┐
+│ Dominio (`domain/`)               │   │ Infraestructura (`infrastructure/`)│
+│   `EntityId<Tag>`, `ValueObject`, │   │   `SqliteRecord` / SQLx / pools,│
+│   `AggregateEnvelope`, invariantes│   │   `EventBusPortAdapter`, jobs   │
+│   y `DomainError` agnóstico       │   │   `#[scheduled]`, autoconfig    │
+└───────────────────────────────────┘   └─────────────────────────────────┘
+```
+
+Primitivas principales:
+
+- **`DomainError` y `DomainErrorKind`**: taxonomía agnóstica de fallos (`Validation`, `InvariantViolation`, `NotFound`, `Conflict`, `Unauthorized`, `Forbidden`, `PreconditionFailed`, `RateLimited`, `Unavailable`, `Infrastructure`). Distingue entre diagnóstico interno (`message()`) y mensaje público saneado (`public_message()`), evitando filtrar trazas SQL o de red en respuestas 500.
+- **Puentes hacia Presentación y Persistencia**:
+  - `linda_starter_web::ApiError` envuelve `DomainError` e implementa `IntoResponse` emitiendo `application/problem+json` (RFC 9457).
+  - `linda_starter_validation::ProblemDetails::from_domain_error` y `ValidationErrors::into_domain_error` unifican errores sintácticos de DTOs y violaciones semánticas del dominio.
+  - `From<RepositoryError> for DomainError` traduce `NotFound` a 404 y encapsula `Storage` como fallo de infraestructura saneado.
+- **Tipado fuerte e invariantes**: `EntityId<Tag>` (newtype `PhantomData` que impide mezclar IDs de agregados distintos), `ValueObject`, `AggregateVersion` (control optimista) y `AggregateEnvelope<T, E>` (acumulación pura de eventos de dominio antes de persistir).
+- **Puertos deterministas y concurrencia**: `UseCase` / `AsyncUseCase`, `ExecutionContext`, `Clock` (`SystemClock` y `FixedClock` para tests deterministas), `DomainEventPort<E>` (`EventBusPortAdapter` sobre `EventBus`) y `SequenceGenerator` con ordenación de memoria `AcqRel`/`Acquire`.
+- **Higiene de diagnósticos**: `redact_connection_url` enmascara contraseñas embebidas en URIs (`postgres://`, `mysql://`, `mariadb://`, `mssql://`, `oracle://`, `jdbc:oracle:thin:`), parámetros de query sensibles y cadenas `Key=Value;` de SQL Server/ODBC antes de registrar pasos en `StartupRecorder` (`/actuator/startup`).
+
+La aplicación de referencia `examples/petclinic-rust` aplica esta división en cuatro módulos (`src/domain/`, `src/application/`, `src/infrastructure/`, `src/presentation/`) coordinados desde un *Composition Root* explícito en `src/main.rs`.
+
 ## Configuración y condiciones
 
 `Environment::from_directory` superpone archivos TOML y variables del proceso. Las condiciones de `linda-autoconfigure` evalúan el entorno activo en runtime. Las macros `conditional_on_*` consultan variables durante la compilación del crate consumidor: no leen TOML de la aplicación ni cambian según una petición.

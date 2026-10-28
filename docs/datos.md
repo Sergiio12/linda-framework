@@ -160,7 +160,7 @@ Las consultas masivas de lectura/existencia y los borrados por ID se dividen en 
 
 Los adapters SQLite hacen atómicos `save_all`, `delete_all`, `delete_all_by_id` y otras operaciones que necesitan más de una sentencia. Los adapters JSON PostgreSQL/MySQL también hacen atómicos `save_all` y `delete_all_by_id`. Los cuatro adapters SQLx exponen la misma superficie `*_in_transaction` (`find_by_id`, `find_all`, `find_all_by_id`, `exists_by_id`, `exists_all_by_id`, `exists_any_by_id`, `count`, `find_page`, `save`, `save_all`, `delete_by_id`, `delete_all`, `delete_all_by_id`) para combinar lecturas y escrituras en una transacción del llamador; el llamador es responsable de commit/rollback.
 
-`#[transactional]` envuelve un método async de un `impl` con una transacción del motor elegido. El parámetro puede ser `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`; en los tres casos el cuerpo usa las operaciones `*_in_transaction` sobre el binding `transaction`:
+`#[transactional]` envuelve un método async de un `impl` con una transacción del motor elegido. El parámetro puede ser `&SqliteDatabase`, `&PostgresDatabase`, `&MySqlDatabase`, `&MariaDbDatabase`, `&MssqlDatabase` o `&OracleDatabase`; en los seis motores el cuerpo usa las operaciones `*_in_transaction` sobre el binding `transaction`:
 
 ```rust
 impl PetService {
@@ -178,6 +178,37 @@ impl PetService {
 ```
 
 El método debe retornar `Result<T, E>` con `E: From<linda::data::sqlx::Error>`; `RepositoryError` cumple esa conversión y además convierte el envoltorio `SqlxError` que devuelven los adapters, así que sirve como tipo de error sin código extra. La macro abre la transacción con el binding local `transaction`, commitea ante `Ok`, hace rollback ante `Err`; `#[transactional(transaction = "tx")]` renombra el binding. Dentro del método se deben usar las operaciones `*_in_transaction`, no los métodos ordinarios que vuelven a usar el pool. Los proyectos generados con `data-postgres`/`data-mysql` usan esta macro en su servicio de ejemplo.
+
+## Capa agnóstica multi-motor, pooling optimizado y DBeaver (Fase 3)
+
+Además de los repositorios tipados por motor, `linda-starter-data` incluye una capa agnóstica de alto rendimiento que unifica **SQLite**, **PostgreSQL**, **MySQL**, **MariaDB**, **Microsoft SQL Server (MSSQL)** y **Oracle Database**:
+
+| Motor (`SqlDialect`) | Feature en `linda` | Adaptador / Repositorio | HealthCheck Actuator | Placeholders / Citas / UPSERT |
+| :--- | :--- | :--- | :--- | :--- |
+| `Sqlite` | `data-sqlx` | `SqliteDatabase`, `SqliteRepository`, `SqliteJsonRepository` | `SqliteHealthCheck` (`actuator-sqlx`) | `?`, `"id"`, `ON CONFLICT DO UPDATE` |
+| `Postgres` | `data-postgres` | `PostgresDatabase`, `PostgresJsonRepository` | `PostgresHealthCheck` (`actuator-postgres`) | `$1`, `"id"`, `ON CONFLICT DO UPDATE` |
+| `MySql` | `data-mysql` | `MySqlDatabase`, `MySqlJsonRepository` | `MySqlHealthCheck` (`actuator-mysql`) | `?`, `` `id` ``, `ON DUPLICATE KEY UPDATE VALUES()` |
+| `MariaDb` | `data-mariadb` | `MariaDbDatabase`, `MariaDbJsonRepository` | `MariaDbHealthCheck` (`actuator-mariadb`) | `?`, `` `id` ``, `ON DUPLICATE KEY UPDATE VALUE()` + `JSON_VALID` |
+| `Mssql` | `data-mssql` | `MssqlDatabase`, `MssqlJsonRepository` | `MssqlHealthCheck` (`actuator-mssql`) | `@P1`, `[id]`, `MERGE WITH (HOLDLOCK)` + `ISJSON` |
+| `Oracle` | `data-oracle` | `OracleDatabase`, `OracleJsonRepository` | `OracleHealthCheck` (`actuator-oracle`) | `:1`, `"id"`, `MERGE USING DUAL` + `IS JSON` |
+
+### `QueryBuilder` parametrizado multi-dialecto
+
+`linda::data::QueryBuilder` construye sentencias `SELECT`, `INSERT` (incluyendo `INSERT ALL ... SELECT 1 FROM DUAL` en Oracle), `UPSERT`/`MERGE`, `UPDATE` y `DELETE` validando léxicamente cada identificador según el límite del motor (63 bytes en PostgreSQL, 64 en MySQL/MariaDB, 128 en SQLite/MSSQL/Oracle) y adaptando automáticamente la paginación (`LIMIT ... OFFSET ...` frente a `OFFSET ... ROWS FETCH NEXT ... ROWS ONLY` en T-SQL y Oracle 19c/23ai).
+
+### `DatabasePoolConfig` optimizado para Windows 10
+
+`DatabasePoolConfig::from_environment(&environment)` enlaza `database.url`, `database.max-connections`, `database.min-connections`, `database.acquire-timeout`, `database.idle-timeout`, `database.max-lifetime`, `database.test-before-acquire`, `database.sqlite-wal` y `database.sqlite-busy-timeout`:
+
+- En **SQLite sobre NTFS (Windows 10)** activa por defecto `PRAGMA journal_mode = WAL`, `synchronous = NORMAL`, `foreign_keys = ON` y `busy_timeout = 5000` para evitar bloqueos `SQLITE_BUSY` entre lectores y escritores concurrentes.
+- En **Microsoft SQL Server**, `MssqlConnectionConfig` admite tanto URIs (`mssql://`, `sqlserver://`) como cadenas ADO.NET/ODBC de Windows (`Server=tcp:WIN10\SQLEXPRESS,1433;Database=...;Integrated Security=SSPI;TrustServerCertificate=true;`), verificando endpoints TCP mediante paquetes `PRELOGIN` nativos de **TDS 7.4** con `TCP_NODELAY`.
+- En **Oracle Database**, `OracleConnectionConfig` admite `oracle://`, `jdbc:oracle:thin:@//host:1521/FREEPDB1` y descriptores TNS `(DESCRIPTION=...)`, verificando el Listener mediante tramas **Oracle Net8 `NSPCN`**.
+- `AnyDatabase::connect_with_config(&pool_config)` selecciona el motor en tiempo de ejecución a partir de `database.url` y entrega un `RepositoryHandle<T, Id>` uniforme.
+
+### Motor de migraciones `MigrationPlan` y compatibilidad nativa con DBeaver
+
+- `MigrationPlan` normaliza finales de línea CRLF (`\r\n` -> `\n`) antes de calcular el checksum FNV-1a de 64 bits, garantizando paridad exacta entre estaciones **Windows 10** (`core.autocrlf=true`) y runners Linux, y separa lotes `GO` de SQL Server y bloques PL/SQL `/` de Oracle.
+- `dbeaver::write_dbeaver_workspace` (y `OracleDatabase::export_dbeaver_workspace` / `MssqlDatabase::to_dbeaver_datasource`) genera `.dbeaver/data-sources.json` y `.dbeaver/project-description.xml` con los drivers oficiales de DBeaver (`postgres-jdbc`, `mysql8`, `mariaDB`, `sqlite_jdbc`, `mssql_jdbc_ms`, `oracle_thin` con `oracle.jdbc.fanEnabled=false` en Windows 10) y `save-password: false` para no exponer secretos en Git.
 
 ## Errores y límites
 

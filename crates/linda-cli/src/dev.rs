@@ -348,10 +348,11 @@ pub(super) fn source_signature(root: &Path) -> io::Result<u64> {
 fn source_signature_for_files(files: &[PathBuf]) -> io::Result<u64> {
     let mut hasher = DefaultHasher::new();
     for path in files {
-        let Some(metadata) = ignore_not_found(fs::metadata(path))? else {
+        let Some(metadata) = ignore_not_found(retry_sharing_violation(|| fs::metadata(path)))?
+        else {
             continue;
         };
-        let Some(contents) = ignore_not_found(fs::read(path))? else {
+        let Some(contents) = ignore_not_found(retry_sharing_violation(|| fs::read(path)))? else {
             continue;
         };
         path.hash(&mut hasher);
@@ -365,6 +366,25 @@ fn source_signature_for_files(files: &[PathBuf]) -> io::Result<u64> {
         contents.hash(&mut hasher);
     }
     Ok(hasher.finish())
+}
+
+/// Retries transient Windows 10 NTFS sharing violations (`ERROR_SHARING_VIOLATION`,
+/// OS error 32) caused by IDE atomic saves or antivirus minifilter scans.
+fn retry_sharing_violation<T>(mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    const WINDOWS_SHARING_VIOLATION: i32 = 32;
+    let mut attempts = 0_u8;
+    loop {
+        match op() {
+            Ok(value) => return Ok(value),
+            Err(error)
+                if attempts < 3 && error.raw_os_error() == Some(WINDOWS_SHARING_VIOLATION) =>
+            {
+                attempts += 1;
+                thread::sleep(Duration::from_millis(15));
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 fn collect_sources(directory: &Path, output: &mut Vec<PathBuf>) -> io::Result<()> {
@@ -407,7 +427,21 @@ fn ignore_not_found<T>(result: io::Result<T>) -> io::Result<Option<T>> {
 }
 
 fn should_skip_directory(name: &OsStr) -> bool {
-    matches!(name.to_str(), Some("target" | ".git" | ".idea" | ".vscode"))
+    matches!(
+        name.to_str(),
+        Some(
+            "target"
+                | ".git"
+                | ".idea"
+                | ".vscode"
+                | ".agents"
+                | "node_modules"
+                | "dist"
+                | ".angular"
+                | "coverage"
+                | ".linda-tools"
+        )
+    )
 }
 
 fn is_watched_file(path: &Path) -> bool {
@@ -425,10 +459,10 @@ fn is_watched_file(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        collect_sources, dotenv_variables, forwardable_variables, source_signature,
-        source_signature_for_files,
+        collect_sources, dotenv_variables, forwardable_variables, retry_sharing_violation,
+        source_signature, source_signature_for_files,
     };
-    use std::fs;
+    use std::{fs, io};
     use tempfile::tempdir;
 
     #[test]
@@ -565,5 +599,36 @@ mod tests {
         assert!(dotenv_variables(&root.path().join("absent.env"))
             .expect("absent file")
             .is_empty());
+    }
+
+    #[test]
+    fn skips_agent_and_frontend_directories_and_retries_windows_sharing_violations() {
+        let root = tempdir().expect("temporary project directory");
+        fs::create_dir_all(root.path().join("src")).expect("create src");
+        fs::create_dir_all(root.path().join(".agents/manuals")).expect("create .agents");
+        fs::create_dir_all(root.path().join("node_modules/pkg")).expect("create node_modules");
+        fs::write(root.path().join("src/main.rs"), "fn main() {}\n").expect("write main.rs");
+        fs::write(root.path().join(".agents/manuals/guide.toml"), "x = 1\n")
+            .expect("write ignored agent file");
+        fs::write(root.path().join("node_modules/pkg/index.toml"), "x = 1\n")
+            .expect("write ignored frontend file");
+
+        let mut files = Vec::new();
+        collect_sources(root.path(), &mut files).expect("collect source entries");
+        assert_eq!(files.len(), 1);
+        assert!(files[0].ends_with("src/main.rs"));
+
+        let mut calls = 0_u8;
+        let recovered = retry_sharing_violation(|| {
+            calls += 1;
+            if calls < 3 {
+                Err(io::Error::from_raw_os_error(32))
+            } else {
+                Ok("ok")
+            }
+        })
+        .expect("sharing violation recovered on third attempt");
+        assert_eq!(recovered, "ok");
+        assert_eq!(calls, 3);
     }
 }

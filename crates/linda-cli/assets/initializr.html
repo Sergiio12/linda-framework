@@ -836,13 +836,24 @@
             <p class="hint" id="description-hint">Hasta 200 caracteres; se incluirá en Cargo.toml y README.md.</p>
           </div>
 
+          <div class="description-field">
+            <label class="field-label" for="project-architecture">Arquitectura base</label>
+            <div class="input-shell">
+              <select id="project-architecture" name="architecture" aria-describedby="architecture-hint">
+                <option value="clean" selected>Clean Architecture (4 capas: Domain · Use Cases · Infrastructure · Presentation)</option>
+                <option value="minimal">Minimal (binario compacto en src/main.rs)</option>
+              </select>
+            </div>
+            <p class="hint" id="architecture-hint">Elige arquitectura limpia por capas SOLID o servicio compacto de un solo módulo; añade `.env` y DBeaver automáticamente en modo Clean.</p>
+          </div>
+
           <div class="divider"></div>
 
           <div class="section-heading">
             <h2>Dependencias y starters</h2>
             <span class="section-number">02 / 02</span>
           </div>
-          <p class="hint" style="margin: -8px 0 16px">Selecciona capacidades para tu aplicación. Puedes combinarlas, pero elige solo un motor SQL: SQLite, PostgreSQL o MySQL.</p>
+          <p class="hint" style="margin: -8px 0 16px">Selecciona capacidades para tu aplicación. Puedes combinarlas, pero elige solo un motor SQL: SQLite, PostgreSQL, MySQL, MariaDB, MSSQL u Oracle.</p>
           <div class="starter-grid" id="starter-list" aria-live="polite">
             <p class="hint">Cargando starters…</p>
           </div>
@@ -911,6 +922,7 @@ cargo run</pre>
       const editionField = document.getElementById('project-edition');
       const descriptionField = document.getElementById('project-description');
       const serverPortField = document.getElementById('server-port');
+      const architectureField = document.getElementById('project-architecture');
       const starterList = document.getElementById('starter-list');
       const selectedList = document.getElementById('selected-list');
       const manifestPreview = document.getElementById('manifest-preview');
@@ -927,6 +939,12 @@ cargo run</pre>
         ['actuator-postgres', 'postgres://linda:linda@localhost:5432/linda'],
         ['data-mysql', 'mysql://linda:linda@localhost:3306/linda'],
         ['actuator-mysql', 'mysql://linda:linda@localhost:3306/linda'],
+        ['data-mariadb', 'mariadb://linda:linda@localhost:3306/linda'],
+        ['actuator-mariadb', 'mariadb://linda:linda@localhost:3306/linda'],
+        ['data-mssql', 'mssql://sa:LindaDev_2026!@localhost:1433/linda?trustServerCertificate=true'],
+        ['actuator-mssql', 'mssql://sa:LindaDev_2026!@localhost:1433/linda?trustServerCertificate=true'],
+        ['data-oracle', 'oracle://linda:linda@localhost:1521/FREEPDB1'],
+        ['actuator-oracle', 'oracle://linda:linda@localhost:1521/FREEPDB1'],
       ]);
 
       function databaseBackendForStarter(id) {
@@ -1082,6 +1100,7 @@ cargo run</pre>
       editionField.addEventListener('change', updatePreview);
       descriptionField.addEventListener('input', updatePreview);
       serverPortField.addEventListener('input', updatePreview);
+      if (architectureField) architectureField.addEventListener('change', updatePreview);
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -1091,6 +1110,7 @@ cargo run</pre>
         generateButton.disabled = true;
         buttonLabel.textContent = 'Generando…';
         try {
+          const arch = architectureField ? architectureField.value : 'minimal';
           const response = await fetch('/api/projects', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1100,6 +1120,10 @@ cargo run</pre>
               edition: editionField.value,
               description: descriptionField.value.trim(),
               server_port: Number(serverPortField.value),
+              architecture: arch,
+              with_env: arch === 'clean',
+              dbeaver: arch === 'clean',
+              agents: arch === 'clean',
               starters: chosenStarters(),
             }),
           });

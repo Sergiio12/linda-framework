@@ -5,8 +5,8 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-keywords = ["database", "sqlx", "repository", "postgresql", "mysql"]
-description = "Starter de datos de Linda: contratos Repository y adaptadores SQLx (SQLite, PostgreSQL, MySQL)."
+keywords = ["database", "sqlx", "postgresql", "mssql", "oracle"]
+description = "Starter de datos de Linda: capa agnóstica multi-motor (SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, Oracle) y DBeaver."
 
 [features]
 default = []
@@ -14,14 +14,19 @@ sqlx = ["sqlite"]
 sqlite = ["dep:serde", "dep:serde_json", "dep:sqlx", "sqlx/sqlite"]
 postgres = ["dep:serde", "dep:serde_json", "dep:sqlx", "sqlx/postgres"]
 mysql = ["dep:serde", "dep:serde_json", "dep:sqlx", "sqlx/mysql"]
+mariadb = ["dep:serde", "dep:serde_json", "dep:sqlx", "sqlx/mysql"]
+mssql = ["dep:serde", "dep:serde_json", "dep:tokio"]
+oracle = ["dep:serde", "dep:serde_json", "dep:tokio"]
 
 [dependencies]
 async-trait.workspace = true
+linda-core.workspace = true
 parking_lot.workspace = true
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
 sqlx = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 linda-macros.workspace = true

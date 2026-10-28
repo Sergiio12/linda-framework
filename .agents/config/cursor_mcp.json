@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "linda-context-mcp": {
+      "command": "python3",
+      "args": [".agents/mcp/linda_mcp_server.py"]
+    }
+  }
+}

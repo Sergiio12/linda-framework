@@ -1,5 +1,7 @@
+mod clean_scaffold;
 mod config;
 mod dev;
+mod doctor;
 mod error;
 mod migration;
 mod project;
@@ -14,15 +16,18 @@ use std::process::ExitCode;
 
 const USAGE: &str = "cargo-linda — Linda project tools\n\n\
 USAGE:\n\
-  cargo linda new <name> [--starters lista] [--path <dir>]\n\
-  Starters: web,data,data-sqlx,data-postgres,data-mysql,security,\n\
-             actuator,actuator-sqlx,actuator-postgres,actuator-mysql,validation,test\n\
+  cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
+  cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
+  cargo linda doctor [--path <dir>] [--json]\n\
+  Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\
+             actuator,actuator-sqlx,actuator-postgres,actuator-mysql,actuator-mariadb,actuator-mssql,actuator-oracle,validation,test\n\
   cargo linda ui [--host 127.0.0.1] [--port 8787] [--qr]\n\
   cargo linda run [--no-watch] [--qr] [-- <cargo run arguments>]\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
   cargo linda config <show|get|set|unset|diff> [options]\n\
              Sources, one value, an edit, or what differs from another project\n\
   cargo linda migrate add <name>\n\
+  cargo linda migrate status [--path <dir>]\n\
   cargo linda migrate run\n\
   cargo linda --version\n";
 
@@ -48,6 +53,8 @@ async fn run_cli(mut arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
     }
     match arguments.first().map(String::as_str) {
         Some("new") => project::create_project_command(&arguments[1..]),
+        Some("init") => clean_scaffold::init_project_command(&arguments[1..]),
+        Some("doctor") => doctor::doctor_command(&arguments[1..]),
         Some("ui") => ui::run_command(&arguments[1..]).await,
         Some("run") => dev::run_command(&arguments[1..]),
         Some("config") => config::run_command(&arguments[1..]),

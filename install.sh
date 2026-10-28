@@ -68,3 +68,6 @@ cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
 
 printf '%s\n' 'Linda is installed. Start the demo with:'
 printf '%s\n' '  cargo run --release --manifest-path examples/petclinic-rust/Cargo.toml'
+printf '%s\n' 'Or scaffold a Clean Architecture project with:'
+printf '%s\n' '  cargo linda new my-service --architecture clean --db postgres --with-env --dbeaver --agents'
+printf '%s\n' '  cargo linda doctor'

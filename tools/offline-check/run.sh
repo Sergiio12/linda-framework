@@ -45,6 +45,8 @@ mkdir -p "$out"
 
 # Stand-ins for the registry crates the CLI links, built under their real names so
 # `--extern` resolves the `use` statements without touching the sources.
+"$RUSTC" --edition 2021 --crate-type lib --crate-name parking_lot \
+    "$here/shim_parking_lot.rs" -o "$out/libparking_lot_shim.rlib"
 "$RUSTC" --edition 2021 --crate-type lib --crate-name linda_core \
     "$here/linda_core_shim.rs" -o "$out/liblinda_core_shim.rlib"
 "$RUSTC" --edition 2021 --crate-type lib --crate-name tempfile \
@@ -53,8 +55,6 @@ mkdir -p "$out"
     "$here/shim_toml.rs" -o "$out/libtoml_shim.rlib"
 "$RUSTC" --edition 2021 --crate-type lib --crate-name ctrlc \
     "$here/shim_ctrlc.rs" -o "$out/libctrlc_shim.rlib"
-"$RUSTC" --edition 2021 --crate-type lib --crate-name parking_lot \
-    "$here/shim_parking_lot.rs" -o "$out/libparking_lot_shim.rlib"
 "$RUSTC" --edition 2021 --crate-type lib --crate-name tokio \
     "$here/shim_tokio.rs" -o "$out/libtokio_shim.rlib"
 # `libc` is not a stand-in: it declares the same process calls the real crate
@@ -140,12 +140,21 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "tokio=$out/libtokio_shim.rlib" \
     -o "$out/context_tests"
 
+# The multi-engine database connectivity layer (`dialect`, `query_builder`,
+# `pool_config`, `migration_engine`, `dbeaver`) compiled from its real sources.
+CARGO_MANIFEST_DIR="$root" \
+    "$RUSTC" --edition 2021 --test "$here/data_layer_tests.rs" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "tempfile=$out/libtempfile_shim.rlib" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
+    -o "$out/data_layer_tests"
+
 # Every binary runs through this wrapper so the suite can be counted: the two
 # totals below are the ones the documentation states, and a test that is added or
 # removed has to update them (and the documents) instead of quietly making the
 # documented numbers wrong.
-EXPECTED_BINARIES=14
-EXPECTED_TESTS=496
+EXPECTED_BINARIES=15
+EXPECTED_TESTS=536
 binaries_run=0
 tests_passed=0
 
@@ -177,6 +186,7 @@ run_binary "$out/cli_tests" "$@"
 run_binary "$out/core_env_tests" "$@"
 run_binary "$out/scheduler_tests" "$@"
 run_binary "$out/context_tests" "$@"
+run_binary "$out/data_layer_tests" "$@"
 
 if [ "$#" -eq 0 ]; then
     if [ "$binaries_run" -ne "$EXPECTED_BINARIES" ] || [ "$tests_passed" -ne "$EXPECTED_TESTS" ]; then

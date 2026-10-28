@@ -13,6 +13,8 @@
 //! The only stand-ins are the crates those modules link: `thiserror` (the
 //! hand-written derive in `shim_thiserror.rs`), `parking_lot` and `tempfile`.
 
+#[path = "../../crates/linda-core/src/architecture.rs"]
+pub mod architecture;
 #[path = "../../crates/linda-core/src/configuration.rs"]
 mod configuration;
 // The reload engine reads the same files `Environment` does, so its tests run

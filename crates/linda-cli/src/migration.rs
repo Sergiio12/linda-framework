@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     match arguments {
         [action, name] if action == "add" => create_migration(name),
+        [action, rest @ ..] if action == "status" => migration_status(rest),
         [action] if action == "run" => {
             let status = Command::new("sqlx")
                 .args(["migrate", "run"])
@@ -24,9 +25,107 @@ pub(super) fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>
             }
         }
         _ => Err(input_error(
-            "use `cargo linda migrate add <name>` or `cargo linda migrate run`",
+            "use `cargo linda migrate add <name>`, `cargo linda migrate status`, or `cargo linda migrate run`",
         )),
     }
+}
+
+pub(super) fn migration_status(arguments: &[String]) -> Result<(), Box<dyn Error>> {
+    let mut root = PathBuf::from(".");
+    let mut idx = 0;
+    while idx < arguments.len() {
+        match arguments[idx].as_str() {
+            "--path" => {
+                idx += 1;
+                let dir = arguments
+                    .get(idx)
+                    .ok_or_else(|| input_error("`--path` requires a directory"))?;
+                root = PathBuf::from(dir);
+            }
+            option => return Err(input_error(format!("unexpected option `{option}`"))),
+        }
+        idx += 1;
+    }
+
+    let entries = collect_migration_statuses(&root.join("migrations"))?;
+    if entries.is_empty() {
+        println!(
+            "No SQL migrations found in {}",
+            root.join("migrations").display()
+        );
+        return Ok(());
+    }
+    println!("{:<16} {:<18} {}", "VERSION", "CHECKSUM(FNV1A)", "FILENAME");
+    for (version, checksum, filename) in entries {
+        println!("{version:<16} {checksum:016x}   {filename}");
+    }
+    Ok(())
+}
+
+pub(super) fn collect_migration_statuses(
+    migrations_dir: &Path,
+) -> Result<Vec<(u128, u64, String)>, Box<dyn Error>> {
+    if !migrations_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut rows = Vec::new();
+    let mut seen_versions = std::collections::BTreeMap::new();
+    for entry in fs::read_dir(migrations_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_file() || path.extension().and_then(OsStr::to_str) != Some("sql") {
+            continue;
+        }
+        let Some(filename) = path.file_name().and_then(OsStr::to_str) else {
+            continue;
+        };
+        let Some(stem) = filename.strip_suffix(".sql") else {
+            continue;
+        };
+        let Some((ver_raw, desc)) = stem.split_once('_') else {
+            return Err(input_error(format!(
+                "invalid migration filename `{filename}` (expected `<version>_<description>.sql`)"
+            )));
+        };
+        let version: u128 = ver_raw.parse().map_err(|_| {
+            input_error(format!(
+                "non-numeric migration version `{ver_raw}` in `{filename}`"
+            ))
+        })?;
+        if version == 0 || desc.trim().is_empty() {
+            return Err(input_error(format!(
+                "migration `{filename}` must have positive version and non-empty description"
+            )));
+        }
+        if let Some(prev) = seen_versions.insert(version, filename.to_owned()) {
+            return Err(input_error(format!(
+                "duplicate migration version `{version}` in `{prev}` and `{filename}`"
+            )));
+        }
+        let sql = fs::read_to_string(&path)?;
+        let checksum = fnv1a_normalized(&sql);
+        rows.push((version, checksum, filename.to_owned()));
+    }
+    rows.sort_by_key(|row| row.0);
+    Ok(rows)
+}
+
+fn fnv1a_normalized(sql: &str) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let bytes = sql.as_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() {
+        let b = if bytes[idx] == b'\r' && bytes.get(idx + 1) == Some(&b'\n') {
+            idx += 1;
+            b'\n'
+        } else {
+            bytes[idx]
+        };
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+        idx += 1;
+    }
+    hash
 }
 
 pub(super) fn sqlx_cli_spawn_error(error: io::Error) -> Box<dyn Error> {

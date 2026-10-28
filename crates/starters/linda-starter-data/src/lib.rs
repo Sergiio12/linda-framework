@@ -1,25 +1,65 @@
-//! Data contracts, repository implementations, and optional SQLx database adapters.
+//! Agnostic high-performance database connectivity layer, repository contracts,
+//! multi-dialect query builder, CRLF-safe migration engine, DBeaver workspace
+//! exporter, and native adapters for SQLite, PostgreSQL, MySQL, MariaDB,
+//! Microsoft SQL Server (MSSQL), and Oracle Database.
 
+mod any_database;
+pub mod dbeaver;
+pub mod dialect;
+pub mod migration_engine;
+pub mod pool_config;
+pub mod query_builder;
 mod repository;
 
+pub use any_database::{AnyDatabase, AnyDatabaseError};
+pub use dbeaver::{
+    render_data_sources_json, render_dbeaver_project_xml, write_dbeaver_workspace,
+    DbeaverDataSource, DbeaverError,
+};
+pub use dialect::{DialectError, SqlDialect};
+pub use migration_engine::{
+    fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
+    MigrationEngineError, MigrationPlan, MigrationScript, MigrationStatusReport,
+    DEFAULT_MIGRATION_TABLE,
+};
+pub use pool_config::{DatabasePoolConfig, PoolLeaseGuard, PoolMetricsSnapshot, PoolTelemetry};
+pub use query_builder::{
+    BuiltQuery, DeleteBuilder, InsertBuilder, QueryBuildError, QueryBuilder, SelectBuilder,
+    SortDirection, SqlValue, UpdateBuilder, UpsertBuilder,
+};
 pub use repository::{
     Entity, InMemoryRepository, Page, PageRequest, PageRequestError, Repository, RepositoryError,
     RepositoryHandle,
 };
 
-#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+#[cfg(any(
+    feature = "sqlite",
+    feature = "postgres",
+    feature = "mysql",
+    feature = "mariadb"
+))]
 mod sqlx_error;
 
-#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+#[cfg(any(
+    feature = "sqlite",
+    feature = "postgres",
+    feature = "mysql",
+    feature = "mariadb"
+))]
 pub use sqlx_error::SqlxError;
 
-#[cfg(any(feature = "postgres", feature = "mysql"))]
+#[cfg(any(feature = "postgres", feature = "mysql", feature = "mariadb"))]
 mod sqlx_json_repository;
 
-#[cfg(any(feature = "postgres", feature = "mysql"))]
+#[cfg(any(feature = "postgres", feature = "mysql", feature = "mariadb"))]
 pub use sqlx_json_repository::SqlxJsonRepositoryError;
 
-#[cfg(any(feature = "sqlite", feature = "postgres", feature = "mysql"))]
+#[cfg(any(
+    feature = "sqlite",
+    feature = "postgres",
+    feature = "mysql",
+    feature = "mariadb"
+))]
 pub use sqlx;
 
 #[cfg(feature = "sqlite")]
@@ -73,5 +113,30 @@ mod mysql_json_repository;
 #[cfg(feature = "mysql")]
 pub use mysql_json_repository::MySqlJsonRepository;
 
-#[cfg(feature = "mysql")]
+#[cfg(any(feature = "mysql", feature = "mariadb"))]
 pub use sqlx::mysql::MySqlRow;
+
+#[cfg(feature = "mariadb")]
+mod mariadb_support;
+
+#[cfg(feature = "mariadb")]
+pub use mariadb_support::{normalize_mariadb_wire_url, MariaDbDatabase, MariaDbJsonRepository};
+
+#[cfg(feature = "mssql")]
+mod mssql_support;
+
+#[cfg(feature = "mssql")]
+pub use mssql_support::{
+    build_tds_prelogin_packet, probe_tds_endpoint, verify_tds_prelogin_response, MssqlBackend,
+    MssqlConnectionConfig, MssqlDatabase, MssqlDriverError, MssqlJsonRepository, MssqlTransaction,
+};
+
+#[cfg(feature = "oracle")]
+mod oracle_support;
+
+#[cfg(feature = "oracle")]
+pub use oracle_support::{
+    build_tns_connect_packet, probe_tns_listener, verify_tns_listener_packet, OracleBackend,
+    OracleConnectionConfig, OracleDatabase, OracleDriverError, OracleJsonRepository,
+    OracleTransaction,
+};

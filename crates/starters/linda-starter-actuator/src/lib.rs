@@ -3,8 +3,14 @@
 mod actuator;
 mod health;
 mod info;
+#[cfg(feature = "mariadb")]
+mod mariadb_health;
+#[cfg(feature = "mssql")]
+mod mssql_health;
 #[cfg(feature = "mysql")]
 mod mysql_health;
+#[cfg(feature = "oracle")]
+mod oracle_health;
 #[cfg(feature = "postgres")]
 mod postgres_health;
 #[cfg(feature = "sqlx")]
@@ -35,8 +41,14 @@ pub use linda_core::metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+#[cfg(feature = "mariadb")]
+pub use mariadb_health::MariaDbHealthCheck;
+#[cfg(feature = "mssql")]
+pub use mssql_health::MssqlHealthCheck;
 #[cfg(feature = "mysql")]
 pub use mysql_health::MySqlHealthCheck;
+#[cfg(feature = "oracle")]
+pub use oracle_health::OracleHealthCheck;
 #[cfg(feature = "postgres")]
 pub use postgres_health::PostgresHealthCheck;
 #[cfg(feature = "sqlx")]

@@ -23,8 +23,8 @@ pub(crate) fn numbered_placeholders(count: usize) -> String {
         .join(", ")
 }
 
-/// `?, ?, …` placeholders, the spelling MySQL and SQLite use.
-#[cfg_attr(not(feature = "mysql"), allow(dead_code))]
+/// `?, ?, …` placeholders, the spelling MySQL, MariaDB, and SQLite use.
+#[cfg_attr(not(any(feature = "mysql", feature = "mariadb")), allow(dead_code))]
 pub(crate) fn anonymous_placeholders(count: usize) -> String {
     vec!["?"; count].join(", ")
 }
@@ -41,8 +41,8 @@ pub(crate) fn numbered_value_pairs(count: usize) -> String {
         .join(", ")
 }
 
-/// `(?, ?), (?, ?), …` value tuples, one per MySQL row.
-#[cfg_attr(not(feature = "mysql"), allow(dead_code))]
+/// `(?, ?), (?, ?), …` value tuples, one per MySQL/MariaDB row.
+#[cfg_attr(not(any(feature = "mysql", feature = "mariadb")), allow(dead_code))]
 pub(crate) fn anonymous_value_pairs(count: usize) -> String {
     vec!["(?, ?)"; count].join(", ")
 }

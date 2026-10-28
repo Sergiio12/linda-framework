@@ -1,6 +1,8 @@
 //! Core primitives for Linda: a type-keyed singleton container, application
-//! lifecycle, dependency validation, and layered configuration.
+//! lifecycle, dependency validation, Clean Architecture contracts, and layered configuration.
 
+/// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
+pub mod architecture;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
 mod conditions;
@@ -32,6 +34,11 @@ mod schedule;
 /// The startup timeline behind `/actuator/startup`.
 pub mod startup;
 
+pub use architecture::{
+    redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
+    DomainErrorKind, DomainEventPort, EntityId, EventBusPortAdapter, ExecutionContext, FieldIssue,
+    FixedClock, SequenceGenerator, SystemClock, UseCase, UseCaseFuture, ValueObject,
+};
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,

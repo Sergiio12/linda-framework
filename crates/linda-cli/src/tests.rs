@@ -817,3 +817,169 @@ fn the_application_address_is_read_from_the_listening_line() {
     assert_eq!(logged_url("listening on 127.0.0.1:8080"), None);
     assert_eq!(logged_url("nothing to see here"), None);
 }
+
+#[test]
+fn clean_architecture_scaffolding_generates_four_layers_for_all_six_engines() {
+    for (engine, expected_adapter, expected_health) in [
+        (
+            "sqlite",
+            "SqliteDatabase::connect_with_config",
+            "SqliteHealthCheck",
+        ),
+        (
+            "postgres",
+            "PostgresDatabase::connect_with_config",
+            "PostgresHealthCheck",
+        ),
+        (
+            "mysql",
+            "MySqlDatabase::connect_with_config",
+            "MySqlHealthCheck",
+        ),
+        (
+            "mariadb",
+            "MariaDbDatabase::connect_with_config",
+            "MariaDbHealthCheck",
+        ),
+        (
+            "mssql",
+            "MssqlDatabase::connect_with_config",
+            "MssqlHealthCheck",
+        ),
+        (
+            "oracle",
+            "OracleDatabase::connect_with_config",
+            "OracleHealthCheck",
+        ),
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dest = dir.path().join(format!("clean-{engine}"));
+        let args = [
+            format!("clean-{engine}"),
+            "--architecture".to_string(),
+            "clean".to_string(),
+            "--db".to_string(),
+            engine.to_string(),
+            "--starters".to_string(),
+            "web,actuator,validation".to_string(),
+            "--with-env".to_string(),
+            "--dbeaver".to_string(),
+            "--agents".to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ];
+        super::project::create_project_command(&args).expect("scaffold clean project");
+
+        for layer in ["domain", "application", "infrastructure", "presentation"] {
+            assert!(
+                dest.join("src").join(layer).join("mod.rs").is_file(),
+                "missing layer `{layer}` for `{engine}`"
+            );
+        }
+        let domain_rs = std::fs::read_to_string(dest.join("src/domain/mod.rs")).unwrap();
+        assert!(domain_rs.contains("pub type ItemRepository = RepositoryHandle<Item, i64>;"));
+        let app_rs = std::fs::read_to_string(dest.join("src/application/mod.rs")).unwrap();
+        assert!(app_rs.contains("pub struct ItemUseCases"));
+        let infra_rs = std::fs::read_to_string(dest.join("src/infrastructure/mod.rs")).unwrap();
+        assert!(infra_rs.contains(expected_adapter), "{engine}: {infra_rs}");
+        let main_rs = std::fs::read_to_string(dest.join("src/main.rs")).unwrap();
+        assert!(main_rs.contains(expected_health), "{engine}: {main_rs}");
+        assert!(dest.join(".env").is_file(), "active .env for {engine}");
+        assert!(dest.join(".dbeaver/data-sources.json").is_file());
+        assert!(dest.join(".agents/mcp.json").is_file());
+    }
+}
+
+#[test]
+fn init_command_initializes_existing_directory_and_rejects_existing_manifest() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let target = dir.path().join("existing-folder");
+    std::fs::create_dir_all(&target).expect("create target");
+
+    let args = [
+        "--name".to_string(),
+        "billing-api".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--db-url".to_string(),
+        "Server=localhost,1433;Database=billing;Integrated Security=true;TrustServerCertificate=true".to_string(),
+        "--port".to_string(),
+        "9095".to_string(),
+        "--path".to_string(),
+        target.to_string_lossy().into_owned(),
+    ];
+    super::clean_scaffold::init_project_command(&args).expect("init clean project");
+    let dotenv = std::fs::read_to_string(target.join(".env")).unwrap();
+    assert!(dotenv.contains("Integrated Security=true"), "{dotenv}");
+    assert!(dotenv.contains("0.0.0.0:9095"), "{dotenv}");
+    let dbeaver = std::fs::read_to_string(target.join(".dbeaver/data-sources.json")).unwrap();
+    assert!(dbeaver.contains("mssql_jdbc_ms"), "{dbeaver}");
+
+    // Second `init` in the same folder refuses to clobber `Cargo.toml`.
+    let err = super::clean_scaffold::init_project_command(&args).expect_err("refuse overwrite");
+    assert!(err.to_string().contains("Cargo.toml"), "{err}");
+}
+
+#[test]
+fn doctor_and_migrate_status_verify_clean_project_and_crlf_checksums() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("doctor-demo");
+    let args = [
+        "doctor-demo".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--agents".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ];
+    super::project::create_project_command(&args).expect("scaffold oracle clean project");
+
+    // Add a second migration with Windows CRLF line endings and verify CRLF == LF checksum.
+    std::fs::write(
+        dest.join("migrations/2_seed_catalog.sql"),
+        "INSERT INTO \"catalog_items\" (\"id\", \"payload\") VALUES ('1', '{}');\r\n",
+    )
+    .unwrap();
+    let statuses = super::migration::collect_migration_statuses(&dest.join("migrations"))
+        .expect("migration statuses");
+    assert_eq!(statuses.len(), 2);
+    assert_eq!(statuses[0].0, 1);
+    assert_eq!(statuses[1].0, 2);
+
+    let lf_dir = tempfile::tempdir().expect("lf tempdir");
+    std::fs::write(
+        lf_dir.path().join("2_seed_catalog.sql"),
+        "INSERT INTO \"catalog_items\" (\"id\", \"payload\") VALUES ('1', '{}');\n",
+    )
+    .unwrap();
+    let lf_statuses = super::migration::collect_migration_statuses(lf_dir.path()).unwrap();
+    assert_eq!(
+        statuses[1].1, lf_statuses[0].1,
+        "CRLF and LF checksums must match"
+    );
+
+    let report = super::doctor::inspect_workspace(&dest);
+    let json = report.render_json();
+    let text = report.render_text();
+    assert!(json.contains("\"id\": \"architecture\""), "{json}");
+    assert!(text.contains("Linda Doctor"), "{text}");
+
+    let items = super::doctor::inspect_project_files(&dest);
+    assert!(items
+        .iter()
+        .any(|i| i.id == "architecture" && i.summary.contains("Clean Architecture")));
+    assert!(items.iter().any(|i| i.id == "dbeaver"));
+    assert!(items.iter().any(|i| i.id == "agents"));
+    assert!(items
+        .iter()
+        .all(|i| i.level != super::doctor::CheckLevel::Fail));
+
+    // Duplicate migration version triggers doctor FAIL.
+    std::fs::write(dest.join("migrations/2_conflicting.sql"), "SELECT 1;\n").unwrap();
+    let broken = super::doctor::inspect_project_files(&dest);
+    assert!(broken
+        .iter()
+        .any(|i| i.id == "migrations" && i.level == super::doctor::CheckLevel::Fail));
+}
