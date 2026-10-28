@@ -79,7 +79,8 @@ pub use metrics::{
 };
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
-    PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE, MASKED_VALUE,
+    PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE,
+    ENVIRONMENT_SOURCE, MASKED_VALUE, PROGRAMMATIC_SOURCE, UNKNOWN_SOURCE,
 };
 pub use refresh::{
     ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,

@@ -290,7 +290,14 @@ pub(super) fn configure_process_group(_command: &mut Command) {}
 pub(super) fn terminate_child_tree(child: &mut Child) {
     #[cfg(unix)]
     {
-        let process_group = child.id() as i32;
+        let process_group = match i32::try_from(child.id()) {
+            Ok(value) => value,
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
+            }
+        };
         // Signal the entire isolated process group, including the app launched by Cargo.
         unsafe {
             libc::kill(-process_group, libc::SIGTERM);

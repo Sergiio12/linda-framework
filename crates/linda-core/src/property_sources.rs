@@ -263,7 +263,7 @@ impl PropertyLayers {
 ///
 /// `order` lists the known sources with the highest precedence first; entries
 /// whose origin is not in `order` land after those, sorted by name, and an empty
-/// origin becomes [`UNKNOWN_SOURCE`]. Sources without properties are omitted, so
+/// origin becomes [`UNKNOWN_SOURCE`](crate::UNKNOWN_SOURCE). Sources without properties are omitted, so
 /// a configuration file that was loaded but contributed nothing does not appear.
 pub fn collect<'a>(
     entries: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,

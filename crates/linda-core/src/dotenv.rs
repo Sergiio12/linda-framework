@@ -17,7 +17,7 @@
 //!
 //! Multiline values are not supported: a quoted value must close on its line.
 //!
-//! [`quote`] renders a value the way [`parse`] reads it back, which is what lets
+//! [`quote`](crate::dotenv::quote) renders a value the way [`parse`](crate::dotenv::parse) reads it back, which is what lets
 //! the effective configuration be written out as a `.env` that reproduces it.
 //! The module has no dependencies, which is what lets the CLI use it without
 //! linking anything else and its tests run against the real file.

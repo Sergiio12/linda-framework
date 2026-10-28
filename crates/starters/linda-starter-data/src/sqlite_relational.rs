@@ -823,7 +823,8 @@ where
 }
 
 fn quote_identifier(identifier: &str) -> String {
-    format!("\"{identifier}\"")
+    let escaped = identifier.replace('"', "\"\"");
+    format!("\"{escaped}\"")
 }
 
 #[cfg(test)]

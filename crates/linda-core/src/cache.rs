@@ -308,6 +308,7 @@ pub struct Cache<V> {
     /// grow with the key space.
     gates: Mutex<HashMap<String, Arc<KeyGate>>>,
     /// Monotonic counter stamping each use, so the coldest entry is findable.
+    /// Wraps only after 2^64 operations; not reset for the lifetime of the cache.
     sequence: AtomicU64,
     counters: Counters,
 }

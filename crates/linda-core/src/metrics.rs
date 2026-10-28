@@ -371,6 +371,11 @@ impl MetricsRegistry {
     ///
     /// The same name must stay a counter: a tag combination that does not exist
     /// yet is created, and one that exists keeps counting.
+    ///
+    /// Cardinality is unbounded: each distinct tag set creates a new series that
+    /// lives for the lifetime of the registry. Tag values coming from untrusted
+    /// or high-cardinality input (user ids, request ids) will grow memory
+    /// without limit; keep tag values to a small, fixed set.
     pub fn add_with<K, V, I>(&self, name: &str, amount: u64, tags: I) -> Result<u64, MetricError>
     where
         K: Into<String>,
