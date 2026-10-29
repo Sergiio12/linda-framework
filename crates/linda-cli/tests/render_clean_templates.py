@@ -95,6 +95,9 @@ mod wasm_plugin_gen;
 #[path = "{root}/crates/linda-cli/src/otelcol_gen.rs"]
 #[allow(dead_code)]
 mod otelcol_gen;
+#[path = "{root}/crates/linda-cli/src/gateway_gen.rs"]
+#[allow(dead_code)]
+mod gateway_gen;
 #[path = "{root}/crates/linda-cli/src/project.rs"]
 #[allow(dead_code)]
 mod project;

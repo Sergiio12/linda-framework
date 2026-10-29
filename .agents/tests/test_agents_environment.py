@@ -628,6 +628,34 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 50,
+                "method": "tools/call",
+                "params": {
+                    "name": "fastcdc_calvin_and_tp_io_helper",
+                    "arguments": {
+                        "cdc_avg_bytes": 8192,
+                        "calvin_max_epoch_tx": 4096,
+                        "min_threads": 8,
+                        "max_threads": 64,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 51,
+                "method": "tools/call",
+                "params": {
+                    "name": "dp_budget_gateway_and_clojure_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "epsilon": 0.5,
+                        "l1_sensitivity": 1.0,
+                        "hostname": "edge.linda.internal",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -637,9 +665,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 50)  # notification yields no response
+        self.assertEqual(len(responses), 52)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 58)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 60)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -824,6 +852,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("HAVING COUNT(*) <", ec_otel["degraded_stripe_sweep_sql"])
         self.assertIn("generate otel-collector", ec_otel["otel_collector_command"])
         self.assertIn("--target fsharp", ec_otel["fsharp_sdk_command"])
+
+        cdc_calvin = json.loads(responses[50]["result"]["content"][0]["text"])
+        self.assertIn("cdc-avg-bytes = 8192", cdc_calvin["toml_snippet"])
+        self.assertEqual(cdc_calvin["calvin_epoch_header"], "x-linda-calvin-epoch")
+        self.assertIn("SetFileCompletionNotificationModes", cdc_calvin["windows10_tp_io_ps1"])
+
+        dp_gw = json.loads(responses[51]["result"]["content"][0]["text"])
+        self.assertAlmostEqual(dp_gw["laplace_scale_b"], 2.0)
+        self.assertIn("ref_count", dp_gw["orphan_chunk_gc_sql"])
+        self.assertIn("generate gateway", dp_gw["gateway_command"])
+        self.assertIn("--target clojure", dp_gw["clojure_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

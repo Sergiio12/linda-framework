@@ -71,6 +71,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("otel-collector" | "otelcol" | "telemetry-pipeline" | "otel-gateway") => {
             super::otelcol_gen::generate_otel_collector(&arguments[1..])
         }
+        Some("gateway" | "api-gateway" | "kong" | "envoy-gateway") => {
+            super::gateway_gen::generate_gateway(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
@@ -98,12 +101,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate backup [--name <app>] [--bucket s3://bucket/prefix] [--retention-days 14] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate chaos [--name <app>] [--namespace default] [--latency-ms 80] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate wasm-plugin [--name <plugin>] [--max-fuel 250000] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate otel-collector [--name <app>] [--slow-ms 200] [--sample-pct 5] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate otel-collector [--name <app>] [--slow-ms 200] [--sample-pct 5] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate gateway [--name <app>] [--hostname api.example.com] [--rate-limit-rps 1000] [--canary-weight 10] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, or `otel-collector`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, or `gateway`)"
         ))),
     }
 }

@@ -1010,6 +1010,36 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "fastcdc_calvin_and_tp_io_helper",
+        "description": "Emits `linda.scale.deterministic.*` TOML for FastCDC content-defined deduplication & Thomson-Abadi Calvin deterministic epoch sequencing, plus Windows 10 `TP_IO` (`SetFileCompletionNotificationModes` `0x03`) PowerShell diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "cdc_avg_bytes": {"type": "integer", "default": 8192},
+                "calvin_max_epoch_tx": {"type": "integer", "default": 4096},
+                "min_threads": {"type": "integer", "default": 8},
+                "max_threads": {"type": "integer", "default": 64},
+            },
+        },
+    },
+    {
+        "name": "dp_budget_gateway_and_clojure_helper",
+        "description": "Computes Dwork `(epsilon, delta)`-Differential Privacy Laplace scale `Delta_1 / epsilon`, 6-engine `linda_dedup_chunks` orphan GC SQL, `dedup-chunks` migration, `generate gateway` K8s Gateway API + Kong config, and Clojure 1.12 SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "epsilon": {"type": "number", "default": 0.5},
+                "l1_sensitivity": {"type": "number", "default": 1.0},
+                "hostname": {"type": "string", "default": "api.linda.internal"},
+            },
+        },
+    },
 ]
 
 
@@ -2288,6 +2318,51 @@ class LindaMcpServer:
                 "otel_collector_command": f"cargo linda generate otel-collector --slow-ms {slow} --sample-pct 5 --force",
                 "fsharp_sdk_command": "cargo linda generate sdk --target fsharp --force",
             }
+        elif name == "fastcdc_calvin_and_tp_io_helper":
+            raw_avg = max(128, min(1048576, int(args.get("cdc_avg_bytes", 8192))))
+            avg_p2 = 1 << (raw_avg - 1).bit_length()
+            if avg_p2 > 1048576:
+                avg_p2 = 1048576
+            min_c = max(64, avg_p2 // 8)
+            max_c = min(16777216, avg_p2 * 8)
+            c_max = max(1, min(262144, int(args.get("calvin_max_epoch_tx", 4096))))
+            min_t = max(1, min(1024, int(args.get("min_threads", 8))))
+            max_t = max(min_t, min(1024, int(args.get("max_threads", 64))))
+            payload = {
+                "calvin_epoch_header": "x-linda-calvin-epoch",
+                "dp_remaining_header": "x-linda-dp-epsilon-remaining",
+                "toml_snippet": (
+                    "[linda.scale.deterministic]\n"
+                    "enabled = true\n"
+                    f"cdc-min-bytes = {min_c}\n"
+                    f"cdc-avg-bytes = {avg_p2}\n"
+                    f"cdc-max-bytes = {max_c}\n"
+                    f"calvin-max-epoch-tx = {c_max}\n"
+                    "dp-max-epsilon = 5.0\n"
+                    "dp-max-delta = 0.00001\n"
+                ),
+                "windows10_tp_io_ps1": (
+                    f"# Windows 10 TP_IO ({min_t}..{max_t} threads): CreateThreadpoolIo + SetFileCompletionNotificationModes (0x03)\n"
+                    "# FILE_SKIP_COMPLETION_PORT_ON_SUCCESS (0x01) | FILE_SKIP_SET_EVENT_ON_HANDLE (0x02)"
+                ),
+            }
+        elif name == "dp_budget_gateway_and_clojure_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            eps = max(0.01, min(100.0, float(args.get("epsilon", 0.5))))
+            sens = max(0.0001, float(args.get("l1_sensitivity", 1.0)))
+            host = str(args.get("hostname", "api.linda.internal")).strip()
+            payload = {
+                "engine": eng,
+                "laplace_scale_b": round(sens / eps, 6),
+                "orphan_chunk_gc_sql": (
+                    'SELECT "chunk_sha256", "storage_uri", "byte_length" '
+                    'FROM "linda_dedup_chunks" WHERE "ref_count" <= 0 AND "updated_at_secs" <= :grace_ts '
+                    'ORDER BY "updated_at_secs" ASC'
+                ),
+                "dedup_migration_command": f"cargo linda migrate add dedup_chunks --template dedup-chunks --db {eng}",
+                "gateway_command": f"cargo linda generate gateway --hostname {host} --rate-limit-rps 1000 --canary-weight 10 --force",
+                "clojure_sdk_command": "cargo linda generate sdk --target clojure --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2408,8 +2483,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 58
+        assert tools_res and len(tools_res["result"]["tools"]) == 60
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (58 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (60 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

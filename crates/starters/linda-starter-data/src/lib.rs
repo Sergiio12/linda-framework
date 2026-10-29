@@ -11,6 +11,7 @@ pub mod cdc_replication_sql;
 pub mod columnar_compression_sql;
 pub mod cursor;
 pub mod dbeaver;
+pub mod dedup_chunk_sql;
 pub mod dialect;
 pub mod erasure_shard_sql;
 pub mod event_store;
@@ -61,6 +62,9 @@ pub use cursor::{
 pub use dbeaver::{
     render_data_sources_json, render_dbeaver_project_xml, write_dbeaver_workspace,
     DbeaverDataSource, DbeaverError,
+};
+pub use dedup_chunk_sql::{
+    DedupChunkManifestRecord, DedupChunkSqlCatalog, DEFAULT_DEDUP_CHUNKS_TABLE,
 };
 pub use dialect::{DialectError, SqlDialect};
 pub use erasure_shard_sql::{

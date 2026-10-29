@@ -2780,3 +2780,74 @@ fn generates_otel_collector_pipeline_fsharp_sdk_and_erasure_shards_migration() {
         .expect("verify migrations including erasure-shards");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generates_k8s_gateway_api_kong_clojure_sdk_and_dedup_chunks_migration() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("dedup-gw-svc");
+
+    super::project::create_project_command(&[
+        "dedup-gw-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "gateway".to_string(),
+        "--name".to_string(),
+        "dedup-gw-svc".to_string(),
+        "--hostname".to_string(),
+        "edge.linda.internal".to_string(),
+        "--rate-limit-rps".to_string(),
+        "750".to_string(),
+        "--canary-weight".to_string(),
+        "15".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate K8s Gateway API + Kong + Win10 PS1");
+    assert!(dest
+        .join("deploy/gateway/k8s-gateway-httproute.yaml")
+        .is_file());
+    assert!(dest.join("deploy/gateway/kong.yml").is_file());
+    assert!(dest
+        .join("deploy/gateway/Test-LindaApiGatewayRoutes.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "clojure".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Clojure 1.12 SDK");
+    let clj_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.clj")).unwrap();
+    assert!(
+        clj_sdk.contains("(ns linda.api-client")
+            && clj_sdk.contains("new-traceparent")
+            && clj_sdk.contains("x-linda-calvin-epoch"),
+        "{clj_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "dedup_chunks".to_string(),
+        "--template".to_string(),
+        "dedup-chunks".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add dedup-chunks migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including dedup-chunks");
+    assert_eq!(verified, 2);
+}

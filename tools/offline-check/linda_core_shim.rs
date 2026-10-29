@@ -24,6 +24,8 @@ pub mod blob_storage;
 pub mod bloom_hyperloglog;
 #[path = "../../crates/linda-core/src/bm25_rrf_hybrid.rs"]
 pub mod bm25_rrf_hybrid;
+#[path = "../../crates/linda-core/src/calvin_deterministic_tx.rs"]
+pub mod calvin_deterministic_tx;
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
 pub mod cedar_rebac;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
@@ -40,6 +42,8 @@ pub mod crdt_state;
 pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
 pub mod deadline_budget;
+#[path = "../../crates/linda-core/src/differential_privacy.rs"]
+pub mod differential_privacy;
 #[path = "../../crates/linda-core/src/disruptor_ring.rs"]
 pub mod disruptor_ring;
 #[path = "../../crates/linda-core/src/distributed.rs"]
@@ -88,6 +92,8 @@ pub mod openapi;
 pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
 pub mod pii_redaction;
+#[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
+pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
 pub mod raft_quorum;
 #[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
@@ -137,12 +143,20 @@ pub mod wtinylfu_cache;
 pub use architecture::redact_connection_url;
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
+pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
+pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
+pub use rabin_cdc_dedup::{
+    ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
+};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
-pub use windows_ipc::{Windows10LargePagesWorkingSetPlan, Windows10RegisteredIoPlan};
+pub use windows_ipc::{
+    Windows10LargePagesWorkingSetPlan, Windows10RegisteredIoPlan,
+    Windows10ThreadPoolIoCompletionPlan,
+};
 
 /// Minimal `EventBus` stand-in so `architecture.rs` compiles in the zero-dep CLI shim.
 #[derive(Clone, Default)]

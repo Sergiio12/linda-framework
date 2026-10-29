@@ -30,24 +30,24 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
-    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
-    CountMinSketch, CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
-    DpopValidationPolicy, DpopVerifier, Environment, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
-    JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
-    MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PolicyEffect, PresignedBlobSigner,
-    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
-    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SsiConflictManager, SwimGossipEngine,
-    TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache, WalGroupCommitBuffer,
-    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher,
-    ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    CalvinSequencer, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
+    ContainerBitmap, CountMinSketch, CurrencyCode, DdSketchQuantile, DeadlineBudget,
+    DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, Environment, FastCdcChunker,
+    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
+    HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PolicyEffect,
+    PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
+    ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
+    ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SnowflakeGenerator, SsiConflictManager, SwimGossipEngine, TailLatencyHedger, TenantTierPlan,
+    Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
+    WorkloadKind, WriteBatcher, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -2998,6 +2998,140 @@ impl AutoConfiguration for HybridSearchSsiAndErasureAutoConfiguration {
     }
 }
 
+/// Auto-configuration for FastCDC content-defined deduplication, Thomson-Abadi `Calvin`
+/// deterministic epoch sequencing, and $(\epsilon, \delta)$-Differential Privacy budget accounting
+/// (`linda.scale.deterministic.*`).
+pub struct CdcDedupCalvinAndDpAutoConfiguration;
+
+impl AutoConfiguration for CdcDedupCalvinAndDpAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.deterministic"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.deterministic.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<FastCdcChunker>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let cdc_min: usize = match env.get("linda.scale.deterministic.cdc-min-bytes") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.deterministic.cdc-min-bytes".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 64",
+                    },
+                )
+            })?,
+            None => 1_024,
+        };
+        let cdc_avg: usize = match env.get("linda.scale.deterministic.cdc-avg-bytes") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.deterministic.cdc-avg-bytes".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "power-of-two usize in 128..=1048576",
+                    },
+                )
+            })?,
+            None => 8_192,
+        };
+        let cdc_max: usize = match env.get("linda.scale.deterministic.cdc-max-bytes") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.deterministic.cdc-max-bytes".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize <= 16777216",
+                    },
+                )
+            })?,
+            None => 65_536,
+        };
+        let calvin_max: usize = match env.get("linda.scale.deterministic.calvin-max-epoch-tx") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.deterministic.calvin-max-epoch-tx".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 1..=262144",
+                    },
+                )
+            })?,
+            None => 4_096,
+        };
+        let dp_eps: f64 = match env.get("linda.scale.deterministic.dp-max-epsilon") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.deterministic.dp-max-epsilon".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "f64 in (0.0, 100.0]",
+                    },
+                )
+            })?,
+            None => 5.0,
+        };
+        let dp_delta: f64 = match env.get("linda.scale.deterministic.dp-max-delta") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.deterministic.dp-max-delta".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "f64 in [0.0, 0.1)",
+                    },
+                )
+            })?,
+            None => 1e-5,
+        };
+
+        let chunker = FastCdcChunker::new(cdc_min, cdc_avg, cdc_max).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.deterministic.cdc-avg-bytes".to_owned(),
+                    value: format!("min={cdc_min}, avg={cdc_avg}, max={cdc_max}"),
+                    expected: "64 <= min < avg (power-of-two in 128..=1048576) < max <= 16777216",
+                },
+            )
+        })?;
+        let calvin = CalvinSequencer::new(calvin_max).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.deterministic.calvin-max-epoch-tx".to_owned(),
+                    value: calvin_max.to_string(),
+                    expected: "usize in 1..=262144",
+                },
+            )
+        })?;
+        let dp = PrivacyBudgetAccountant::new(dp_eps, dp_delta).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.deterministic.dp-max-epsilon".to_owned(),
+                    value: format!("eps={dp_eps}, delta={dp_delta}"),
+                    expected: "dp-max-epsilon in (0.0, 100.0] and dp-max-delta in [0.0, 0.1)",
+                },
+            )
+        })?;
+
+        context.register(chunker)?;
+        if !context.contains::<CalvinSequencer>() {
+            context.register(calvin)?;
+        }
+        if !context.contains::<PrivacyBudgetAccountant>() {
+            context.register(dp)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3009,7 +3143,7 @@ impl AutoConfiguration for HybridSearchSsiAndErasureAutoConfiguration {
 /// [`ConsensusAndTailScaleAutoConfiguration`], [`MultiRegionAndFairnessAutoConfiguration`],
 /// [`WalAndTrafficShapingAutoConfiguration`], [`StorageEngineAndAntiEntropyAutoConfiguration`],
 /// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`VectorAnnBbrAndRebacAutoConfiguration`],
-/// [`HybridSearchSsiAndErasureAutoConfiguration`],
+/// [`HybridSearchSsiAndErasureAutoConfiguration`], [`CdcDedupCalvinAndDpAutoConfiguration`],
 /// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
@@ -3035,6 +3169,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(ColumnarTelemetryAndDpopAutoConfiguration));
     all.push(Box::new(VectorAnnBbrAndRebacAutoConfiguration));
     all.push(Box::new(HybridSearchSsiAndErasureAutoConfiguration));
+    all.push(Box::new(CdcDedupCalvinAndDpAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3954,7 +4089,8 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, true, true, false,
+                false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -4614,6 +4750,43 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.durability.ec-data-shards"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn cdc_dedup_calvin_and_dp_auto_configuration_registers_beans_and_validates_properties() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.deterministic.cdc-min-bytes", "256")
+                .property("linda.scale.deterministic.cdc-avg-bytes", "1024")
+                .property("linda.scale.deterministic.cdc-max-bytes", "4096")
+                .property("linda.scale.deterministic.calvin-max-epoch-tx", "2048")
+                .property("linda.scale.deterministic.dp-max-epsilon", "2.5")
+                .property("linda.scale.deterministic.dp-max-delta", "0.0001")
+                .build(),
+        );
+        assert!(apply(&CdcDedupCalvinAndDpAutoConfiguration, &context)
+            .expect("valid deterministic autoconfig"));
+        let cdc = context.get::<FastCdcChunker>().expect("fastcdc bean");
+        assert_eq!(cdc.avg_chunk_bytes(), 1024);
+        let calvin = context.get::<CalvinSequencer>().expect("calvin bean");
+        assert_eq!(calvin.max_epoch_tx(), 2048);
+        let dp = context
+            .get::<PrivacyBudgetAccountant>()
+            .expect("dp accountant bean");
+        assert!((dp.max_epsilon() - 2.5).abs() < 1e-9);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.deterministic.cdc-avg-bytes", "999")
+                .build(),
+        );
+        let err = apply(&CdcDedupCalvinAndDpAutoConfiguration, &bad_ctx)
+            .expect_err("non-power-of-two cdc-avg-bytes must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.deterministic.cdc-avg-bytes"),
             "{err}"
         );
     }

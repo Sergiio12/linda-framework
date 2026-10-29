@@ -1789,6 +1789,87 @@ impl Windows10RegisteredIoPlan {
     }
 }
 
+/// Windows 10 Native Kernel ThreadPool I/O (`TP_IO`: `CreateThreadpoolIo` +
+/// `SetFileCompletionNotificationModes` `FILE_SKIP_COMPLETION_PORT_ON_SUCCESS` `0x01` |
+/// `FILE_SKIP_SET_EVENT_ON_HANDLE` `0x02`) plan eliminating redundant IOCP packet round-trips
+/// when non-blocking socket or NVMe reads complete synchronously in user-space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10ThreadPoolIoCompletionPlan {
+    pool_name: String,
+    min_threads: u32,
+    max_threads: u32,
+    skip_iocp_on_sync_success: bool,
+}
+
+impl Windows10ThreadPoolIoCompletionPlan {
+    /// Creates a validated [`Windows10ThreadPoolIoCompletionPlan`] (`1 <= min_threads <= max_threads <= 1024`).
+    pub fn new(
+        pool_name: &str,
+        min_threads: u32,
+        max_threads: u32,
+        skip_iocp_on_sync_success: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = pool_name.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if trimmed.len() > 64 {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        }
+        if let Some(bad) = trimmed
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        if min_threads == 0 || min_threads > max_threads || max_threads > 1_024 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            pool_name: trimmed.to_owned(),
+            min_threads,
+            max_threads,
+            skip_iocp_on_sync_success,
+        })
+    }
+
+    pub fn pool_name(&self) -> &str {
+        &self.pool_name
+    }
+
+    pub const fn completion_mode_flags(&self) -> u8 {
+        if self.skip_iocp_on_sync_success {
+            0x03
+        } else {
+            0x02
+        }
+    }
+
+    pub fn render_windows10_powershell_tp_io_script(&self) -> String {
+        let flags = self.completion_mode_flags();
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 Kernel ThreadPool TP_IO (CreateThreadpoolIo + SetFileCompletionNotificationModes)\n\
+             Add-Type -TypeDefinition @'\n\
+             using System;\n\
+             using System.Runtime.InteropServices;\n\
+             public static class LindaWin10TpIo {{\n\
+                 [DllImport(\"kernel32.dll\", SetLastError = true)]\n\
+                 public static extern bool SetFileCompletionNotificationModes(IntPtr FileHandle, byte Flags);\n\
+                 [DllImport(\"kernel32.dll\", SetLastError = true)]\n\
+                 public static extern IntPtr CreateThreadpoolIo(IntPtr fl, IntPtr pfnio, IntPtr pv, IntPtr pcbe);\n\
+             }}\n\
+             '@ -ErrorAction SilentlyContinue\n\
+             Write-Output \"[Linda Win10 TP_IO] Pool={name} Threads={min_t}..{max_t} CompletionFlags=0x{flags:02X}\"\n",
+            name = self.pool_name,
+            min_t = self.min_threads,
+            max_t = self.max_threads,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2168,5 +2249,21 @@ mod tests {
         assert!(Windows10RegisteredIoPlan::new("", 1024, 4096).is_err());
         assert!(Windows10RegisteredIoPlan::new("rio", 1000, 4096).is_err()); // non power-of-two
         assert!(Windows10RegisteredIoPlan::new("rio", 1024, 100).is_err()); // not multiple of 64
+    }
+
+    #[test]
+    fn builds_windows10_threadpool_io_completion_skip_plan_and_ascii_ps1() {
+        let tp = Windows10ThreadPoolIoCompletionPlan::new("linda-tp-io", 8, 64, true)
+            .expect("valid Win10 TP_IO plan");
+        assert_eq!(tp.pool_name(), "linda-tp-io");
+        assert_eq!(tp.completion_mode_flags(), 0x03);
+        let ps1 = tp.render_windows10_powershell_tp_io_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("SetFileCompletionNotificationModes"));
+        assert!(ps1.contains("CreateThreadpoolIo"));
+
+        assert!(Windows10ThreadPoolIoCompletionPlan::new("", 8, 64, true).is_err());
+        assert!(Windows10ThreadPoolIoCompletionPlan::new("tp", 0, 64, true).is_err());
+        assert!(Windows10ThreadPoolIoCompletionPlan::new("tp", 64, 8, true).is_err());
     }
 }

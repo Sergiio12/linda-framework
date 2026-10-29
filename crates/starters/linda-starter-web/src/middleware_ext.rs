@@ -11,20 +11,20 @@ use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
     BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex, CacheControlPolicy,
-    ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord, CommittedJournalEntry,
-    CountMinSketch, DdSketchQuantile, DdSketchSummary, DeadlineBudget, DomainError,
-    DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag, ExecutionContext,
-    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
-    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
-    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
-    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef,
-    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
-    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
-    ReciprocalRankFusion, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
-    ScimUserResource, SelectedBackend, SloTracker, SsiConflictManager, SwimGossipEngine,
-    SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort, TotpAuthenticator,
-    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
+    CalvinSequencer, ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord,
+    CommittedJournalEntry, CountMinSketch, DdSketchQuantile, DdSketchSummary, DeadlineBudget,
+    DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims, DpopRequestExpectation,
+    DpopVerifier, EntityTag, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
+    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
+    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
+    LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier,
+    OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision,
+    PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner, PrivacyBudgetAccountant,
+    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
+    RaftQuorumPort, RaftRole, ReciprocalRankFusion, RequestPriority, ResourceDescriptor,
+    ScalableBloomFilter, ScimUserResource, SelectedBackend, SloTracker, SsiConflictManager,
+    SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort,
+    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
     APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
     WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
@@ -82,6 +82,12 @@ pub const X_SSI_SNAPSHOT_TS_HEADER: &str = "x-linda-ssi-snapshot";
 
 /// Optional request header overriding the Reciprocal Rank Fusion (`RRF`) smoothing constant `k`.
 pub const X_HYBRID_RRF_K_HEADER: &str = "x-linda-rrf-k";
+
+/// Request/response header advertising the Thomson-Abadi `Calvin` deterministic epoch slot.
+pub const X_CALVIN_EPOCH_HEADER: &str = "x-linda-calvin-epoch";
+
+/// Response header exposing the remaining $\epsilon$ Differential Privacy budget for the tenant.
+pub const X_DP_EPSILON_REMAINING_HEADER: &str = "x-linda-dp-epsilon-remaining";
 
 /// Request/response header carrying remaining distributed deadline budget in milliseconds.
 pub const X_DEADLINE_BUDGET_HEADER: &str = DEADLINE_BUDGET_HEADER;
@@ -1086,6 +1092,30 @@ pub fn fuse_hybrid_bm25_and_dense_hits(
         .map(|h| h.doc_id)
         .collect();
     Ok(rrf.fuse_weighted_lists(&[(&lexical_ids, 1.0), (dense_doc_ids, 1.0)], top_k))
+}
+
+/// Enqueues a deterministic read/write set declaration into [`CalvinSequencer`] so multi-partition
+/// transactions execute in lock-free parallel waves without distributed `2PC` deadlocks.
+pub fn sequence_calvin_deterministic_tx(
+    sequencer: &CalvinSequencer,
+    tx: DeterministicTxRequest,
+) -> Result<usize, ApiError> {
+    sequencer.enqueue_tx(tx).map_err(ApiError::new)
+}
+
+/// Charges `epsilon` from a tenant's [`PrivacyBudgetAccountant`] (`429 Too Many Requests` when
+/// exhausted) and returns a Laplace-perturbed [`DpQueryReceipt`].
+pub fn consume_differential_privacy_budget(
+    accountant: &PrivacyBudgetAccountant,
+    tenant_id: &str,
+    true_value: f64,
+    l1_sensitivity: f64,
+    epsilon: f64,
+    nonce_seed: u64,
+) -> Result<DpQueryReceipt, ApiError> {
+    accountant
+        .apply_laplace_mechanism(tenant_id, true_value, l1_sensitivity, epsilon, nonce_seed)
+        .map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

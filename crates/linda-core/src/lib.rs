@@ -19,6 +19,8 @@ pub mod bloom_hyperloglog;
 pub mod bm25_rrf_hybrid;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
+/// Thomson-Abadi `Calvin` deterministic transaction sequencer & parallel wave scheduler.
+pub mod calvin_deterministic_tx;
 /// Google Zanzibar-inspired Relationship-Based Access Control (`ReBAC`) tuple graph & Zookies.
 pub mod cedar_rebac;
 /// CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes & schema compatibility registry.
@@ -41,6 +43,8 @@ pub mod ddsketch_quantile;
 /// End-to-end distributed deadline budgets & cascading fan-out timeout propagation.
 pub mod deadline_budget;
 mod dependency;
+/// $(\epsilon, \delta)$-Differential Privacy budget accountant & calibrated Laplace/Gaussian noise.
+pub mod differential_privacy;
 /// LMAX Disruptor-style bounded power-of-two MPMC sequence ring buffer.
 pub mod disruptor_ring;
 /// Distributed cache, cluster rate-limiting, fencing locks, Redis/Valkey RESP codec & SQL advisory locks.
@@ -192,6 +196,8 @@ pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
 };
+pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
+pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use cloud_events::{
     CloudEventEnvelope, CloudEventType, EventSchemaVersion, InMemoryEventSchemaRegistry,
@@ -224,6 +230,7 @@ pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
 };
 pub use dependency::{DependencyError, DependencyGraph};
+pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use disruptor_ring::{
     BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
 };
@@ -337,6 +344,9 @@ pub use property_sources::{
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE,
     ENVIRONMENT_SOURCE, MASKED_VALUE, PROGRAMMATIC_SOURCE, UNKNOWN_SOURCE,
 };
+pub use rabin_cdc_dedup::{
+    ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
+};
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use refresh::{
@@ -425,7 +435,8 @@ pub use windows_ipc::{
     Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
     Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
     Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10ThreadPoolIoCompletionPlan, Windows10WerLocalDumpConfig,
+    Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

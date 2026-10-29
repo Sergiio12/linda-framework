@@ -40,6 +40,8 @@ pub mod columnar_compression_sql;
 pub mod cursor;
 #[path = "../../crates/starters/linda-starter-data/src/dbeaver.rs"]
 pub mod dbeaver;
+#[path = "../../crates/starters/linda-starter-data/src/dedup_chunk_sql.rs"]
+pub mod dedup_chunk_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
 pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/erasure_shard_sql.rs"]

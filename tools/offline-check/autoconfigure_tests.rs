@@ -343,6 +343,15 @@ pub mod merkle_antientropy;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
 pub mod deadline_budget;
 
+#[path = "../../crates/linda-core/src/calvin_deterministic_tx.rs"]
+pub mod calvin_deterministic_tx;
+
+#[path = "../../crates/linda-core/src/differential_privacy.rs"]
+pub mod differential_privacy;
+
+#[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
+pub mod rabin_cdc_dedup;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -369,6 +378,7 @@ pub use bloom_hyperloglog::{
     SingleFlightGroup,
 };
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
+pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use columnar_bitpack::{
     ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
@@ -381,6 +391,7 @@ pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
 };
+pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use disruptor_ring::{
     BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
 };
@@ -433,6 +444,9 @@ pub use metrics::{
 };
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
+pub use rabin_cdc_dedup::{
+    ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
+};
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
