@@ -16,11 +16,12 @@ use linda_core::{
     LedgerPort, LegalBasis, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet,
     PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
     PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
-    QuotaDecision, QuotaGovernancePort, QuotaMetric, RequestPriority, ResourceDescriptor,
-    ScalableBloomFilter, ScimUserResource, SloTracker, SwimGossipEngine, SystemClock,
-    TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
-    APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER,
-    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
+    ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SloTracker, SwimGossipEngine,
+    SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort, TotpAuthenticator,
+    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE,
+    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -46,6 +47,12 @@ pub const X_QUOTA_REMAINING_HEADER: &str = "x-quota-remaining";
 
 /// Inter-node SWIM gossip piggyback header (`node_id;endpoint;zone;incarnation;ALIVE|SUSPECT`).
 pub const X_SWIM_GOSSIP_HEADER: &str = "x-linda-swim-gossip";
+
+/// Request/response header marking speculative Dean & Barroso hedged replica attempts.
+pub const X_HEDGED_REQUEST_HEADER: &str = "x-linda-hedged-attempt";
+
+/// Response header advertising the authoritative Raft leader node ID on follower rejections.
+pub const X_RAFT_LEADER_HEADER: &str = "x-linda-raft-leader";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
@@ -796,6 +803,39 @@ where
     let fresh = loader().map_err(ApiError::new)?;
     cache.put(cache_key.to_owned(), fresh.clone());
     Ok((fresh, false))
+}
+
+/// Evaluates [`TailLatencyHedgePort`] (`TailLatencyHedger`) for incoming read traffic,
+/// suppressing recursive hedging if `x-linda-hedged-attempt` is already set.
+pub fn evaluate_tail_hedge_budget(
+    headers: &HeaderMap,
+    hedger: &dyn TailLatencyHedgePort,
+) -> TailHedgeDecision {
+    if headers.contains_key(X_HEDGED_REQUEST_HEADER) {
+        return TailHedgeDecision {
+            hedge_delay_ms: u64::MAX,
+            p95_ms: 0,
+            p99_ms: 0,
+            budget_permitted: false,
+        };
+    }
+    hedger.plan_hedge_attempt()
+}
+
+/// Ensures strong-consistency control-plane mutations only execute on an elected Raft `Leader`,
+/// returning `current_term` on success or an RFC 9457 `409 Conflict` ProblemDetails carrying
+/// the known leader hint.
+pub fn require_raft_leader_for_write(quorum: &dyn RaftQuorumPort) -> Result<u64, ApiError> {
+    if quorum.role() == RaftRole::Leader {
+        return Ok(quorum.current_term());
+    }
+    let hint = quorum
+        .known_leader()
+        .unwrap_or_else(|| "election-in-progress".to_owned());
+    Err(ApiError::new(DomainError::conflict(
+        "raft.follower_redirect",
+        format!("Node is not the active Raft leader (leader hint: {hint})"),
+    )))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

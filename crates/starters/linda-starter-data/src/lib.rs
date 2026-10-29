@@ -38,6 +38,7 @@ pub mod temporal_history;
 pub mod tenant_isolation;
 pub mod timeseries_rollup_sql;
 pub mod vector_similarity_sql;
+pub mod xa_two_phase_sql;
 
 pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
 pub use any_database::{AnyDatabase, AnyDatabaseError};
@@ -115,6 +116,9 @@ pub use timeseries_rollup_sql::{
 };
 pub use vector_similarity_sql::{
     EmbeddingVector, VectorSimilaritySqlCatalog, MAX_EMBEDDING_DIMENSIONS,
+};
+pub use xa_two_phase_sql::{
+    XaBranchState, XaGlobalTransactionRecord, XaTwoPhaseSqlCatalog, DEFAULT_XA_COORDINATOR_TABLE,
 };
 
 #[cfg(any(

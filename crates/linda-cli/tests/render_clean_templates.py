@@ -62,6 +62,9 @@ mod openapi_gen;
 #[path = "{root}/crates/linda-cli/src/proto_gen.rs"]
 #[allow(dead_code)]
 mod proto_gen;
+#[path = "{root}/crates/linda-cli/src/rollout_gen.rs"]
+#[allow(dead_code)]
+mod rollout_gen;
 #[path = "{root}/crates/linda-cli/src/sbom_gen.rs"]
 #[allow(dead_code)]
 mod sbom_gen;

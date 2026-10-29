@@ -276,6 +276,15 @@ pub mod timing_wheel;
 #[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
 pub mod wtinylfu_cache;
 
+#[path = "../../crates/linda-core/src/disruptor_ring.rs"]
+pub mod disruptor_ring;
+
+#[path = "../../crates/linda-core/src/hedged_request.rs"]
+pub mod hedged_request;
+
+#[path = "../../crates/linda-core/src/raft_quorum.rs"]
+pub mod raft_quorum;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -304,6 +313,9 @@ pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
     ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
 };
+pub use disruptor_ring::{
+    BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
+};
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
     LedgerPort, LedgerPosting,
@@ -320,6 +332,7 @@ pub use gdpr_privacy::{
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
+pub use hedged_request::{TailHedgeDecision, TailLatencyHedgePort, TailLatencyHedger};
 pub use hlc_snowflake::{
     encode_u64_crockford_sortable, DistributedClockAndIdPort, HlcTimestamp, HybridLogicalClock,
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
@@ -335,6 +348,7 @@ pub use metrics::{
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
+pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
     SLOW_BURN_RATE_WARNING,

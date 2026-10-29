@@ -798,6 +798,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "raft_quorum_and_hedging_helper",
+        "description": "Compute Ongaro-Ousterhout Raft quorum majority & fault tolerance, Dean & Barroso P95 tail-latency hedge token budget, LMAX Disruptor MPMC ring sizing, and Windows 10 HTTP.sys netsh URLACL commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "cluster_nodes": {"type": "integer", "default": 5},
+                "p95_ms": {"type": "integer", "default": 48},
+                "hedge_max_ratio_bps": {"type": "integer", "default": 1000},
+                "ring_capacity": {"type": "integer", "default": 1024},
+                "httpsys_port": {"type": "integer", "default": 8443},
+            },
+        },
+    },
+    {
+        "name": "xa_2pc_and_canary_rollout_helper",
+        "description": "Generate 6-engine Cross-Shard 2PC / XA PREPARE & COMMIT SQL, Argo Rollouts Canary + Gateway API v1 progressive delivery commands, and Elixir 1.17+ OTP SDK commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "global_xid": {"type": "string", "default": "tx_9001"},
+                "max_p99_ms": {"type": "integer", "default": 120},
+                "replicas": {"type": "integer", "default": 6},
+            },
+        },
+    },
 ]
 
 
@@ -1771,6 +1802,59 @@ class LindaMcpServer:
                 "keda_command": f"cargo linda generate keda --topic {topic} --lag-threshold {lag_thr} --max-replicas {max_r} --force",
                 "ruby_sdk_command": "cargo linda generate sdk --target ruby --force",
             }
+        elif name == "raft_quorum_and_hedging_helper":
+            nodes = max(1, int(args.get("cluster_nodes", 5)))
+            quorum = (nodes // 2) + 1
+            faults = max(0, nodes - quorum)
+            p95 = max(1, int(args.get("p95_ms", 48)))
+            hedge_bps = max(100, min(2500, int(args.get("hedge_max_ratio_bps", 1000))))
+            ring_cap = max(8, int(args.get("ring_capacity", 1024)))
+            port = max(1, min(65535, int(args.get("httpsys_port", 8443))))
+            payload = {
+                "cluster_nodes": nodes,
+                "raft_quorum_majority": quorum,
+                "max_faulty_nodes_tolerated": faults,
+                "hedge_delay_ms": p95,
+                "max_hedge_amplification_pct": round(hedge_bps / 100.0, 2),
+                "disruptor_ring_capacity": ring_cap,
+                "consensus_toml_snippet": (
+                    f"[linda.cluster.consensus]\nenabled = true\n"
+                    f"hedge-max-ratio-bps = {hedge_bps}\nring-capacity = {ring_cap}"
+                ),
+                "windows10_httpsys_urlacl_cmd": (
+                    f'netsh http add urlacl url="https://+:{port}/api/" user="NT AUTHORITY\\NETWORK SERVICE"'
+                ),
+            }
+        elif name == "xa_2pc_and_canary_rollout_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            xid = str(args.get("global_xid", "tx_9001")).strip()
+            safe_id = xid.replace("-", "_").replace(":", "_")
+            p99 = max(5, int(args.get("max_p99_ms", 120)))
+            reps = max(2, int(args.get("replicas", 6)))
+            prep_map = {
+                "postgres": f"PREPARE TRANSACTION '{xid}'",
+                "mysql": f"XA END '{xid}'; XA PREPARE '{xid}'",
+                "mariadb": f"XA END '{xid}'; XA PREPARE '{xid}'",
+                "mssql": f"SAVE TRANSACTION [xa_{safe_id}]",
+                "oracle": f'SAVEPOINT "xa_{safe_id}"',
+                "sqlite": f'SAVEPOINT "xa_{safe_id}"',
+            }
+            commit_map = {
+                "postgres": f"COMMIT PREPARED '{xid}'",
+                "mysql": f"XA COMMIT '{xid}'",
+                "mariadb": f"XA COMMIT '{xid}'",
+                "mssql": "COMMIT TRANSACTION",
+                "oracle": "COMMIT WRITE IMMEDIATE WAIT",
+                "sqlite": f'RELEASE SAVEPOINT "xa_{safe_id}"',
+            }
+            payload = {
+                "engine": eng,
+                "native_prepare_sql": prep_map.get(eng, prep_map["postgres"]),
+                "native_commit_sql": commit_map.get(eng, commit_map["postgres"]),
+                "xa_migration_command": f"cargo linda migrate add xa_two_phase --template xa-2pc --db {eng}",
+                "canary_rollout_command": f"cargo linda generate rollout --replicas {reps} --max-p99-ms {p99} --force",
+                "elixir_sdk_command": "cargo linda generate sdk --target elixir --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1891,8 +1975,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 44
+        assert tools_res and len(tools_res["result"]["tools"]) == 46
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (44 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (46 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

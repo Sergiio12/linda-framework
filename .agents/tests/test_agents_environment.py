@@ -431,6 +431,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 37,
+                "method": "tools/call",
+                "params": {
+                    "name": "raft_quorum_and_hedging_helper",
+                    "arguments": {
+                        "cluster_nodes": 5,
+                        "p95_ms": 48,
+                        "hedge_max_ratio_bps": 1000,
+                        "ring_capacity": 1024,
+                        "httpsys_port": 8443,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 38,
+                "method": "tools/call",
+                "params": {
+                    "name": "xa_2pc_and_canary_rollout_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "global_xid": "tx_9001",
+                        "max_p99_ms": 120,
+                        "replicas": 6,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -440,9 +469,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 36)  # notification yields no response
+        self.assertEqual(len(responses), 38)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 44)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 46)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -555,6 +584,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("leader_epoch", offsets_keda["fenced_cas_advance_sql"])
         self.assertIn("generate keda", offsets_keda["keda_command"])
         self.assertIn("--target ruby", offsets_keda["ruby_sdk_command"])
+
+        raft_hedge = json.loads(responses[36]["result"]["content"][0]["text"])
+        self.assertEqual(raft_hedge["raft_quorum_majority"], 3)
+        self.assertEqual(raft_hedge["max_faulty_nodes_tolerated"], 2)
+        self.assertIn("netsh http add urlacl", raft_hedge["windows10_httpsys_urlacl_cmd"])
+
+        xa_rollout = json.loads(responses[37]["result"]["content"][0]["text"])
+        self.assertEqual(xa_rollout["native_prepare_sql"], "PREPARE TRANSACTION 'tx_9001'")
+        self.assertIn("generate rollout", xa_rollout["canary_rollout_command"])
+        self.assertIn("--target elixir", xa_rollout["elixir_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

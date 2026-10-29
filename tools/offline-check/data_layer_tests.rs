@@ -90,3 +90,5 @@ pub mod tenant_isolation;
 pub mod timeseries_rollup_sql;
 #[path = "../../crates/starters/linda-starter-data/src/vector_similarity_sql.rs"]
 pub mod vector_similarity_sql;
+#[path = "../../crates/starters/linda-starter-data/src/xa_two_phase_sql.rs"]
+pub mod xa_two_phase_sql;

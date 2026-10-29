@@ -28,6 +28,8 @@ pub mod consistent_sharding;
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
+#[path = "../../crates/linda-core/src/disruptor_ring.rs"]
+pub mod disruptor_ring;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
@@ -40,6 +42,8 @@ pub mod feature_flags;
 pub mod gdpr_privacy;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
+#[path = "../../crates/linda-core/src/hedged_request.rs"]
+pub mod hedged_request;
 #[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
 pub mod hlc_snowflake;
 #[path = "../../crates/linda-core/src/http_cache.rs"]
@@ -58,6 +62,8 @@ pub mod oauth_pkce;
 pub mod openapi;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
 pub mod pii_redaction;
+#[path = "../../crates/linda-core/src/raft_quorum.rs"]
+pub mod raft_quorum;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]

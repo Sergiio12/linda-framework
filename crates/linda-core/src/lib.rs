@@ -29,6 +29,8 @@ pub mod crdt_state;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
 mod dependency;
+/// LMAX Disruptor-style bounded power-of-two MPMC sequence ring buffer.
+pub mod disruptor_ring;
 /// Distributed cache, cluster rate-limiting, fencing locks, Redis/Valkey RESP codec & SQL advisory locks.
 pub mod distributed;
 /// `.env` files read as variables that are not exported.
@@ -51,6 +53,8 @@ pub mod gdpr_privacy;
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
 pub mod health;
+/// Dean & Barroso tail-latency hedged request coordinator with P95/P99 histogram & retry budget.
+pub mod hedged_request;
 /// Causally ordered Hybrid Logical Clocks (HLC) & 64-bit K-sortable Snowflake IDs.
 pub mod hlc_snowflake;
 /// Pure-`std` RFC 9110 `ETag`, `If-None-Match`, `If-Match`, and `Cache-Control` builders.
@@ -77,6 +81,8 @@ pub mod pii_redaction;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
+/// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
+pub mod raft_quorum;
 mod refresh;
 /// Distributed-systems fault-tolerance (`CircuitBreaker`, `TokenBucketRateLimiter`, `Bulkhead`, `BackoffPolicy`).
 pub mod resilience;
@@ -172,6 +178,9 @@ pub use cqrs::{
 pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use dependency::{DependencyError, DependencyGraph};
+pub use disruptor_ring::{
+    BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
+};
 pub use distributed::{
     DistributedCachePort, DistributedLockPort, DistributedRateLimiter, InMemoryDistributedCache,
     InMemoryDistributedLock, LockLease, RespCommand, RespError, RespFrame, SqlAdvisoryLockCatalog,
@@ -216,6 +225,7 @@ pub use health::{
     HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
     LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
 };
+pub use hedged_request::{TailHedgeDecision, TailLatencyHedgePort, TailLatencyHedger};
 pub use hlc_snowflake::{
     encode_u64_crockford_sortable, DistributedClockAndIdPort, HlcTimestamp, HybridLogicalClock,
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
@@ -264,6 +274,7 @@ pub use property_sources::{
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE,
     ENVIRONMENT_SOURCE, MASKED_VALUE, PROGRAMMATIC_SOURCE, UNKNOWN_SOURCE,
 };
+pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use refresh::{
     ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,
     FileStamp, PropertyChange, PropertyChangeKind, RebindReport, RefreshError, RefreshOutcome,
@@ -338,10 +349,10 @@ pub use websocket_frame::{
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
-    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10NumaAffinityPlan,
-    Windows10PerfCounterPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
+    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10RegistryConfigPlan,
+    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan,
+    Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

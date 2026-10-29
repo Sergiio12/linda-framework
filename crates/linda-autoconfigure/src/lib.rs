@@ -28,17 +28,18 @@
 
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
-    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig, CacheManager,
-    CacheProperties, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
-    CountMinSketch, CurrencyCode, Environment, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, HardwareProfile, HashedTimingWheel, HybridLogicalClock, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
-    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry,
-    LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier, PolicyEffect,
-    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, ScalableBloomFilter,
-    ShardNode, SingleFlightGroup, SloSpec, SloTracker, SnowflakeGenerator, SwimGossipEngine,
-    TenantTierPlan, Tracer, WTinyLfuCache, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
+    BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError,
+    ConsistentHashRing, CountMinSketch, CurrencyCode, Environment, FeatureFlagError,
+    FeatureFlagRegistry, FileSinkOptions, HardwareProfile, HashedTimingWheel, HybridLogicalClock,
+    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
+    JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier,
+    PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
+    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup,
+    SloSpec, SloTracker, SnowflakeGenerator, SwimGossipEngine, TailLatencyHedger, TenantTierPlan,
+    Tracer, WTinyLfuCache, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
     DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
     QUOTA_BPS_SCALE,
@@ -2112,6 +2113,138 @@ impl AutoConfiguration for ClusterGossipAutoConfiguration {
     }
 }
 
+/// Registers Ongaro-Ousterhout Raft Quorum (`RaftNodeEngine`), Dean & Barroso
+/// Tail-Latency Hedger (`TailLatencyHedger`), and LMAX Disruptor-style MPMC Ring Buffer
+/// (`BoundedMpmcRing<Vec<u8>>`) (`linda.cluster.consensus`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ConsensusAndTailScaleAutoConfiguration;
+
+impl AutoConfiguration for ConsensusAndTailScaleAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.cluster.consensus"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.cluster.consensus.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<RaftNodeEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let node_id = env
+            .get("linda.cluster.consensus.node-id")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("raft-node-1")
+            .to_owned();
+        let peers: Vec<String> = env
+            .get("linda.cluster.consensus.peers")
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let hedge_max_bps: u16 = match env.get("linda.cluster.consensus.hedge-max-ratio-bps") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.consensus.hedge-max-ratio-bps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u16 in 100..=2500",
+                    },
+                )
+            })?,
+            None => 1_000,
+        };
+        let hedge_min_ms: u64 = match env.get("linda.cluster.consensus.hedge-min-delay-ms") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.consensus.hedge-min-delay-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= 1",
+                    },
+                )
+            })?,
+            None => 5,
+        };
+        let hedge_max_ms: u64 = match env.get("linda.cluster.consensus.hedge-max-delay-ms") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.consensus.hedge-max-delay-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= hedge-min-delay-ms",
+                    },
+                )
+            })?,
+            None => 500.max(hedge_min_ms),
+        };
+        let ring_cap: usize = match env.get("linda.cluster.consensus.ring-capacity") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.consensus.ring-capacity".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "power-of-two usize in 8..=65536",
+                    },
+                )
+            })?,
+            None => 1_024,
+        };
+
+        let raft = RaftNodeEngine::new(node_id.clone(), peers).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.cluster.consensus.node-id".to_owned(),
+                    value: node_id,
+                    expected: "non-empty Raft node-id and valid peers list",
+                },
+            )
+        })?;
+        let hedger =
+            TailLatencyHedger::new(hedge_max_bps, hedge_min_ms, hedge_max_ms).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.consensus.hedge-max-ratio-bps".to_owned(),
+                        value: format!(
+                            "bps={hedge_max_bps}, min={hedge_min_ms}, max={hedge_max_ms}"
+                        ),
+                        expected: "hedge-max-ratio-bps in 100..=2500 and 1 <= min <= max",
+                    },
+                )
+            })?;
+        let ring =
+            BoundedMpmcRing::<Vec<u8>>::new(ring_cap, RingOverflowStrategy::RejectBackpressure)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.cluster.consensus.ring-capacity".to_owned(),
+                            value: ring_cap.to_string(),
+                            expected: "power-of-two usize in 8..=65536",
+                        },
+                    )
+                })?;
+
+        context.register_arc(Arc::new(raft))?;
+        if !context.contains::<TailLatencyHedger>() {
+            context.register_arc(Arc::new(hedger))?;
+        }
+        if !context.contains::<BoundedMpmcRing<Vec<u8>>>() {
+            context.register_arc(Arc::new(ring))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -2120,7 +2253,8 @@ impl AutoConfiguration for ClusterGossipAutoConfiguration {
 /// [`PrivacyGovernanceAutoConfiguration`], [`FinancialLedgerAutoConfiguration`],
 /// [`WebAuthnAutoConfiguration`], [`ClusterShardingAutoConfiguration`],
 /// [`ProbabilisticScaleAutoConfiguration`], [`ClusterGossipAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`ConsensusAndTailScaleAutoConfiguration`], [`MtlsTrustAutoConfiguration`],
+/// and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -2138,6 +2272,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(ClusterShardingAutoConfiguration));
     all.push(Box::new(ProbabilisticScaleAutoConfiguration));
     all.push(Box::new(ClusterGossipAutoConfiguration));
+    all.push(Box::new(ConsensusAndTailScaleAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3057,7 +3192,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, false, false
+                true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -3479,6 +3614,38 @@ mod tests {
             .expect_err("non-power-of-two wheel-slots must fail");
         assert!(
             err.to_string().contains("linda.cluster.gossip.wheel-slots"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn consensus_and_tail_scale_auto_configuration_registers_raft_hedger_ring_and_rejects_bad_hedge_bps(
+    ) {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.consensus.node-id", "raft-eu-1")
+                .property("linda.cluster.consensus.peers", "raft-eu-2,raft-eu-3")
+                .property("linda.cluster.consensus.hedge-max-ratio-bps", "800")
+                .property("linda.cluster.consensus.ring-capacity", "1024")
+                .build(),
+        );
+        assert!(apply(&ConsensusAndTailScaleAutoConfiguration, &context).expect("valid raft cfg"));
+        let raft = context.get::<RaftNodeEngine>().expect("raft bean");
+        assert_eq!(raft.local_id(), "raft-eu-1");
+        assert_eq!(linda_core::RaftQuorumPort::quorum_size(&*raft), 2);
+        assert!(context.contains::<TailLatencyHedger>());
+        assert!(context.contains::<BoundedMpmcRing<Vec<u8>>>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.consensus.hedge-max-ratio-bps", "9999")
+                .build(),
+        );
+        let err = apply(&ConsensusAndTailScaleAutoConfiguration, &bad_ctx)
+            .expect_err("hedge-max-ratio-bps > 2500 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.cluster.consensus.hedge-max-ratio-bps"),
             "{err}"
         );
     }

@@ -2298,3 +2298,76 @@ fn generate_keda_ruby_sdk_and_stream_offsets_migration_emit_event_driven_scale_a
         .expect("verify migrations including stream-offsets");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_canary_rollout_elixir_sdk_and_xa_two_phase_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("rollout-app");
+    super::project::create_project_command(&[
+        "rollout-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "rollout".to_string(),
+        "--namespace".to_string(),
+        "prod-eu".to_string(),
+        "--replicas".to_string(),
+        "6".to_string(),
+        "--max-p99-ms".to_string(),
+        "120".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Argo Rollouts + Gateway API canary manifests");
+
+    let rollout = std::fs::read_to_string(dest.join("deploy/rollout/rollout.yaml")).unwrap();
+    assert!(
+        rollout.contains("kind: Rollout") && rollout.contains("setWeight: 10"),
+        "{rollout}"
+    );
+    let analysis =
+        std::fs::read_to_string(dest.join("deploy/rollout/analysis-template.yaml")).unwrap();
+    assert!(analysis.contains("kind: AnalysisTemplate"), "{analysis}");
+    let route =
+        std::fs::read_to_string(dest.join("deploy/rollout/gateway-httproute.yaml")).unwrap();
+    assert!(route.contains("kind: HTTPRoute"), "{route}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "elixir".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Elixir 1.17+ OTP SDK");
+    let ex_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.ex")).unwrap();
+    assert!(
+        ex_sdk.contains("defmodule LindaApiClient")
+            && ex_sdk.contains(":httpc.request")
+            && ex_sdk.contains("new_traceparent"),
+        "{ex_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "xa_two_phase".to_string(),
+        "--template".to_string(),
+        "xa-2pc".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add xa-2pc migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including xa-2pc");
+    assert_eq!(verified, 2);
+}

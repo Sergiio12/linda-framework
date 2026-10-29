@@ -1116,6 +1116,133 @@ impl Windows10SharedMemoryRingPlan {
     }
 }
 
+/// Windows 10 **Kernel-Mode `HTTP.sys` URL ACL (`netsh http add urlacl`) & TLS Certificate Binding
+/// (`netsh http add sslcert`)** PowerShell 5.1 plan for zero-copy kernel port sharing and TLS offload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10HttpSysUrlAclPlan {
+    url_prefix: String,
+    port: u16,
+    service_account: String,
+    cert_thumbprint_sha1: Option<String>,
+    app_guid: String,
+}
+
+impl Windows10HttpSysUrlAclPlan {
+    pub fn new(
+        port: u16,
+        path_prefix: impl Into<String>,
+        service_account: impl Into<String>,
+        cert_thumbprint_sha1: Option<String>,
+        app_guid: impl Into<String>,
+    ) -> Result<Self, LocalIpcError> {
+        if port == 0 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        let raw_path = path_prefix.into().trim().to_owned();
+        if !raw_path.starts_with('/')
+            || !raw_path.ends_with('/')
+            || raw_path.len() > 128
+            || !raw_path
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.'))
+        {
+            return Err(LocalIpcError::InvalidCharacter('/'));
+        }
+        let acct = service_account.into().trim().to_owned();
+        if acct.is_empty()
+            || acct.len() > 128
+            || !acct.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'\\' | b' ' | b'-' | b'_' | b'.')
+            })
+        {
+            return Err(LocalIpcError::EmptyName);
+        }
+        let normalized_thumb = match cert_thumbprint_sha1 {
+            Some(t) => {
+                let clean = t.trim().to_ascii_lowercase();
+                if clean.len() != 40 || !clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(LocalIpcError::InvalidCharacter('x'));
+                }
+                Some(clean)
+            }
+            None => None,
+        };
+        let guid = app_guid.into().trim().to_ascii_lowercase();
+        let parts: Vec<&str> = guid.split('-').collect();
+        if parts.len() != 5
+            || parts[0].len() != 8
+            || parts[1].len() != 4
+            || parts[2].len() != 4
+            || parts[3].len() != 4
+            || parts[4].len() != 12
+            || !parts
+                .iter()
+                .all(|seg| seg.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(LocalIpcError::InvalidCharacter('-'));
+        }
+        let scheme = if normalized_thumb.is_some() {
+            "https"
+        } else {
+            "http"
+        };
+        Ok(Self {
+            url_prefix: format!("{scheme}://+:{port}{raw_path}"),
+            port,
+            service_account: acct,
+            cert_thumbprint_sha1: normalized_thumb,
+            app_guid: guid,
+        })
+    }
+
+    #[must_use]
+    pub fn url_prefix(&self) -> &str {
+        &self.url_prefix
+    }
+
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    #[must_use]
+    pub fn render_windows10_powershell_httpsys_script(&self) -> String {
+        let ssl_apply = match &self.cert_thumbprint_sha1 {
+            Some(thumb) => format!(
+                "\x20   netsh http delete sslcert ipport=0.0.0.0:{port} | Out-Null\n\
+                 \x20   netsh http add sslcert ipport=0.0.0.0:{port} certhash={thumb} appid='{{{guid}}}'\n",
+                port = self.port,
+                guid = self.app_guid,
+            ),
+            None => String::new(),
+        };
+        let ssl_rollback = if self.cert_thumbprint_sha1.is_some() {
+            format!(
+                "\x20   netsh http delete sslcert ipport=0.0.0.0:{port} | Out-Null\n",
+                port = self.port
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Apply', 'Rollback')][string]$Action = 'Apply'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             if ($Action -eq 'Rollback') {{\n\
+             {ssl_rollback}\x20   netsh http delete urlacl url={url} | Out-Null\n\
+             \x20   Write-Output 'Removed Windows 10 HTTP.sys reservation {url}'\n\
+             }} else {{\n\
+             \x20   netsh http delete urlacl url={url} | Out-Null\n\
+             \x20   netsh http add urlacl url={url} user=\"{acct}\"\n\
+             {ssl_apply}\x20   Write-Output 'Configured Windows 10 HTTP.sys reservation {url}'\n\
+             }}\n",
+            url = self.url_prefix,
+            acct = self.service_account,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1369,5 +1496,30 @@ mod tests {
         assert!(Windows10SharedMemoryRingPlan::new("CON", 65_536).is_err());
         assert!(Windows10SharedMemoryRingPlan::new("orders-ring-v1", 5_000).is_err());
         // not 4096-aligned
+    }
+
+    #[test]
+    fn renders_ascii_windows10_httpsys_urlacl_and_sslcert_script_and_validates_thumbprint() {
+        let plan = Windows10HttpSysUrlAclPlan::new(
+            8443,
+            "/api/v1/",
+            r"NT AUTHORITY\NETWORK SERVICE",
+            Some("0123456789abcdef0123456789abcdef01234567".to_owned()),
+            "11111111-2222-3333-4444-555555555555",
+        )
+        .expect("valid Windows 10 HTTP.sys URLACL + SSL plan");
+        assert_eq!(plan.url_prefix(), "https://+:8443/api/v1/");
+        let ps1 = plan.render_windows10_powershell_httpsys_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("netsh http add urlacl url=https://+:8443/api/v1/"));
+        assert!(ps1.contains("netsh http add sslcert ipport=0.0.0.0:8443"));
+        assert!(Windows10HttpSysUrlAclPlan::new(
+            8443,
+            "/api/",
+            r"NT AUTHORITY\NETWORK SERVICE",
+            Some("bad-thumb".to_owned()),
+            "11111111-2222-3333-4444-555555555555",
+        )
+        .is_err());
     }
 }
