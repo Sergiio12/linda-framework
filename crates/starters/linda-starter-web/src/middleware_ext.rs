@@ -12,24 +12,25 @@ use linda_core::{
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
     AutoscalerDecision, BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex,
     CacheControlPolicy, CalvinSequencer, ClientDataCeremony, Clock, CloudEventEnvelope,
-    ClusterMemberRecord, CommittedJournalEntry, ConcurrentArtIndex, CountMinSketch, CuckooFilter,
-    DdSketchQuantile, DdSketchSummary, DeadlineBudget, DeterministicTxRequest, DomainError,
-    DpQueryReceipt, DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag,
-    EnvelopeKmsVault, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
-    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
-    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
-    LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier,
-    OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision,
-    PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
-    PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
-    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, ReciprocalRankFusion,
-    RequestPriority, ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob,
-    SelectedBackend, SloTracker, SsiConflictManager, SwimGossipEngine, SystemClock,
-    TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome,
-    ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch,
-    WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
-    DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
-    WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    ClusterMemberRecord, CommittedJournalEntry, ConcurrentArtIndex, ConcurrentTDigest,
+    CountMinSketch, CuckooFilter, DdSketchQuantile, DdSketchSummary, DeadlineBudget,
+    DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims, DpopRequestExpectation,
+    DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext, FairQueuePort, GeoFederationPort,
+    GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict,
+    HttpMessageSigner, HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument,
+    LedgerPort, LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard,
+    MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord,
+    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote,
+    PresignedBlobSigner, PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose,
+    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
+    ReciprocalRankFusion, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
+    ScimUserResource, SealedEnvelopeBlob, SelectedBackend, ShardedSieveCache, SloTracker,
+    SsiConflictManager, SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision,
+    TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome, ThompsonBetaRouter,
+    TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER,
+    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -103,6 +104,12 @@ pub const X_REVOCATION_FINGERPRINT_HEADER: &str = "x-linda-revocation-jti";
 
 /// Response header exposing the longest prefix matched in [`ConcurrentArtIndex`].
 pub const X_ART_ROUTE_MATCH_HEADER: &str = "x-linda-art-prefix";
+
+/// Request/response header advertising the leaderless `EPaxos` command-instance slot (`r<id>:i<seq>`).
+pub const X_EPAXOS_INSTANCE_HEADER: &str = "x-linda-epaxos-slot";
+
+/// Response telemetry header exposing the Dunning & Ertl `t-Digest` exact $P_{99.9}$ tail latency (`us`).
+pub const X_TDIGEST_P999_US_HEADER: &str = "x-linda-tdigest-p999-us";
 
 /// Request/response header advertising the Thomson-Abadi `Calvin` deterministic epoch slot.
 pub const X_CALVIN_EPOCH_HEADER: &str = "x-linda-calvin-epoch";
@@ -1238,6 +1245,39 @@ pub fn resolve_art_longest_prefix_route(
     let prefix = String::from_utf8_lossy(&prefix_bytes).into_owned();
     let target = String::from_utf8_lossy(&target_bytes).into_owned();
     Ok((prefix, target))
+}
+
+/// Looks up `cache_key` in the NSDI 2024 [`ShardedSieveCache`] using lock-free `AtomicBool` reads,
+/// populating and caching the value via `loader` on cache misses without LRU promotion write contention.
+pub fn lookup_or_populate_sieve_cache<F>(
+    sieve_cache: &ShardedSieveCache,
+    cache_key: &str,
+    loader: F,
+) -> Result<(Vec<u8>, bool), ApiError>
+where
+    F: FnOnce() -> Result<Vec<u8>, ApiError>,
+{
+    if let Some(hit) = sieve_cache.get(cache_key) {
+        return Ok((hit, true));
+    }
+    let fresh = loader()?;
+    sieve_cache.put(cache_key, fresh.clone());
+    Ok((fresh, false))
+}
+
+/// Records an HTTP request latency sample (`us`) into a [`ConcurrentTDigest`] and returns
+/// the updated exact-tail [`TDigestSummary`] (`P50`, `P95`, `P99`, `P99.9`).
+pub fn record_tdigest_tail_latency_us(
+    tdigest: &ConcurrentTDigest,
+    latency_us: u64,
+) -> Result<TDigestSummary, ApiError> {
+    tdigest.record(latency_us as f64).map_err(ApiError::new)?;
+    tdigest.summary().ok_or_else(|| {
+        ApiError::new(DomainError::validation(
+            "tdigest",
+            "t-Digest summary unavailable on empty sketch",
+        ))
+    })
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

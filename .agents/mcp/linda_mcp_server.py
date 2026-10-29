@@ -1134,6 +1134,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "epaxos_tdigest_sieve_and_ring_helper",
+        "description": "Computes Moraru-Andersen-Kaminsky SOSP 2013 `EPaxos` 1-RTT Fast Quorum `f + ceil(f/2) + 1`, Dunning & Ertl `t-Digest` exact `P99.9` compression, NSDI 2024 `ShardedSieveCache` sizing (`linda.scale.egalitarian.*` TOML), and Windows 10 RS4+ (`Build >= 17134`) `VirtualAlloc2` + `MapViewOfFile3` mirrored zero-copy ring buffer diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "cluster_size": {"type": "integer", "default": 5},
+                "tdigest_compression": {"type": "number", "default": 100.0},
+                "sieve_capacity": {"type": "integer", "default": 4096},
+                "ring_capacity_bytes": {"type": "integer", "default": 262144},
+            },
+        },
+    },
+    {
+        "name": "spire_svid_epaxos_sql_and_racket_helper",
+        "description": "Emits 6-engine `linda_epaxos_instances` Tarjan SCC deterministic replay SQL, `epaxos-instances` migration command, `generate zero-trust-id` CNCF SPIFFE/SPIRE + Windows 10 Named Pipe (`\\\\.\\pipe\\spire-agent\\public\\api`) command, and Racket 8.14 Chez Scheme (`sdk/linda-api-client.rkt`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "app_name": {"type": "string", "default": "linda-app"},
+                "trust_domain": {"type": "string", "default": "linda.internal"},
+                "namespace": {"type": "string", "default": "default"},
+                "batch_limit": {"type": "integer", "default": 128},
+            },
+        },
+    },
 ]
 
 
@@ -2610,6 +2641,69 @@ class LindaMcpServer:
                     f"cargo linda generate policy-as-code --name {app_slug} --registry {reg} --force"
                 ),
                 "erlang_sdk_command": "cargo linda generate sdk --target erlang --force",
+            }
+        elif name == "epaxos_tdigest_sieve_and_ring_helper":
+            import math
+
+            n = max(3, min(31, int(args.get("cluster_size", 5))))
+            if n % 2 == 0:
+                n += 1
+            f_faults = (n - 1) // 2
+            fast_q = f_faults + math.ceil(f_faults / 2) + 1
+            slow_q = f_faults + 1
+            delta = max(20.0, min(1000.0, float(args.get("tdigest_compression", 100.0))))
+            sieve_cap = max(16, int(args.get("sieve_capacity", 4096)))
+            raw_ring = max(65536, int(args.get("ring_capacity_bytes", 262144)))
+            ring_p2 = 1 << (raw_ring - 1).bit_length()
+            payload = {
+                "cluster_size": n,
+                "max_faults_f": f_faults,
+                "fast_quorum_size": fast_q,
+                "slow_quorum_size": slow_q,
+                "tdigest_compression_delta": delta,
+                "tdigest_max_centroids": int(math.ceil(delta * 2.0)),
+                "sieve_sharded_capacity": sieve_cap,
+                "mirrored_ring_bytes": ring_p2,
+                "mirrored_virtual_span_bytes": ring_p2 * 2,
+                "epaxos_instance_header": "x-linda-epaxos-slot",
+                "tdigest_p999_header": "x-linda-tdigest-p999-us",
+                "toml_snippet": (
+                    "[linda.scale.egalitarian]\n"
+                    "enabled = true\n"
+                    "replica-id = 0\n"
+                    f"cluster-size = {n}\n"
+                    f"tdigest-compression = {delta}\n"
+                    f"sieve-capacity = {sieve_cap}\n"
+                ),
+                "windows10_mirrored_ring_ps1": (
+                    f"# Windows 10 RS4+ (Build >= 17134) VirtualAlloc2 + MapViewOfFile3 Mirrored Ring ({ring_p2} B -> {ring_p2 * 2} B VA span)\n"
+                    "# MEM_RESERVE | MEM_RESERVE_PLACEHOLDER + MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER eliminates wrap-around memcpy\n"
+                    "[PSCustomObject]@{ Win10Build = [Environment]::OSVersion.Version.Build; SupportsVirtualAlloc2 = ([Environment]::OSVersion.Version.Build -ge 17134) }"
+                ),
+            }
+        elif name == "spire_svid_epaxos_sql_and_racket_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            app_slug = str(args.get("app_name", "linda-app")).strip()
+            td = str(args.get("trust_domain", "linda.internal")).strip()
+            ns = str(args.get("namespace", "default")).strip()
+            limit = max(1, min(10000, int(args.get("batch_limit", 128))))
+            payload = {
+                "engine": eng,
+                "spiffe_id": f"spiffe://{td}/ns/{ns}/sa/{app_slug}",
+                "windows10_named_pipe": r"\\.\pipe\spire-agent\public\api",
+                "tarjan_scc_replay_sql": (
+                    'SELECT "slot_key", "replica_id", "instance_seq", "committed_seq", '
+                    '"deps_csv", "command_payload_hex" '
+                    'FROM "linda_epaxos_instances" WHERE "status" = \'COMMITTED\' '
+                    f'ORDER BY "committed_seq" ASC, "replica_id" ASC, "instance_seq" ASC LIMIT {limit}'
+                ),
+                "epaxos_migration_command": (
+                    f"cargo linda migrate add epaxos_instances --template epaxos-instances --db {eng}"
+                ),
+                "spiffe_spire_command": (
+                    f"cargo linda generate zero-trust-id --name {app_slug} --trust-domain {td} --namespace {ns} --force"
+                ),
+                "racket_sdk_command": "cargo linda generate sdk --target racket --force",
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")

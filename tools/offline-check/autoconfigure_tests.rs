@@ -295,6 +295,15 @@ pub mod cuckoo_filter;
 #[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
 pub mod shamir_secret_sharing;
 
+#[path = "../../crates/linda-core/src/epaxos_leaderless.rs"]
+pub mod epaxos_leaderless;
+
+#[path = "../../crates/linda-core/src/sieve_eviction_cache.rs"]
+pub mod sieve_eviction_cache;
+
+#[path = "../../crates/linda-core/src/tdigest_streaming.rs"]
+pub mod tdigest_streaming;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -430,6 +439,10 @@ pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
     LedgerPort, LedgerPosting,
 };
+pub use epaxos_leaderless::{
+    CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
+    EpaxosReplicaEngine,
+};
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use fair_scheduler::{
     DeficitRoundRobinScheduler, FairDispatchTicket, FairQueuePort, FairSchedulerSnapshot,
@@ -483,6 +496,7 @@ pub use rabin_cdc_dedup::{
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
+pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
@@ -497,6 +511,7 @@ pub use tapir_inconsistent_replication::{
     PrepareVote, TapirCoordinatorEngine, TapirQuorumOutcome, TapirReplicaNode, TapirTimestamp,
     TapirTransaction,
 };
+pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,

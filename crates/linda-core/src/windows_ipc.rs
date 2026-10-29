@@ -2104,6 +2104,88 @@ impl Windows10ProcessorGroupIdealCpuPlan {
     }
 }
 
+/// Windows 10 (1803+) `VirtualAlloc2` + `MapViewOfFile3` Zero-Copy Magic Circular Ring Buffer Plan.
+///
+/// Maps the exact same pagefile-backed section into two adjacent `MEM_RESERVE_PLACEHOLDER`
+/// regions (`KernelBase.dll`) so variable-length frames straddling the wrap-around boundary
+/// are read/written as one contiguous slice without `memcpy` bounce buffers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10VirtualAlloc2PlaceholderRingPlan {
+    ring_name: String,
+    ring_bytes: usize,
+}
+
+impl Windows10VirtualAlloc2PlaceholderRingPlan {
+    pub fn new(ring_name: &str, ring_bytes: usize) -> Result<Self, LocalIpcError> {
+        let trimmed = ring_name.trim();
+        if trimmed.is_empty() || trimmed.len() > 64 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if RESERVED_DOS_DEVICES.contains(&trimmed.to_ascii_uppercase().as_str()) {
+            return Err(LocalIpcError::ReservedWindowsDevice(trimmed.to_owned()));
+        }
+        if let Some(bad) = trimmed
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        // Windows 10 allocation granularity is 64 KiB (65,536 bytes), power of two up to 1 GiB:
+        if !ring_bytes.is_power_of_two() || !(65_536..=1_073_741_824).contains(&ring_bytes) {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            ring_name: trimmed.to_owned(),
+            ring_bytes,
+        })
+    }
+
+    pub fn ring_name(&self) -> &str {
+        &self.ring_name
+    }
+
+    pub const fn ring_bytes(&self) -> usize {
+        self.ring_bytes
+    }
+
+    pub const fn double_mapped_virtual_bytes(&self) -> usize {
+        self.ring_bytes * 2
+    }
+
+    pub fn render_windows10_powershell_placeholder_ring_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 (1803+) KernelBase.dll VirtualAlloc2 + MapViewOfFile3 Double-Mapped Ring Buffer\n\
+             # MEM_RESERVE_PLACEHOLDER = 0x00040000, MEM_REPLACE_PLACEHOLDER = 0x00004000\n\
+             Add-Type -TypeDefinition @'\n\
+             using System;\n\
+             using System.Runtime.InteropServices;\n\
+             public static class LindaWin10MagicRing {{\n\
+                 public const uint MEM_RESERVE = 0x00002000;\n\
+                 public const uint MEM_RESERVE_PLACEHOLDER = 0x00040000;\n\
+                 public const uint MEM_RELEASE = 0x00008000;\n\
+                 public const uint MEM_PRESERVE_PLACEHOLDER = 0x00000002;\n\
+                 public const uint MEM_REPLACE_PLACEHOLDER = 0x00004000;\n\
+                 public const uint PAGE_NOACCESS = 0x01;\n\
+                 public const uint PAGE_READWRITE = 0x04;\n\
+                 [DllImport(\"KernelBase.dll\", SetLastError = true)]\n\
+                 public static extern IntPtr VirtualAlloc2(IntPtr Process, IntPtr BaseAddress, UIntPtr Size, uint AllocationType, uint PageProtection, IntPtr ExtendedParameters, uint ParameterCount);\n\
+                 [DllImport(\"kernel32.dll\", SetLastError = true)]\n\
+                 public static extern bool VirtualFree(IntPtr lpAddress, UIntPtr dwSize, uint dwFreeType);\n\
+                 [DllImport(\"KernelBase.dll\", SetLastError = true)]\n\
+                 public static extern IntPtr MapViewOfFile3(IntPtr FileMapping, IntPtr Process, IntPtr BaseAddress, ulong Offset, UIntPtr ViewSize, uint AllocationType, uint PageProtection, IntPtr ExtendedParameters, uint ParameterCount);\n\
+             }}\n\
+             '@ -ErrorAction SilentlyContinue\n\
+             Write-Output \"[Linda Win10 MagicRing] Name='{name}' RingBytes={rb} DoubleMappedBytes={db}\"\n",
+            name = self.ring_name,
+            rb = self.ring_bytes,
+            db = self.double_mapped_virtual_bytes(),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2553,5 +2635,24 @@ mod tests {
         assert!(Windows10ProcessorGroupIdealCpuPlan::new("CON", 0, 0).is_err());
         assert!(Windows10ProcessorGroupIdealCpuPlan::new("pool", 16, 0).is_err());
         assert!(Windows10ProcessorGroupIdealCpuPlan::new("pool", 0, 64).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_virtualalloc2_placeholder_double_mapped_ring_plan() {
+        let ring = Windows10VirtualAlloc2PlaceholderRingPlan::new("wal-magic-ring", 262_144)
+            .expect("256 KiB power-of-two 64KiB-aligned ring");
+        assert_eq!(ring.ring_name(), "wal-magic-ring");
+        assert_eq!(ring.ring_bytes(), 262_144);
+        assert_eq!(ring.double_mapped_virtual_bytes(), 524_288);
+        let ps1 = ring.render_windows10_powershell_placeholder_ring_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("VirtualAlloc2"));
+        assert!(ps1.contains("MapViewOfFile3"));
+        assert!(ps1.contains("MEM_REPLACE_PLACEHOLDER"));
+
+        assert!(Windows10VirtualAlloc2PlaceholderRingPlan::new("CON", 65_536).is_err());
+        assert!(Windows10VirtualAlloc2PlaceholderRingPlan::new("ring", 32_768).is_err()); // < 64 KiB granularity
+        assert!(Windows10VirtualAlloc2PlaceholderRingPlan::new("ring", 196_608).is_err());
+        // not power of 2
     }
 }

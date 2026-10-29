@@ -3078,3 +3078,92 @@ fn generates_policy_as_code_bundle_erlang_otp27_sdk_and_threshold_shares_migrati
         assert!(sql.contains("commitment_sha256_hex"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_spiffe_spire_bundle_racket_sdk_and_epaxos_instances_migration_across_all_six_engines()
+{
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("epaxos-spire-svc");
+
+    super::project::create_project_command(&[
+        "epaxos-spire-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "zero-trust-id".to_string(),
+        "--name".to_string(),
+        "epaxos-spire-svc".to_string(),
+        "--trust-domain".to_string(),
+        "prod.linda.internal".to_string(),
+        "--namespace".to_string(),
+        "consensus-mesh".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate CNCF SPIFFE/SPIRE + Win10 Named Pipe bundle");
+    assert!(dest
+        .join("deploy/spire/spire-server-cluster.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/spire/spire-agent-daemonset.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/spire/Install-LindaWin10SpireAgent.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "racket".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Racket 8.14 SDK");
+    let rkt_sdk = std::fs::read_to_string(dest.join("sdk/linda-api-client.rkt")).unwrap();
+    assert!(
+        rkt_sdk.contains("#lang racket/base")
+            && rkt_sdk.contains("linda-new-traceparent")
+            && rkt_sdk.contains("x-linda-epaxos-slot"),
+        "{rkt_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "epaxos_instances".to_string(),
+        "--template".to_string(),
+        "epaxos-instances".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add epaxos-instances migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including epaxos-instances");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("epaxos-instances")
+                .expect("epaxos-instances template"),
+            backend,
+        );
+        assert!(sql.contains("linda_epaxos_instances"), "{backend:?}: {sql}");
+        assert!(sql.contains("committed_seq"), "{backend:?}: {sql}");
+    }
+}

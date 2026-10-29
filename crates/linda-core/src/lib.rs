@@ -64,6 +64,8 @@ pub mod double_entry_ledger;
 mod duration;
 pub mod endpoints;
 mod environment;
+/// Moraru, Andersen & Kaminsky (SOSP 2013) `EPaxos` leaderless 1-RTT consensus & Tarjan SCC.
+pub mod epaxos_leaderless;
 mod event;
 /// Clean Architecture Event Sourcing contracts, optimistic concurrency, and snapshots.
 pub mod event_sourcing;
@@ -141,6 +143,8 @@ pub mod scim_provisioning;
 pub mod security_policy;
 /// Adi Shamir (CACM 1979) `(t, n)` Threshold Secret Sharing over `GF(2^8)` with SHA-256 Commitments.
 pub mod shamir_secret_sharing;
+/// Zhang, Yang, Yue, Vigfusson & Rashmi (NSDI 2024) `SIEVE` turnkey cache eviction.
+pub mod sieve_eviction_cache;
 /// Zero-fragmentation ABA generation-indexed contiguous slab object pool.
 pub mod slab_pool;
 /// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
@@ -155,6 +159,8 @@ pub mod structured_log;
 pub mod swim_gossip;
 /// Zhang et al. (SOSP 2015) `TAPIR` 1-RTT inconsistent replication & OCC superquorum engine.
 pub mod tapir_inconsistent_replication;
+/// Dunning & Ertl `t-Digest` streaming tail-quantile ($P_{99.9}$) & CDF sketch.
+pub mod tdigest_streaming;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
 /// Multi-tenant resource quota governance, usage metering, and soft/hard spend thresholds.
@@ -271,6 +277,10 @@ pub use endpoints::{
     EXPOSURE_EXCLUDE_PROPERTY, EXPOSURE_INCLUDE_PROPERTY,
 };
 pub use environment::{DotenvExport, Environment, EnvironmentBuilder, EnvironmentError};
+pub use epaxos_leaderless::{
+    CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
+    EpaxosReplicaEngine,
+};
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
@@ -422,6 +432,7 @@ pub use tapir_inconsistent_replication::{
     PrepareVote, TapirCoordinatorEngine, TapirQuorumOutcome, TapirReplicaNode, TapirTimestamp,
     TapirTransaction,
 };
+pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
@@ -464,8 +475,8 @@ pub use windows_ipc::{
     Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
     Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
     Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

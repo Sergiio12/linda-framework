@@ -92,6 +92,9 @@ mod sbom_gen;
 #[path = "{root}/crates/linda-cli/src/sdk_gen.rs"]
 #[allow(dead_code)]
 mod sdk_gen;
+#[path = "{root}/crates/linda-cli/src/spiffe_spire_gen.rs"]
+#[allow(dead_code)]
+mod spiffe_spire_gen;
 #[path = "{root}/crates/linda-cli/src/terraform_gen.rs"]
 #[allow(dead_code)]
 mod terraform_gen;

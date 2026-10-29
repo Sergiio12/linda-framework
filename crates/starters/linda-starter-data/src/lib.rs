@@ -14,6 +14,7 @@ pub mod cursor;
 pub mod dbeaver;
 pub mod dedup_chunk_sql;
 pub mod dialect;
+pub mod epaxos_journal_sql;
 pub mod erasure_shard_sql;
 pub mod event_store;
 pub mod fts_catalog;
@@ -73,6 +74,9 @@ pub use dedup_chunk_sql::{
     DedupChunkManifestRecord, DedupChunkSqlCatalog, DEFAULT_DEDUP_CHUNKS_TABLE,
 };
 pub use dialect::{DialectError, SqlDialect};
+pub use epaxos_journal_sql::{
+    EpaxosCommandSlotRecord, EpaxosInstanceSqlCatalog, DEFAULT_EPAXOS_INSTANCES_TABLE,
+};
 pub use erasure_shard_sql::{
     ErasureShardSqlCatalog, ErasureStripeManifestRecord, DEFAULT_ERASURE_SHARDS_TABLE,
 };

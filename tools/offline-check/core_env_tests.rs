@@ -65,6 +65,8 @@ pub mod disruptor_ring;
 pub mod distributed;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
+#[path = "../../crates/linda-core/src/epaxos_leaderless.rs"]
+pub mod epaxos_leaderless;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
 #[path = "../../crates/linda-core/src/ewma_pid_autoscaler.rs"]
@@ -129,6 +131,8 @@ pub mod scim_provisioning;
 pub mod security_policy;
 #[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
 pub mod shamir_secret_sharing;
+#[path = "../../crates/linda-core/src/sieve_eviction_cache.rs"]
+pub mod sieve_eviction_cache;
 #[path = "../../crates/linda-core/src/slab_pool.rs"]
 pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]
@@ -141,6 +145,8 @@ pub mod structured_log;
 pub mod swim_gossip;
 #[path = "../../crates/linda-core/src/tapir_inconsistent_replication.rs"]
 pub mod tapir_inconsistent_replication;
+#[path = "../../crates/linda-core/src/tdigest_streaming.rs"]
+pub mod tdigest_streaming;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]

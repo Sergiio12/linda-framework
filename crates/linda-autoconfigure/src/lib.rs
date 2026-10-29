@@ -30,26 +30,27 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
-    CalvinSequencer, ConcurrentArtIndex, ConditionEntry, ConfigurationPropertiesError,
-    ConsistentHashRing, ContainerBitmap, CountMinSketch, CuckooFilter, CurrencyCode,
-    DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy,
-    DpopVerifier, EnvelopeKmsVault, Environment, FastCdcChunker, FeatureFlagError,
-    FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PidAutoscalerConfig,
-    PolicyEffect, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
-    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
-    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShamirThresholdVault, ShardNode,
-    SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SsiConflictManager,
-    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan,
-    ThompsonBetaRouter, Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy,
-    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    CalvinSequencer, ConcurrentArtIndex, ConcurrentTDigest, ConditionEntry,
+    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CountMinSketch,
+    CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
+    DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
+    FastCdcChunker, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter,
+    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
+    HtbClassSpec, HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
+    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MtlsTrustVerifier, MvccMemTable,
+    P2cPeakEwmaBalancer, PidAutoscalerConfig, PolicyEffect, PredictivePidAutoscaler,
+    PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
+    ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
+    ScalableBloomFilter, ShamirThresholdVault, ShardNode, ShardedSieveCache, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SsiConflictManager, SwimGossipEngine,
+    TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThompsonBetaRouter, Tracer,
+    WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
+    WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -3574,6 +3575,116 @@ impl AutoConfiguration for ArtCuckooAndThresholdQuorumAutoConfiguration {
     }
 }
 
+/// Auto-configuration for Moraru-Andersen-Kaminsky SOSP 2013 `EpaxosReplicaEngine`,
+/// Dunning & Ertl `ConcurrentTDigest` ($P_{99.9}$), and NSDI 2024 `ShardedSieveCache` (`linda.scale.egalitarian.*`).
+pub struct EpaxosTDigestAndSieveCacheAutoConfiguration;
+
+impl AutoConfiguration for EpaxosTDigestAndSieveCacheAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.egalitarian"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.egalitarian.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<EpaxosReplicaEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let replica_id = match env.get("linda.scale.egalitarian.replica-id") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.egalitarian.replica-id".into(),
+                        value: raw.into(),
+                        expected: "u16 in 0..<cluster-size",
+                    },
+                )
+            })?,
+            None => 0,
+        };
+        let cluster_size = match env.get("linda.scale.egalitarian.cluster-size") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.egalitarian.cluster-size".into(),
+                        value: raw.into(),
+                        expected: "odd usize in {3, 5, ..., 31}",
+                    },
+                )
+            })?,
+            None => 5,
+        };
+        let epaxos = EpaxosReplicaEngine::new(replica_id, cluster_size).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.egalitarian.cluster-size".into(),
+                    value: format!("replica={replica_id}/cluster={cluster_size}"),
+                    expected: "odd cluster-size in 3..=31 and replica-id < cluster-size",
+                },
+            )
+        })?;
+
+        let compression = match env.get("linda.scale.egalitarian.tdigest-compression") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.egalitarian.tdigest-compression".into(),
+                        value: raw.into(),
+                        expected: "finite f64 in 20.0..=1000.0",
+                    },
+                )
+            })?,
+            None => 100.0,
+        };
+        let tdigest = ConcurrentTDigest::new(compression).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.egalitarian.tdigest-compression".into(),
+                    value: compression.to_string(),
+                    expected: "finite f64 in 20.0..=1000.0",
+                },
+            )
+        })?;
+
+        let sieve_capacity = match env.get("linda.scale.egalitarian.sieve-capacity") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.egalitarian.sieve-capacity".into(),
+                        value: raw.into(),
+                        expected: "usize >= 16",
+                    },
+                )
+            })?,
+            None => 4_096,
+        };
+        let sieve = ShardedSieveCache::new(sieve_capacity).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.egalitarian.sieve-capacity".into(),
+                    value: sieve_capacity.to_string(),
+                    expected: "usize >= 16",
+                },
+            )
+        })?;
+
+        context.register(epaxos)?;
+        if !context.contains::<ConcurrentTDigest>() {
+            context.register(tdigest)?;
+        }
+        if !context.contains::<ShardedSieveCache>() {
+            context.register(sieve)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3587,7 +3698,8 @@ impl AutoConfiguration for ArtCuckooAndThresholdQuorumAutoConfiguration {
 /// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`VectorAnnBbrAndRebacAutoConfiguration`],
 /// [`HybridSearchSsiAndErasureAutoConfiguration`], [`CdcDedupCalvinAndDpAutoConfiguration`],
 /// [`TapirBanditAndXorFilterAutoConfiguration`], [`IbltEnvelopeKmsAndPidAutoConfiguration`],
-/// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`EpaxosTDigestAndSieveCacheAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -3616,6 +3728,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(TapirBanditAndXorFilterAutoConfiguration));
     all.push(Box::new(IbltEnvelopeKmsAndPidAutoConfiguration));
     all.push(Box::new(ArtCuckooAndThresholdQuorumAutoConfiguration));
+    all.push(Box::new(EpaxosTDigestAndSieveCacheAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -4536,7 +4649,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, false, false
+                true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -5357,6 +5470,49 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.radix.shamir-threshold-t"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn epaxos_tdigest_and_sieve_cache_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.egalitarian.replica-id", "2")
+                .property("linda.scale.egalitarian.cluster-size", "5")
+                .property("linda.scale.egalitarian.tdigest-compression", "150.0")
+                .property("linda.scale.egalitarian.sieve-capacity", "1024")
+                .build(),
+        );
+        assert!(
+            apply(&EpaxosTDigestAndSieveCacheAutoConfiguration, &context)
+                .expect("valid epaxos/tdigest/sieve autoconfig")
+        );
+        let epaxos = context
+            .get::<EpaxosReplicaEngine>()
+            .expect("epaxos replica engine bean");
+        assert_eq!(epaxos.replica_id(), 2);
+        assert_eq!(epaxos.cluster_size(), 5);
+        assert_eq!(epaxos.fast_quorum_size(), 4);
+        let tdigest = context
+            .get::<ConcurrentTDigest>()
+            .expect("concurrent tdigest bean");
+        assert!((tdigest.compression() - 150.0).abs() < 1e-9);
+        let sieve = context
+            .get::<ShardedSieveCache>()
+            .expect("sharded sieve cache bean");
+        assert_eq!(sieve.total_capacity(), 1024);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.egalitarian.cluster-size", "4")
+                .build(),
+        );
+        let err = apply(&EpaxosTDigestAndSieveCacheAutoConfiguration, &bad_ctx)
+            .expect_err("even cluster size must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.egalitarian.cluster-size"),
             "{err}"
         );
     }

@@ -103,6 +103,9 @@ mod sbom_gen;
 #[path = "../../crates/linda-cli/src/sdk_gen.rs"]
 mod sdk_gen;
 
+#[path = "../../crates/linda-cli/src/spiffe_spire_gen.rs"]
+mod spiffe_spire_gen;
+
 #[path = "../../crates/linda-cli/src/terraform_gen.rs"]
 mod terraform_gen;
 

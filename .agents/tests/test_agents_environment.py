@@ -741,6 +741,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 58,
+                "method": "tools/call",
+                "params": {
+                    "name": "epaxos_tdigest_sieve_and_ring_helper",
+                    "arguments": {
+                        "cluster_size": 5,
+                        "tdigest_compression": 150.0,
+                        "sieve_capacity": 8192,
+                        "ring_capacity_bytes": 262144,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 59,
+                "method": "tools/call",
+                "params": {
+                    "name": "spire_svid_epaxos_sql_and_racket_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "app_name": "egalitarian-api",
+                        "trust_domain": "prod.linda.internal",
+                        "namespace": "zero-trust",
+                        "batch_limit": 128,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -750,9 +779,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 58)  # notification yields no response
+        self.assertEqual(len(responses), 60)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 66)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 68)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -979,6 +1008,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_threshold_shares", shamir_kyv["ceremony_quorum_sql"])
         self.assertIn("generate policy-as-code", shamir_kyv["policy_as_code_command"])
         self.assertIn("--target erlang", shamir_kyv["erlang_sdk_command"])
+
+        epaxos_ring = json.loads(responses[58]["result"]["content"][0]["text"])
+        self.assertEqual(epaxos_ring["fast_quorum_size"], 4)
+        self.assertEqual(epaxos_ring["slow_quorum_size"], 3)
+        self.assertEqual(epaxos_ring["epaxos_instance_header"], "x-linda-epaxos-slot")
+        self.assertIn("VirtualAlloc2", epaxos_ring["windows10_mirrored_ring_ps1"])
+
+        spire_rkt = json.loads(responses[59]["result"]["content"][0]["text"])
+        self.assertIn("linda_epaxos_instances", spire_rkt["tarjan_scc_replay_sql"])
+        self.assertIn("generate zero-trust-id", spire_rkt["spiffe_spire_command"])
+        self.assertIn("--target racket", spire_rkt["racket_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

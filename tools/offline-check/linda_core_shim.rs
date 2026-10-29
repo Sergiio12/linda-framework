@@ -58,6 +58,8 @@ pub mod disruptor_ring;
 pub mod distributed;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
+#[path = "../../crates/linda-core/src/epaxos_leaderless.rs"]
+pub mod epaxos_leaderless;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
 #[path = "../../crates/linda-core/src/ewma_pid_autoscaler.rs"]
@@ -122,6 +124,8 @@ pub mod scim_provisioning;
 pub mod security_policy;
 #[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
 pub mod shamir_secret_sharing;
+#[path = "../../crates/linda-core/src/sieve_eviction_cache.rs"]
+pub mod sieve_eviction_cache;
 #[path = "../../crates/linda-core/src/slab_pool.rs"]
 pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]
@@ -132,6 +136,8 @@ pub mod ssi_serializable;
 pub mod swim_gossip;
 #[path = "../../crates/linda-core/src/tapir_inconsistent_replication.rs"]
 pub mod tapir_inconsistent_replication;
+#[path = "../../crates/linda-core/src/tdigest_streaming.rs"]
+pub mod tdigest_streaming;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]
@@ -168,6 +174,10 @@ pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, Epoch
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
+pub use epaxos_leaderless::{
+    CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
+    EpaxosReplicaEngine,
+};
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
@@ -177,15 +187,18 @@ pub use rabin_cdc_dedup::{
 };
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
+pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use tapir_inconsistent_replication::{
     PrepareVote, TapirCoordinatorEngine, TapirQuorumOutcome, TapirReplicaNode, TapirTimestamp,
     TapirTransaction,
 };
+pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
 pub use windows_ipc::{
     Windows10LargePagesWorkingSetPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10WaitOnAddressFutexPlan,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 
