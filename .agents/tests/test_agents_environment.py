@@ -366,6 +366,24 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"pointer": "/status", "expected_version": "7"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 31,
+                "method": "tools/call",
+                "params": {
+                    "name": "sharding_and_hlc_helper",
+                    "arguments": {"engine": "postgres", "tenant_key": "t1:ord-9", "buckets": 16},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 32,
+                "method": "tools/call",
+                "params": {
+                    "name": "adaptive_concurrency_and_terraform_helper",
+                    "arguments": {"provider": "gcp", "shards": 12, "max_replicas": 48},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -375,9 +393,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 30)  # notification yields no response
+        self.assertEqual(len(responses), 32)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 38)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 40)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -463,6 +481,14 @@ class AgentsEnvironmentTests(unittest.TestCase):
         jp_async = json.loads(responses[29]["result"]["content"][0]["text"])
         self.assertEqual(jp_async["content_type"], "application/json-patch+json")
         self.assertIn("generate asyncapi", jp_async["asyncapi_command"])
+
+        shard_hlc = json.loads(responses[30]["result"]["content"][0]["text"])
+        self.assertTrue(0 <= shard_hlc["jump_consistent_bucket"] < 16)
+        self.assertIn("PARTITION BY HASH", shard_hlc["declarative_partition_clause"])
+
+        adapt_tf = json.loads(responses[31]["result"]["content"][0]["text"])
+        self.assertIn("generate terraform", adapt_tf["terraform_command"])
+        self.assertIn("dynamicport tcp", adapt_tf["windows10_tcp_ephemeral_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

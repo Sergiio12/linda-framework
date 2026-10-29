@@ -703,6 +703,38 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "sharding_and_hlc_helper",
+        "description": "Simulate Bounded-Load Consistent Hashing + Jump Consistent Hash (`linda_core::consistent_sharding`), Hybrid Logical Clocks + 64-bit K-sortable Snowflake IDs (`linda_core::hlc_snowflake`), and 6-engine declarative hash-partition DDL (`ShardRoutingSqlCatalog`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "tenant_key": {"type": "string", "default": "tenant-alpha:order-42"},
+                "buckets": {"type": "integer", "default": 16},
+            },
+        },
+    },
+    {
+        "name": "adaptive_concurrency_and_terraform_helper",
+        "description": "Preview AIMD / Netflix Gradient2 adaptive concurrency & priority load-shedding (`linda_core::adaptive_concurrency`), Windows 10 TCP/IOCP ephemeral port & RSS tuning (`Windows10TcpScalabilityPlan`), Terraform scale-out IaC (`cargo linda generate terraform`), and Swift 6 SDK (`--target swift`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "provider": {
+                    "type": "string",
+                    "enum": ["aws", "azure", "gcp"],
+                    "default": "aws",
+                },
+                "shards": {"type": "integer", "default": 8},
+                "max_replicas": {"type": "integer", "default": 32},
+            },
+        },
+    },
 ]
 
 
@@ -1530,6 +1562,49 @@ class LindaMcpServer:
                 "asyncapi_command": "cargo linda generate asyncapi --force",
                 "kotlin_sdk_command": "cargo linda generate sdk --target kotlin --force",
             }
+        elif name == "sharding_and_hlc_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            tkey = str(args.get("tenant_key", "tenant-alpha:order-42")).strip()
+            buckets = max(1, int(args.get("buckets", 16)))
+            key_hash = int.from_bytes(hashlib.sha256(tkey.encode("utf-8")).digest()[:8], "big")
+            # Lamping & Veach Jump Consistent Hash
+            b_idx = -1
+            j_idx = 0
+            kh = key_hash
+            while j_idx < buckets:
+                b_idx = j_idx
+                kh = ((kh * 2862933555777941757) + 1) & 0xFFFFFFFFFFFFFFFF
+                j_idx = int((b_idx + 1) * (float(1 << 31) / float((kh >> 33) + 1)))
+            part_map = {
+                "postgres": 'PARTITION BY HASH ("tenant_id")',
+                "mysql": "PARTITION BY KEY(`tenant_id`) PARTITIONS 16",
+                "mariadb": "PARTITION BY KEY(`tenant_id`) PARTITIONS 16",
+                "mssql": "CREATE PARTITION FUNCTION [pf_tenant_slot](INT) AS RANGE LEFT",
+                "oracle": 'PARTITION BY HASH ("tenant_id") PARTITIONS 16',
+                "sqlite": 'PRIMARY KEY ("shard_bucket", "tenant_id", "entity_id") WITHOUT ROWID',
+            }
+            payload = {
+                "engine": eng,
+                "tenant_key": tkey,
+                "jump_consistent_bucket": b_idx,
+                "hlc_wire_example": "HLC-0199f8c2a400-0001-000c",
+                "declarative_partition_clause": part_map.get(eng, part_map["postgres"]),
+                "sharding_migration_command": f"cargo linda migrate add shard_topology --template shard-topology --db {eng}",
+            }
+        elif name == "adaptive_concurrency_and_terraform_helper":
+            prov = str(args.get("provider", "aws")).lower()
+            shards = max(1, int(args.get("shards", 8)))
+            max_rep = max(2, int(args.get("max_replicas", 32)))
+            payload = {
+                "provider": prov,
+                "priority_headers": {
+                    "header_name": "x-linda-priority",
+                    "tiers": ["critical", "high", "normal", "background"],
+                },
+                "terraform_command": f"cargo linda generate terraform --provider {prov} --shards {shards} --max-replicas {max_rep} --force",
+                "swift_sdk_command": "cargo linda generate sdk --target swift --force",
+                "windows10_tcp_ephemeral_command": "netsh int ipv4 set dynamicport tcp start=10000 num=55000",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1650,8 +1725,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 38
+        assert tools_res and len(tools_res["result"]["tools"]) == 40
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (38 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (40 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

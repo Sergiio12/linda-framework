@@ -62,6 +62,9 @@ mod sbom_gen;
 #[path = "{root}/crates/linda-cli/src/sdk_gen.rs"]
 #[allow(dead_code)]
 mod sdk_gen;
+#[path = "{root}/crates/linda-cli/src/terraform_gen.rs"]
+#[allow(dead_code)]
+mod terraform_gen;
 #[path = "{root}/crates/linda-cli/src/winget_gen.rs"]
 #[allow(dead_code)]
 mod winget_gen;
@@ -166,6 +169,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&asyncapi_args).expect("generate AsyncAPI 3.0.0 + event handlers stub");
+            let tf_args = vec![
+                "terraform".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&tf_args).expect("generate Terraform scale-out IaC");
         }}
     }}
 }}
@@ -238,6 +247,7 @@ def main() -> None:
                 "sdk/linda_client.c",
                 "sdk/linda-client.sh",
                 "sdk/LindaApiClient.kt",
+                "sdk/LindaApiClient.swift",
                 "ffi/linda_bridge.h",
                 "ffi/linda_bridge.zig",
                 "ffi/LindaNativeBridge.cs",
@@ -257,6 +267,10 @@ def main() -> None:
                 "packaging/windows10/Build-LindaInstaller.ps1",
                 "graphql/schema.graphql",
                 "asyncapi/asyncapi.json",
+                "infra/terraform/versions.tf",
+                "infra/terraform/variables.tf",
+                "infra/terraform/main.tf",
+                "infra/terraform/outputs.tf",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
 

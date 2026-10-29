@@ -2069,3 +2069,69 @@ fn generate_asyncapi_kotlin_sdk_and_webauthn_passkeys_migration_emit_enterprise_
         .expect("verify migrations including webauthn-passkeys");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_terraform_swift_sdk_and_shard_topology_migration_emit_scalable_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("planet-gateway");
+    super::project::create_project_command(&[
+        "planet-gateway".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres app");
+
+    super::codegen::generate_command(&[
+        "terraform".to_string(),
+        "--provider".to_string(),
+        "gcp".to_string(),
+        "--shards".to_string(),
+        "8".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Terraform scale-out bundle");
+
+    let tf_main = std::fs::read_to_string(dest.join("infra/terraform/main.tf")).unwrap();
+    assert!(
+        tf_main.contains("LINDA_CLUSTER_SHARDING_SHARDS")
+            && tf_main.contains("/actuator/health/readiness"),
+        "{tf_main}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "swift".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Swift 6 async/await SDK");
+    let swift_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.swift")).unwrap();
+    assert!(
+        swift_sdk.contains("public struct LindaApiClient: Sendable")
+            && swift_sdk.contains("x-linda-hlc")
+            && swift_sdk.contains("x-linda-priority"),
+        "{swift_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "shard_topology".to_string(),
+        "--template".to_string(),
+        "shard-topology".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add shard-topology migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including shard-topology");
+    assert_eq!(verified, 2);
+}

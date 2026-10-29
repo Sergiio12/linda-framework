@@ -15,6 +15,8 @@
 
 #[path = "../../crates/linda-core/src/abac_policy.rs"]
 pub mod abac_policy;
+#[path = "../../crates/linda-core/src/adaptive_concurrency.rs"]
+pub mod adaptive_concurrency;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
@@ -23,6 +25,8 @@ pub mod audit_chain;
 pub mod blob_storage;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
+#[path = "../../crates/linda-core/src/consistent_sharding.rs"]
+pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/distributed.rs"]
@@ -37,6 +41,8 @@ pub mod feature_flags;
 pub mod gdpr_privacy;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
+#[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
+pub mod hlc_snowflake;
 #[path = "../../crates/linda-core/src/http_cache.rs"]
 pub mod http_cache;
 #[path = "../../crates/linda-core/src/http_signature.rs"]

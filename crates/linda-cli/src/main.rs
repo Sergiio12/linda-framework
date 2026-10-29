@@ -20,6 +20,7 @@ mod proto_gen;
 mod qr;
 mod sbom_gen;
 mod sdk_gen;
+mod terraform_gen;
 mod ui;
 mod winget_gen;
 
@@ -48,6 +49,7 @@ USAGE:\n\
   cargo linda generate winget [--publisher <PascalName>] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate graphql [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate asyncapi [--service <slug>] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate terraform [--provider aws|azure|gcp] [--min-replicas 2] [--max-replicas 16] [--shards 4] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

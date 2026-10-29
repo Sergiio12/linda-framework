@@ -27,17 +27,19 @@
 //! ```
 
 use linda_core::{
-    parse_boolean, parse_size, AbacPolicyEngine, AbacRule, ApplicationContext, AttributeCondition,
-    CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, CurrencyCode,
-    Environment, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile,
-    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
-    JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier,
-    PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec,
-    SloTracker, TenantTierPlan, Tracer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_SOFT_WARN_BPS, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
+    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, CacheManager,
+    CacheProperties, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
+    CurrencyCode, Environment, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions,
+    HardwareProfile, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings,
+    MetricsRegistry, MtlsTrustVerifier, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec,
+    QuotaMetric, RuntimeTuningPlan, ShardNode, SloSpec, SloTracker, SnowflakeGenerator,
+    TenantTierPlan, Tracer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1622,13 +1624,198 @@ impl AutoConfiguration for WebAuthnAutoConfiguration {
     }
 }
 
+/// Auto-configures horizontal scalability beans ([`ConsistentHashRing`], [`HybridLogicalClock`],
+/// [`SnowflakeGenerator`], and [`AdaptiveConcurrencyLimiter`]) from `linda.cluster.sharding.*`:
+/// - `linda.cluster.sharding.enabled` (`bool`, default `true`)
+/// - `linda.cluster.sharding.node-id` (`u16` in `0..=1023`, default `0`)
+/// - `linda.cluster.sharding.virtual-nodes-per-shard` (`u16`, default `64`)
+/// - `linda.cluster.sharding.replication-factor` (`usize`, default `1`)
+/// - `linda.cluster.sharding.max-load-factor-bps` (`u32 >= 10000`, default `12500`)
+/// - `linda.cluster.sharding.max-clock-drift-ms` (`u64 >= 1`, default `60000`)
+/// - `linda.cluster.sharding.shards` (`node@zone=url,...`, default `local-0@zone-default=http://127.0.0.1:8080`)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ClusterShardingAutoConfiguration;
+
+impl AutoConfiguration for ClusterShardingAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.cluster.sharding"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.cluster.sharding.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<ConsistentHashRing>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("linda.cluster.sharding.enabled") {
+            let _ = parse_boolean("linda.cluster.sharding.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+
+        let node_id = match env.get("linda.cluster.sharding.node-id") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding.node-id".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u16 in 0..=1023",
+                    },
+                )
+            })?,
+            None => 0,
+        };
+        let snowflake = SnowflakeGenerator::new(node_id).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.cluster.sharding.node-id".to_owned(),
+                    value: node_id.to_string(),
+                    expected: "Snowflake worker node-id in 0..=1023",
+                },
+            )
+        })?;
+
+        let vnodes = match env.get("linda.cluster.sharding.virtual-nodes-per-shard") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding.virtual-nodes-per-shard".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "positive u16",
+                    },
+                )
+            })?,
+            None => DEFAULT_VNODES_PER_WEIGHT,
+        };
+        let replication_factor = match env.get("linda.cluster.sharding.replication-factor") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding.replication-factor".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "positive usize",
+                    },
+                )
+            })?,
+            None => 1,
+        };
+        let max_load_bps = match env.get("linda.cluster.sharding.max-load-factor-bps") {
+            Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding.max-load-factor-bps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u32 >= 10000",
+                    },
+                )
+            })?,
+            None => DEFAULT_BOUNDED_LOAD_BPS,
+        };
+        let max_drift_ms = match env.get("linda.cluster.sharding.max-clock-drift-ms") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding.max-clock-drift-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= 1",
+                    },
+                )
+            })?,
+            None => DEFAULT_MAX_HLC_DRIFT_MS,
+        };
+
+        let ring =
+            ConsistentHashRing::new(vnodes, replication_factor, max_load_bps).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding".to_owned(),
+                        value: format!(
+                            "vnodes={vnodes}, rf={replication_factor}, bps={max_load_bps}"
+                        ),
+                        expected:
+                            "vnodes >= 1, replication-factor >= 1, max-load-factor-bps >= 10000",
+                    },
+                )
+            })?;
+
+        let raw_shards = env
+            .get("linda.cluster.sharding.shards")
+            .unwrap_or("local-0@zone-default=http://127.0.0.1:8080");
+        for entry in raw_shards
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let (left, endpoint) = entry.split_once('=').ok_or_else(|| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding.shards".to_owned(),
+                        value: entry.to_owned(),
+                        expected: "node_id@zone=endpoint",
+                    },
+                )
+            })?;
+            let (id, zone) = left.split_once('@').unwrap_or((left, "zone-default"));
+            let shard_node = ShardNode::new(id, zone, endpoint, 1).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding.shards".to_owned(),
+                        value: entry.to_owned(),
+                        expected: "non-empty node_id@zone=endpoint",
+                    },
+                )
+            })?;
+            ring.upsert_node(shard_node);
+        }
+
+        let hlc = HybridLogicalClock::new(node_id, max_drift_ms).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.cluster.sharding.max-clock-drift-ms".to_owned(),
+                    value: max_drift_ms.to_string(),
+                    expected: "u64 >= 1",
+                },
+            )
+        })?;
+
+        let limiter = AdaptiveConcurrencyLimiter::new(AdaptiveConcurrencyPolicy::default())
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.sharding".to_owned(),
+                        value: "adaptive_concurrency".to_owned(),
+                        expected: "valid AdaptiveConcurrencyPolicy",
+                    },
+                )
+            })?;
+
+        context.register_arc(Arc::new(ring))?;
+        if !context.contains::<HybridLogicalClock>() {
+            context.register_arc(Arc::new(hlc))?;
+        }
+        if !context.contains::<SnowflakeGenerator>() {
+            context.register_arc(Arc::new(snowflake))?;
+        }
+        if !context.contains::<AdaptiveConcurrencyLimiter>() {
+            context.register(limiter)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
 /// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`],
 /// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`],
 /// [`PrivacyGovernanceAutoConfiguration`], [`FinancialLedgerAutoConfiguration`],
-/// [`WebAuthnAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`WebAuthnAutoConfiguration`], [`ClusterShardingAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1643,6 +1830,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(PrivacyGovernanceAutoConfiguration));
     all.push(Box::new(FinancialLedgerAutoConfiguration));
     all.push(Box::new(WebAuthnAutoConfiguration));
+    all.push(Box::new(ClusterShardingAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -2562,7 +2750,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, false, false
+                true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -2887,5 +3075,38 @@ mod tests {
         );
         let err = apply(&WebAuthnAutoConfiguration, &bad_ctx).expect_err("http remote origin");
         assert!(err.to_string().contains("linda.security.webauthn"), "{err}");
+    }
+
+    #[test]
+    fn cluster_sharding_auto_configuration_registers_ring_hlc_snowflake_and_rejects_bad_node_id() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.sharding.node-id", "12")
+                .property("linda.cluster.sharding.replication-factor", "2")
+                .property(
+                    "linda.cluster.sharding.shards",
+                    "s0@az1=http://10.0.1.5:8080,s1@az2=http://10.0.2.5:8080",
+                )
+                .build(),
+        );
+        assert!(apply(&ClusterShardingAutoConfiguration, &context).expect("valid sharding cfg"));
+        let ring = context.get::<ConsistentHashRing>().expect("ring bean");
+        let plan = ring.resolve_key("tenant-x:order-1").expect("route");
+        assert_eq!(plan.replicas.len(), 1);
+        assert!(context.contains::<HybridLogicalClock>());
+        assert!(context.contains::<SnowflakeGenerator>());
+        assert!(context.contains::<AdaptiveConcurrencyLimiter>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.sharding.node-id", "4096")
+                .build(),
+        );
+        let err =
+            apply(&ClusterShardingAutoConfiguration, &bad_ctx).expect_err("node_id > 1023 invalid");
+        assert!(
+            err.to_string().contains("linda.cluster.sharding.node-id"),
+            "{err}"
+        );
     }
 }

@@ -252,12 +252,25 @@ pub mod tenant_quota;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]
 pub mod webauthn_passkey;
 
+#[path = "../../crates/linda-core/src/adaptive_concurrency.rs"]
+pub mod adaptive_concurrency;
+
+#[path = "../../crates/linda-core/src/consistent_sharding.rs"]
+pub mod consistent_sharding;
+
+#[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
+pub mod hlc_snowflake;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
+};
+pub use adaptive_concurrency::{
+    AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
+    AdaptivePermit, LoadShedderPort, RequestPriority,
 };
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
@@ -267,6 +280,10 @@ pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     MAX_BLOB_KEY_BYTES, MIN_BLOB_SIGNING_SECRET_BYTES,
+};
+pub use consistent_sharding::{
+    hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
+    ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
 };
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
@@ -280,6 +297,11 @@ pub use feature_flags::{
 pub use gdpr_privacy::{
     ConsentGrant, ErasureRequest, ErasureState, InMemoryPrivacyRegistry, LegalBasis,
     PrivacyGovernancePort, ProcessingPurpose, DEFAULT_PRIVACY_RETENTION_DAYS,
+};
+pub use hlc_snowflake::{
+    encode_u64_crockford_sortable, DistributedClockAndIdPort, HlcTimestamp, HybridLogicalClock,
+    SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
+    MAX_SNOWFLAKE_SEQUENCE,
 };
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use hardware::{

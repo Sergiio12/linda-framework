@@ -76,6 +76,8 @@ pub mod passkey_sql;
 pub mod relational;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]
 pub mod schema_introspect;
+#[path = "../../crates/starters/linda-starter-data/src/sharding_routing_sql.rs"]
+pub mod sharding_routing_sql;
 #[path = "../../crates/starters/linda-starter-data/src/soft_delete.rs"]
 pub mod soft_delete;
 #[path = "../../crates/starters/linda-starter-data/src/temporal_history.rs"]

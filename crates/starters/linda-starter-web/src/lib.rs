@@ -13,16 +13,17 @@ pub use axum::{body, extract, http, response, Json, Router};
 pub use http::StatusCode;
 pub use middleware_ext::{
     attachment_download_response, authenticate_bearer_jwt, cloudevent_structured_response,
-    enforce_abac_policy, enforce_oauth_scopes, enforce_privacy_purpose, enforce_tenant_quota,
-    execution_context_middleware, extract_idempotency_key, json_with_etag,
-    post_balanced_journal_entry, require_if_match, scim_json_response, slo_json_response,
-    validate_rfc6902_patch_request, verify_mtls_spiffe_headers, verify_presigned_blob_request,
-    verify_rfc9421_request_signature, verify_totp_header, verify_webauthn_assertion_request,
-    verify_webhook_headers, verify_websocket_upgrade_headers, ExecutionContextPolicy,
-    ValidatedIdempotencyKey, CLOUDEVENTS_JSON_CONTENT_TYPE, CONTENT_DIGEST_HEADER,
-    IDEMPOTENCY_KEY_HEADER, SIGNATURE_HEADER, SIGNATURE_INPUT_HEADER,
-    X_FORWARDED_CLIENT_CERT_HEADER, X_LINDA_TOTP_HEADER, X_OAUTH_SCOPE_HEADER,
-    X_QUOTA_REMAINING_HEADER, X_QUOTA_STATUS_HEADER, X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
+    enforce_abac_policy, enforce_adaptive_load_shedding, enforce_oauth_scopes,
+    enforce_privacy_purpose, enforce_tenant_quota, execution_context_middleware,
+    extract_idempotency_key, json_with_etag, post_balanced_journal_entry, propagate_hlc_header,
+    require_if_match, scim_json_response, slo_json_response, validate_rfc6902_patch_request,
+    verify_mtls_spiffe_headers, verify_presigned_blob_request, verify_rfc9421_request_signature,
+    verify_totp_header, verify_webauthn_assertion_request, verify_webhook_headers,
+    verify_websocket_upgrade_headers, ExecutionContextPolicy, ValidatedIdempotencyKey,
+    CLOUDEVENTS_JSON_CONTENT_TYPE, CONTENT_DIGEST_HEADER, IDEMPOTENCY_KEY_HEADER, SIGNATURE_HEADER,
+    SIGNATURE_INPUT_HEADER, X_FORWARDED_CLIENT_CERT_HEADER, X_LINDA_HLC_HEADER,
+    X_LINDA_TOTP_HEADER, X_LOAD_PRIORITY_HEADER, X_OAUTH_SCOPE_HEADER, X_QUOTA_REMAINING_HEADER,
+    X_QUOTA_STATUS_HEADER, X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
 };
 pub use problem::ApiError;
 pub use sse::sse_batch_response;

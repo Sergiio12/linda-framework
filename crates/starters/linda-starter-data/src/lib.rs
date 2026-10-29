@@ -30,6 +30,7 @@ pub mod quota_sql;
 pub mod relational;
 mod repository;
 pub mod schema_introspect;
+pub mod sharding_routing_sql;
 pub mod soft_delete;
 mod sqlx_relational;
 pub mod temporal_history;
@@ -89,6 +90,10 @@ pub use repository::{
     RepositoryHandle,
 };
 pub use schema_introspect::SchemaIntrospectionCatalog;
+pub use sharding_routing_sql::{
+    ReadWriteReplicaPolicy, ReplicaTarget, ShardRoutingSqlCatalog, DEFAULT_SHARD_MAP_TABLE,
+    MAX_HASH_PARTITIONS,
+};
 pub use soft_delete::{SoftDeleteCatalog, DEFAULT_DELETED_AT_COLUMN};
 #[cfg(any(feature = "mysql", feature = "mariadb"))]
 pub use sqlx_relational::MySqlRelationalRepository;

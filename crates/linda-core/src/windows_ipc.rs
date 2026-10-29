@@ -930,6 +930,80 @@ impl Windows10RegistryConfigPlan {
     }
 }
 
+/// Windows 10 high-throughput TCP/IOCP ephemeral port, `TcpTimedWaitDelay`, and RSS NIC scaling plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10TcpScalabilityPlan {
+    pub dynamic_port_start: u16,
+    pub dynamic_port_count: u16,
+    pub tcp_timed_wait_delay_secs: u16,
+    pub enable_rss: bool,
+}
+
+impl Windows10TcpScalabilityPlan {
+    /// Validates Windows 10 TCP/IP ephemeral port range (`start >= 10000`, `start + count <= 65535`)
+    /// and `TcpTimedWaitDelay` (`15..=240` seconds).
+    pub fn new(
+        dynamic_port_start: u16,
+        dynamic_port_count: u16,
+        tcp_timed_wait_delay_secs: u16,
+        enable_rss: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let end_port = u32::from(dynamic_port_start) + u32::from(dynamic_port_count);
+        if dynamic_port_start < 10_000
+            || dynamic_port_count < 1_024
+            || end_port > 65_535
+            || !(15..=240).contains(&tcp_timed_wait_delay_secs)
+        {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            dynamic_port_start,
+            dynamic_port_count,
+            tcp_timed_wait_delay_secs,
+            enable_rss,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script tuning `netsh int ipv4/ipv6 dynamicport`,
+    /// `TcpTimedWaitDelay`, `MaxUserPort`, and `Enable-NetAdapterRss`.
+    #[must_use]
+    pub fn render_windows10_powershell_tcp_tuning_script(&self) -> String {
+        let max_user_port =
+            u32::from(self.dynamic_port_start) + u32::from(self.dynamic_port_count) - 1;
+        let rss_cmd = if self.enable_rss {
+            "    Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Enable-NetAdapterRss -ErrorAction SilentlyContinue\n"
+        } else {
+            ""
+        };
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Apply', 'Rollback')][string]$Action = 'Apply'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $tcpParams = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters'\n\
+             if ($Action -eq 'Rollback') {{\n\
+             \x20   netsh int ipv4 set dynamicport tcp start=49152 num=16384 | Out-Null\n\
+             \x20   netsh int ipv6 set dynamicport tcp start=49152 num=16384 | Out-Null\n\
+             \x20   Remove-ItemProperty -LiteralPath $tcpParams -Name 'TcpTimedWaitDelay' -ErrorAction SilentlyContinue\n\
+             \x20   Remove-ItemProperty -LiteralPath $tcpParams -Name 'MaxUserPort' -ErrorAction SilentlyContinue\n\
+             \x20   Write-Output 'Restored default Windows 10 TCP ephemeral port range'\n\
+             }} else {{\n\
+             \x20   netsh int ipv4 set dynamicport tcp start={start} num={count} | Out-Null\n\
+             \x20   netsh int ipv6 set dynamicport tcp start={start} num={count} | Out-Null\n\
+             \x20   Set-ItemProperty -LiteralPath $tcpParams -Name 'TcpTimedWaitDelay' -Value {tw} -Type DWord\n\
+             \x20   Set-ItemProperty -LiteralPath $tcpParams -Name 'MaxUserPort' -Value {max_port} -Type DWord\n\
+             {rss}\
+             \x20   Write-Output 'Applied Windows 10 high-concurrency TCP/IOCP & RSS tuning'\n\
+             }}\n",
+            start = self.dynamic_port_start,
+            count = self.dynamic_port_count,
+            tw = self.tcp_timed_wait_delay_secs,
+            max_port = max_user_port,
+            rss = rss_cmd,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1141,5 +1215,20 @@ mod tests {
         assert!(ps1.contains("RegistryAccessRule('NT AUTHORITY\\SYSTEM'"));
         assert!(Windows10RegistryConfigPlan::new("PRN", "OrdersApi", 8080, r"C:\App").is_err());
         assert!(Windows10RegistryConfigPlan::new("Linda", "App", 0, r"C:\App").is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_tcp_scalability_and_rss_tuning_script() {
+        let plan = Windows10TcpScalabilityPlan::new(10_000, 55_000, 30, true)
+            .expect("valid Windows 10 TCP scalability plan");
+        let ps1 = plan.render_windows10_powershell_tcp_tuning_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("netsh int ipv4 set dynamicport tcp start=10000 num=55000"));
+        assert!(ps1.contains("TcpTimedWaitDelay"));
+        assert!(ps1.contains("Enable-NetAdapterRss"));
+        // Reject privileged ports (< 10000), port u16 overflow (> 65535), or unsafe TIME_WAIT (< 15s)
+        assert!(Windows10TcpScalabilityPlan::new(1024, 50_000, 30, true).is_err());
+        assert!(Windows10TcpScalabilityPlan::new(20_000, 50_000, 30, true).is_err());
+        assert!(Windows10TcpScalabilityPlan::new(10_000, 50_000, 5, true).is_err());
     }
 }

@@ -9,16 +9,17 @@ use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
-    validate_websocket_origin, BlobObjectKey, CacheControlPolicy, ClientDataCeremony, Clock,
-    CloudEventEnvelope, CommittedJournalEntry, DomainError, EntityTag, ExecutionContext,
-    Hs256JwtCodec, HttpMessageSigner, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
+    validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, BlobObjectKey,
+    CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope, CommittedJournalEntry,
+    DomainError, EntityTag, ExecutionContext, HlcTimestamp, Hs256JwtCodec, HttpMessageSigner,
+    HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
     MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort, PasskeyCredentialRecord,
     PolicyDecision, PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner,
     PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
-    ResourceDescriptor, ScimUserResource, SloTracker, SystemClock, TotpAuthenticator,
-    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE,
-    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
-    WEBSOCKET_VERSION,
+    RequestPriority, ResourceDescriptor, ScimUserResource, SloTracker, SystemClock,
+    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER,
+    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -44,6 +45,12 @@ pub const X_QUOTA_REMAINING_HEADER: &str = "x-quota-remaining";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
+
+/// HTTP header specifying request criticality (`critical`, `high`, `normal`, `background`) for adaptive load shedding.
+pub const X_LOAD_PRIORITY_HEADER: &str = "x-linda-priority";
+
+/// HTTP header carrying causal Hybrid Logical Clock (`HLC-...`) tokens across distributed replicas.
+pub const X_LINDA_HLC_HEADER: &str = "x-linda-hlc";
 
 /// RFC 9530 HTTP payload integrity digest header (`sha-256=:<base64>:`).
 pub const CONTENT_DIGEST_HEADER: &str = "content-digest";
@@ -652,6 +659,41 @@ pub fn verify_webauthn_assertion_request(
             now_secs,
         )
         .map_err(ApiError::new)
+}
+
+/// Evaluates [`AdaptiveConcurrencyLimiter`] admission using `x-linda-priority`, returning an RAII
+/// [`AdaptivePermit`] or an RFC 9457 `429 Too Many Requests` / overload [`ApiError`].
+pub fn enforce_adaptive_load_shedding(
+    limiter: &AdaptiveConcurrencyLimiter,
+    headers: &HeaderMap,
+) -> Result<AdaptivePermit, ApiError> {
+    let raw_prio = headers
+        .get(X_LOAD_PRIORITY_HEADER)
+        .and_then(|v| v.to_str().ok());
+    let priority = RequestPriority::from_header(raw_prio);
+    limiter.try_acquire(priority).map_err(ApiError::new)
+}
+
+/// Propagates or advances causal [`HybridLogicalClock`] state from `x-linda-hlc`, rejecting
+/// remote clocks that exceed the configured cluster drift ceiling.
+pub fn propagate_hlc_header(
+    hlc: &HybridLogicalClock,
+    headers: &HeaderMap,
+    physical_unix_ms: u64,
+) -> Result<HlcTimestamp, ApiError> {
+    if let Some(raw_val) = headers.get(X_LINDA_HLC_HEADER) {
+        let raw_str = raw_val.to_str().map_err(|_| {
+            ApiError::new(DomainError::validation(
+                "hlc.non_ascii_header",
+                "Header `x-linda-hlc` must be valid ASCII",
+            ))
+        })?;
+        let remote = HlcTimestamp::parse_wire(raw_str).map_err(ApiError::new)?;
+        hlc.observe_remote(physical_unix_ms, remote)
+            .map_err(ApiError::new)
+    } else {
+        hlc.now_at(physical_unix_ms).map_err(ApiError::new)
+    }
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

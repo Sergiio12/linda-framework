@@ -3,6 +3,8 @@
 
 /// Enterprise Attribute-Based Access Control (ABAC) & Zero-Trust Policy Decision Point.
 pub mod abac_policy;
+/// Adaptive AIMD / Vegas concurrency control & multi-tier priority load shedding.
+pub mod adaptive_concurrency;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
 pub mod architecture;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
@@ -15,6 +17,8 @@ pub mod cache;
 pub mod cloud_events;
 mod conditions;
 mod configuration;
+/// Planet-scale Bounded-Load Consistent Hashing, AZ anti-affinity & Jump Consistent Hash.
+pub mod consistent_sharding;
 mod context;
 /// Clean Architecture CQRS `Mediator` (`Command`/`Query` bus) and WHATWG Server-Sent Events (`SseEvent`).
 pub mod cqrs;
@@ -43,6 +47,8 @@ pub mod gdpr_privacy;
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
 pub mod health;
+/// Causally ordered Hybrid Logical Clocks (HLC) & 64-bit K-sortable Snowflake IDs.
+pub mod hlc_snowflake;
 /// Pure-`std` RFC 9110 `ETag`, `If-None-Match`, `If-Match`, and `Cache-Control` builders.
 pub mod http_cache;
 /// Pure-`std` RFC 9421 HTTP Message Signatures & RFC 9530 `Content-Digest` (`sha-256=:...:`).
@@ -104,6 +110,10 @@ pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
 };
+pub use adaptive_concurrency::{
+    AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
+    AdaptivePermit, LoadShedderPort, RequestPriority,
+};
 pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
     DomainErrorKind, DomainEventPort, EntityId, EventBusPortAdapter, ExecutionContext, FieldIssue,
@@ -131,6 +141,10 @@ pub use conditions::{
     ConditionsReport,
 };
 pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPropertiesError};
+pub use consistent_sharding::{
+    hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
+    ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
+};
 pub use context::{
     ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding,
     ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
@@ -184,6 +198,11 @@ pub use hardware::{
 pub use health::{
     HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
     LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
+};
+pub use hlc_snowflake::{
+    encode_u64_crockford_sortable, DistributedClockAndIdPort, HlcTimestamp, HybridLogicalClock,
+    SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
+    MAX_SNOWFLAKE_SEQUENCE,
 };
 pub use http_cache::{matches_if_none_match, satisfies_if_match, CacheControlPolicy, EntityTag};
 pub use http_signature::{
@@ -299,5 +318,5 @@ pub use windows_ipc::{
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10PerfCounterPlan,
     Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10TaskSchedulerPlan,
-    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };

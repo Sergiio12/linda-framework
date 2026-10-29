@@ -30,6 +30,7 @@ pub(super) enum MigrationTemplate {
     DistributedLeases,
     FinancialLedger,
     WebAuthnPasskeys,
+    ShardTopology,
 }
 
 impl MigrationTemplate {
@@ -57,8 +58,11 @@ impl MigrationTemplate {
             "webauthn-passkeys" | "webauthn_passkeys" | "webauthn" | "passkeys" | "fido2" => {
                 Ok(Self::WebAuthnPasskeys)
             }
+            "shard-topology" | "shard_topology" | "sharding" | "shards" => {
+                Ok(Self::ShardTopology)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, or `webauthn-passkeys`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, or `shard-topology`)"
             ))),
         }
     }
@@ -546,6 +550,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- W3C WebAuthn / FIDO2 Passkey Credentials & Clone-Detection DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_passkey_credentials` (\n    `credential_id` VARCHAR(255) PRIMARY KEY NOT NULL,\n    `tenant_id` VARCHAR(64) NOT NULL,\n    `subject_id` VARCHAR(128) NOT NULL,\n    `public_key_cose_b64` TEXT NOT NULL,\n    `sign_count` BIGINT NOT NULL DEFAULT 0,\n    `backup_eligible` SMALLINT NOT NULL DEFAULT 0,\n    `created_at_millis` BIGINT NOT NULL,\n    `last_used_at_millis` BIGINT NULL,\n    INDEX `idx_linda_passkey_subject` (`tenant_id`, `subject_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- W3C WebAuthn / FIDO2 Passkey Credentials & Clone-Detection DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_passkey_credentials', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_passkey_credentials] (\n        [credential_id] NVARCHAR(256) NOT NULL PRIMARY KEY,\n        [tenant_id] NVARCHAR(64) NOT NULL,\n        [subject_id] NVARCHAR(128) NOT NULL,\n        [public_key_cose_b64] NVARCHAR(MAX) NOT NULL,\n        [sign_count] BIGINT NOT NULL DEFAULT 0,\n        [backup_eligible] SMALLINT NOT NULL DEFAULT 0,\n        [created_at_millis] BIGINT NOT NULL,\n        [last_used_at_millis] BIGINT NULL\n    );\n    CREATE INDEX [idx_linda_passkey_subject] ON [dbo].[linda_passkey_credentials] ([tenant_id], [subject_id]);\nEND;\n".to_owned(),
             DatabaseBackend::Oracle => "-- W3C WebAuthn / FIDO2 Passkey Credentials & Clone-Detection DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_passkey_credentials\" (\n    \"credential_id\" VARCHAR2(256 CHAR) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR2(64 CHAR) NOT NULL,\n    \"subject_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"public_key_cose_b64\" CLOB NOT NULL,\n    \"sign_count\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"backup_eligible\" NUMBER(5) DEFAULT 0 NOT NULL,\n    \"created_at_millis\" NUMBER(19) NOT NULL,\n    \"last_used_at_millis\" NUMBER(19)\n);\nCREATE INDEX \"idx_linda_passkey_subject\" ON \"linda_passkey_credentials\" (\"tenant_id\", \"subject_id\");\n".to_owned(),
+        },
+        MigrationTemplate::ShardTopology => match backend {
+            DatabaseBackend::Sqlite => "-- Horizontal Consistent-Hash Shard Topology & Replica Map DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_shard_map\" (\n    \"shard_id\" TEXT PRIMARY KEY NOT NULL,\n    \"hash_start\" INTEGER NOT NULL,\n    \"hash_end\" INTEGER NOT NULL,\n    \"zone_id\" TEXT NOT NULL,\n    \"primary_alias\" TEXT NOT NULL,\n    \"replica_alias\" TEXT NOT NULL,\n    \"status\" TEXT NOT NULL,\n    \"updated_at_ms\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_shard_range\" ON \"linda_shard_map\" (\"hash_start\", \"hash_end\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Horizontal Consistent-Hash Shard Topology & Replica Map DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_shard_map\" (\n    \"shard_id\" VARCHAR(64) PRIMARY KEY NOT NULL,\n    \"hash_start\" BIGINT NOT NULL,\n    \"hash_end\" BIGINT NOT NULL,\n    \"zone_id\" VARCHAR(64) NOT NULL,\n    \"primary_alias\" VARCHAR(128) NOT NULL,\n    \"replica_alias\" VARCHAR(128) NOT NULL,\n    \"status\" VARCHAR(32) NOT NULL,\n    \"updated_at_ms\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_shard_range\" ON \"linda_shard_map\" (\"hash_start\", \"hash_end\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Horizontal Consistent-Hash Shard Topology & Replica Map DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_shard_map` (\n    `shard_id` VARCHAR(64) PRIMARY KEY NOT NULL,\n    `hash_start` BIGINT NOT NULL,\n    `hash_end` BIGINT NOT NULL,\n    `zone_id` VARCHAR(64) NOT NULL,\n    `primary_alias` VARCHAR(128) NOT NULL,\n    `replica_alias` VARCHAR(128) NOT NULL,\n    `status` VARCHAR(32) NOT NULL,\n    `updated_at_ms` BIGINT NOT NULL,\n    INDEX `idx_linda_shard_range` (`hash_start`, `hash_end`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Horizontal Consistent-Hash Shard Topology & Replica Map DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_shard_map', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_shard_map] (\n        [shard_id] NVARCHAR(64) NOT NULL PRIMARY KEY,\n        [hash_start] BIGINT NOT NULL,\n        [hash_end] BIGINT NOT NULL,\n        [zone_id] NVARCHAR(64) NOT NULL,\n        [primary_alias] NVARCHAR(128) NOT NULL,\n        [replica_alias] NVARCHAR(128) NOT NULL,\n        [status] NVARCHAR(32) NOT NULL,\n        [updated_at_ms] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_shard_range] ON [dbo].[linda_shard_map] ([hash_start], [hash_end]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Horizontal Consistent-Hash Shard Topology & Replica Map DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_shard_map\" (\n    \"shard_id\" VARCHAR2(64 CHAR) PRIMARY KEY NOT NULL,\n    \"hash_start\" NUMBER(19) NOT NULL,\n    \"hash_end\" NUMBER(19) NOT NULL,\n    \"zone_id\" VARCHAR2(64 CHAR) NOT NULL,\n    \"primary_alias\" VARCHAR2(128 CHAR) NOT NULL,\n    \"replica_alias\" VARCHAR2(128 CHAR) NOT NULL,\n    \"status\" VARCHAR2(32 CHAR) NOT NULL,\n    \"updated_at_ms\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_shard_range\" ON \"linda_shard_map\" (\"hash_start\", \"hash_end\");\n".to_owned(),
         },
     }
 }
