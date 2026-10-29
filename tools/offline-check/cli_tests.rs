@@ -55,6 +55,9 @@ mod clean_scaffold;
 #[path = "../../crates/linda-cli/src/codegen.rs"]
 mod codegen;
 
+#[path = "../../crates/linda-cli/src/envoy_xdp_dataplane_gen.rs"]
+mod envoy_xdp_dataplane_gen;
+
 #[path = "../../crates/linda-cli/src/falco_tetragon_gen.rs"]
 mod falco_tetragon_gen;
 

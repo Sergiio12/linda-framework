@@ -30,6 +30,7 @@ pub(super) enum SdkTarget {
     Erlang,
     Clojure,
     Racket,
+    Nim,
     Haskell,
     OCaml,
     Lua,
@@ -65,6 +66,7 @@ impl SdkTarget {
             "erl" | "erlang" | "rebar3" | "otp27" => Ok(Self::Erlang),
             "clj" | "clojure" | "babashka" | "deps-edn" => Ok(Self::Clojure),
             "rkt" | "racket" | "scheme" | "racket-cs" => Ok(Self::Racket),
+            "nim" | "nimlang" | "nimble" => Ok(Self::Nim),
             "hs" | "haskell" | "ghc" | "cabal" | "stack" => Ok(Self::Haskell),
             "ocaml" | "ml" | "opam" => Ok(Self::OCaml),
             "lua" | "luajit" | "openresty" | "kong" => Ok(Self::Lua),
@@ -81,7 +83,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -210,6 +212,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Racket | SdkTarget::All) {
         let p = sdk_dir.join("linda-api-client.rkt");
         write_sdk_file(&p, &render_racket_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::Nim | SdkTarget::All) {
+        let p = sdk_dir.join("linda_api_client.nim");
+        write_sdk_file(&p, &render_nim_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
     if matches!(target, SdkTarget::Haskell | SdkTarget::All) {
@@ -4186,5 +4193,154 @@ fn render_racket_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String
   (linda-request client "GET" "/actuator/health" 'null opts))
 
 {funcs}"#
+    )
+}
+
+fn render_nim_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut procs = String::new();
+    let mut used = std::collections::BTreeSet::new();
+    for (idx, ep) in endpoints.iter().enumerate() {
+        let mut proc_name = to_camel_case(&ep.fn_name);
+        if !used.insert(proc_name.clone()) {
+            proc_name = format!("{proc_name}{idx}");
+            used.insert(proc_name.clone());
+        }
+        let mut nim_path = String::new();
+        let mut params = vec!["client: AsyncLindaClient".to_owned()];
+        for seg in ep.full_path.split('/') {
+            if seg.is_empty() {
+                continue;
+            }
+            nim_path.push('/');
+            if let Some(p) = seg
+                .strip_prefix(':')
+                .or_else(|| seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
+            {
+                let clean: String = p
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                params.push(format!("{clean}: string"));
+                nim_path.push('{');
+                nim_path.push_str(&clean);
+                nim_path.push('}');
+            } else {
+                nim_path.push_str(seg);
+            }
+        }
+        if nim_path.is_empty() {
+            nim_path.push('/');
+        }
+        let has_body = matches!(ep.method.as_str(), "POST" | "PUT" | "PATCH");
+        if has_body {
+            params.push("payload: JsonNode = newJNull()".to_owned());
+        }
+        params.push("extraHeaders: Table[string, string] = initTable[string, string]()".to_owned());
+        let body_arg = if has_body { "payload" } else { "newJNull()" };
+        let path_expr = if nim_path.contains('{') {
+            format!("fmt\"{nim_path}\"")
+        } else {
+            format!("\"{nim_path}\"")
+        };
+        procs.push_str(&format!(
+            "proc {proc_name}*({params_sig}): Future[JsonNode] {{.async.}} =\n  \
+               return await client.request(\"{method}\", {path_expr}, {body_arg}, extraHeaders)\n\n",
+            params_sig = params.join(", "),
+            method = ep.method,
+        ));
+    }
+
+    format!(
+        r#"## Auto-generated Nim 2.0 typed async HTTP client for Linda (`sdk/linda_api_client.nim`).
+## Zero external dependencies — uses Nim `std/[asyncdispatch, httpclient, json, strformat, strutils, sysrand, tables]`.
+
+import std/[asyncdispatch, httpclient, json, strformat, strutils, sysrand, tables]
+
+type
+  LindaProblemError* = object of CatchableError
+    status*: int
+    problem*: JsonNode
+
+  AsyncLindaClient* = ref object
+    baseUrl*: string
+    bearerToken*: string
+    tenantId*: string
+    deadlineMs*: int
+
+proc newAsyncLindaClient*(
+  baseUrl: string = "{base_url}",
+  bearerToken: string = "",
+  tenantId: string = "",
+  deadlineMs: int = 5000
+): AsyncLindaClient =
+  AsyncLindaClient(
+    baseUrl: baseUrl.strip(leading = false, chars = {{'/'}}),
+    bearerToken: bearerToken,
+    tenantId: tenantId,
+    deadlineMs: deadlineMs
+  )
+
+proc bytesToHexLower(buf: openArray[byte]): string =
+  result = newStringOfCap(buf.len * 2)
+  for b in buf:
+    result.add(toHex(int(b), 2).toLowerAscii())
+
+proc newTraceparent*(): string =
+  var traceId: array[16, byte]
+  var spanId: array[8, byte]
+  discard urandom(traceId)
+  discard urandom(spanId)
+  "00-" & bytesToHexLower(traceId) & "-" & bytesToHexLower(spanId) & "-01"
+
+proc request*(
+  client: AsyncLindaClient,
+  httpMethod: string,
+  relPath: string,
+  payload: JsonNode = newJNull(),
+  extraHeaders: Table[string, string] = initTable[string, string]()
+): Future[JsonNode] {{.async.}} =
+  let hc = newAsyncHttpClient()
+  defer: hc.close()
+  hc.headers = newHttpHeaders({{
+    "Accept": "application/json, application/problem+json",
+    "traceparent": newTraceparent(),
+    "x-linda-deadline-ms": $client.deadlineMs,
+    "x-linda-maglev-backend": "auto"
+  }})
+  if client.bearerToken.len > 0:
+    hc.headers["Authorization"] = "Bearer " & client.bearerToken
+  if client.tenantId.len > 0:
+    hc.headers["x-tenant-id"] = client.tenantId
+  for k, v in extraHeaders.pairs:
+    hc.headers[k] = v
+
+  let hasBody = payload.kind != JNull
+  var bodyStr = ""
+  if hasBody:
+    hc.headers["Content-Type"] = "application/json"
+    bodyStr = $payload
+
+  let resp = await hc.request(
+    client.baseUrl & relPath,
+    httpMethod = parseEnum[HttpMethod]("Http" & httpMethod.capitalizeAscii()),
+    body = bodyStr
+  )
+  let rawBody = await resp.body
+  let statusCode = resp.code.int
+  let parsed = if rawBody.len == 0: newJNull() else: (try: parseJson(rawBody) except JsonParsingError: %rawBody)
+  if statusCode < 200 or statusCode >= 300:
+    var err = newException(LindaProblemError, fmt"Linda HTTP {{statusCode}} on {{httpMethod}} {{relPath}}")
+    err.status = statusCode
+    err.problem = parsed
+    raise err
+  return parsed
+
+proc getHealth*(
+  client: AsyncLindaClient,
+  extraHeaders: Table[string, string] = initTable[string, string]()
+): Future[JsonNode] {{.async.}} =
+  return await client.request("GET", "/actuator/health", newJNull(), extraHeaders)
+
+{procs}"#
     )
 }

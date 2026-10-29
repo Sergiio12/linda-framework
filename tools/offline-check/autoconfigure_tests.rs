@@ -304,6 +304,15 @@ pub mod sieve_eviction_cache;
 #[path = "../../crates/linda-core/src/tdigest_streaming.rs"]
 pub mod tdigest_streaming;
 
+#[path = "../../crates/linda-core/src/chandy_lamport_cut.rs"]
+pub mod chandy_lamport_cut;
+
+#[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
+pub mod maglev_consistent_table;
+
+#[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]
+pub mod surf_succinct_filter;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -419,6 +428,9 @@ pub use bloom_hyperloglog::{
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
+pub use chandy_lamport_cut::{
+    GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
+};
 pub use columnar_bitpack::{
     ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
 };
@@ -480,6 +492,9 @@ pub use job_queue::{
 pub use lsm_memtable::{
     LsmStoragePort, MvccEntry, MvccMemTable, SsTableBlockMeta, SsTableSparseIndex,
 };
+pub use maglev_consistent_table::{
+    ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
+};
 pub use merkle_antientropy::{
     AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
 };
@@ -503,6 +518,7 @@ pub use slo_budget::{
     SLOW_BURN_RATE_WARNING,
 };
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
+pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use swim_gossip::{
     ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
     SwimGossipEngine,

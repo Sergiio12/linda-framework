@@ -41,6 +41,7 @@ pub mod relational;
 mod repository;
 pub mod schema_introspect;
 pub mod sharding_routing_sql;
+pub mod snapshot_cut_sql;
 pub mod soft_delete;
 mod sqlx_relational;
 pub mod stream_offset_sql;
@@ -139,6 +140,9 @@ pub use schema_introspect::SchemaIntrospectionCatalog;
 pub use sharding_routing_sql::{
     ReadWriteReplicaPolicy, ReplicaTarget, ShardRoutingSqlCatalog, DEFAULT_SHARD_MAP_TABLE,
     MAX_HASH_PARTITIONS,
+};
+pub use snapshot_cut_sql::{
+    DistributedSnapshotSqlCatalog, GlobalSnapshotCutRecord, DEFAULT_DISTRIBUTED_SNAPSHOTS_TABLE,
 };
 pub use soft_delete::{SoftDeleteCatalog, DEFAULT_DELETED_AT_COLUMN};
 #[cfg(any(feature = "mysql", feature = "mariadb"))]

@@ -3167,3 +3167,95 @@ fn generates_spiffe_spire_bundle_racket_sdk_and_epaxos_instances_migration_acros
         assert!(sql.contains("committed_seq"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_dataplane_envoy_xdp_win10_rss_nim_sdk_and_distributed_snapshots_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("dataplane-nim-app");
+    super::project::create_project_command(&[
+        "dataplane-nim-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "dataplane".to_string(),
+        "--name".to_string(),
+        "dataplane-nim-app".to_string(),
+        "--port".to_string(),
+        "8443".to_string(),
+        "--maglev-table-size".to_string(),
+        "65537".to_string(),
+        "--rss-queues".to_string(),
+        "8".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Envoy Maglev + XDP eBPF + Win10 RSS/QoS dataplane bundle");
+    assert!(dest
+        .join("deploy/dataplane/envoy-maglev-lds-cds.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/dataplane/xdp-maglev-bypass.bpf.c")
+        .is_file());
+    assert!(dest
+        .join("deploy/dataplane/Enable-LindaWin10NetAdapterRssQos.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "nim".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Nim 2.0 asyncclient SDK");
+    let nim_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.nim")).unwrap();
+    assert!(
+        nim_sdk.contains("std/[asyncdispatch, httpclient")
+            && nim_sdk.contains("newTraceparent")
+            && nim_sdk.contains("x-linda-maglev-backend"),
+        "{nim_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "distributed_snapshots".to_string(),
+        "--template".to_string(),
+        "distributed-snapshots".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add distributed-snapshots migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including distributed-snapshots");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("distributed-snapshots")
+                .expect("distributed-snapshots template"),
+            backend,
+        );
+        assert!(
+            sql.contains("linda_distributed_snapshots"),
+            "{backend:?}: {sql}"
+        );
+        assert!(sql.contains("cut_digest_sha256_hex"), "{backend:?}: {sql}");
+    }
+}

@@ -12,25 +12,25 @@ use linda_core::{
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
     AutoscalerDecision, BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex,
     CacheControlPolicy, CalvinSequencer, ClientDataCeremony, Clock, CloudEventEnvelope,
-    ClusterMemberRecord, CommittedJournalEntry, ConcurrentArtIndex, ConcurrentTDigest,
-    CountMinSketch, CuckooFilter, DdSketchQuantile, DdSketchSummary, DeadlineBudget,
-    DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims, DpopRequestExpectation,
-    DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext, FairQueuePort, GeoFederationPort,
-    GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict,
-    HttpMessageSigner, HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument,
-    LedgerPort, LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard,
-    MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord,
-    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote,
-    PresignedBlobSigner, PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose,
-    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
-    ReciprocalRankFusion, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
-    ScimUserResource, SealedEnvelopeBlob, SelectedBackend, ShardedSieveCache, SloTracker,
-    SsiConflictManager, SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision,
-    TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome, ThompsonBetaRouter,
-    TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
-    ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER,
-    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
-    WEBSOCKET_VERSION,
+    ClusterMemberRecord, CommittedJournalEntry, ConcurrentArtIndex, ConcurrentMaglevRouter,
+    ConcurrentTDigest, CountMinSketch, CuckooFilter, DdSketchQuantile, DdSketchSummary,
+    DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims,
+    DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext,
+    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
+    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
+    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
+    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
+    PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
+    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, ReciprocalRankFusion,
+    RequestPriority, ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob,
+    SelectedBackend, ShardedSieveCache, SloTracker, SsiConflictManager, SuccinctRangeFilter,
+    SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision, TailLatencyHedgePort,
+    TapirCoordinatorEngine, TapirQuorumOutcome, ThompsonBetaRouter, TieredCachePort,
+    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
+    APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
+    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -83,6 +83,12 @@ pub const X_BBR_PACING_US_HEADER: &str = "x-linda-bbr-pacing-us";
 
 /// Request/response header advertising the MVCC Serializable Snapshot Isolation (`SSI`) commit timestamp.
 pub const X_SSI_SNAPSHOT_TS_HEADER: &str = "x-linda-ssi-snapshot";
+
+/// Response header advertising the Google `Maglev` $O(1)$ permutation-selected backend endpoint.
+pub const X_MAGLEV_BACKEND_HEADER: &str = "x-linda-maglev-backend";
+
+/// Request/response header carrying Chandy-Lamport consistent distributed snapshot cut epoch.
+pub const X_SNAPSHOT_EPOCH_HEADER: &str = "x-linda-snapshot-epoch";
 
 /// Optional request header overriding the Reciprocal Rank Fusion (`RRF`) smoothing constant `k`.
 pub const X_HYBRID_RRF_K_HEADER: &str = "x-linda-rrf-k";
@@ -1278,6 +1284,32 @@ pub fn record_tdigest_tail_latency_us(
             "t-Digest summary unavailable on empty sketch",
         ))
     })
+}
+
+/// Routes `flow_key` in $O(1)$ via Google NSDI 2016 [`ConcurrentMaglevRouter`], rejecting empty flow keys.
+pub fn route_maglev_o1_flow(
+    maglev: &ConcurrentMaglevRouter,
+    flow_key: &str,
+) -> Result<String, ApiError> {
+    let trimmed = flow_key.trim();
+    if trimmed.is_empty() {
+        return Err(ApiError::new(DomainError::validation(
+            "maglev.flow_key",
+            "Maglev flow routing key must be non-empty",
+        )));
+    }
+    Ok(maglev.lookup(trimmed.as_bytes()))
+}
+
+/// Evaluates Zhang SIGMOD 2018 [`SuccinctRangeFilter`] (`SuRF`) before touching cold SSTables/DB partitions,
+/// guaranteeing **zero false negatives** on closed byte-lexicographic range scans `[lower_key, upper_key]`.
+pub fn guard_surf_range_scan(
+    surf: &SuccinctRangeFilter,
+    lower_key: &str,
+    upper_key: &str,
+) -> Result<bool, ApiError> {
+    surf.may_contain_range(lower_key.as_bytes(), upper_key.as_bytes())
+        .map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

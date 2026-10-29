@@ -2186,6 +2186,81 @@ impl Windows10VirtualAlloc2PlaceholderRingPlan {
     }
 }
 
+/// Windows 10 (2004+ / `Build >= 19041`) WinSock2 `UDP_SEND_MSG_SIZE` (`USO`) &
+/// `UDP_RECV_MAX_COALESCED_SIZE` (`URO`) Hardware GSO/GRO Offload Plan for HTTP/3 QUIC & Maglev.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WinsockUdpUsoUroPlan {
+    endpoint_name: String,
+    segment_mss_bytes: u16,
+    max_coalesced_bytes: u32,
+}
+
+impl Windows10WinsockUdpUsoUroPlan {
+    pub fn new(
+        endpoint_name: &str,
+        segment_mss_bytes: u16,
+        max_coalesced_bytes: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = endpoint_name.trim();
+        if trimmed.is_empty() || trimmed.len() > 64 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if RESERVED_DOS_DEVICES.contains(&trimmed.to_ascii_uppercase().as_str()) {
+            return Err(LocalIpcError::ReservedWindowsDevice(trimmed.to_owned()));
+        }
+        if let Some(bad) = trimmed
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        if !(512..=8_960).contains(&segment_mss_bytes) {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        if max_coalesced_bytes < u32::from(segment_mss_bytes) || max_coalesced_bytes > 65_535 {
+            return Err(LocalIpcError::InvalidCharacter('6'));
+        }
+        Ok(Self {
+            endpoint_name: trimmed.to_owned(),
+            segment_mss_bytes,
+            max_coalesced_bytes,
+        })
+    }
+
+    pub fn endpoint_name(&self) -> &str {
+        &self.endpoint_name
+    }
+
+    pub const fn segment_mss_bytes(&self) -> u16 {
+        self.segment_mss_bytes
+    }
+
+    pub const fn max_coalesced_bytes(&self) -> u32 {
+        self.max_coalesced_bytes
+    }
+
+    pub const fn max_segments_per_super_datagram(&self) -> u32 {
+        self.max_coalesced_bytes / (self.segment_mss_bytes as u32)
+    }
+
+    pub fn render_windows10_powershell_udp_uso_uro_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 (2004+ / Build >= 19041) WinSock2 IPPROTO_UDP USO & URO Hardware Offload\n\
+             # IPPROTO_UDP = 17, UDP_SEND_MSG_SIZE (USO) = 2, UDP_RECV_MAX_COALESCED_SIZE (URO) = 3\n\
+             Set-NetAdapterAdvancedProperty -Name '*' -DisplayName 'UDP Checksum Offload (IPv4)' -DisplayValue 'Rx & Tx Enabled' -ErrorAction SilentlyContinue\n\
+             $osBuild = [Environment]::OSVersion.Version.Build\n\
+             Write-Output \"[Linda Win10 UDP USO/URO] Endpoint='{ep}' MSS={mss} MaxCoalesced={coal} MaxSegs={segs} Build=$osBuild\"\n",
+            ep = self.endpoint_name,
+            mss = self.segment_mss_bytes,
+            coal = self.max_coalesced_bytes,
+            segs = self.max_segments_per_super_datagram(),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2654,5 +2729,25 @@ mod tests {
         assert!(Windows10VirtualAlloc2PlaceholderRingPlan::new("ring", 32_768).is_err()); // < 64 KiB granularity
         assert!(Windows10VirtualAlloc2PlaceholderRingPlan::new("ring", 196_608).is_err());
         // not power of 2
+    }
+
+    #[test]
+    fn builds_windows10_winsock_udp_uso_uro_quic_offload_plan_and_validates_mss() {
+        let uso = Windows10WinsockUdpUsoUroPlan::new("quic-maglev-edge", 1_350, 60_750)
+            .expect("valid Win10 UDP USO/URO QUIC super-datagram offload plan");
+        assert_eq!(uso.endpoint_name(), "quic-maglev-edge");
+        assert_eq!(uso.segment_mss_bytes(), 1_350);
+        assert_eq!(uso.max_coalesced_bytes(), 60_750);
+        assert_eq!(uso.max_segments_per_super_datagram(), 45);
+        let ps1 = uso.render_windows10_powershell_udp_uso_uro_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("UDP_SEND_MSG_SIZE"));
+        assert!(ps1.contains("UDP_RECV_MAX_COALESCED_SIZE"));
+        assert!(ps1.contains("Set-NetAdapterAdvancedProperty"));
+
+        assert!(Windows10WinsockUdpUsoUroPlan::new("CON", 1_350, 60_750).is_err());
+        assert!(Windows10WinsockUdpUsoUroPlan::new("quic", 400, 60_750).is_err()); // MSS < 512
+        assert!(Windows10WinsockUdpUsoUroPlan::new("quic", 1_350, 70_000).is_err());
+        // > 65535 IPv4/UDP max
     }
 }

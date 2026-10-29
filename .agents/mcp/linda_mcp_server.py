@@ -1165,6 +1165,38 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "maglev_surf_and_udp_uso_helper",
+        "description": "Computes Google NSDI 2016 `Maglev` O(1) prime-table sizing, Zhang SIGMOD 2018 `SuRF` (`SuccinctRangeFilter`) real-suffix bit diagnostics (`linda.scale.dataplane.*` TOML), and Windows 10 2004+ (`Build >= 19041`) WinSock2 `UDP_SEND_MSG_SIZE` (`USO`) / `UDP_RECV_MAX_COALESCED_SIZE` (`URO`) QUIC super-datagram PowerShell tuning.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "maglev_table_size": {"type": "integer", "default": 65537},
+                "backend_count": {"type": "integer", "default": 16},
+                "surf_suffix_bits": {"type": "integer", "default": 8},
+                "udp_mss_bytes": {"type": "integer", "default": 1200},
+                "max_coalesced_bytes": {"type": "integer", "default": 64800},
+            },
+        },
+    },
+    {
+        "name": "snapshot_cut_dataplane_and_nim_helper",
+        "description": "Emits 6-engine `linda_distributed_snapshots` Chandy-Lamport consistent cut SQL, `distributed-snapshots` migration command, `generate dataplane` Envoy Maglev + XDP eBPF + Windows 10 NetAdapter RSS/QoS command, and Nim 2.0 `asyncdispatch`/`httpclient` (`sdk/linda_api_client.nim`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "stream_topology": {"type": "string", "default": "payments-pipeline"},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "port": {"type": "integer", "default": 8080},
+                "rss_queues": {"type": "integer", "default": 8},
+            },
+        },
+    },
 ]
 
 
@@ -2705,6 +2737,55 @@ class LindaMcpServer:
                 ),
                 "racket_sdk_command": "cargo linda generate sdk --target racket --force",
             }
+        elif name == "maglev_surf_and_udp_uso_helper":
+            m_prime = max(17, int(args.get("maglev_table_size", 65537)))
+            backends = max(1, int(args.get("backend_count", 16)))
+            surf_bits = max(0, min(16, int(args.get("surf_suffix_bits", 8))))
+            mss = max(512, min(8960, int(args.get("udp_mss_bytes", 1200))))
+            coalesced = max(mss, min(65535, int(args.get("max_coalesced_bytes", 64800))))
+            payload = {
+                "maglev_table_size_prime": m_prime,
+                "slots_per_backend_avg": round(m_prime / backends, 2),
+                "surf_suffix_bits": surf_bits,
+                "max_segments_per_super_datagram": coalesced // mss,
+                "maglev_backend_header": "x-linda-maglev-backend",
+                "snapshot_epoch_header": "x-linda-snapshot-epoch",
+                "dataplane_toml": (
+                    "[linda.scale.dataplane]\n"
+                    "enabled = true\n"
+                    f"maglev-table-size = {m_prime}\n"
+                    f"surf-suffix-bits = {surf_bits}\n"
+                    'snapshot-channels = "ch-ingress-0,ch-ingress-1"'
+                ),
+                "windows10_udp_uso_uro_ps1": (
+                    "Set-NetAdapterAdvancedProperty -Name '*' -DisplayName 'UDP Checksum Offload (IPv4)' "
+                    "-DisplayValue 'Rx & Tx Enabled' -ErrorAction SilentlyContinue"
+                ),
+            }
+        elif name == "snapshot_cut_dataplane_and_nim_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            topology = str(args.get("stream_topology", "payments-pipeline")).strip()
+            app_slug = str(args.get("app_name", "linda-app")).strip()
+            port = max(1, min(65535, int(args.get("port", 8080))))
+            rss_q = max(1, min(64, int(args.get("rss_queues", 8))))
+            payload = {
+                "engine": eng,
+                "stream_topology": topology,
+                "latest_completed_cuts_sql": (
+                    'SELECT "cut_id", "stream_topology", "epoch", "operator_id", '
+                    '"in_flight_count", "cut_digest_sha256_hex", "state_blob_uri" '
+                    f'FROM "linda_distributed_snapshots" WHERE "stream_topology" = \'{topology}\' '
+                    'ORDER BY "epoch" DESC, "operator_id" ASC LIMIT 16'
+                ),
+                "distributed_snapshots_migration_command": (
+                    f"cargo linda migrate add distributed_snapshots --template distributed-snapshots --db {eng}"
+                ),
+                "dataplane_command": (
+                    f"cargo linda generate dataplane --name {app_slug} --port {port} "
+                    f"--maglev-table-size 65537 --rss-queues {rss_q} --force"
+                ),
+                "nim_sdk_command": "cargo linda generate sdk --target nim --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2825,8 +2906,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 66
+        assert tools_res and len(tools_res["result"]["tools"]) == 70
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (66 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (70 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

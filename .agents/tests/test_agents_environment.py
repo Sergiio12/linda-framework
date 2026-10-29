@@ -770,6 +770,36 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 60,
+                "method": "tools/call",
+                "params": {
+                    "name": "maglev_surf_and_udp_uso_helper",
+                    "arguments": {
+                        "maglev_table_size": 65537,
+                        "backend_count": 16,
+                        "surf_suffix_bits": 8,
+                        "udp_mss_bytes": 1200,
+                        "max_coalesced_bytes": 64800,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 61,
+                "method": "tools/call",
+                "params": {
+                    "name": "snapshot_cut_dataplane_and_nim_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "stream_topology": "payments-pipeline",
+                        "app_name": "edge-gateway",
+                        "port": 8443,
+                        "rss_queues": 8,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -779,9 +809,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 60)  # notification yields no response
+        self.assertEqual(len(responses), 62)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 68)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 70)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1019,6 +1049,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_epaxos_instances", spire_rkt["tarjan_scc_replay_sql"])
         self.assertIn("generate zero-trust-id", spire_rkt["spiffe_spire_command"])
         self.assertIn("--target racket", spire_rkt["racket_sdk_command"])
+
+        maglev_uso = json.loads(responses[60]["result"]["content"][0]["text"])
+        self.assertEqual(maglev_uso["maglev_table_size_prime"], 65537)
+        self.assertEqual(maglev_uso["max_segments_per_super_datagram"], 54)
+        self.assertEqual(maglev_uso["maglev_backend_header"], "x-linda-maglev-backend")
+        self.assertIn("UDP Checksum Offload", maglev_uso["windows10_udp_uso_uro_ps1"])
+
+        snap_nim = json.loads(responses[61]["result"]["content"][0]["text"])
+        self.assertIn("linda_distributed_snapshots", snap_nim["latest_completed_cuts_sql"])
+        self.assertIn("generate dataplane", snap_nim["dataplane_command"])
+        self.assertIn("--target nim", snap_nim["nim_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

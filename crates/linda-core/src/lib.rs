@@ -29,6 +29,8 @@ pub mod cache;
 pub mod calvin_deterministic_tx;
 /// Google Zanzibar-inspired Relationship-Based Access Control (`ReBAC`) tuple graph & Zookies.
 pub mod cedar_rebac;
+/// Chandy & Lamport (TOCS 1985) Asynchronous Distributed Consistent Global Snapshot & Barrier Aligner.
+pub mod chandy_lamport_cut;
 /// CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes & schema compatibility registry.
 pub mod cloud_events;
 /// Columnar Roaring-style hybrid bitmap index, ZoneMap pruning & FoR delta bit-packing.
@@ -106,6 +108,8 @@ pub mod jwt_compact;
 mod logging;
 /// LSM-Tree MVCC MemTable & SSTable sparse fence-pointer block index.
 pub mod lsm_memtable;
+/// Eisenbud et al. (Google NSDI 2016) `Maglev` $O(1)$ Permutation Lookup Table Load Balancer.
+pub mod maglev_consistent_table;
 /// The route mappings table behind `/actuator/mappings`.
 pub mod mappings;
 /// RFC 6962 domain-separated SHA-256 Merkle anti-entropy & inclusion proof engine.
@@ -155,6 +159,8 @@ pub mod ssi_serializable;
 pub mod startup;
 /// Structured RFC-8259 JSONL log sink and Windows 10 Event Viewer operational bridge.
 pub mod structured_log;
+/// Zhang et al. (SIGMOD 2018) `SuRF` — Succinct Range Filter with zero false negatives on intervals.
+pub mod surf_succinct_filter;
 /// Planet-scale SWIM Gossip cluster membership & Hayashibara Phi-Accrual failure detector.
 pub mod swim_gossip;
 /// Zhang et al. (SOSP 2015) `TAPIR` 1-RTT inconsistent replication & OCC superquorum engine.
@@ -348,6 +354,9 @@ pub use logging::{
 pub use lsm_memtable::{
     LsmStoragePort, MvccEntry, MvccMemTable, SsTableBlockMeta, SsTableSparseIndex,
 };
+pub use maglev_consistent_table::{
+    ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
+};
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
 pub use merkle_antientropy::{
     AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
@@ -414,6 +423,7 @@ pub use security_policy::{
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
 };
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
+pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
@@ -424,6 +434,8 @@ pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
     scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
 };
+pub use surf_succinct_filter::SuccinctRangeFilter;
+pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use swim_gossip::{
     ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
     SwimGossipEngine,
@@ -476,7 +488,8 @@ pub use windows_ipc::{
     Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
     Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

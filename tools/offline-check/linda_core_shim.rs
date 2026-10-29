@@ -34,6 +34,8 @@ pub mod bm25_rrf_hybrid;
 pub mod calvin_deterministic_tx;
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
 pub mod cedar_rebac;
+#[path = "../../crates/linda-core/src/chandy_lamport_cut.rs"]
+pub mod chandy_lamport_cut;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
@@ -94,6 +96,8 @@ pub mod job_queue;
 pub mod jwt_compact;
 #[path = "../../crates/linda-core/src/lsm_memtable.rs"]
 pub mod lsm_memtable;
+#[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
+pub mod maglev_consistent_table;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
@@ -132,6 +136,8 @@ pub mod slab_pool;
 pub mod slo_budget;
 #[path = "../../crates/linda-core/src/ssi_serializable.rs"]
 pub mod ssi_serializable;
+#[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]
+pub mod surf_succinct_filter;
 #[path = "../../crates/linda-core/src/swim_gossip.rs"]
 pub mod swim_gossip;
 #[path = "../../crates/linda-core/src/tapir_inconsistent_replication.rs"]
@@ -172,6 +178,9 @@ pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
+pub use chandy_lamport_cut::{
+    GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
+};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use epaxos_leaderless::{
@@ -182,6 +191,9 @@ pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, Predictiv
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
+pub use maglev_consistent_table::{
+    ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
+};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
@@ -189,6 +201,7 @@ pub use reed_solomon_ec::ReedSolomonCodec;
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
+pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use tapir_inconsistent_replication::{
     PrepareVote, TapirCoordinatorEngine, TapirQuorumOutcome, TapirReplicaNode, TapirTimestamp,
     TapirTransaction,
@@ -198,7 +211,7 @@ pub use windows_ipc::{
     Windows10LargePagesWorkingSetPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
     Windows10ThreadPoolIoCompletionPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10WaitOnAddressFutexPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

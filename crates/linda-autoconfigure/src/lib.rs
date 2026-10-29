@@ -30,7 +30,7 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
-    CalvinSequencer, ConcurrentArtIndex, ConcurrentTDigest, ConditionEntry,
+    CalvinSequencer, ConcurrentArtIndex, ConcurrentMaglevRouter, ConcurrentTDigest, ConditionEntry,
     ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CountMinSketch,
     CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
     DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
@@ -44,13 +44,14 @@ use linda_core::{
     PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
     ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
     ScalableBloomFilter, ShamirThresholdVault, ShardNode, ShardedSieveCache, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SsiConflictManager, SwimGossipEngine,
-    TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThompsonBetaRouter, Tracer,
-    WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator, SnowflakeGenerator,
+    SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
+    TapirCoordinatorEngine, TenantTierPlan, ThompsonBetaRouter, Tracer, WTinyLfuCache,
+    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -3685,6 +3686,119 @@ impl AutoConfiguration for EpaxosTDigestAndSieveCacheAutoConfiguration {
     }
 }
 
+/// Auto-configuration for Google NSDI 2016 `ConcurrentMaglevRouter` ($O(1)$ permutation table),
+/// Zhang SIGMOD 2018 `SuccinctRangeFilter` (`SuRF`), and Chandy-Lamport `SnapshotCutCoordinator`
+/// (`linda.scale.dataplane.*`).
+pub struct MaglevSurfAndSnapshotCutAutoConfiguration;
+
+impl AutoConfiguration for MaglevSurfAndSnapshotCutAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.dataplane"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.dataplane.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<ConcurrentMaglevRouter>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let maglev_table_size = match env.get("linda.scale.dataplane.maglev-table-size") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.dataplane.maglev-table-size".into(),
+                        value: raw.into(),
+                        expected: "prime integer in 17..=1048583",
+                    },
+                )
+            })?,
+            None => DEFAULT_MAGLEV_PRIME_M,
+        };
+        let backends_csv = env
+            .get("linda.scale.dataplane.maglev-backends")
+            .unwrap_or("127.0.0.1:8080,127.0.0.1:8081");
+        let backends: Vec<String> = backends_csv
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        let maglev = ConcurrentMaglevRouter::new(maglev_table_size, &backends).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.dataplane.maglev-table-size".into(),
+                    value: maglev_table_size.to_string(),
+                    expected: "prime integer M in 17..=1048583 with 1..<M non-empty backends",
+                },
+            )
+        })?;
+        context.register(maglev)?;
+
+        if !context.contains::<SuccinctRangeFilter>() {
+            let suffix_bits = match env.get("linda.scale.dataplane.surf-suffix-bits") {
+                Some(raw) => raw.trim().parse::<u8>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.dataplane.surf-suffix-bits".into(),
+                            value: raw.into(),
+                            expected: "integer in 0..=16",
+                        },
+                    )
+                })?,
+                None => 8_u8,
+            };
+            let seed_csv = env
+                .get("linda.scale.dataplane.surf-seed-keys")
+                .unwrap_or("shard:0000,shard:9999");
+            let seed_keys: Vec<String> = seed_csv
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+            let surf = SuccinctRangeFilter::build(&seed_keys, suffix_bits).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.dataplane.surf-suffix-bits".into(),
+                        value: suffix_bits.to_string(),
+                        expected: "suffix_bits in 0..=16 with non-empty seed keys",
+                    },
+                )
+            })?;
+            context.register(surf)?;
+        }
+
+        if !context.contains::<SnapshotCutCoordinator>() {
+            let ch_csv = env
+                .get("linda.scale.dataplane.snapshot-channels")
+                .unwrap_or("ch-ingress-0,ch-ingress-1");
+            let channels: Vec<String> = ch_csv
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+            let coord = SnapshotCutCoordinator::new(&channels).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.dataplane.snapshot-channels".into(),
+                        value: ch_csv.into(),
+                        expected: "1..=1024 comma-separated upstream channel identifiers",
+                    },
+                )
+            })?;
+            context.register(coord)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3699,7 +3813,7 @@ impl AutoConfiguration for EpaxosTDigestAndSieveCacheAutoConfiguration {
 /// [`HybridSearchSsiAndErasureAutoConfiguration`], [`CdcDedupCalvinAndDpAutoConfiguration`],
 /// [`TapirBanditAndXorFilterAutoConfiguration`], [`IbltEnvelopeKmsAndPidAutoConfiguration`],
 /// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`EpaxosTDigestAndSieveCacheAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -3729,6 +3843,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(IbltEnvelopeKmsAndPidAutoConfiguration));
     all.push(Box::new(ArtCuckooAndThresholdQuorumAutoConfiguration));
     all.push(Box::new(EpaxosTDigestAndSieveCacheAutoConfiguration));
+    all.push(Box::new(MaglevSurfAndSnapshotCutAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -4649,7 +4764,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, false, false
+                true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -5513,6 +5628,54 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.egalitarian.cluster-size"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn maglev_surf_and_snapshot_cut_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.dataplane.maglev-table-size", "257")
+                .property(
+                    "linda.scale.dataplane.maglev-backends",
+                    "10.0.0.1:8080,10.0.0.2:8080,10.0.0.3:8080",
+                )
+                .property("linda.scale.dataplane.surf-suffix-bits", "8")
+                .property(
+                    "linda.scale.dataplane.surf-seed-keys",
+                    "partition:0001,partition:0500",
+                )
+                .property("linda.scale.dataplane.snapshot-channels", "ch-in-0,ch-in-1")
+                .build(),
+        );
+        assert!(apply(&MaglevSurfAndSnapshotCutAutoConfiguration, &context)
+            .expect("valid maglev/surf/snapshot autoconfig"));
+        let maglev = context
+            .get::<ConcurrentMaglevRouter>()
+            .expect("maglev router bean");
+        assert_eq!(maglev.table_size(), 257);
+        assert_eq!(maglev.active_backend_count(), 3);
+        let surf = context
+            .get::<SuccinctRangeFilter>()
+            .expect("surf range filter bean");
+        assert_eq!(surf.key_count(), 2);
+        assert_eq!(surf.suffix_bits(), 8);
+        let cut = context
+            .get::<SnapshotCutCoordinator>()
+            .expect("chandy-lamport snapshot coordinator bean");
+        assert_eq!(cut.channel_count(), 2);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.dataplane.maglev-table-size", "256")
+                .build(),
+        );
+        let err = apply(&MaglevSurfAndSnapshotCutAutoConfiguration, &bad_ctx)
+            .expect_err("composite maglev table size must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.dataplane.maglev-table-size"),
             "{err}"
         );
     }

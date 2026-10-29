@@ -86,6 +86,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("zero-trust-id" | "spiffe" | "spire" | "svid") => {
             super::spiffe_spire_gen::generate_spiffe_spire(&arguments[1..])
         }
+        Some("dataplane" | "envoy-xds" | "xdp" | "maglev-lb") => {
+            super::envoy_xdp_dataplane_gen::generate_dataplane(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

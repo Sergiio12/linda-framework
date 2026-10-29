@@ -44,6 +44,9 @@ mod cilium_gen;
 #[path = "{root}/crates/linda-cli/src/codegen.rs"]
 #[allow(dead_code)]
 mod codegen;
+#[path = "{root}/crates/linda-cli/src/envoy_xdp_dataplane_gen.rs"]
+#[allow(dead_code)]
+mod envoy_xdp_dataplane_gen;
 #[path = "{root}/crates/linda-cli/src/falco_tetragon_gen.rs"]
 #[allow(dead_code)]
 mod falco_tetragon_gen;

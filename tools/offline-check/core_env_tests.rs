@@ -39,6 +39,8 @@ pub mod bm25_rrf_hybrid;
 pub mod calvin_deterministic_tx;
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
 pub mod cedar_rebac;
+#[path = "../../crates/linda-core/src/chandy_lamport_cut.rs"]
+pub mod chandy_lamport_cut;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
@@ -101,6 +103,8 @@ pub mod job_queue;
 pub mod jwt_compact;
 #[path = "../../crates/linda-core/src/lsm_memtable.rs"]
 pub mod lsm_memtable;
+#[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
+pub mod maglev_consistent_table;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
@@ -141,6 +145,8 @@ pub mod slo_budget;
 pub mod ssi_serializable;
 #[path = "../../crates/linda-core/src/structured_log.rs"]
 pub mod structured_log;
+#[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]
+pub mod surf_succinct_filter;
 #[path = "../../crates/linda-core/src/swim_gossip.rs"]
 pub mod swim_gossip;
 #[path = "../../crates/linda-core/src/tapir_inconsistent_replication.rs"]

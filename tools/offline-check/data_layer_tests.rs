@@ -98,6 +98,8 @@ pub mod relational;
 pub mod schema_introspect;
 #[path = "../../crates/starters/linda-starter-data/src/sharding_routing_sql.rs"]
 pub mod sharding_routing_sql;
+#[path = "../../crates/starters/linda-starter-data/src/snapshot_cut_sql.rs"]
+pub mod snapshot_cut_sql;
 #[path = "../../crates/starters/linda-starter-data/src/soft_delete.rs"]
 pub mod soft_delete;
 #[path = "../../crates/starters/linda-starter-data/src/stream_offset_sql.rs"]
