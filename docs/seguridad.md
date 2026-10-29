@@ -101,6 +101,8 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
 - **Firmas Criptográficas de Mensajes HTTP RFC 9421 + `Content-Digest` RFC 9530 y Gobernanza GDPR Art. 6/7/17 (`linda_core::{http_signature, gdpr_privacy}` y `linda_starter_web::{verify_rfc9421_request_signature, enforce_privacy_purpose}`)**:
   - `HttpMessageSigner` construye la base canónica RFC 9421 sobre `@method`, `@path`, `content-digest` y cabeceras cubiertas adicionales, verificando `HMAC-SHA256` en tiempo constante con soporte de rotación de claves por `keyid` y tolerancia máxima de desfase de reloj.
   - `InMemoryPrivacyRegistry` exige base legal vigente por `(tenant_id, subject_id, purpose)` y bloquea automáticamente sujetos con solicitud de borrado Art. 17 activa (`403 Forbidden` RFC 9457).
+- **Identidad Mutua TLS SPIFFE SVID (`spiffe://`) y Tokens Vinculados a Certificado RFC 8705 (`linda_core::mtls_spiffe` y `linda_starter_web::verify_mtls_spiffe_headers`)**:
+  - `SpiffeId` bloquea *path traversal* (`..`), dominios con mayúsculas o inyección de *query/fragment*, mientras `MtlsTrustVerifier` comprueba el dominio de confianza, prefijos de *workloads* autorizados y la huella SHA-256 Base64URL (`x5t#S256`) en tiempo constante.
 
 ## Límites y checklist
 

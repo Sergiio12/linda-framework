@@ -218,6 +218,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Gobernanza de Privacidad GDPR / ISO 27701 (`linda_core::gdpr_privacy`, `PrivacyGovernanceAutoConfiguration`) y Firmas de Mensajes HTTP RFC 9421 + RFC 9530 (`linda_core::http_signature`)**:
   - `PrivacyGovernancePort` e `InMemoryPrivacyRegistry`: modelan las 6 bases jurídicas del Art. 6 del RGPD (`LegalBasis`), revocación instantánea del consentimiento (Art. 7.3) y flujos de Derecho de Supresión / Olvido del Art. 17 (`ErasureState::{Requested, CryptoShredded, Purged}`) que bloquean en caliente cualquier procesamiento posterior (`enforce_privacy_purpose`).
   - `HttpMessageSigner`, `compute_content_digest_sha256` y `verify_rfc9421_request_signature`: firman y verifican peticiones B2B/Open-Banking mediante `Content-Digest: sha-256=:...:` (RFC 9530) y `Signature-Input` / `Signature` (`hmac-sha256`, RFC 9421) con rotación de claves `keyid` y ventana anti-replay en tiempo constante.
+- **CNCF CloudEvents v1.0.2 + Registro de Esquemas (`linda_core::cloud_events`) e Identidad mTLS SPIFFE SVID + RFC 8705 (`linda_core::mtls_spiffe`, `MtlsTrustAutoConfiguration`)**:
+  - `CloudEventEnvelope`, `CloudEventType` e `InMemoryEventSchemaRegistry`: serialización bidireccional en modo estructurado (`application/cloudevents+json`, `cloudevent_structured_response`) y modo binario HTTP (`ce-specversion`, `ce-id`, `ce-source`, `ce-type`, `ce-traceparent`, `ce-tenantid`) junto con control de evolución compatible de contratos (`Backward`, `Forward`, `Full`).
+  - `SpiffeId`, `MtlsTrustVerifier` y `verify_mtls_spiffe_headers`: validan identidades Zero-Trust `spiffe://<trust-domain>/<workload>` en cabeceras `X-Forwarded-Client-Cert` (`XFCC`) y enlazan en tiempo constante huellas `x5t#S256` (RFC 8705) para impedir la reutilización de JWT robados.
 
 ## Configuración y condiciones
 

@@ -56,6 +56,9 @@ mod sbom_gen;
 #[path = "{root}/crates/linda-cli/src/sdk_gen.rs"]
 #[allow(dead_code)]
 mod sdk_gen;
+#[path = "{root}/crates/linda-cli/src/winget_gen.rs"]
+#[allow(dead_code)]
+mod winget_gen;
 #[path = "{root}/crates/linda-cli/src/project.rs"]
 #[allow(dead_code)]
 mod project;
@@ -139,6 +142,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&sbom_args).expect("generate CycloneDX 1.5 SBOM + SLSA v1.0 provenance");
+            let winget_args = vec![
+                "winget".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&winget_args).expect("generate Windows 10 WinGet manifests");
         }}
     }}
 }}
@@ -187,6 +196,7 @@ def main() -> None:
                 checked_rs += 1
 
             for aux in [
+                "sdk/linda-client.mjs",
                 "sdk/LindaApiClient.php",
                 "sdk/LindaApiClient.psm1",
                 "sdk/linda_api_client.hpp",
@@ -209,6 +219,7 @@ def main() -> None:
                 "observability/otel-collector-config.yaml",
                 "sbom/bom.cdx.json",
                 "sbom/slsa-provenance.json",
+                "packaging/windows10/Build-LindaInstaller.ps1",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
 

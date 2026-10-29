@@ -1864,3 +1864,75 @@ fn generate_sbom_c11_sdk_and_gdpr_privacy_migration_emit_compliance_artifacts() 
         .expect("verify migrations including gdpr-privacy");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_winget_js_esm_sdk_and_distributed_leases_migration_emit_win10_and_web_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("fleet-api");
+    super::project::create_project_command(&[
+        "fleet-api".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "winget".to_string(),
+        "--publisher".to_string(),
+        "AcmeCorp".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate WinGet v1.6 manifests + Win10 PowerShell packager");
+
+    let inst_yaml =
+        std::fs::read_to_string(dest.join("packaging/winget/AcmeCorp.FleetApi.installer.yaml"))
+            .unwrap();
+    let ps1 =
+        std::fs::read_to_string(dest.join("packaging/windows10/Build-LindaInstaller.ps1")).unwrap();
+    assert!(
+        inst_yaml.contains("MinimumOSVersion: 10.0.19041.0")
+            && inst_yaml.contains("ManifestVersion: 1.6.0"),
+        "{inst_yaml}"
+    );
+    assert!(
+        ps1.is_ascii() && ps1.contains("Get-FileHash") && ps1.contains("Compress-Archive"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "javascript".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate JavaScript ES2022 SDK");
+    let js_sdk = std::fs::read_to_string(dest.join("sdk/linda-client.mjs")).unwrap();
+    assert!(
+        js_sdk.contains("export class LindaApiClient")
+            && js_sdk.contains("AbortSignal.timeout")
+            && js_sdk.contains("newTraceparent"),
+        "{js_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "distributed_leases".to_string(),
+        "--template".to_string(),
+        "distributed-leases".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add distributed-leases migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including distributed-leases");
+    assert_eq!(verified, 2);
+}

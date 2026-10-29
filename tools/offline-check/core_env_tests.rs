@@ -21,6 +21,8 @@ pub mod architecture;
 pub mod audit_chain;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
 pub mod blob_storage;
+#[path = "../../crates/linda-core/src/cloud_events.rs"]
+pub mod cloud_events;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/distributed.rs"]
@@ -41,6 +43,8 @@ pub mod http_signature;
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
 pub mod jwt_compact;
+#[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
+pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
 pub mod oauth_pkce;
 #[path = "../../crates/linda-core/src/openapi.rs"]

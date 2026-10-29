@@ -22,10 +22,11 @@ pub use linda_core::{
     AbacPolicyEngine, AbacRule, ApiKeyRing, ApiKeyStatus, AttributeCondition, ConsentGrant,
     ErasureRequest, ErasureState, HttpMessageSigner, InMemoryMfaReplayGuard,
     InMemoryOAuthPendingStore, InMemoryPrivacyRegistry, Ipv4Cidr, LegalBasis, MfaReplayGuard,
-    OAuthPendingSession, OAuthPendingStorePort, OAuthScopeSet, PkceCodeVerifier, PolicyDecision,
-    PolicyEffect, PolicyEnginePort, PolicyEnvironment, PrivacyGovernancePort, ProcessingPurpose,
-    RecoveryCodeSet, ResourceDescriptor, ResourceSensitivity, SecurityHeadersPolicy,
-    SignedHttpMessageHeaders, TotpAlgorithm, TotpAuthenticator, TotpConfig, VerifiedApiKey,
+    MtlsTrustVerifier, OAuthPendingSession, OAuthPendingStorePort, OAuthScopeSet, PkceCodeVerifier,
+    PolicyDecision, PolicyEffect, PolicyEnginePort, PolicyEnvironment, PrivacyGovernancePort,
+    ProcessingPurpose, RecoveryCodeSet, ResourceDescriptor, ResourceSensitivity,
+    SecurityHeadersPolicy, SignedHttpMessageHeaders, SpiffeId, TotpAlgorithm, TotpAuthenticator,
+    TotpConfig, VerifiedApiKey, VerifiedMtlsPeer,
 };
 pub use oauth::{OAuth2Error, OAuth2Flow, OAuth2Tokens, PendingAuthorization};
 pub use password::{PasswordError, PasswordService};

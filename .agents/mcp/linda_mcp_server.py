@@ -334,6 +334,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "mfa-totp",
                         "tenant-quotas",
                         "gdpr-privacy",
+                        "distributed-leases",
                     ],
                     "default": "outbox",
                 },
@@ -613,6 +614,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "cloudevents_and_mtls_helper",
+        "description": "Build CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes (`linda_core::cloud_events`), verify SPIFFE `spiffe://` mTLS XFCC + RFC 8705 `x5t#S256` thumbprints (`linda_core::mtls_spiffe`), and preview `linda.security.mtls.*` config.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "event_type": {"type": "string", "default": "dev.linda.orders.created.v1"},
+                "source": {"type": "string", "default": "/services/orders"},
+                "trust_domain": {"type": "string", "default": "prod.linda.internal"},
+                "cert_sha256_hex": {
+                    "type": "string",
+                    "default": "468ed33be74eee6556d90c0149c1309e9ba61d6425303443c0748a02dd8de688",
+                },
+            },
+        },
+    },
+    {
+        "name": "geospatial_and_winget_helper",
+        "description": "Compute WGS-84 Haversine distance + 6-engine proximity SQL (`GeoSpatialSqlCatalog`), distributed fencing lease DDL (`DistributedLeaseSqlCatalog`), Windows 10 WinGet v1.6 manifests (`cargo linda generate winget`), and JavaScript ES2022 SDK (`--target javascript`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "lat1": {"type": "number", "default": 39.4753},
+                "lon1": {"type": "number", "default": -6.3724},
+                "lat2": {"type": "number", "default": 38.9161},
+                "lon2": {"type": "number", "default": -6.3437},
+                "publisher": {"type": "string", "default": "LindaEnterprise"},
+            },
+        },
+    },
 ]
 
 
@@ -876,6 +912,7 @@ class LindaMcpServer:
                 "dbeaver_command": f"cargo linda generate dbeaver --db {eng} --force",
                 "generated_artifacts": [
                     "sdk/linda-client.ts",
+                    "sdk/linda-client.mjs",
                     "sdk/LindaApiClient.cs",
                     "sdk/linda_client.py",
                     "sdk/LindaApiClient.java",
@@ -903,6 +940,7 @@ class LindaMcpServer:
                     "observability/otel-collector-config.yaml",
                     "sbom/bom.cdx.json",
                     "sbom/slsa-provenance.json",
+                    "packaging/windows10/Build-LindaInstaller.ps1",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -924,6 +962,7 @@ class LindaMcpServer:
                 "mfa-totp": "linda_mfa_credentials",
                 "tenant-quotas": "linda_tenant_quotas",
                 "gdpr-privacy": "linda_privacy_consents",
+                "distributed-leases": "linda_distributed_leases",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -1324,6 +1363,50 @@ class LindaMcpServer:
                 "sbom_command": "cargo linda generate sbom --force",
                 "c11_sdk_command": "cargo linda generate sdk --target c --force",
             }
+        elif name == "cloudevents_and_mtls_helper":
+            ev_type = str(args.get("event_type", "dev.linda.orders.created.v1")).strip()
+            src = str(args.get("source", "/services/orders")).strip()
+            tdom = str(args.get("trust_domain", "prod.linda.internal")).strip()
+            chex = str(
+                args.get(
+                    "cert_sha256_hex",
+                    "468ed33be74eee6556d90c0149c1309e9ba61d6425303443c0748a02dd8de688",
+                )
+            ).strip()
+            x5t = base64.urlsafe_b64encode(bytes.fromhex(chex)).rstrip(b"=").decode("ascii")
+            payload = {
+                "cloudevent_structured": {
+                    "specversion": "1.0",
+                    "id": "evt-0001",
+                    "source": src,
+                    "type": ev_type,
+                    "datacontenttype": "application/json",
+                },
+                "spiffe_uri_example": f"spiffe://{tdom}/ns/payments/sa/checkout",
+                "x5t_s256_thumbprint": x5t,
+                "mtls_toml_snippet": f'[linda.security.mtls]\nenabled = true\ntrust-domain = "{tdom}"\nrequire-cert-bound-jwt = true',
+            }
+        elif name == "geospatial_and_winget_helper":
+            import math
+
+            eng = str(args.get("engine", "postgres")).lower()
+            lat1 = float(args.get("lat1", 39.4753))
+            lon1 = float(args.get("lon1", -6.3724))
+            lat2 = float(args.get("lat2", 38.9161))
+            lon2 = float(args.get("lon2", -6.3437))
+            pub_name = str(args.get("publisher", "LindaEnterprise")).strip()
+            r_earth = 6_371_008.8
+            dlat = math.radians(lat2 - lat1)
+            dlon = math.radians(lon2 - lon1)
+            a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2) ** 2
+            dist_m = round(2.0 * r_earth * math.asin(min(1.0, math.sqrt(a))), 2)
+            payload = {
+                "engine": eng,
+                "haversine_distance_meters": dist_m,
+                "leases_migration_command": f"cargo linda migrate add add_leases --template distributed-leases --db {eng}",
+                "winget_command": f"cargo linda generate winget --publisher {pub_name} --force",
+                "javascript_esm_sdk_command": "cargo linda generate sdk --target javascript --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1444,8 +1527,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 32
+        assert tools_res and len(tools_res["result"]["tools"]) == 34
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (32 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (34 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

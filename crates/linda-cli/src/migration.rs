@@ -27,6 +27,7 @@ pub(super) enum MigrationTemplate {
     MfaTotp,
     TenantQuotas,
     GdprPrivacy,
+    DistributedLeases,
 }
 
 impl MigrationTemplate {
@@ -46,8 +47,11 @@ impl MigrationTemplate {
             "mfa-totp" | "mfa_totp" | "mfa" | "totp" => Ok(Self::MfaTotp),
             "tenant-quotas" | "tenant_quotas" | "quotas" | "quota" => Ok(Self::TenantQuotas),
             "gdpr-privacy" | "gdpr_privacy" | "gdpr" | "privacy" => Ok(Self::GdprPrivacy),
+            "distributed-leases" | "distributed_leases" | "leases" | "leader-election" => {
+                Ok(Self::DistributedLeases)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, or `gdpr-privacy`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, or `distributed-leases`)"
             ))),
         }
     }
@@ -514,6 +518,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- GDPR / ISO 27701 Consent & Art. 17 Erasure Governance DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_privacy_consents` (\n    `consent_id` VARCHAR(255) PRIMARY KEY NOT NULL,\n    `tenant_id` VARCHAR(64) NOT NULL,\n    `subject_id` VARCHAR(128) NOT NULL,\n    `purpose` VARCHAR(64) NOT NULL,\n    `legal_basis` VARCHAR(32) NOT NULL,\n    `policy_version` VARCHAR(32) NOT NULL,\n    `granted_at_secs` BIGINT NOT NULL,\n    `expires_at_secs` BIGINT NULL,\n    `revoked_at_secs` BIGINT NULL,\n    INDEX `idx_linda_privacy_subject` (`tenant_id`, `subject_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- GDPR / ISO 27701 Consent & Art. 17 Erasure Governance DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_privacy_consents', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_privacy_consents] (\n        [consent_id] NVARCHAR(256) NOT NULL PRIMARY KEY,\n        [tenant_id] NVARCHAR(64) NOT NULL,\n        [subject_id] NVARCHAR(128) NOT NULL,\n        [purpose] NVARCHAR(64) NOT NULL,\n        [legal_basis] NVARCHAR(32) NOT NULL,\n        [policy_version] NVARCHAR(32) NOT NULL,\n        [granted_at_secs] BIGINT NOT NULL,\n        [expires_at_secs] BIGINT NULL,\n        [revoked_at_secs] BIGINT NULL\n    );\n    CREATE INDEX [idx_linda_privacy_subject] ON [dbo].[linda_privacy_consents] ([tenant_id], [subject_id]);\nEND;\n".to_owned(),
             DatabaseBackend::Oracle => "-- GDPR / ISO 27701 Consent & Art. 17 Erasure Governance DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_privacy_consents\" (\n    \"consent_id\" VARCHAR2(256 CHAR) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR2(64 CHAR) NOT NULL,\n    \"subject_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"purpose\" VARCHAR2(64 CHAR) NOT NULL,\n    \"legal_basis\" VARCHAR2(32 CHAR) NOT NULL,\n    \"policy_version\" VARCHAR2(32 CHAR) NOT NULL,\n    \"granted_at_secs\" NUMBER(19) NOT NULL,\n    \"expires_at_secs\" NUMBER(19),\n    \"revoked_at_secs\" NUMBER(19)\n);\nCREATE INDEX \"idx_linda_privacy_subject\" ON \"linda_privacy_consents\" (\"tenant_id\", \"subject_id\");\n".to_owned(),
+        },
+        MigrationTemplate::DistributedLeases => match backend {
+            DatabaseBackend::Sqlite => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_distributed_leases\" (\n    \"lease_key\" TEXT PRIMARY KEY NOT NULL,\n    \"owner_id\" TEXT NOT NULL,\n    \"fencing_token\" INTEGER NOT NULL DEFAULT 1,\n    \"acquired_at_millis\" INTEGER NOT NULL,\n    \"expires_at_millis\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_leases_expiry\" ON \"linda_distributed_leases\" (\"expires_at_millis\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_distributed_leases\" (\n    \"lease_key\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"owner_id\" VARCHAR(128) NOT NULL,\n    \"fencing_token\" BIGINT NOT NULL DEFAULT 1,\n    \"acquired_at_millis\" BIGINT NOT NULL,\n    \"expires_at_millis\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_leases_expiry\" ON \"linda_distributed_leases\" (\"expires_at_millis\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_distributed_leases` (\n    `lease_key` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `owner_id` VARCHAR(128) NOT NULL,\n    `fencing_token` BIGINT NOT NULL DEFAULT 1,\n    `acquired_at_millis` BIGINT NOT NULL,\n    `expires_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_leases_expiry` (`expires_at_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_distributed_leases', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_distributed_leases] (\n        [lease_key] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [owner_id] NVARCHAR(128) NOT NULL,\n        [fencing_token] BIGINT NOT NULL DEFAULT 1,\n        [acquired_at_millis] BIGINT NOT NULL,\n        [expires_at_millis] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_leases_expiry] ON [dbo].[linda_distributed_leases] ([expires_at_millis]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_distributed_leases\" (\n    \"lease_key\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"owner_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"fencing_token\" NUMBER(19) DEFAULT 1 NOT NULL,\n    \"acquired_at_millis\" NUMBER(19) NOT NULL,\n    \"expires_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_leases_expiry\" ON \"linda_distributed_leases\" (\"expires_at_millis\");\n".to_owned(),
         },
     }
 }

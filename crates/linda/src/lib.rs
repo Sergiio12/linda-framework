@@ -16,16 +16,17 @@ pub use tokio;
 pub use linda_starter_web as web;
 #[cfg(feature = "web")]
 pub use linda_starter_web::{
-    attachment_download_response, authenticate_bearer_jwt, enforce_abac_policy,
-    enforce_oauth_scopes, enforce_privacy_purpose, enforce_tenant_quota,
+    attachment_download_response, authenticate_bearer_jwt, cloudevent_structured_response,
+    enforce_abac_policy, enforce_oauth_scopes, enforce_privacy_purpose, enforce_tenant_quota,
     execution_context_middleware, extract_idempotency_key, json_with_etag, require_if_match,
-    slo_json_response, sse_batch_response, trace_requests, verify_presigned_blob_request,
-    verify_rfc9421_request_signature, verify_totp_header, verify_webhook_headers,
-    verify_websocket_upgrade_headers, with_otlp_traces_route, ApiError, ExecutionContextPolicy,
-    HttpResponse, OpenApiOperation, RouteDescription, ValidatedIdempotencyKey, WebApplication,
-    CONTENT_DIGEST_HEADER, IDEMPOTENCY_KEY_HEADER, SIGNATURE_HEADER, SIGNATURE_INPUT_HEADER,
-    X_LINDA_TOTP_HEADER, X_OAUTH_SCOPE_HEADER, X_QUOTA_REMAINING_HEADER, X_QUOTA_STATUS_HEADER,
-    X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
+    slo_json_response, sse_batch_response, trace_requests, verify_mtls_spiffe_headers,
+    verify_presigned_blob_request, verify_rfc9421_request_signature, verify_totp_header,
+    verify_webhook_headers, verify_websocket_upgrade_headers, with_otlp_traces_route, ApiError,
+    ExecutionContextPolicy, HttpResponse, OpenApiOperation, RouteDescription,
+    ValidatedIdempotencyKey, WebApplication, CLOUDEVENTS_JSON_CONTENT_TYPE, CONTENT_DIGEST_HEADER,
+    IDEMPOTENCY_KEY_HEADER, SIGNATURE_HEADER, SIGNATURE_INPUT_HEADER,
+    X_FORWARDED_CLIENT_CERT_HEADER, X_LINDA_TOTP_HEADER, X_OAUTH_SCOPE_HEADER,
+    X_QUOTA_REMAINING_HEADER, X_QUOTA_STATUS_HEADER, X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
 };
 
 #[cfg(feature = "data")]
@@ -33,17 +34,19 @@ pub use linda_starter_data as data;
 #[cfg(feature = "data")]
 pub use linda_starter_data::{
     build_keyset_select, AuditChainSqlCatalog, BlobMetadataSqlCatalog, CursorError,
-    EventStoreSqlCatalog, FullTextSearchCatalog, HierarchyGraphSqlCatalog, JobQueueSqlCatalog,
+    DistributedLeaseSqlCatalog, EventStoreSqlCatalog, FullTextSearchCatalog, GeoBoundingBox,
+    GeoPoint, GeoSpatialSqlCatalog, HierarchyGraphSqlCatalog, JobQueueSqlCatalog,
     JsonDocumentSqlCatalog, KeysetPage, KeysetPageRequest, MfaEnrollmentSqlCatalog,
     PrivacyConsentSqlCatalog, QueryBuilder, SchemaIntrospectionCatalog, SeekCursor, SeekValue,
     SoftDeleteCatalog, SortDirection, Spec, Specification, SqlDialect, SqlValue,
     TemporalHistoryCatalog, TenantIsolationCatalog, TenantIsolationError, TenantQuotaSqlCatalog,
     ValidatedTenantId, WindowAnalyticsSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE,
-    DEFAULT_BLOB_OBJECTS_TABLE, DEFAULT_DELETED_AT_COLUMN, DEFAULT_ENTITY_HISTORY_TABLE,
-    DEFAULT_EVENT_STREAM_TABLE, DEFAULT_HIERARCHY_NODES_TABLE, DEFAULT_JOB_QUEUE_TABLE,
-    DEFAULT_MFA_CREDENTIALS_TABLE, DEFAULT_PRIVACY_CONSENTS_TABLE, DEFAULT_SNAPSHOT_TABLE,
-    DEFAULT_TENANT_COLUMN, DEFAULT_TENANT_QUOTAS_TABLE, MAX_ANALYTICS_WINDOW_PRECEDING,
-    MAX_JSON_PATH_SEGMENTS, MAX_RECURSIVE_CTE_DEPTH,
+    DEFAULT_BLOB_OBJECTS_TABLE, DEFAULT_DELETED_AT_COLUMN, DEFAULT_DISTRIBUTED_LEASES_TABLE,
+    DEFAULT_ENTITY_HISTORY_TABLE, DEFAULT_EVENT_STREAM_TABLE, DEFAULT_HIERARCHY_NODES_TABLE,
+    DEFAULT_JOB_QUEUE_TABLE, DEFAULT_MFA_CREDENTIALS_TABLE, DEFAULT_PRIVACY_CONSENTS_TABLE,
+    DEFAULT_SNAPSHOT_TABLE, DEFAULT_TENANT_COLUMN, DEFAULT_TENANT_QUOTAS_TABLE,
+    EARTH_MEAN_RADIUS_METERS, MAX_ANALYTICS_WINDOW_PRECEDING, MAX_JSON_PATH_SEGMENTS,
+    MAX_RECURSIVE_CTE_DEPTH,
 };
 
 #[cfg(feature = "security")]

@@ -220,6 +220,9 @@ pub mod http_cache;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 
+#[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
+pub mod mtls_spiffe;
+
 #[path = "../../crates/linda-core/src/abac_policy.rs"]
 pub mod abac_policy;
 
@@ -260,6 +263,7 @@ pub use gdpr_privacy::{
     ConsentGrant, ErasureRequest, ErasureState, InMemoryPrivacyRegistry, LegalBasis,
     PrivacyGovernancePort, ProcessingPurpose, DEFAULT_PRIVACY_RETENTION_DAYS,
 };
+pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };

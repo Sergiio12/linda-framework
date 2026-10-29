@@ -31,11 +31,11 @@ use linda_core::{
     CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, Environment,
     FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile, InMemoryAuditLedger,
     InMemoryBlobStore, InMemoryJobQueue, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, PolicyEffect,
-    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec, SloTracker,
-    TenantTierPlan, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry,
+    MtlsTrustVerifier, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric,
+    RuntimeTuningPlan, SloSpec, SloTracker, TenantTierPlan, Tracer, WebhookError, WebhookVerifier,
+    WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_SOFT_WARN_BPS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1421,12 +1421,84 @@ impl AutoConfiguration for PrivacyGovernanceAutoConfiguration {
     }
 }
 
+/// Auto-configures [`MtlsTrustVerifier`] from `linda.security.mtls.*` properties:
+/// - `linda.security.mtls.enabled` (`bool`, default `true` when `trust-domain` is set)
+/// - `linda.security.mtls.trust-domain` (required SPIFFE trust domain, e.g. `"prod.linda.internal"`)
+/// - `linda.security.mtls.allowed-workloads` (optional comma-separated prefixes, e.g. `"/ns/payments/,/ns/orders/"`)
+/// - `linda.security.mtls.require-cert-bound-jwt` (`bool`, default `false`)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MtlsTrustAutoConfiguration;
+
+impl AutoConfiguration for MtlsTrustAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.security.mtls"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.security.mtls.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(PropertyCondition::present(
+                "linda.security.mtls.trust-domain",
+            )),
+            Box::new(MissingComponentCondition::<MtlsTrustVerifier>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("linda.security.mtls.enabled") {
+            let _ = parse_boolean("linda.security.mtls.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+        let trust_domain = env
+            .get("linda.security.mtls.trust-domain")
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+
+        let prefixes: Vec<String> = env
+            .get("linda.security.mtls.allowed-workloads")
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let require_cert_bound = match env.get("linda.security.mtls.require-cert-bound-jwt") {
+            Some(raw) => parse_boolean("linda.security.mtls.require-cert-bound-jwt", raw)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+            None => false,
+        };
+
+        let verifier = MtlsTrustVerifier::new(&trust_domain, prefixes, require_cert_bound)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.security.mtls.trust-domain".to_owned(),
+                        value: trust_domain,
+                        expected:
+                            "lowercase SPIFFE trust domain [a-z0-9._-]+ and `/` workload prefixes",
+                    },
+                )
+            })?;
+
+        context.register_arc(Arc::new(verifier))?;
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
 /// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`],
 /// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`],
-/// [`PrivacyGovernanceAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`PrivacyGovernanceAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1439,6 +1511,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(AbacAutoConfiguration));
     all.push(Box::new(TenantQuotaAutoConfiguration));
     all.push(Box::new(PrivacyGovernanceAutoConfiguration));
+    all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
 }
@@ -2356,7 +2429,8 @@ mod tests {
         assert_eq!(
             applied,
             vec![
-                true, true, true, true, true, true, true, true, true, true, true, true, true, false
+                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -2372,6 +2446,7 @@ mod tests {
         assert!(context.contains::<AbacPolicyEngine>());
         assert!(context.contains::<InMemoryTenantQuotaEngine>());
         assert!(context.contains::<InMemoryPrivacyRegistry>());
+        assert!(!context.contains::<MtlsTrustVerifier>());
         assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
     }
@@ -2593,6 +2668,37 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.privacy.default-retention-days"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn mtls_trust_auto_configuration_binds_spiffe_domain_and_rejects_uppercase_domain() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.security.mtls.trust-domain", "prod.linda.internal")
+                .property(
+                    "linda.security.mtls.allowed-workloads",
+                    "/ns/payments/,/ns/orders/",
+                )
+                .property("linda.security.mtls.require-cert-bound-jwt", "true")
+                .build(),
+        );
+        assert!(apply(&MtlsTrustAutoConfiguration, &context).expect("valid mtls cfg"));
+        let mtls = context
+            .get::<MtlsTrustVerifier>()
+            .expect("mtls verifier registered");
+        assert_eq!(mtls.trust_domain(), "prod.linda.internal");
+        assert!(mtls.requires_cert_bound_jwt());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.security.mtls.trust-domain", "UPPERCASE.Invalid")
+                .build(),
+        );
+        let err = apply(&MtlsTrustAutoConfiguration, &bad_ctx).expect_err("uppercase domain");
+        assert!(
+            err.to_string().contains("linda.security.mtls.trust-domain"),
             "{err}"
         );
     }

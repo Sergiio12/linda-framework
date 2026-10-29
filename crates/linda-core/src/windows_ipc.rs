@@ -722,6 +722,73 @@ fn is_canonical_guid(s: &str) -> bool {
     true
 }
 
+/// Windows 10 **Task Scheduler 2.0 (`Register-ScheduledTask`)** background maintenance plan
+/// with AC/battery resilience, overlap prevention (`IgnoreNew`), and `SYSTEM` non-interactive logon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10TaskSchedulerPlan {
+    task_name: String,
+    binary_path: String,
+    arguments: String,
+    interval_minutes: u32,
+}
+
+impl Windows10TaskSchedulerPlan {
+    /// Validates `task_name` (DOS-safe), absolute Windows path `binary_path`, safe `arguments`,
+    /// and `interval_minutes` (`1..=1_440`).
+    pub fn new(
+        task_name: impl Into<String>,
+        binary_path: impl Into<String>,
+        arguments: impl Into<String>,
+        interval_minutes: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let name = task_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&name)?;
+        let bin = binary_path.into().trim().to_owned();
+        let args = arguments.into().trim().to_owned();
+        if bin.is_empty()
+            || !bin.is_ascii()
+            || bin.contains(['\'', '"', ';', '`', '$', '\r', '\n'])
+            || args.contains(['\'', '`', '$', '\r', '\n'])
+            || !(1..=1_440).contains(&interval_minutes)
+        {
+            return Err(LocalIpcError::InvalidCharacter(';'));
+        }
+        Ok(Self {
+            task_name: name,
+            binary_path: bin,
+            arguments: args,
+            interval_minutes,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script registering or removing the scheduled task.
+    #[must_use]
+    pub fn render_windows10_powershell_scheduled_task(&self) -> String {
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Register', 'Unregister')][string]$Action = 'Register'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $taskPath = '\\Linda\\'\n\
+             if ($Action -eq 'Unregister') {{\n\
+             \x20   Unregister-ScheduledTask -TaskPath $taskPath -TaskName '{name}' -Confirm:$false -ErrorAction SilentlyContinue\n\
+             \x20   Write-Output 'Unregistered Windows 10 Scheduled Task {name}'\n\
+             }} else {{\n\
+             \x20   $act = New-ScheduledTaskAction -Execute '{bin}' -Argument '{args}'\n\
+             \x20   $trig = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes {mins})\n\
+             \x20   $principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\\SYSTEM' -LogonType ServiceAccount -RunLevel Highest\n\
+             \x20   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1)\n\
+             \x20   Register-ScheduledTask -TaskPath $taskPath -TaskName '{name}' -Action $act -Trigger $trig -Principal $principal -Settings $settings -Force | Out-Null\n\
+             \x20   Write-Output 'Registered Windows 10 Scheduled Task {name} (every {mins}m)'\n\
+             }}\n",
+            name = self.task_name,
+            bin = self.binary_path,
+            args = self.arguments,
+            mins = self.interval_minutes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -881,5 +948,25 @@ mod tests {
             8
         )
         .is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_scheduled_task_and_enforces_overlap_and_battery_policies() {
+        let task = Windows10TaskSchedulerPlan::new(
+            "LindaWalCheckpoint",
+            r"C:\Program Files\Linda\petclinic.exe",
+            "--maintenance checkpoint",
+            15,
+        )
+        .expect("valid scheduled task plan");
+        let ps1 = task.render_windows10_powershell_scheduled_task();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("Register-ScheduledTask"));
+        assert!(ps1.contains("-MultipleInstances IgnoreNew"));
+        assert!(ps1.contains("-AllowStartIfOnBatteries"));
+        assert!(Windows10TaskSchedulerPlan::new("NUL", r"C:\svc.exe", "", 15).is_err());
+        assert!(
+            Windows10TaskSchedulerPlan::new("LindaTask", r"C:\svc.exe", "$inject", 15).is_err()
+        );
     }
 }

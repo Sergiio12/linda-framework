@@ -9,13 +9,13 @@ use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
-    validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, DomainError, EntityTag,
-    ExecutionContext, Hs256JwtCodec, HttpMessageSigner, LegalBasis, MfaReplayGuard, OAuthScopeSet,
-    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner,
-    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
-    ResourceDescriptor, SloTracker, SystemClock, TotpAuthenticator, WebhookKeyMatch,
-    WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
-    WEBSOCKET_VERSION,
+    validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, CloudEventEnvelope,
+    DomainError, EntityTag, ExecutionContext, Hs256JwtCodec, HttpMessageSigner, LegalBasis,
+    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
+    QuotaDecision, QuotaGovernancePort, QuotaMetric, ResourceDescriptor, SloTracker, SystemClock,
+    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, WEBHOOK_ID_HEADER,
+    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -50,6 +50,12 @@ pub const SIGNATURE_INPUT_HEADER: &str = "signature-input";
 
 /// RFC 9421 HTTP Message Signature byte-sequence header (`sig1=:<base64>:`).
 pub const SIGNATURE_HEADER: &str = "signature";
+
+/// Envoy / Reverse-Proxy mTLS client certificate identity header (`Hash=...;URI=spiffe://...`).
+pub const X_FORWARDED_CLIENT_CERT_HEADER: &str = "x-forwarded-client-cert";
+
+/// CNCF CloudEvents v1.0.2 Structured-mode media type (`application/cloudevents+json`).
+pub const CLOUDEVENTS_JSON_CONTENT_TYPE: &str = "application/cloudevents+json";
 
 /// Validated `Idempotency-Key` paired with the SHA-256 hex digest of the raw HTTP body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -533,6 +539,38 @@ pub fn enforce_privacy_purpose(
     registry
         .require_lawful_basis(tenant_id, subject_id, &purpose, now_secs)
         .map_err(ApiError::new)
+}
+
+/// Verifies mutual-TLS peer identity from `x-forwarded-client-cert` (`XFCC`) against
+/// `verifier` (`spiffe://<trust-domain>/...`) and optional RFC 8705 `expected_x5t_s256`.
+pub fn verify_mtls_spiffe_headers(
+    verifier: &MtlsTrustVerifier,
+    headers: &HeaderMap,
+    expected_x5t_s256: Option<&str>,
+) -> Result<VerifiedMtlsPeer, ApiError> {
+    let xfcc = header_str(headers, X_FORWARDED_CLIENT_CERT_HEADER)?;
+    verifier
+        .verify_xfcc_header(xfcc, expected_x5t_s256)
+        .map_err(ApiError::new)
+}
+
+/// Renders a [`CloudEventEnvelope`] as an Axum HTTP response using CNCF CloudEvents v1.0.2
+/// Structured Content Mode (`application/cloudevents+json`) alongside Binary-mode `ce-*` headers.
+pub fn cloudevent_structured_response(status: StatusCode, event: &CloudEventEnvelope) -> Response {
+    let body = event.to_structured_json();
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, CLOUDEVENTS_JSON_CONTENT_TYPE);
+    for (k, v) in event.to_binary_http_headers() {
+        if k != "content-type" {
+            if let Ok(hv) = HeaderValue::from_str(&v) {
+                builder = builder.header(k.as_str(), hv);
+            }
+        }
+    }
+    builder
+        .body(Body::from(body))
+        .unwrap_or_else(|_| Response::new(Body::empty()))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

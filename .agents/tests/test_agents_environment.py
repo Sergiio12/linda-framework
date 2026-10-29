@@ -312,6 +312,24 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"body": "hello world", "method": "POST", "path": "/api/v1/payments"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 25,
+                "method": "tools/call",
+                "params": {
+                    "name": "cloudevents_and_mtls_helper",
+                    "arguments": {"trust_domain": "prod.linda.internal"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 26,
+                "method": "tools/call",
+                "params": {
+                    "name": "geospatial_and_winget_helper",
+                    "arguments": {"engine": "mssql", "publisher": "AcmeCorp"},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -321,9 +339,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 24)  # notification yields no response
+        self.assertEqual(len(responses), 26)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 32)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 34)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -382,6 +400,14 @@ class AgentsEnvironmentTests(unittest.TestCase):
             "sha-256=:uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=:",
         )
         self.assertIn("generate sbom", sig_sbom["sbom_command"])
+
+        ce_mtls = json.loads(responses[24]["result"]["content"][0]["text"])
+        self.assertEqual(ce_mtls["cloudevent_structured"]["specversion"], "1.0")
+        self.assertIn("spiffe://prod.linda.internal", ce_mtls["spiffe_uri_example"])
+
+        geo_winget = json.loads(responses[25]["result"]["content"][0]["text"])
+        self.assertGreater(geo_winget["haversine_distance_meters"], 61000)
+        self.assertIn("generate winget", geo_winget["winget_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

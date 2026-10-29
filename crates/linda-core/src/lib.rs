@@ -11,6 +11,8 @@ pub mod audit_chain;
 pub mod blob_storage;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
+/// CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes & schema compatibility registry.
+pub mod cloud_events;
 mod conditions;
 mod configuration;
 mod context;
@@ -52,6 +54,8 @@ mod logging;
 pub mod mappings;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
 pub mod metrics;
+/// Zero-Trust mTLS SPIFFE SVID (`spiffe://`) & RFC 8705 certificate-bound token verifier.
+pub mod mtls_spiffe;
 /// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
 pub mod oauth_pkce;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
@@ -109,6 +113,10 @@ pub use blob_storage::{
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
+};
+pub use cloud_events::{
+    CloudEventEnvelope, CloudEventType, EventSchemaVersion, InMemoryEventSchemaRegistry,
+    SchemaCompatibilityMode, CLOUDEVENTS_SPEC_VERSION,
 };
 pub use conditions::{
     describe_active_profiles, describe_profiles, observe_active_profiles, ConditionEntry,
@@ -189,6 +197,7 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use oauth_pkce::{
     verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
     OAuthScopeSet, PkceCodeVerifier, DEFAULT_MAX_PENDING_OAUTH_SESSIONS, MAX_PKCE_VERIFIER_LEN,
@@ -263,5 +272,5 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10ScmServicePlan,
-    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10TaskSchedulerPlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };
