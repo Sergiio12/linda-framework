@@ -16,10 +16,14 @@ pub mod adaptive_concurrency;
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
 pub mod audit_chain;
+#[path = "../../crates/linda-core/src/bbr_pacing.rs"]
+pub mod bbr_pacing;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
 pub mod blob_storage;
 #[path = "../../crates/linda-core/src/bloom_hyperloglog.rs"]
 pub mod bloom_hyperloglog;
+#[path = "../../crates/linda-core/src/cedar_rebac.rs"]
+pub mod cedar_rebac;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
@@ -56,6 +60,8 @@ pub mod hardware;
 pub mod hedged_request;
 #[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
 pub mod hlc_snowflake;
+#[path = "../../crates/linda-core/src/hnsw_ann.rs"]
+pub mod hnsw_ann;
 #[path = "../../crates/linda-core/src/htb_shaper.rs"]
 pub mod htb_shaper;
 #[path = "../../crates/linda-core/src/http_cache.rs"]
@@ -123,7 +129,11 @@ pub mod write_batcher;
 #[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
 pub mod wtinylfu_cache;
 pub use architecture::redact_connection_url;
+pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
+pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
+pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
+pub use windows_ipc::Windows10LargePagesWorkingSetPlan;
 
 /// Minimal `EventBus` stand-in so `architecture.rs` compiles in the zero-dep CLI shim.
 #[derive(Clone, Default)]

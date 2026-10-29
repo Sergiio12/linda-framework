@@ -950,6 +950,35 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "hnsw_bbr_and_large_pages_helper",
+        "description": "Emits `linda.scale.intelligence.*` TOML for Malkov-Yashunin HNSW + SQ8 vector search & Cardwell BBR pacing, plus Windows 10 `MEM_LARGE_PAGES` (`2 MiB` TLB) PowerShell verification.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "hnsw_dimensions": {"type": "integer", "default": 384},
+                "hnsw_m_links": {"type": "integer", "default": 16},
+                "bbr_rtt_us": {"type": "integer", "default": 5000},
+                "working_set_mib": {"type": "integer", "default": 64},
+            },
+        },
+    },
+    {
+        "name": "zanzibar_wasm_and_ocaml_helper",
+        "description": "Emits 6-engine Google Zanzibar ReBAC recursive CTE SQL, `rebac-tuples` migration command, WASI 0.2 / Proxy-Wasm plugin generator, and OCaml 5.2+ SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "plugin_name": {"type": "string", "default": "zanzibar-edge"},
+                "max_fuel": {"type": "integer", "default": 250000},
+            },
+        },
+    },
 ]
 
 
@@ -2140,6 +2169,47 @@ class LindaMcpServer:
                 "chaos_gameday_command": f"cargo linda generate chaos --namespace {ns} --latency-ms {lat} --force",
                 "julia_sdk_command": "cargo linda generate sdk --target julia --force",
             }
+        elif name == "hnsw_bbr_and_large_pages_helper":
+            dims = max(2, min(4096, int(args.get("hnsw_dimensions", 384))))
+            mlinks = max(2, min(64, int(args.get("hnsw_m_links", 16))))
+            rtt = max(50, min(30000000, int(args.get("bbr_rtt_us", 5000))))
+            ws_mib = max(2, int(args.get("working_set_mib", 64)))
+            pages_2m = (ws_mib + 1) // 2
+            payload = {
+                "sq8_compression_ratio": 4.0,
+                "aligned_large_pages_2mib": pages_2m,
+                "bbr_pacing_header": "x-linda-bbr-pacing-us",
+                "toml_snippet": (
+                    "[linda.scale.intelligence]\n"
+                    "enabled = true\n"
+                    f"hnsw-dimensions = {dims}\n"
+                    f"hnsw-m-links = {mlinks}\n"
+                    f"hnsw-ef-search = {max(64, mlinks * 4)}\n"
+                    f"bbr-initial-rtt-us = {rtt}\n"
+                    "rebac-max-depth = 16\n"
+                ),
+                "windows10_large_pages_ps1": (
+                    "# MEM_RESERVE | MEM_COMMIT | MEM_LARGE_PAGES = 0x20003000 (2 MiB TLB pages)\n"
+                    "whoami /priv | findstr /I SeLockMemoryPrivilege"
+                ),
+            }
+        elif name == "zanzibar_wasm_and_ocaml_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            plug = str(args.get("plugin_name", "zanzibar-edge")).strip()
+            fuel = max(1000, min(100000000, int(args.get("max_fuel", 250000))))
+            cte_kw = "WITH" if eng in ("mssql", "oracle") else "WITH RECURSIVE"
+            payload = {
+                "engine": eng,
+                "zookie_header": "x-linda-zookie",
+                "transitive_rebac_cte_sql": (
+                    f'{cte_kw} "rebac_walk" ("subject_key", "zookie_seq", "hop_depth") AS '
+                    '(SELECT "subject_key", "zookie_seq", 0 FROM "linda_rebac_tuples" WHERE "hop_depth" < 8) '
+                    'SELECT "subject_key", "zookie_seq" FROM "rebac_walk"'
+                ),
+                "rebac_migration_command": f"cargo linda migrate add rebac_tuples --template rebac-tuples --db {eng}",
+                "wasm_plugin_command": f"cargo linda generate wasm-plugin --name {plug} --max-fuel {fuel} --force",
+                "ocaml_sdk_command": "cargo linda generate sdk --target ocaml --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2260,8 +2330,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 54
+        assert tools_res and len(tools_res["result"]["tools"]) == 56
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (54 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (56 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

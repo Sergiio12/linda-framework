@@ -80,6 +80,8 @@ pub mod privacy_sql;
 pub mod query_builder;
 #[path = "../../crates/starters/linda-starter-data/src/quota_sql.rs"]
 pub mod quota_sql;
+#[path = "../../crates/starters/linda-starter-data/src/rebac_zanzibar_sql.rs"]
+pub mod rebac_zanzibar_sql;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]

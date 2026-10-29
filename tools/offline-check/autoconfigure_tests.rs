@@ -250,6 +250,15 @@ pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/token_dpop.rs"]
 pub mod token_dpop;
 
+#[path = "../../crates/linda-core/src/bbr_pacing.rs"]
+pub mod bbr_pacing;
+
+#[path = "../../crates/linda-core/src/cedar_rebac.rs"]
+pub mod cedar_rebac;
+
+#[path = "../../crates/linda-core/src/hnsw_ann.rs"]
+pub mod hnsw_ann;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -340,6 +349,7 @@ pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
 };
+pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
 pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
@@ -349,6 +359,7 @@ pub use bloom_hyperloglog::{
     CountMinSketch, FlightClaim, HyperLogLog, ProbabilisticFilterPort, ScalableBloomFilter,
     SingleFlightGroup,
 };
+pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use columnar_bitpack::{
     ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
 };
@@ -391,6 +402,7 @@ pub use hlc_snowflake::{
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
     MAX_SNOWFLAKE_SEQUENCE,
 };
+pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use htb_shaper::{
     HierarchicalShaperPort, HierarchicalTokenBucket, HtbAdmissionVerdict, HtbClassSpec,
 };

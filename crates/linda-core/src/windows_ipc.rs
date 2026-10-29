@@ -1602,6 +1602,108 @@ impl Windows10DirectStorageIoRingPlan {
     }
 }
 
+/// Windows 10 `MEM_LARGE_PAGES` (`2 MiB` TLB Huge Pages) & `SetProcessWorkingSetSizeEx` Plan
+/// (`Windows10LargePagesWorkingSetPlan`).
+///
+/// Eliminates 4 KiB page-table / TLB thrashing for in-memory HNSW vector graphs, LSM MemTables,
+/// and W-TinyLFU caches on Windows 10 (`SeLockMemoryPrivilege` + `VirtualAlloc` `MEM_LARGE_PAGES`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10LargePagesWorkingSetPlan {
+    service_account: String,
+    min_working_set_mib: u32,
+    max_working_set_mib: u32,
+}
+
+impl Windows10LargePagesWorkingSetPlan {
+    /// Validates `service_account` and `2 MiB`-aligned working-set bounds (`16..=1_048_576 MiB`).
+    pub fn new(
+        service_account: impl Into<String>,
+        min_working_set_mib: u32,
+        max_working_set_mib: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let acct = service_account.into();
+        let trimmed = acct.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if trimmed.len() > 128
+            || trimmed.chars().any(|c| {
+                c.is_control() || matches!(c, '\'' | '"' | '`' | '$' | ';' | '|' | '&' | '<' | '>')
+            })
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if !(16..=1_048_576).contains(&min_working_set_mib)
+            || !(16..=1_048_576).contains(&max_working_set_mib)
+            || min_working_set_mib > max_working_set_mib
+            || (min_working_set_mib % 2) != 0
+            || (max_working_set_mib % 2) != 0
+        {
+            return Err(LocalIpcError::InvalidCharacter('#'));
+        }
+        Ok(Self {
+            service_account: trimmed.to_owned(),
+            min_working_set_mib,
+            max_working_set_mib,
+        })
+    }
+
+    /// Configured Windows 10 principal granted `SeLockMemoryPrivilege`.
+    #[must_use]
+    pub fn service_account(&self) -> &str {
+        &self.service_account
+    }
+
+    /// Hard minimum pinned working set in MiB (`2 MiB` large-page multiple).
+    #[must_use]
+    pub const fn min_working_set_mib(&self) -> u32 {
+        self.min_working_set_mib
+    }
+
+    /// Maximum working set ceiling in MiB.
+    #[must_use]
+    pub const fn max_working_set_mib(&self) -> u32 {
+        self.max_working_set_mib
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script inspecting `GetLargePageMinimum()`
+    /// (`kernel32.dll`) and verifying `SeLockMemoryPrivilege` + hard working-set quotas.
+    #[must_use]
+    pub fn render_windows10_powershell_large_pages_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             [CmdletBinding()]\n\
+             param(\n\
+                 [Parameter(Mandatory = $false)]\n\
+                 [ValidateSet('Inspect', 'VerifyPrivilege')]\n\
+                 [string]$Action = 'Inspect'\n\
+             )\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\n\
+             # Win32 VirtualAlloc MEM_LARGE_PAGES = 0x20000000 (2 MiB x86_64 TLB pages on Windows 10)\n\
+             Add-Type -TypeDefinition @'\n\
+             using System;\n\
+             using System.Runtime.InteropServices;\n\
+             public static class LindaWin10LargePages {{\n\
+                 [DllImport(\"kernel32.dll\")]\n\
+                 public static extern UIntPtr GetLargePageMinimum();\n\
+             }}\n\
+             '@ -ErrorAction SilentlyContinue\n\n\
+             $lpBytes = [uint64][LindaWin10LargePages]::GetLargePageMinimum()\n\
+             if ($Action -eq 'VerifyPrivilege') {{\n\
+                 $privOut = & whoami.exe /priv\n\
+                 $hasLock = ($privOut -match 'SeLockMemoryPrivilege')\n\
+                 Write-Output \"Account={acct} SeLockMemoryPrivilege=$hasLock LargePageBytes=$lpBytes WorkingSetMiB={min_ws}..{max_ws}\"\n\
+             }} else {{\n\
+                 Write-Output \"Windows 10 MEM_LARGE_PAGES minimum=$lpBytes B; target working set={min_ws}..{max_ws} MiB for {acct}\"\n\
+             }}\n",
+            acct = self.service_account,
+            min_ws = self.min_working_set_mib,
+            max_ws = self.max_working_set_mib,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1946,5 +2048,23 @@ mod tests {
         assert!(Windows10DirectStorageIoRingPlan::new('9', 4096, 64).is_err());
         assert!(Windows10DirectStorageIoRingPlan::new('D', 3000, 64).is_err());
         assert!(Windows10DirectStorageIoRingPlan::new('D', 4096, 0).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_large_pages_working_set_plan_and_validates_2mib_alignment() {
+        let plan =
+            Windows10LargePagesWorkingSetPlan::new(r"NT AUTHORITY\NETWORK SERVICE", 512, 4_096)
+                .expect("valid 2MiB-aligned large pages plan");
+        assert_eq!(plan.min_working_set_mib(), 512);
+        assert_eq!(plan.max_working_set_mib(), 4_096);
+        let ps1 = plan.render_windows10_powershell_large_pages_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("GetLargePageMinimum"));
+        assert!(ps1.contains("MEM_LARGE_PAGES"));
+        assert!(ps1.contains("SeLockMemoryPrivilege"));
+
+        assert!(Windows10LargePagesWorkingSetPlan::new("", 512, 1024).is_err());
+        assert!(Windows10LargePagesWorkingSetPlan::new("Svc", 513, 1024).is_err()); // odd MiB not 2MiB aligned
+        assert!(Windows10LargePagesWorkingSetPlan::new("Svc", 2048, 1024).is_err());
     }
 }

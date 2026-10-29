@@ -2644,3 +2644,68 @@ fn generate_chaos_gameday_julia_sdk_and_columnar_tiers_migration_succeed() {
         .expect("verify migrations including columnar-tiers");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generates_wasm_plugin_ocaml5_sdk_and_rebac_tuples_migration_across_all_six_engines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("rebac-wasm-svc");
+
+    super::project::create_project_command(&[
+        "rebac-wasm-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "wasm-plugin".to_string(),
+        "--name".to_string(),
+        "zanzibar-edge".to_string(),
+        "--max-fuel".to_string(),
+        "400000".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate WASI 0.2 WIT + Proxy-Wasm + Windows 10 PowerShell script");
+    assert!(dest.join("plugins/wasm/wit/linda-plugin.wit").is_file());
+    assert!(dest.join("plugins/wasm/proxy_wasm_filter.rs").is_file());
+    assert!(dest
+        .join("plugins/wasm/Build-LindaWasmPlugin.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "ocaml".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate OCaml 5.2+ SDK");
+    let ml_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.ml")).unwrap();
+    assert!(
+        ml_sdk.contains("module LindaApiClient")
+            && ml_sdk.contains("new_traceparent")
+            && ml_sdk.contains("x-linda-zookie"),
+        "{ml_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "rebac_tuples".to_string(),
+        "--template".to_string(),
+        "rebac-tuples".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add rebac-tuples migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including rebac-tuples");
+    assert_eq!(verified, 2);
+}

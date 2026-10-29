@@ -89,6 +89,9 @@ mod terraform_gen;
 #[path = "{root}/crates/linda-cli/src/winget_gen.rs"]
 #[allow(dead_code)]
 mod winget_gen;
+#[path = "{root}/crates/linda-cli/src/wasm_plugin_gen.rs"]
+#[allow(dead_code)]
+mod wasm_plugin_gen;
 #[path = "{root}/crates/linda-cli/src/project.rs"]
 #[allow(dead_code)]
 mod project;

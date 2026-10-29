@@ -573,6 +573,33 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 46,
+                "method": "tools/call",
+                "params": {
+                    "name": "hnsw_bbr_and_large_pages_helper",
+                    "arguments": {
+                        "hnsw_dimensions": 384,
+                        "hnsw_m_links": 16,
+                        "bbr_rtt_us": 4000,
+                        "working_set_mib": 64,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 47,
+                "method": "tools/call",
+                "params": {
+                    "name": "zanzibar_wasm_and_ocaml_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "plugin_name": "zanzibar-edge",
+                        "max_fuel": 400000,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -582,9 +609,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 46)  # notification yields no response
+        self.assertEqual(len(responses), 48)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 54)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 56)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -748,6 +775,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("CLUSTERED COLUMNSTORE INDEX", cci_chaos["columnar_compression_sql"])
         self.assertIn("generate chaos", cci_chaos["chaos_gameday_command"])
         self.assertIn("--target julia", cci_chaos["julia_sdk_command"])
+
+        hnsw_bbr = json.loads(responses[46]["result"]["content"][0]["text"])
+        self.assertIn("hnsw-dimensions = 384", hnsw_bbr["toml_snippet"])
+        self.assertEqual(hnsw_bbr["sq8_compression_ratio"], 4.0)
+        self.assertIn("MEM_LARGE_PAGES", hnsw_bbr["windows10_large_pages_ps1"])
+
+        rebac_wasm = json.loads(responses[47]["result"]["content"][0]["text"])
+        self.assertIn("WITH RECURSIVE", rebac_wasm["transitive_rebac_cte_sql"])
+        self.assertIn("generate wasm-plugin", rebac_wasm["wasm_plugin_command"])
+        self.assertIn("--target ocaml", rebac_wasm["ocaml_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

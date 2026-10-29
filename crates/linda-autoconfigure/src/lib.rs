@@ -29,20 +29,21 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
-    BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError,
-    ConsistentHashRing, ContainerBitmap, CountMinSketch, CurrencyCode, DdSketchQuantile,
-    DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, Environment,
-    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HtbClassSpec,
-    HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PolicyEffect,
-    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RingOverflowStrategy,
-    RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec,
-    SloTracker, SnowflakeGenerator, SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer,
-    WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    BbrPacingController, BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry,
+    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CountMinSketch,
+    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
+    DpopValidationPolicy, DpopVerifier, Environment, FeatureFlagError, FeatureFlagRegistry,
+    FileSinkOptions, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
+    JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
+    MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PolicyEffect, PresignedBlobSigner,
+    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RingOverflowStrategy, RuntimeTuningPlan,
+    ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SnowflakeGenerator, SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache,
+    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
     DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
     QUOTA_BPS_SCALE,
@@ -2727,6 +2728,129 @@ impl AutoConfiguration for ColumnarTelemetryAndDpopAutoConfiguration {
     }
 }
 
+/// Auto-configuration for HNSW approximate nearest-neighbor vector search, BBR bottleneck-bandwidth
+/// pacing, and Google Zanzibar-inspired ReBAC authorization (`linda.scale.intelligence.*`).
+pub struct VectorAnnBbrAndRebacAutoConfiguration;
+
+impl AutoConfiguration for VectorAnnBbrAndRebacAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.intelligence"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.intelligence.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<HnswIndex>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let hnsw_dims: usize = match env.get("linda.scale.intelligence.hnsw-dimensions") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.intelligence.hnsw-dimensions".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 2..=4096",
+                    },
+                )
+            })?,
+            None => 256,
+        };
+        let hnsw_m: usize = match env.get("linda.scale.intelligence.hnsw-m-links") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.intelligence.hnsw-m-links".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 4..=64",
+                    },
+                )
+            })?,
+            None => 16,
+        };
+        let hnsw_ef: usize = match env.get("linda.scale.intelligence.hnsw-ef-search") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.intelligence.hnsw-ef-search".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= hnsw-m-links",
+                    },
+                )
+            })?,
+            None => 64.max(hnsw_m),
+        };
+        let bbr_rtt_us: u64 = match env.get("linda.scale.intelligence.bbr-initial-rtt-us") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.intelligence.bbr-initial-rtt-us".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= 50",
+                    },
+                )
+            })?,
+            None => 10_000,
+        };
+        let rebac_depth: usize = match env.get("linda.scale.intelligence.rebac-max-depth") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.intelligence.rebac-max-depth".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 1..=64",
+                    },
+                )
+            })?,
+            None => 16,
+        };
+
+        let hnsw_ef_construction = (hnsw_ef * 2).clamp(4, 512);
+        let hnsw =
+            HnswIndex::new(hnsw_dims, hnsw_m, hnsw_ef_construction, hnsw_ef).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.intelligence.hnsw-dimensions".to_owned(),
+                        value: format!("dims={hnsw_dims}, m={hnsw_m}, ef={hnsw_ef}"),
+                        expected: "hnsw-dimensions in 2..=4096 and hnsw-m-links in 2..=64",
+                    },
+                )
+            })?;
+        let bbr = BbrPacingController::new(bbr_rtt_us, 10_000, 1_460).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.intelligence.bbr-initial-rtt-us".to_owned(),
+                    value: bbr_rtt_us.to_string(),
+                    expected: "u64 in 50..=30_000_000",
+                },
+            )
+        })?;
+        let rebac = ZanzibarRebacEngine::new(rebac_depth).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.intelligence.rebac-max-depth".to_owned(),
+                    value: rebac_depth.to_string(),
+                    expected: "usize in 1..=64",
+                },
+            )
+        })?;
+
+        context.register(hnsw)?;
+        if !context.contains::<BbrPacingController>() {
+            context.register(bbr)?;
+        }
+        if !context.contains::<ZanzibarRebacEngine>() {
+            context.register(rebac)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -2737,7 +2861,8 @@ impl AutoConfiguration for ColumnarTelemetryAndDpopAutoConfiguration {
 /// [`ProbabilisticScaleAutoConfiguration`], [`ClusterGossipAutoConfiguration`],
 /// [`ConsensusAndTailScaleAutoConfiguration`], [`MultiRegionAndFairnessAutoConfiguration`],
 /// [`WalAndTrafficShapingAutoConfiguration`], [`StorageEngineAndAntiEntropyAutoConfiguration`],
-/// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`VectorAnnBbrAndRebacAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -2760,6 +2885,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(WalAndTrafficShapingAutoConfiguration));
     all.push(Box::new(StorageEngineAndAntiEntropyAutoConfiguration));
     all.push(Box::new(ColumnarTelemetryAndDpopAutoConfiguration));
+    all.push(Box::new(VectorAnnBbrAndRebacAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3679,7 +3805,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -4266,6 +4392,40 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.analytics.ddsketch-alpha-bps"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn vector_ann_bbr_and_rebac_auto_configuration_registers_hnsw_bbr_rebac_and_validates_dims() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.intelligence.hnsw-dimensions", "384")
+                .property("linda.scale.intelligence.hnsw-m-links", "12")
+                .property("linda.scale.intelligence.bbr-initial-rtt-us", "5000")
+                .property("linda.scale.intelligence.rebac-max-depth", "24")
+                .build(),
+        );
+        assert!(apply(&VectorAnnBbrAndRebacAutoConfiguration, &context)
+            .expect("valid intelligence autoconfig"));
+        let hnsw = context.get::<HnswIndex>().expect("hnsw bean");
+        assert_eq!(hnsw.dimensions(), 384);
+        assert_eq!(hnsw.m_links(), 12);
+        let bbr = context.get::<BbrPacingController>().expect("bbr bean");
+        assert_eq!(bbr.initial_rtt_us(), 5_000);
+        let rebac = context.get::<ZanzibarRebacEngine>().expect("rebac bean");
+        assert_eq!(rebac.max_depth(), 24);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.intelligence.hnsw-dimensions", "1")
+                .build(),
+        );
+        let err = apply(&VectorAnnBbrAndRebacAutoConfiguration, &bad_ctx)
+            .expect_err("hnsw-dimensions=1 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.intelligence.hnsw-dimensions"),
             "{err}"
         );
     }

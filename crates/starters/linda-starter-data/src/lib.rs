@@ -31,6 +31,7 @@ pub mod pool_config;
 pub mod privacy_sql;
 pub mod query_builder;
 pub mod quota_sql;
+pub mod rebac_zanzibar_sql;
 pub mod relational;
 mod repository;
 pub mod schema_introspect;
@@ -101,6 +102,10 @@ pub use query_builder::{
     SortDirection, SqlValue, UpdateBuilder, UpsertBuilder,
 };
 pub use quota_sql::{TenantQuotaSqlCatalog, DEFAULT_TENANT_QUOTAS_TABLE};
+pub use rebac_zanzibar_sql::{
+    SqlRelationTupleDraft, ZanzibarRebacSqlCatalog, DEFAULT_REBAC_TUPLES_TABLE,
+    MAX_REBAC_SQL_CTE_DEPTH,
+};
 pub use relational::{
     RecordingWireDriver, RelationalColumn, RelationalDecodeError, RelationalPlanner,
     RelationalRecordContract, RelationalRow, SqlColumnKind, SyncSqlWireDriver,

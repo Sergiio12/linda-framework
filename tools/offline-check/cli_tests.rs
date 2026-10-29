@@ -31,6 +31,9 @@ mod bench_gen;
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;
 
+#[path = "../../crates/linda-cli/src/wasm_plugin_gen.rs"]
+mod wasm_plugin_gen;
+
 #[path = "../../crates/linda-cli/src/ci_gen.rs"]
 mod ci_gen;
 

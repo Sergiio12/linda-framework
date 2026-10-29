@@ -10,19 +10,20 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
-    BlobObjectKey, CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope,
-    ClusterMemberRecord, CommittedJournalEntry, CountMinSketch, DdSketchQuantile, DdSketchSummary,
-    DeadlineBudget, DomainError, DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag,
-    ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort,
-    HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridLogicalClock,
-    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
-    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort,
+    BbrPacingController, BbrSnapshot, BlobObjectKey, CacheControlPolicy, ClientDataCeremony, Clock,
+    CloudEventEnvelope, ClusterMemberRecord, CommittedJournalEntry, CountMinSketch,
+    DdSketchQuantile, DdSketchSummary, DeadlineBudget, DomainError, DpopProofClaims,
+    DpopRequestExpectation, DpopVerifier, EntityTag, ExecutionContext, FairQueuePort,
+    GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec,
+    HtbAdmissionVerdict, HttpMessageSigner, HybridLogicalClock, JournalEntryDraft,
+    JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort, MemberLifecycleState,
+    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort,
     PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
     PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
     QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
     ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SelectedBackend, SloTracker,
     SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort,
-    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
     APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
     WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
@@ -68,6 +69,12 @@ pub const X_TRAFFIC_CLASS_HEADER: &str = "x-linda-traffic-class";
 
 /// Response header advertising the upstream node chosen by `P2cPeakEwmaBalancer`.
 pub const X_UPSTREAM_BACKEND_HEADER: &str = "x-linda-upstream-backend";
+
+/// Request/response header propagating Google Zanzibar `zookie:<u64>` causal consistency tokens.
+pub const X_ZOOKIE_TOKEN_HEADER: &str = "x-linda-zookie";
+
+/// Response header exposing the live BBR pacing interval (`us`) calculated from `BtlBw` & `RTprop`.
+pub const X_BBR_PACING_US_HEADER: &str = "x-linda-bbr-pacing-us";
 
 /// Request/response header carrying remaining distributed deadline budget in milliseconds.
 pub const X_DEADLINE_BUDGET_HEADER: &str = DEADLINE_BUDGET_HEADER;
@@ -972,6 +979,62 @@ pub fn record_ddsketch_latency_us(
 ) -> Result<Option<DdSketchSummary>, ApiError> {
     sketch.record(latency_us).map_err(ApiError::new)?;
     Ok(sketch.summary())
+}
+
+/// Evaluates [`ZanzibarRebacEngine`] honoring optional `x-linda-zookie` New-Enemy causal tokens,
+/// returning `403 Forbidden` when the principal lacks `relation` on `object` or `409 Conflict`
+/// when the local replica lags behind `min_zookie`.
+pub fn enforce_zanzibar_rebac_permission(
+    headers: &HeaderMap,
+    engine: &ZanzibarRebacEngine,
+    object: &ObjectRef,
+    relation: &str,
+    principal_id: &str,
+) -> Result<(), ApiError> {
+    let min_zookie = match headers.get(X_ZOOKIE_TOKEN_HEADER) {
+        Some(raw) => {
+            let s = raw.to_str().map_err(|_| {
+                ApiError::new(DomainError::validation(
+                    "rebac.invalid_zookie_header",
+                    "Header `x-linda-zookie` contains invalid ASCII",
+                ))
+            })?;
+            let digits = s.trim().strip_prefix("zookie:").unwrap_or_else(|| s.trim());
+            let seq = digits.parse::<u64>().map_err(|_| {
+                ApiError::new(DomainError::validation(
+                    "rebac.invalid_zookie_token",
+                    "Header `x-linda-zookie` must match `zookie:<u64>` or `<u64>`",
+                ))
+            })?;
+            Some(seq)
+        }
+        None => None,
+    };
+    let granted = engine
+        .check_permission(object, relation, principal_id, min_zookie)
+        .map_err(ApiError::new)?;
+    if !granted {
+        return Err(ApiError::new(DomainError::forbidden(format!(
+            "Principal `{principal_id}` lacks `{relation}` on `{}:{}`",
+            object.namespace, object.object_id
+        ))));
+    }
+    Ok(())
+}
+
+/// Feeds an HTTP/gRPC delivery sample into [`BbrPacingController`] and returns the updated
+/// [`BbrSnapshot`] (`BtlBw`, `RTprop`, `BDP`, `cwnd`, and `pacing_interval_us`).
+pub fn observe_bbr_delivery_sample(
+    controller: &BbrPacingController,
+    delivered_bytes: u64,
+    interval_us: u64,
+    rtt_us: u64,
+    inflight_bytes: u64,
+    now_ms: u64,
+) -> Result<BbrSnapshot, ApiError> {
+    controller
+        .on_ack_sample(delivered_bytes, interval_us, rtt_us, inflight_bytes, now_ms)
+        .map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

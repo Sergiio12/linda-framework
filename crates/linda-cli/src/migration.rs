@@ -38,6 +38,7 @@ pub(super) enum MigrationTemplate {
     ProjectionWatermarks,
     PartitionLifecycle,
     ColumnarTiers,
+    RebacTuples,
 }
 
 impl MigrationTemplate {
@@ -87,8 +88,11 @@ impl MigrationTemplate {
             "columnar-tiers" | "columnar_tiers" | "columnstore" | "cold-tier" => {
                 Ok(Self::ColumnarTiers)
             }
+            "rebac-tuples" | "rebac_tuples" | "zanzibar" | "permissions-graph" => {
+                Ok(Self::RebacTuples)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, `projection-watermarks`, `partition-lifecycle`, or `columnar-tiers`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, `projection-watermarks`, `partition-lifecycle`, `columnar-tiers`, or `rebac-tuples`)"
             ))),
         }
     }
@@ -632,6 +636,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_columnar_tiers` (\n    `partition_key` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `table_name` VARCHAR(128) NOT NULL,\n    `compression_codec` VARCHAR(64) NOT NULL,\n    `raw_bytes` BIGINT NOT NULL,\n    `compressed_bytes` BIGINT NOT NULL,\n    `compacted_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_columnar_compacted` (`compacted_at_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_columnar_tiers', N'U') IS NULL\nCREATE TABLE [dbo].[linda_columnar_tiers] (\n    [partition_key] NVARCHAR(128) NOT NULL PRIMARY KEY,\n    [table_name] NVARCHAR(128) NOT NULL,\n    [compression_codec] NVARCHAR(64) NOT NULL,\n    [raw_bytes] BIGINT NOT NULL,\n    [compressed_bytes] BIGINT NOT NULL,\n    [compacted_at_millis] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_columnar_compacted] ON [dbo].[linda_columnar_tiers] ([compacted_at_millis]);\n".to_owned(),
             DatabaseBackend::Oracle => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_columnar_tiers\" (\n    \"partition_key\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"table_name\" VARCHAR2(128 CHAR) NOT NULL,\n    \"compression_codec\" VARCHAR2(64 CHAR) NOT NULL,\n    \"raw_bytes\" NUMBER(19) NOT NULL,\n    \"compressed_bytes\" NUMBER(19) NOT NULL,\n    \"compacted_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_columnar_compacted\" ON \"linda_columnar_tiers\" (\"compacted_at_millis\");\n".to_owned(),
+        },
+        MigrationTemplate::RebacTuples => match backend {
+            DatabaseBackend::Sqlite => "-- Google Zanzibar ReBAC Relation Tuples & Zookie Causal Consistency DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_rebac_tuples\" (\n    \"tuple_id\" TEXT PRIMARY KEY NOT NULL,\n    \"namespace\" TEXT NOT NULL,\n    \"object_id\" TEXT NOT NULL,\n    \"relation\" TEXT NOT NULL,\n    \"subject_key\" TEXT NOT NULL,\n    \"zookie_seq\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_rebac_obj_rel\" ON \"linda_rebac_tuples\" (\"namespace\", \"object_id\", \"relation\", \"zookie_seq\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Google Zanzibar ReBAC Relation Tuples & Zookie Causal Consistency DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_rebac_tuples\" (\n    \"tuple_id\" VARCHAR(255) PRIMARY KEY NOT NULL,\n    \"namespace\" VARCHAR(64) NOT NULL,\n    \"object_id\" VARCHAR(128) NOT NULL,\n    \"relation\" VARCHAR(64) NOT NULL,\n    \"subject_key\" VARCHAR(192) NOT NULL,\n    \"zookie_seq\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_rebac_obj_rel\" ON \"linda_rebac_tuples\" (\"namespace\", \"object_id\", \"relation\") INCLUDE (\"subject_key\", \"zookie_seq\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Google Zanzibar ReBAC Relation Tuples & Zookie Causal Consistency DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_rebac_tuples` (\n    `tuple_id` VARCHAR(255) PRIMARY KEY NOT NULL,\n    `namespace` VARCHAR(64) NOT NULL,\n    `object_id` VARCHAR(128) NOT NULL,\n    `relation` VARCHAR(64) NOT NULL,\n    `subject_key` VARCHAR(192) NOT NULL,\n    `zookie_seq` BIGINT NOT NULL,\n    INDEX `idx_linda_rebac_obj_rel` (`namespace`, `object_id`, `relation`, `zookie_seq`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Google Zanzibar ReBAC Relation Tuples & Zookie Causal Consistency DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_rebac_tuples', N'U') IS NULL\nCREATE TABLE [dbo].[linda_rebac_tuples] (\n    [tuple_id] NVARCHAR(255) NOT NULL PRIMARY KEY,\n    [namespace] NVARCHAR(64) NOT NULL,\n    [object_id] NVARCHAR(128) NOT NULL,\n    [relation] NVARCHAR(64) NOT NULL,\n    [subject_key] NVARCHAR(192) NOT NULL,\n    [zookie_seq] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_rebac_obj_rel] ON [dbo].[linda_rebac_tuples] ([namespace], [object_id], [relation], [zookie_seq]);\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Google Zanzibar ReBAC Relation Tuples & Zookie Causal Consistency DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_rebac_tuples\" (\n    \"tuple_id\" VARCHAR2(255 CHAR) PRIMARY KEY NOT NULL,\n    \"namespace\" VARCHAR2(64 CHAR) NOT NULL,\n    \"object_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"relation\" VARCHAR2(64 CHAR) NOT NULL,\n    \"subject_key\" VARCHAR2(192 CHAR) NOT NULL,\n    \"zookie_seq\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_rebac_obj_rel\" ON \"linda_rebac_tuples\" (\"namespace\", \"object_id\", \"relation\", \"zookie_seq\");\n".to_owned(),
         },
     }
 }

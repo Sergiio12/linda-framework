@@ -9,12 +9,16 @@ pub mod adaptive_concurrency;
 pub mod architecture;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
 pub mod audit_chain;
+/// Cardwell et al. (ACM Queue 2016) BBR bottleneck-bandwidth & RTT pacing controller.
+pub mod bbr_pacing;
 /// Clean Architecture object/blob storage port, NTFS-safe keys, and presigned URLs.
 pub mod blob_storage;
 /// Sub-linear Bloom filter, Count-Min Sketch, HyperLogLog & SingleFlight coalescer.
 pub mod bloom_hyperloglog;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
+/// Google Zanzibar-inspired Relationship-Based Access Control (`ReBAC`) tuple graph & Zookies.
+pub mod cedar_rebac;
 /// CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes & schema compatibility registry.
 pub mod cloud_events;
 /// Columnar Roaring-style hybrid bitmap index, ZoneMap pruning & FoR delta bit-packing.
@@ -67,6 +71,8 @@ pub mod health;
 pub mod hedged_request;
 /// Causally ordered Hybrid Logical Clocks (HLC) & 64-bit K-sortable Snowflake IDs.
 pub mod hlc_snowflake;
+/// Malkov & Yashunin (TPAMI 2020) HNSW approximate nearest-neighbor graph & SQ8 quantizer.
+pub mod hnsw_ann;
 /// Hierarchical Token Bucket (`HTB`) guaranteed-CIR & borrowable-EIR traffic shaper.
 pub mod htb_shaper;
 /// Pure-`std` RFC 9110 `ETag`, `If-None-Match`, `If-Match`, and `Cache-Control` builders.
@@ -165,6 +171,7 @@ pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
 };
+pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
 pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
@@ -178,6 +185,7 @@ pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
 };
+pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use cloud_events::{
     CloudEventEnvelope, CloudEventType, EventSchemaVersion, InMemoryEventSchemaRegistry,
     SchemaCompatibilityMode, CLOUDEVENTS_SPEC_VERSION,
@@ -268,6 +276,7 @@ pub use hlc_snowflake::{
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
     MAX_SNOWFLAKE_SEQUENCE,
 };
+pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use htb_shaper::{
     HierarchicalShaperPort, HierarchicalTokenBucket, HtbAdmissionVerdict, HtbClassSpec,
 };
@@ -403,11 +412,11 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DirectStorageIoRingPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
     Windows10EtwTraceSessionPlan, Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan,
-    Windows10JobObjectLimitPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
-    Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan, Windows10RegistryConfigPlan,
-    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan,
-    Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
-    MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan,
+    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig,
+    Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

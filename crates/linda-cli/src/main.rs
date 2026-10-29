@@ -29,6 +29,7 @@ mod sbom_gen;
 mod sdk_gen;
 mod terraform_gen;
 mod ui;
+mod wasm_plugin_gen;
 mod winget_gen;
 
 #[cfg(test)]
@@ -42,7 +43,7 @@ USAGE:\n\
   cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
-  cargo linda generate sdk [--target typescript|javascript|csharp|python|java|kotlin|scala|swift|dart|ruby|elixir|lua|r|julia|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
+  cargo linda generate sdk [--target typescript|javascript|csharp|python|java|kotlin|scala|swift|dart|ruby|elixir|ocaml|lua|r|julia|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
   cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
   cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
   cargo linda generate dbeaver [--db <engine>] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -64,6 +65,7 @@ USAGE:\n\
   cargo linda generate cilium [--name <app>] [--namespace default] [--port 8080] [--egress-fqdn *.internal] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate backup [--name <app>] [--bucket s3://bucket/prefix] [--retention-days 14] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate chaos [--name <app>] [--namespace default] [--latency-ms 80] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate wasm-plugin [--name <plugin>] [--max-fuel 250000] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\
