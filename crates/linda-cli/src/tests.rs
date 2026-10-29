@@ -1427,3 +1427,79 @@ fn generate_java_and_powershell_sdks_and_job_queue_migration_across_engines() {
         .expect("verify migrations including job-queue");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_ffi_php_sdk_and_audit_chain_migration_emit_c_zig_csharp_and_php_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("ffi-app");
+    super::project::create_project_command(&[
+        "ffi-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean oracle app");
+
+    super::codegen::generate_command(&[
+        "ffi".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate C/Zig/C# FFI bridge");
+
+    let rs_ffi = std::fs::read_to_string(dest.join("ffi/linda_ffi_bridge.rs")).unwrap();
+    let c_hdr = std::fs::read_to_string(dest.join("ffi/linda_bridge.h")).unwrap();
+    let zig = std::fs::read_to_string(dest.join("ffi/linda_bridge.zig")).unwrap();
+    let cs_ffi = std::fs::read_to_string(dest.join("ffi/LindaNativeBridge.cs")).unwrap();
+    assert!(
+        rs_ffi.contains("catch_unwind") && rs_ffi.contains("linda_free_string"),
+        "{rs_ffi}"
+    );
+    assert!(
+        c_hdr.contains("__declspec(dllexport)") && c_hdr.contains("linda_invoke_json"),
+        "{c_hdr}"
+    );
+    assert!(
+        zig.contains("defer linda_free_string") && zig.contains("callconv(.C)"),
+        "{zig}"
+    );
+    assert!(
+        cs_ffi.contains("DllImport") && cs_ffi.contains("Marshal.PtrToStringUTF8"),
+        "{cs_ffi}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "php".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate PHP 8.2+ SDK");
+    let php = std::fs::read_to_string(dest.join("sdk/LindaApiClient.php")).unwrap();
+    assert!(
+        php.contains("declare(strict_types=1);")
+            && php.contains("namespace Linda\\Sdk;")
+            && php.contains("traceparent"),
+        "{php}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "tamper_evident_audit".to_string(),
+        "--template".to_string(),
+        "audit-chain".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add audit-chain migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including audit-chain");
+    assert_eq!(verified, 2);
+}

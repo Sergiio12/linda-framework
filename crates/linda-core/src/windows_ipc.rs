@@ -238,6 +238,67 @@ impl Windows10WerLocalDumpConfig {
     }
 }
 
+/// Windows 10 Service Control Manager (`sc.exe`) delayed-auto registration and
+/// crash-recovery restart plan (`reset= 86400 actions= restart/...`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10ScmServicePlan {
+    service_name: String,
+    display_name: String,
+    binary_path: String,
+}
+
+impl Windows10ScmServicePlan {
+    /// Validates `service_name` and `binary_path` against Win32 / shell-injection characters.
+    pub fn new(
+        service_name: impl Into<String>,
+        display_name: impl Into<String>,
+        binary_path: impl Into<String>,
+    ) -> Result<Self, LocalIpcError> {
+        let svc = service_name.into().trim().to_owned();
+        // Reuse DOS-device and safe-identifier check on service_name
+        let _ = LocalIpcEndpoint::new(&svc)?;
+
+        let disp = display_name.into().trim().to_owned();
+        let bin = binary_path.into().trim().to_owned();
+        if disp.is_empty() || bin.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        for s in [&disp, &bin] {
+            for ch in s.chars() {
+                if !ch.is_ascii()
+                    || ch.is_ascii_control()
+                    || matches!(ch, '\'' | '"' | ';' | '|' | '&' | '`')
+                {
+                    return Err(LocalIpcError::InvalidCharacter(ch));
+                }
+            }
+        }
+        Ok(Self {
+            service_name: svc,
+            display_name: disp,
+            binary_path: bin,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script installing and configuring
+    /// automatic crash-restart recovery in the Windows Service Control Manager (`sc.exe`).
+    pub fn render_windows10_powershell_install(&self) -> String {
+        format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $svcName = '{}'\n\
+             $binPath = '{}'\n\
+             if (-not (Test-Path -LiteralPath $binPath)) {{\n\
+             \x20 throw \"Service binary not found: $binPath\"\n\
+             }}\n\
+             & sc.exe create $svcName binPath= \"`\"$binPath`\"\" DisplayName= '{}' start= delayed-auto\n\
+             if ($LASTEXITCODE -ne 0) {{ throw \"sc.exe create failed with exit code $LASTEXITCODE\" }}\n\
+             & sc.exe failure $svcName reset= 86400 actions= restart/5000/restart/10000/restart/30000\n\
+             & sc.exe failureflag $svcName 1\n",
+            self.service_name, self.binary_path, self.display_name
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -285,5 +346,21 @@ mod tests {
         assert!(ps1.contains("-Name 'DumpCount' -PropertyType DWord -Value 15"));
         assert!(Windows10WerLocalDumpConfig::new("CON.exe", r"C:\Dumps").is_err());
         assert!(Windows10WerLocalDumpConfig::new("svc", "C:\\Dumps';calc").is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_scm_service_recovery_script_and_blocks_injection() {
+        let plan = Windows10ScmServicePlan::new(
+            "LindaOrdersSvc",
+            "Linda Orders Microservice",
+            r"C:\Program Files\Linda\orders-service.exe",
+        )
+        .expect("valid scm plan");
+        let ps1 = plan.render_windows10_powershell_install();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("start= delayed-auto"));
+        assert!(ps1.contains("actions= restart/5000/restart/10000/restart/30000"));
+        assert!(Windows10ScmServicePlan::new("AUX", "Bad", r"C:\svc.exe").is_err());
+        assert!(Windows10ScmServicePlan::new("OkSvc", "Bad;rm", r"C:\svc.exe").is_err());
     }
 }

@@ -3,6 +3,8 @@
 
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
 pub mod architecture;
+/// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
+pub mod audit_chain;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
 mod conditions;
@@ -31,6 +33,8 @@ pub mod feature_flags;
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
 pub mod health;
+/// Pure-`std` RFC 9110 `ETag`, `If-None-Match`, `If-Match`, and `Cache-Control` builders.
+pub mod http_cache;
 /// Priority background job queue, crash-safe visibility leases, backoff retries, and DLQ.
 pub mod job_queue;
 /// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
@@ -68,6 +72,10 @@ pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
     DomainErrorKind, DomainEventPort, EntityId, EventBusPortAdapter, ExecutionContext, FieldIssue,
     FixedClock, SequenceGenerator, SystemClock, UseCase, UseCaseFuture, ValueObject,
+};
+pub use audit_chain::{
+    compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
+    AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
 };
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
@@ -124,6 +132,7 @@ pub use health::{
     HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
     LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
 };
+pub use http_cache::{matches_if_none_match, satisfies_if_match, CacheControlPolicy, EntityTag};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -187,5 +196,6 @@ pub use webhook::{
     WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    LocalIpcEndpoint, LocalIpcError, Windows10ScmServicePlan, Windows10WerLocalDumpConfig,
+    MAX_WIN32_NAMED_PIPE_CHARS,
 };

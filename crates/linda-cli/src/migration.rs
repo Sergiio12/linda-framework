@@ -19,6 +19,7 @@ pub(super) enum MigrationTemplate {
     Outbox,
     Idempotency,
     Audit,
+    AuditChain,
     EventStore,
     JobQueue,
 }
@@ -30,10 +31,11 @@ impl MigrationTemplate {
             "outbox" => Ok(Self::Outbox),
             "idempotency" => Ok(Self::Idempotency),
             "audit" | "audit-log" | "audit_log" => Ok(Self::Audit),
+            "audit-chain" | "audit_chain" | "ledger" => Ok(Self::AuditChain),
             "event-store" | "event_store" | "events" => Ok(Self::EventStore),
             "job-queue" | "job_queue" | "jobs" => Ok(Self::JobQueue),
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `event-store`, or `job-queue`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, or `job-queue`)"
             ))),
         }
     }
@@ -444,6 +446,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Immutable Security & Domain Audit Trail DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_audit_events` (\n    `event_id` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `occurred_at_millis` BIGINT NOT NULL,\n    `actor` VARCHAR(128),\n    `tenant` VARCHAR(128),\n    `action` VARCHAR(128) NOT NULL,\n    `resource_id` VARCHAR(128) NOT NULL,\n    `correlation_id` VARCHAR(128) NOT NULL,\n    `metadata_json` JSON NOT NULL,\n    INDEX `idx_linda_audit_time` (`occurred_at_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- Immutable Security & Domain Audit Trail DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_audit_events', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_audit_events] (\n        [event_id] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [occurred_at_millis] BIGINT NOT NULL,\n        [actor] NVARCHAR(128) NULL,\n        [tenant] NVARCHAR(128) NULL,\n        [action] NVARCHAR(128) NOT NULL,\n        [resource_id] NVARCHAR(128) NOT NULL,\n        [correlation_id] NVARCHAR(128) NOT NULL,\n        [metadata_json] NVARCHAR(MAX) NOT NULL\n    );\n    CREATE INDEX [idx_linda_audit_time] ON [dbo].[linda_audit_events] ([occurred_at_millis]);\nEND;\n".to_owned(),
             DatabaseBackend::Oracle => "-- Immutable Security & Domain Audit Trail DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_audit_events\" (\n    \"event_id\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"occurred_at_millis\" NUMBER(19) NOT NULL,\n    \"actor\" VARCHAR2(128 CHAR),\n    \"tenant\" VARCHAR2(128 CHAR),\n    \"action\" VARCHAR2(128 CHAR) NOT NULL,\n    \"resource_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"correlation_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"metadata_json\" CLOB NOT NULL\n);\nCREATE INDEX \"idx_linda_audit_time\" ON \"linda_audit_events\" (\"occurred_at_millis\");\n".to_owned(),
+        },
+        MigrationTemplate::AuditChain => match backend {
+            DatabaseBackend::Sqlite => "-- SHA-256 Hash-Chained Tamper-Evident Audit Ledger DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_audit_chain\" (\n    \"sequence\" INTEGER PRIMARY KEY NOT NULL,\n    \"occurred_at_millis\" INTEGER NOT NULL,\n    \"actor\" TEXT,\n    \"tenant\" TEXT,\n    \"action\" TEXT NOT NULL,\n    \"resource_id\" TEXT NOT NULL,\n    \"correlation_id\" TEXT NOT NULL,\n    \"metadata_json\" TEXT NOT NULL,\n    \"prev_hash_hex\" TEXT NOT NULL,\n    \"entry_hash_hex\" TEXT NOT NULL UNIQUE\n);\n".to_owned(),
+            DatabaseBackend::Postgres => "-- SHA-256 Hash-Chained Tamper-Evident Audit Ledger DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_audit_chain\" (\n    \"sequence\" BIGINT PRIMARY KEY NOT NULL,\n    \"occurred_at_millis\" BIGINT NOT NULL,\n    \"actor\" VARCHAR(128),\n    \"tenant\" VARCHAR(64),\n    \"action\" VARCHAR(128) NOT NULL,\n    \"resource_id\" VARCHAR(128) NOT NULL,\n    \"correlation_id\" VARCHAR(128) NOT NULL,\n    \"metadata_json\" JSONB NOT NULL,\n    \"prev_hash_hex\" CHAR(64) NOT NULL,\n    \"entry_hash_hex\" CHAR(64) NOT NULL UNIQUE\n);\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- SHA-256 Hash-Chained Tamper-Evident Audit Ledger DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_audit_chain` (\n    `sequence` BIGINT PRIMARY KEY NOT NULL,\n    `occurred_at_millis` BIGINT NOT NULL,\n    `actor` VARCHAR(128),\n    `tenant` VARCHAR(64),\n    `action` VARCHAR(128) NOT NULL,\n    `resource_id` VARCHAR(128) NOT NULL,\n    `correlation_id` VARCHAR(128) NOT NULL,\n    `metadata_json` JSON NOT NULL,\n    `prev_hash_hex` CHAR(64) NOT NULL,\n    `entry_hash_hex` CHAR(64) NOT NULL UNIQUE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- SHA-256 Hash-Chained Tamper-Evident Audit Ledger DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_audit_chain', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_audit_chain] (\n        [sequence] BIGINT NOT NULL PRIMARY KEY,\n        [occurred_at_millis] BIGINT NOT NULL,\n        [actor] NVARCHAR(128) NULL,\n        [tenant] NVARCHAR(64) NULL,\n        [action] NVARCHAR(128) NOT NULL,\n        [resource_id] NVARCHAR(128) NOT NULL,\n        [correlation_id] NVARCHAR(128) NOT NULL,\n        [metadata_json] NVARCHAR(MAX) NOT NULL,\n        [prev_hash_hex] CHAR(64) NOT NULL,\n        [entry_hash_hex] CHAR(64) NOT NULL UNIQUE\n    );\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- SHA-256 Hash-Chained Tamper-Evident Audit Ledger DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_audit_chain\" (\n    \"sequence\" NUMBER(19) PRIMARY KEY NOT NULL,\n    \"occurred_at_millis\" NUMBER(19) NOT NULL,\n    \"actor\" VARCHAR2(128 CHAR),\n    \"tenant\" VARCHAR2(64 CHAR),\n    \"action\" VARCHAR2(128 CHAR) NOT NULL,\n    \"resource_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"correlation_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"metadata_json\" CLOB NOT NULL,\n    \"prev_hash_hex\" CHAR(64 CHAR) NOT NULL,\n    \"entry_hash_hex\" CHAR(64 CHAR) NOT NULL UNIQUE\n);\n".to_owned(),
         },
         MigrationTemplate::EventStore => match backend {
             DatabaseBackend::Sqlite => "-- Event Sourcing Stream + Snapshot DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_event_stream\" (\n    \"stream_id\" TEXT NOT NULL,\n    \"stream_version\" INTEGER NOT NULL,\n    \"event_type\" TEXT NOT NULL,\n    \"payload_json\" TEXT NOT NULL,\n    \"correlation_id\" TEXT NOT NULL,\n    \"occurred_at_millis\" INTEGER NOT NULL,\n    PRIMARY KEY (\"stream_id\", \"stream_version\")\n);\nCREATE TABLE IF NOT EXISTS \"linda_aggregate_snapshots\" (\n    \"stream_id\" TEXT PRIMARY KEY NOT NULL,\n    \"stream_version\" INTEGER NOT NULL,\n    \"state_json\" TEXT NOT NULL,\n    \"captured_at_millis\" INTEGER NOT NULL\n);\n".to_owned(),

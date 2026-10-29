@@ -150,7 +150,27 @@ pub mod architecture {
             }
         }
     }
+
+    pub fn redact_connection_url(raw: &str) -> String {
+        let trimmed = raw.trim();
+        if let Some((scheme, remainder)) = trimmed.split_once("://") {
+            let authority_end = remainder.find(['/', '?', '#']).unwrap_or(remainder.len());
+            let authority = &remainder[..authority_end];
+            let tail = &remainder[authority_end..];
+            if let Some(at_pos) = authority.rfind('@') {
+                let userinfo = &authority[..at_pos];
+                let host = &authority[at_pos + 1..];
+                if let Some((user, _)) = userinfo.split_once(':') {
+                    return format!("{scheme}://{user}:****@{host}{tail}");
+                }
+            }
+        }
+        trimmed.to_owned()
+    }
 }
+
+#[path = "../../crates/linda-core/src/audit_chain.rs"]
+pub mod audit_chain;
 
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
@@ -170,6 +190,10 @@ pub mod telemetry;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
+pub use audit_chain::{
+    compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
+    AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
+};
 pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
     FeatureFlagMetricsSnapshot, FeatureFlagRegistry, RolloutRule, FEATURE_FLAGS_PREFIX,

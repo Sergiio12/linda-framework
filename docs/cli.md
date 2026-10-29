@@ -251,6 +251,16 @@ Sin requerir Python ni herramientas externas en Windows 10, `cargo linda audit [
   - `sdk/linda_client.py` (**Python 3** `stdlib` con `dataclass`)
   - `sdk/LindaApiClient.java` (**Java 17/21** `java.net.http.HttpClient` sin dependencias externas con soporte `idempotency-key`)
   - `sdk/LindaApiClient.psm1` (**Windows 10 PowerShell 5.1** 100 % ASCII con TLS 1.2 explícito, `traceparent` criptográfico y cmdlets `Invoke-Linda*` exportados)
+  - `sdk/LindaApiClient.php` (**PHP 8.2+** `declare(strict_types=1)` sin dependencias externas con propiedades `readonly`, `traceparent` y `LindaProblemException`)
+- **Puente FFI nativo C-ABI (`cargo linda generate ffi`)**:
+  ```powershell
+  cargo linda generate ffi --name mi_nucleo --force
+  ```
+  Genera en `ffi/` un puente en proceso protegido contra pánicos (`catch_unwind`) y balanceado en memoria (`linda_free_string` sobre el mismo CRT de Rust) listo para enlazar como `.dll` en **Windows 10**, `.so` en Linux o `.dylib` en macOS desde:
+  - `ffi/linda_ffi_bridge.rs` (**Rust `extern "C"`**)
+  - `ffi/linda_bridge.h` (**ISO C11 / C++17** con `__declspec(dllimport)` en `_WIN32`)
+  - `ffi/linda_bridge.zig` (**Zig 0.13+** con `defer linda_free_string`)
+  - `ffi/LindaNativeBridge.cs` (**Windows 10 C# / .NET P/Invoke** UTF-8)
 - **Infraestructura local y servicio Windows 10 (`cargo linda generate infra`)**:
   ```powershell
   cargo linda generate infra --db mssql --port 8080 --force
@@ -272,6 +282,6 @@ Sin requerir Python ni herramientas externas en Windows 10, `cargo linda audit [
 
 - `cargo linda generate slice <PascalName> [--fields campo:Tipo,...] [--path <dir>] [--force]`: genera de forma incremental un *vertical slice* completo sobre un proyecto Clean Architecture existente (`src/domain/<entidad>.rs`, `src/application/<entidad>_use_cases.rs`, `src/presentation/<entidad>_controller.rs` y la siguiente migración `migrations/<N>_create_<plural>.sql` adaptada al dialecto SQL detectado en `Cargo.toml`), enlazándolo automáticamente en los `mod.rs` correspondientes sin sobrescribir ficheros previos salvo con `--force`.
 - `cargo linda doctor [--path <dir>] [--json]`: inspecciona la topología de CPU y línea de caché del host (`hardware.cpu`), versión estable de `rustc` (`>= 1.88.0`), compilador nativo (`cl.exe` MSVC en Windows 10 o `cc` POSIX), presencia de las 4 capas Clean Architecture, exclusión de `.env` en `.gitignore`, integridad y orden de `migrations/*.sql`, descriptor `.dbeaver/data-sources.json` y espacio `.agents/`.
-- `cargo linda migrate add <nombre> [--template blank|outbox|idempotency|audit|event-store|job-queue] [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--path <dir>]`: crea migraciones en blanco o con DDL empresarial listo para producción (`linda_outbox_messages`, `linda_idempotency_keys`, `linda_audit_events`, `linda_event_stream` + `linda_aggregate_snapshots`, `linda_job_queue` + índice `idx_linda_job_queue_ready`) adaptado al dialecto SQL elegido.
+- `cargo linda migrate add <nombre> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue] [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--path <dir>]`: crea migraciones en blanco o con DDL empresarial listo para producción (`linda_outbox_messages`, `linda_idempotency_keys`, `linda_audit_events`, `linda_audit_chain`, `linda_event_stream` + `linda_aggregate_snapshots`, `linda_job_queue` + índice `idx_linda_job_queue_ready`) adaptado al dialecto SQL elegido.
 - `cargo linda migrate status [--path <dir>]` y `cargo linda migrate verify [--path <dir>]`: enumeran y verifican en CI/CD versiones monotónicas, ausencia de marcadores de conflicto Git, comillas simples y comentarios `/* ... */` balanceados y sumas `FNV-1a` normalizando `CRLF`/`LF` entre **Windows 10** y Linux.
 

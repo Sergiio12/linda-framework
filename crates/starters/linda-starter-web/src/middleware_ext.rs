@@ -2,13 +2,15 @@
 //! Standard Webhooks (`HMAC-SHA256`) verification helper for Axum routers.
 
 use crate::problem::ApiError;
+use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
-    sha256, Clock, DomainError, ExecutionContext, Hs256JwtCodec, SystemClock, WebhookKeyMatch,
-    WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    matches_if_none_match, satisfies_if_match, sha256, CacheControlPolicy, Clock, DomainError,
+    EntityTag, ExecutionContext, Hs256JwtCodec, SystemClock, WebhookKeyMatch, WebhookVerifier,
+    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -181,6 +183,69 @@ pub fn authenticate_bearer_jwt(
         .verify(token, now_secs)
         .map_err(|err| ApiError::new(DomainError::unauthorized(err.to_string())))?;
     Ok(claims.into_execution_context(correlation_id))
+}
+
+/// Builds a conditional JSON HTTP response carrying RFC 9110 `ETag` and `Cache-Control`,
+/// automatically short-circuiting with `304 Not Modified` when `If-None-Match` matches.
+pub fn json_with_etag(
+    request_headers: &HeaderMap,
+    json_payload: Vec<u8>,
+    cache_control: &CacheControlPolicy,
+) -> Response {
+    let etag = EntityTag::from_payload_sha256(&json_payload);
+    let not_modified = request_headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|inm| matches_if_none_match(inm, &etag));
+
+    let status = if not_modified {
+        StatusCode::NOT_MODIFIED
+    } else {
+        StatusCode::OK
+    };
+    let body = if not_modified {
+        Body::empty()
+    } else {
+        Body::from(json_payload)
+    };
+
+    let mut response = Response::builder().status(status);
+    if let Ok(etag_val) = HeaderValue::from_str(&etag.to_header_value()) {
+        response = response.header(header::ETAG, etag_val);
+    }
+    if let Ok(cc_val) = HeaderValue::from_str(cache_control.as_str()) {
+        response = response.header(header::CACHE_CONTROL, cc_val);
+    }
+    if !not_modified {
+        response = response.header(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+    }
+    response
+        .body(body)
+        .unwrap_or_else(|_| Response::new(Body::empty()))
+}
+
+/// Enforces RFC 9110 `If-Match` optimistic concurrency against `current`, returning
+/// an RFC 9457 conflict/concurrency [`ApiError`] if missing or stale.
+pub fn require_if_match(headers: &HeaderMap, current: &EntityTag) -> Result<(), ApiError> {
+    let Some(raw) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) else {
+        return Err(ApiError::new(DomainError::concurrency(
+            "http.precondition_required",
+            "Missing required `If-Match` optimistic concurrency header",
+        )));
+    };
+    if !satisfies_if_match(raw, current) {
+        return Err(ApiError::new(DomainError::concurrency(
+            "http.precondition_failed",
+            format!(
+                "`If-Match` precondition failed against current resource version {}",
+                current.to_header_value()
+            ),
+        )));
+    }
+    Ok(())
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

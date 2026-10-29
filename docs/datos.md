@@ -245,6 +245,7 @@ Para tablas de millones de filas donde `OFFSET` degrada linealmente, `linda_star
 
 - **`JobQueueSqlCatalog` (`job_queue_sql.rs`)**: genera el esquema `linda_job_queue`, el índice compuesto de prioridad/visibilidad y las consultas parametrizadas de reclamación concurrente sin bloqueo (`FOR UPDATE SKIP LOCKED` en PostgreSQL, MySQL 8+, MariaDB 10.6+ y Oracle 19c+; `WITH (UPDLOCK, READPAST, ROWLOCK)` en Microsoft SQL Server / Windows 10 LocalDB; `LIMIT 1` bajo `BEGIN IMMEDIATE` en SQLite WAL).
 - **`TenantIsolationCatalog` y `ValidatedTenantId` (`tenant_isolation.rs`)**: valida slugs de inquilino contra inyección SQL y combina políticas de sesión/RLS nativas del motor (`set_config('app.current_tenant', ...)` + `ENABLE ROW LEVEL SECURITY` en PostgreSQL, `sp_set_session_context` en SQL Server, `DBMS_SESSION.SET_IDENTIFIER` en Oracle, `@linda_tenant_id` en MySQL/MariaDB) con constructores `scoped_select`, `scoped_update` y `scoped_delete` en defensa en profundidad.
+- **`AuditChainSqlCatalog` y `SchemaIntrospectionCatalog` (`audit_sql.rs`, `schema_introspect.rs`)**: DDL y consultas parametrizadas de cadena de auditoría SHA-256 (`linda_audit_chain`) más introspección viva de versión de servidor, tablas y columnas (`sqlite_master`/`PRAGMA table_info`, `information_schema`, `all_tables`/`all_tab_columns`) en los **6 motores SQL**.
 
 ## Errores y límites
 

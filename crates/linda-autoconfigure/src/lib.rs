@@ -29,9 +29,9 @@
 use linda_core::{
     parse_boolean, parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry,
     ConfigurationPropertiesError, Environment, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, HardwareProfile, InMemoryJobQueue, JobTiming, LogRegistry, LoggingError,
-    MetricSettings, MetricsRegistry, RuntimeTuningPlan, Tracer, WebhookError, WebhookVerifier,
-    WorkloadKind, MIN_WEBHOOK_SECRET_BYTES,
+    FileSinkOptions, HardwareProfile, InMemoryAuditLedger, InMemoryJobQueue, JobTiming,
+    LogRegistry, LoggingError, MetricSettings, MetricsRegistry, RuntimeTuningPlan, Tracer,
+    WebhookError, WebhookVerifier, WorkloadKind, MIN_WEBHOOK_SECRET_BYTES,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -949,6 +949,31 @@ impl AutoConfiguration for JobQueueAutoConfiguration {
     }
 }
 
+/// Auto-configures [`InMemoryAuditLedger`] when `linda.audit.enabled` is `true`
+/// (or omitted) and no audit-ledger bean has been registered yet.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AuditChainAutoConfiguration;
+
+impl AutoConfiguration for AuditChainAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.audit-chain"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.audit.enabled", "true").match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<InMemoryAuditLedger>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        context.register_arc(Arc::new(InMemoryAuditLedger::new()))?;
+        Ok(())
+    }
+}
+
 /// Auto-configures [`WebhookVerifier`] from `linda.webhook.*` properties (`secret`,
 /// optional `previous-secret`, and optional `max-skew-seconds`) while keeping secret
 /// values strictly redacted in `/actuator/conditions`.
@@ -1015,13 +1040,15 @@ impl AutoConfiguration for WebhookAutoConfiguration {
 
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
-/// [`JobQueueAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`], and
+/// [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
     all.push(Box::new(HardwareAutoConfiguration));
     all.push(Box::new(FeatureFlagAutoConfiguration));
     all.push(Box::new(JobQueueAutoConfiguration));
+    all.push(Box::new(AuditChainAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
 }
@@ -1938,7 +1965,7 @@ mod tests {
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
         assert_eq!(
             applied,
-            vec![true, true, true, true, true, true, true, false]
+            vec![true, true, true, true, true, true, true, true, false]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
@@ -1947,7 +1974,24 @@ mod tests {
         assert!(context.contains::<HardwareProfile>());
         assert!(context.contains::<FeatureFlagRegistry>());
         assert!(context.contains::<InMemoryJobQueue>());
+        assert!(context.contains::<InMemoryAuditLedger>());
         assert!(!context.contains::<WebhookVerifier>());
+    }
+
+    #[test]
+    fn audit_chain_auto_configuration_respects_enabled_toggle_and_existing_bean() {
+        let disabled_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.audit.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(&AuditChainAutoConfiguration, &disabled_ctx).expect("disabled audit"));
+        assert!(!disabled_ctx.contains::<InMemoryAuditLedger>());
+
+        let enabled_ctx = ApplicationContext::new(EnvironmentBuilder::new().build());
+        assert!(apply(&AuditChainAutoConfiguration, &enabled_ctx).expect("default audit"));
+        assert!(enabled_ctx.contains::<InMemoryAuditLedger>());
+        assert!(!apply(&AuditChainAutoConfiguration, &enabled_ctx).expect("already registered"));
     }
 
     #[test]

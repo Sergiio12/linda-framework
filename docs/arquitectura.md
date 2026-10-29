@@ -200,6 +200,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
   - `LocalIpcEndpoint`: valida y construye rutas **Named Pipes de Windows 10** (`\\.\pipe\<nombre>`, rechazando dispositivos reservados `CON`, `NUL`, `COM1..9`, `LPT1..9`) con paridad Unix Domain Socket y generadores de clientes C#/.NET y PowerShell 5.1, junto con `Windows10WerLocalDumpConfig` para captura automática post-mortem en `HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`.
 - **Cola prioritaria de trabajos en segundo plano + DLQ (`linda_core::job_queue` y `JobQueueAutoConfiguration`)**:
   - Puerto Clean Architecture `JobQueuePort` e implementación `InMemoryJobQueue` con niveles `JobPriority::{Low, Normal, High, Critical}`, arrendamientos temporales tolerantes a caídas de *workers* (`lease_expires_at_millis`), *backoff* exponencial con *jitter* FNV-1a acotado (`JobRetryPolicy`) y cuarentena automática en `DeadLettered` (`requeue_dead_letter`).
+- **Libro mayor de auditoría encadenado SHA-256 y caché condicional HTTP RFC 9110 (`linda_core::{audit_chain, http_cache}` y `linda_starter_web::{json_with_etag, require_if_match}`)**:
+  - `AuditLogPort`, `InMemoryAuditLedger` y `verify_audit_chain`: enlazan cada evento con el hash `SHA-256` del registro anterior desde `GENESIS_AUDIT_HASH` redactando credenciales embebidas y detectando cualquier alteración o borrado fuera de banda.
+  - `EntityTag`, `CacheControlPolicy`, `json_with_etag` (`304 Not Modified` por `If-None-Match`) y `require_if_match` (concurrencia optimista por `If-Match`).
 
 ## Configuración y condiciones
 

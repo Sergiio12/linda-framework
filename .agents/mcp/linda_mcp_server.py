@@ -285,13 +285,13 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk` and `cargo linda generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, Docker Compose, and PowerShell service scripts.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "target": {
                     "type": "string",
-                    "enum": ["typescript", "csharp", "python", "java", "powershell", "all"],
+                    "enum": ["typescript", "csharp", "python", "java", "powershell", "php", "all"],
                     "default": "all",
                 },
                 "engine": {
@@ -304,13 +304,20 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `event-store`, `job-queue`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "template": {
                     "type": "string",
-                    "enum": ["outbox", "idempotency", "audit", "event-store", "job-queue"],
+                    "enum": [
+                        "outbox",
+                        "idempotency",
+                        "audit",
+                        "audit-chain",
+                        "event-store",
+                        "job-queue",
+                    ],
                     "default": "outbox",
                 },
                 "engine": {
@@ -395,6 +402,43 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                     "default": "postgres",
                 },
                 "exp": {"type": "integer", "default": 2000000000},
+            },
+        },
+    },
+    {
+        "name": "audit_chain_helper",
+        "description": "Compute canonical length-prefixed SHA-256 hash-chain digests matching `linda_core::audit_chain::compute_audit_entry_hash` and emit `audit-chain` migration commands.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["action", "resource_id"],
+            "properties": {
+                "sequence": {"type": "integer", "default": 1},
+                "occurred_at_millis": {"type": "integer", "default": 1760000000000},
+                "actor": {"type": "string", "default": "admin-01"},
+                "tenant": {"type": "string", "default": "default"},
+                "action": {"type": "string"},
+                "resource_id": {"type": "string"},
+                "correlation_id": {"type": "string", "default": "corr-1"},
+                "metadata_json": {"type": "string", "default": "{}"},
+                "prev_hash_hex": {
+                    "type": "string",
+                    "default": "0000000000000000000000000000000000000000000000000000000000000000",
+                },
+            },
+        },
+    },
+    {
+        "name": "schema_and_ffi_helper",
+        "description": "Preview 6-engine SQL schema/version introspection queries (`SchemaIntrospectionCatalog`) and `cargo linda generate ffi` C11/Zig/C# P/Invoke bridge commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "oracle",
+                },
+                "lib_name": {"type": "string", "default": "linda_bridge"},
             },
         },
     },
@@ -665,6 +709,11 @@ class LindaMcpServer:
                     "sdk/linda_client.py",
                     "sdk/LindaApiClient.java",
                     "sdk/LindaApiClient.psm1",
+                    "sdk/LindaApiClient.php",
+                    "ffi/linda_ffi_bridge.rs",
+                    "ffi/linda_bridge.h",
+                    "ffi/linda_bridge.zig",
+                    "ffi/LindaNativeBridge.cs",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -678,6 +727,7 @@ class LindaMcpServer:
                 "outbox": "linda_outbox_messages",
                 "idempotency": "linda_idempotency_keys",
                 "audit": "linda_audit_events",
+                "audit-chain": "linda_audit_chain",
                 "event-store": "linda_event_stream",
                 "job-queue": "linda_job_queue",
             }
@@ -807,6 +857,56 @@ class LindaMcpServer:
                 "engine": eng,
                 "session_tenant_sql": session_sql_map.get(eng, session_sql_map["postgres"]),
             }
+        elif name == "audit_chain_helper":
+            seq = int(args.get("sequence", 1))
+            ts_ms = int(args.get("occurred_at_millis", 1760000000000))
+            actor = str(args.get("actor", ""))
+            tenant = str(args.get("tenant", ""))
+            action = str(args.get("action", "entity.mutate"))
+            res_id = str(args.get("resource_id", "id-1"))
+            corr = str(args.get("correlation_id", "corr-1"))
+            meta = str(args.get("metadata_json", "{}"))
+            prev = str(
+                args.get(
+                    "prev_hash_hex",
+                    "0000000000000000000000000000000000000000000000000000000000000000",
+                )
+            )
+            canonical = (
+                f"v1|seq={seq}|ts={ts_ms}|actor={len(actor.encode())}:{actor}|"
+                f"tenant={len(tenant.encode())}:{tenant}|act={len(action.encode())}:{action}|"
+                f"res={len(res_id.encode())}:{res_id}|corr={len(corr.encode())}:{corr}|"
+                f"meta={len(meta.encode())}:{meta}|prev={prev}"
+            )
+            entry_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            payload = {
+                "sequence": seq,
+                "prev_hash_hex": prev,
+                "entry_hash_hex": entry_hash,
+                "migration_command": "cargo linda migrate add init_audit_chain --template audit-chain",
+            }
+        elif name == "schema_and_ffi_helper":
+            eng = str(args.get("engine", "oracle")).lower()
+            lib_name = str(args.get("lib_name", "linda_bridge"))
+            version_sql_map = {
+                "sqlite": "SELECT sqlite_version() AS server_version",
+                "postgres": "SELECT version() AS server_version",
+                "mysql": "SELECT version() AS server_version",
+                "mariadb": "SELECT version() AS server_version",
+                "mssql": "SELECT @@VERSION AS server_version",
+                "oracle": "SELECT banner AS server_version FROM v$version WHERE ROWNUM = 1",
+            }
+            payload = {
+                "engine": eng,
+                "server_version_sql": version_sql_map.get(eng, version_sql_map["postgres"]),
+                "ffi_command": f"cargo linda generate ffi --name {lib_name} --force",
+                "ffi_artifacts": [
+                    "ffi/linda_ffi_bridge.rs",
+                    "ffi/linda_bridge.h",
+                    "ffi/linda_bridge.zig",
+                    "ffi/LindaNativeBridge.cs",
+                ],
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -927,8 +1027,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 20
+        assert tools_res and len(tools_res["result"]["tools"]) == 22
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (20 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (22 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

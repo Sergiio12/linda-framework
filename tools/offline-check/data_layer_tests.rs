@@ -26,6 +26,8 @@ pub use environment_shims::{
 };
 pub use event::*;
 
+#[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
+pub mod audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
 pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
@@ -46,5 +48,7 @@ pub mod dbeaver;
 pub mod outbox;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
+#[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]
+pub mod schema_introspect;
 #[path = "../../crates/starters/linda-starter-data/src/tenant_isolation.rs"]
 pub mod tenant_isolation;

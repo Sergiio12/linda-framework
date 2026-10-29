@@ -29,6 +29,9 @@ mod ci_gen;
 #[path = "{root}/crates/linda-cli/src/codegen.rs"]
 #[allow(dead_code)]
 mod codegen;
+#[path = "{root}/crates/linda-cli/src/ffi_gen.rs"]
+#[allow(dead_code)]
+mod ffi_gen;
 #[path = "{root}/crates/linda-cli/src/infra_gen.rs"]
 #[allow(dead_code)]
 mod infra_gen;
@@ -77,6 +80,20 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&slice_args).expect("generate OrderLine vertical slice");
+            let sdk_args = vec![
+                "sdk".to_string(),
+                "--target".to_string(),
+                "all".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&sdk_args).expect("generate all 6 polyglot SDKs");
+            let ffi_args = vec![
+                "ffi".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&ffi_args).expect("generate native C/Zig/C# FFI bridge");
         }}
     }}
 }}
@@ -115,12 +132,22 @@ def main() -> None:
                 "src/presentation/mod.rs",
                 "src/presentation/order_line_controller.rs",
                 "src/main.rs",
+                "ffi/linda_ffi_bridge.rs",
             ]:
                 rs_path = variant / rel
                 assert rs_path.is_file(), f"missing {rs_path}"
                 tree = PARSER.parse(rs_path.read_bytes())
                 assert not tree.root_node.has_error, f"AST syntax error in {rs_path}"
                 checked_rs += 1
+
+            for aux in [
+                "sdk/LindaApiClient.php",
+                "sdk/LindaApiClient.psm1",
+                "ffi/linda_bridge.h",
+                "ffi/linda_bridge.zig",
+                "ffi/LindaNativeBridge.cs",
+            ]:
+                assert (variant / aux).is_file(), f"missing {variant / aux}"
 
             mcp = json.loads((variant / ".agents/mcp.json").read_text(encoding="utf-8"))
             assert "mcpServers" in mcp

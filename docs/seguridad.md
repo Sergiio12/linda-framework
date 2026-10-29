@@ -85,6 +85,8 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
 - **Codec JWT compacto RFC 7519 `HS256` sin dependencias externas e idempotencia HTTP (`linda_core::jwt_compact` y `linda_starter_web::middleware_ext`)**:
   - `Hs256JwtCodec` y `CompactJwtClaims`: emiten y verifican tokens Bearer `HS256` con clave mínima de 32 bytes (RFC 7518 §3.2), rotación por cabecera `kid`, bloqueo explícito de ataques `alg: "none"` y conversión directa a `ExecutionContext` (`authenticate_bearer_jwt`).
   - `extract_idempotency_key`: valida cabeceras `Idempotency-Key` (`1..=128` ASCII imprimible) calculando la huella SHA-256 del cuerpo HTTP para deduplicación segura de mutaciones.
+- **Auditoría inmutable con cadena criptográfica SHA-256 (`linda_core::audit_chain` y `linda_starter_data::audit_sql`)**:
+  - `compute_audit_entry_hash` codifica cada campo con prefijo de longitud para impedir colisiones de delimitadores y encadena `prev_hash_hex -> entry_hash_hex`; `verify_audit_chain` comprueba en tiempo constante integridad y continuidad monotónica desde `GENESIS_AUDIT_HASH`.
 
 ## Límites y checklist
 

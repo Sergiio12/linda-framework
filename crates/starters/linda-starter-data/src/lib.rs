@@ -4,6 +4,7 @@
 //! Microsoft SQL Server (MSSQL), and Oracle Database.
 
 mod any_database;
+pub mod audit_sql;
 pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
@@ -15,10 +16,12 @@ pub mod pool_config;
 pub mod query_builder;
 pub mod relational;
 mod repository;
+pub mod schema_introspect;
 mod sqlx_relational;
 pub mod tenant_isolation;
 
 pub use any_database::{AnyDatabase, AnyDatabaseError};
+pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
 pub use cursor::{
     build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, SeekCursor, SeekValue, Spec,
     Specification, MAX_KEYSET_LIMIT,
@@ -52,6 +55,7 @@ pub use repository::{
     Entity, InMemoryRepository, Page, PageRequest, PageRequestError, Repository, RepositoryError,
     RepositoryHandle,
 };
+pub use schema_introspect::SchemaIntrospectionCatalog;
 #[cfg(any(feature = "mysql", feature = "mariadb"))]
 pub use sqlx_relational::MySqlRelationalRepository;
 #[cfg(feature = "postgres")]
