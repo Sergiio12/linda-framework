@@ -600,6 +600,34 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 48,
+                "method": "tools/call",
+                "params": {
+                    "name": "hybrid_bm25_ssi_and_rio_helper",
+                    "arguments": {
+                        "bm25_k1": 1.2,
+                        "rrf_k": 60,
+                        "rq_depth": 512,
+                        "slice_bytes": 16384,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 49,
+                "method": "tools/call",
+                "params": {
+                    "name": "erasure_coding_otelcol_and_fsharp_helper",
+                    "arguments": {
+                        "engine": "oracle",
+                        "data_k": 6,
+                        "parity_m": 3,
+                        "slow_ms": 200,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -609,9 +637,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 48)  # notification yields no response
+        self.assertEqual(len(responses), 50)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 56)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 58)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -785,6 +813,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("WITH RECURSIVE", rebac_wasm["transitive_rebac_cte_sql"])
         self.assertIn("generate wasm-plugin", rebac_wasm["wasm_plugin_command"])
         self.assertIn("--target ocaml", rebac_wasm["ocaml_sdk_command"])
+
+        bm25_ssi = json.loads(responses[48]["result"]["content"][0]["text"])
+        self.assertIn("rrf-smoothing-k = 60", bm25_ssi["toml_snippet"])
+        self.assertEqual(bm25_ssi["ssi_header"], "x-linda-ssi-snapshot")
+        self.assertIn("SIO_GET_MULTIPLE_EXTENSION_FUNCTION_POINTER", bm25_ssi["windows10_rio_ps1"])
+
+        ec_otel = json.loads(responses[49]["result"]["content"][0]["text"])
+        self.assertAlmostEqual(ec_otel["storage_overhead_ratio"], 1.5)
+        self.assertIn("HAVING COUNT(*) <", ec_otel["degraded_stripe_sweep_sql"])
+        self.assertIn("generate otel-collector", ec_otel["otel_collector_command"])
+        self.assertIn("--target fsharp", ec_otel["fsharp_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

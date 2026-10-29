@@ -42,6 +42,8 @@ pub mod cursor;
 pub mod dbeaver;
 #[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
 pub mod dialect;
+#[path = "../../crates/starters/linda-starter-data/src/erasure_shard_sql.rs"]
+pub mod erasure_shard_sql;
 #[path = "../../crates/starters/linda-starter-data/src/event_store.rs"]
 pub mod event_store;
 #[path = "../../crates/starters/linda-starter-data/src/fts_catalog.rs"]

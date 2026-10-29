@@ -2709,3 +2709,74 @@ fn generates_wasm_plugin_ocaml5_sdk_and_rebac_tuples_migration_across_all_six_en
         .expect("verify migrations including rebac-tuples");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generates_otel_collector_pipeline_fsharp_sdk_and_erasure_shards_migration() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("ec-otel-svc");
+
+    super::project::create_project_command(&[
+        "ec-otel-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean oracle project");
+
+    super::codegen::generate_command(&[
+        "otel-collector".to_string(),
+        "--name".to_string(),
+        "ec-otel-svc".to_string(),
+        "--slow-ms".to_string(),
+        "180".to_string(),
+        "--sample-pct".to_string(),
+        "15".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate OpenTelemetry Collector tail-sampling pipeline");
+    assert!(dest
+        .join("deploy/otel-collector/otel-collector-config.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/otel-collector/otelcol-daemonset.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/otel-collector/Install-LindaOtelCollector.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "fsharp".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate F# 8.0 / .NET SDK");
+    let fs_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.fs")).unwrap();
+    assert!(
+        fs_sdk.contains("namespace Linda.Client")
+            && fs_sdk.contains("newTraceparent")
+            && fs_sdk.contains("x-linda-ssi-snapshot"),
+        "{fs_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "erasure_shards".to_string(),
+        "--template".to_string(),
+        "erasure-shards".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add erasure-shards migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including erasure-shards");
+    assert_eq!(verified, 2);
+}

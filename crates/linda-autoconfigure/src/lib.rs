@@ -29,9 +29,9 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
-    BbrPacingController, BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry,
-    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CountMinSketch,
-    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
+    BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
+    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
+    CountMinSketch, CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
     DpopValidationPolicy, DpopVerifier, Environment, FeatureFlagError, FeatureFlagRegistry,
     FileSinkOptions, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
     HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
@@ -39,11 +39,12 @@ use linda_core::{
     InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
     JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
     MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PolicyEffect, PresignedBlobSigner,
-    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RingOverflowStrategy, RuntimeTuningPlan,
-    ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnowflakeGenerator, SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache,
-    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
+    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SsiConflictManager, SwimGossipEngine,
+    TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache, WalGroupCommitBuffer,
+    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher,
+    ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
     DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
     QUOTA_BPS_SCALE,
@@ -2851,6 +2852,152 @@ impl AutoConfiguration for VectorAnnBbrAndRebacAutoConfiguration {
     }
 }
 
+/// Auto-configuration for Okapi BM25 + Reciprocal Rank Fusion (`RRF`) hybrid retrieval,
+/// Serializable Snapshot Isolation (`SSI`) write-skew conflict detection, and $\text{GF}(2^8)$
+/// Reed-Solomon `(k + m)` erasure coding (`linda.scale.durability.*`).
+pub struct HybridSearchSsiAndErasureAutoConfiguration;
+
+impl AutoConfiguration for HybridSearchSsiAndErasureAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.durability"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.durability.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<Bm25InvertedIndex>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let bm25_k1: f64 = match env.get("linda.scale.durability.bm25-k1") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.durability.bm25-k1".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "f64 in 0.1..=10.0",
+                    },
+                )
+            })?,
+            None => 1.2,
+        };
+        let bm25_b: f64 = match env.get("linda.scale.durability.bm25-b") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.durability.bm25-b".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "f64 in 0.0..=1.0",
+                    },
+                )
+            })?,
+            None => 0.75,
+        };
+        let rrf_k: u32 = match env.get("linda.scale.durability.rrf-smoothing-k") {
+            Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.durability.rrf-smoothing-k".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u32 in 1..=10000",
+                    },
+                )
+            })?,
+            None => 60,
+        };
+        let ssi_max_tx: usize = match env.get("linda.scale.durability.ssi-max-active-tx") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.durability.ssi-max-active-tx".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 4..=262144",
+                    },
+                )
+            })?,
+            None => 4_096,
+        };
+        let ec_k: usize = match env.get("linda.scale.durability.ec-data-shards") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.durability.ec-data-shards".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 2..=64",
+                    },
+                )
+            })?,
+            None => 6,
+        };
+        let ec_m: usize = match env.get("linda.scale.durability.ec-parity-shards") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.durability.ec-parity-shards".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 1..=32",
+                    },
+                )
+            })?,
+            None => 3,
+        };
+
+        let bm25 = Bm25InvertedIndex::new(bm25_k1, bm25_b).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.durability.bm25-k1".to_owned(),
+                    value: format!("k1={bm25_k1}, b={bm25_b}"),
+                    expected: "bm25-k1 in 0.1..=10.0 and bm25-b in 0.0..=1.0",
+                },
+            )
+        })?;
+        let rrf = ReciprocalRankFusion::new(rrf_k).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.durability.rrf-smoothing-k".to_owned(),
+                    value: rrf_k.to_string(),
+                    expected: "u32 in 1..=10000",
+                },
+            )
+        })?;
+        let ssi = SsiConflictManager::new(ssi_max_tx).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.durability.ssi-max-active-tx".to_owned(),
+                    value: ssi_max_tx.to_string(),
+                    expected: "usize in 4..=262144",
+                },
+            )
+        })?;
+        let ec = ReedSolomonCodec::new(ec_k, ec_m).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.durability.ec-data-shards".to_owned(),
+                    value: format!("k={ec_k}, m={ec_m}"),
+                    expected: "ec-data-shards in 2..=64, ec-parity-shards in 1..=32, k+m <= 96",
+                },
+            )
+        })?;
+
+        context.register(bm25)?;
+        if !context.contains::<ReciprocalRankFusion>() {
+            context.register(rrf)?;
+        }
+        if !context.contains::<SsiConflictManager>() {
+            context.register(ssi)?;
+        }
+        if !context.contains::<ReedSolomonCodec>() {
+            context.register(ec)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -2862,6 +3009,7 @@ impl AutoConfiguration for VectorAnnBbrAndRebacAutoConfiguration {
 /// [`ConsensusAndTailScaleAutoConfiguration`], [`MultiRegionAndFairnessAutoConfiguration`],
 /// [`WalAndTrafficShapingAutoConfiguration`], [`StorageEngineAndAntiEntropyAutoConfiguration`],
 /// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`VectorAnnBbrAndRebacAutoConfiguration`],
+/// [`HybridSearchSsiAndErasureAutoConfiguration`],
 /// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
@@ -2886,6 +3034,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(StorageEngineAndAntiEntropyAutoConfiguration));
     all.push(Box::new(ColumnarTelemetryAndDpopAutoConfiguration));
     all.push(Box::new(VectorAnnBbrAndRebacAutoConfiguration));
+    all.push(Box::new(HybridSearchSsiAndErasureAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3805,7 +3954,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -4426,6 +4575,45 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.intelligence.hnsw-dimensions"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn hybrid_search_ssi_and_erasure_auto_configuration_registers_bm25_rrf_ssi_ec_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.durability.bm25-k1", "1.5")
+                .property("linda.scale.durability.rrf-smoothing-k", "50")
+                .property("linda.scale.durability.ssi-max-active-tx", "2048")
+                .property("linda.scale.durability.ec-data-shards", "8")
+                .property("linda.scale.durability.ec-parity-shards", "4")
+                .build(),
+        );
+        assert!(apply(&HybridSearchSsiAndErasureAutoConfiguration, &context)
+            .expect("valid durability autoconfig"));
+        let bm25 = context.get::<Bm25InvertedIndex>().expect("bm25 bean");
+        assert!((bm25.k1() - 1.5).abs() < 1e-6);
+        let rrf = context.get::<ReciprocalRankFusion>().expect("rrf bean");
+        assert_eq!(rrf.smoothing_k(), 50);
+        let ssi = context.get::<SsiConflictManager>().expect("ssi bean");
+        assert_eq!(ssi.max_active_tx(), 2048);
+        let ec = context
+            .get::<ReedSolomonCodec>()
+            .expect("reed solomon bean");
+        assert_eq!(ec.data_shards(), 8);
+        assert_eq!(ec.parity_shards(), 4);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.durability.ec-data-shards", "1")
+                .build(),
+        );
+        let err = apply(&HybridSearchSsiAndErasureAutoConfiguration, &bad_ctx)
+            .expect_err("ec-data-shards=1 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.durability.ec-data-shards"),
             "{err}"
         );
     }

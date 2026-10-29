@@ -259,6 +259,15 @@ pub mod cedar_rebac;
 #[path = "../../crates/linda-core/src/hnsw_ann.rs"]
 pub mod hnsw_ann;
 
+#[path = "../../crates/linda-core/src/bm25_rrf_hybrid.rs"]
+pub mod bm25_rrf_hybrid;
+
+#[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
+pub mod reed_solomon_ec;
+
+#[path = "../../crates/linda-core/src/ssi_serializable.rs"]
+pub mod ssi_serializable;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -359,6 +368,7 @@ pub use bloom_hyperloglog::{
     CountMinSketch, FlightClaim, HyperLogLog, ProbabilisticFilterPort, ScalableBloomFilter,
     SingleFlightGroup,
 };
+pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use columnar_bitpack::{
     ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
@@ -424,11 +434,13 @@ pub use metrics::{
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
+pub use reed_solomon_ec::ReedSolomonCodec;
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
     SLOW_BURN_RATE_WARNING,
 };
+pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use swim_gossip::{
     ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
     SwimGossipEngine,

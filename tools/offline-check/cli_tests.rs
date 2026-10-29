@@ -34,6 +34,9 @@ mod chaos_gen;
 #[path = "../../crates/linda-cli/src/wasm_plugin_gen.rs"]
 mod wasm_plugin_gen;
 
+#[path = "../../crates/linda-cli/src/otelcol_gen.rs"]
+mod otelcol_gen;
+
 #[path = "../../crates/linda-cli/src/ci_gen.rs"]
 mod ci_gen;
 

@@ -12,6 +12,7 @@ pub mod columnar_compression_sql;
 pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
+pub mod erasure_shard_sql;
 pub mod event_store;
 pub mod fts_catalog;
 pub mod geo_spatial_sql;
@@ -62,6 +63,9 @@ pub use dbeaver::{
     DbeaverDataSource, DbeaverError,
 };
 pub use dialect::{DialectError, SqlDialect};
+pub use erasure_shard_sql::{
+    ErasureShardSqlCatalog, ErasureStripeManifestRecord, DEFAULT_ERASURE_SHARDS_TABLE,
+};
 pub use event_store::{EventStoreSqlCatalog, DEFAULT_EVENT_STREAM_TABLE, DEFAULT_SNAPSHOT_TABLE};
 pub use fts_catalog::FullTextSearchCatalog;
 pub use geo_spatial_sql::{

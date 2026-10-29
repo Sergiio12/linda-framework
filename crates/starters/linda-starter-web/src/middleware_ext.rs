@@ -10,20 +10,21 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
-    BbrPacingController, BbrSnapshot, BlobObjectKey, CacheControlPolicy, ClientDataCeremony, Clock,
-    CloudEventEnvelope, ClusterMemberRecord, CommittedJournalEntry, CountMinSketch,
-    DdSketchQuantile, DdSketchSummary, DeadlineBudget, DomainError, DpopProofClaims,
-    DpopRequestExpectation, DpopVerifier, EntityTag, ExecutionContext, FairQueuePort,
-    GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec,
-    HtbAdmissionVerdict, HttpMessageSigner, HybridLogicalClock, JournalEntryDraft,
-    JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort, MemberLifecycleState,
-    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort,
-    PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
-    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
-    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
-    ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SelectedBackend, SloTracker,
-    SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort,
-    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
+    BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex, CacheControlPolicy,
+    ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord, CommittedJournalEntry,
+    CountMinSketch, DdSketchQuantile, DdSketchSummary, DeadlineBudget, DomainError,
+    DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag, ExecutionContext,
+    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
+    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
+    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
+    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
+    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
+    ReciprocalRankFusion, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
+    ScimUserResource, SelectedBackend, SloTracker, SsiConflictManager, SwimGossipEngine,
+    SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort, TotpAuthenticator,
+    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
     APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
     WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
@@ -75,6 +76,12 @@ pub const X_ZOOKIE_TOKEN_HEADER: &str = "x-linda-zookie";
 
 /// Response header exposing the live BBR pacing interval (`us`) calculated from `BtlBw` & `RTprop`.
 pub const X_BBR_PACING_US_HEADER: &str = "x-linda-bbr-pacing-us";
+
+/// Request/response header advertising the MVCC Serializable Snapshot Isolation (`SSI`) commit timestamp.
+pub const X_SSI_SNAPSHOT_TS_HEADER: &str = "x-linda-ssi-snapshot";
+
+/// Optional request header overriding the Reciprocal Rank Fusion (`RRF`) smoothing constant `k`.
+pub const X_HYBRID_RRF_K_HEADER: &str = "x-linda-rrf-k";
 
 /// Request/response header carrying remaining distributed deadline budget in milliseconds.
 pub const X_DEADLINE_BUDGET_HEADER: &str = DEADLINE_BUDGET_HEADER;
@@ -1035,6 +1042,50 @@ pub fn observe_bbr_delivery_sample(
     controller
         .on_ack_sample(delivered_bytes, interval_us, rtt_us, inflight_bytes, now_ms)
         .map_err(ApiError::new)
+}
+
+/// Validates and commits an MVCC Serializable Snapshot Isolation (`SSI`) transaction `tx_id`,
+/// returning `409 Conflict` (`ssi_serialization_failure` / SQLSTATE `40001` retryable error)
+/// when a write-skew `rw`-antidependency pivot is detected.
+pub fn commit_ssi_serializable_tx(
+    manager: &SsiConflictManager,
+    tx_id: u64,
+) -> Result<u64, ApiError> {
+    manager.commit_tx(tx_id).map_err(ApiError::new)
+}
+
+/// Executes sparse Okapi [`Bm25InvertedIndex`] lexical search and fuses it with `dense_doc_ids`
+/// using Cormack-Clarke-Buettcher [`ReciprocalRankFusion`] (`x-linda-rrf-k` optional override).
+pub fn fuse_hybrid_bm25_and_dense_hits(
+    headers: &HeaderMap,
+    bm25: &Bm25InvertedIndex,
+    default_rrf: &ReciprocalRankFusion,
+    query: &str,
+    dense_doc_ids: &[String],
+    top_k: usize,
+) -> Result<Vec<HybridFusionHit>, ApiError> {
+    let rrf = match headers.get(X_HYBRID_RRF_K_HEADER) {
+        Some(raw) => {
+            let parsed_k = raw
+                .to_str()
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .ok_or_else(|| {
+                    ApiError::new(DomainError::validation(
+                        "hybrid.invalid_rrf_k",
+                        "Header `x-linda-rrf-k` must be an integer in 1..=10000",
+                    ))
+                })?;
+            ReciprocalRankFusion::new(parsed_k).map_err(ApiError::new)?
+        }
+        None => *default_rrf,
+    };
+    let lexical_ids: Vec<String> = bm25
+        .search(query, top_k.saturating_mul(2).max(16))
+        .into_iter()
+        .map(|h| h.doc_id)
+        .collect();
+    Ok(rrf.fuse_weighted_lists(&[(&lexical_ids, 1.0), (dense_doc_ids, 1.0)], top_k))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

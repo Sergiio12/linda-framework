@@ -979,6 +979,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "hybrid_bm25_ssi_and_rio_helper",
+        "description": "Emits `linda.scale.durability.*` TOML for Okapi BM25 + Cormack RRF hybrid search & Cahill SSI serializable isolation, plus Windows 10 `WinSock2` Registered I/O (`RIO` `0xC8000024`) PowerShell diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bm25_k1": {"type": "number", "default": 1.2},
+                "bm25_b": {"type": "number", "default": 0.75},
+                "rrf_k": {"type": "integer", "default": 60},
+                "rq_depth": {"type": "integer", "default": 512},
+                "slice_bytes": {"type": "integer", "default": 16384},
+            },
+        },
+    },
+    {
+        "name": "erasure_coding_otelcol_and_fsharp_helper",
+        "description": "Computes Reed-Solomon `GF(2^8)` `(k + m)` overhead vs 3x replication, 6-engine degraded-stripe `HAVING COUNT(*) <` SQL, `erasure-shards` migration, `generate otel-collector` pipeline, and F# 8.0 SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "data_k": {"type": "integer", "default": 6},
+                "parity_m": {"type": "integer", "default": 3},
+                "slow_ms": {"type": "integer", "default": 200},
+            },
+        },
+    },
 ]
 
 
@@ -2210,6 +2241,53 @@ class LindaMcpServer:
                 "wasm_plugin_command": f"cargo linda generate wasm-plugin --name {plug} --max-fuel {fuel} --force",
                 "ocaml_sdk_command": "cargo linda generate sdk --target ocaml --force",
             }
+        elif name == "hybrid_bm25_ssi_and_rio_helper":
+            k1 = max(0.1, min(10.0, float(args.get("bm25_k1", 1.2))))
+            b_val = max(0.0, min(1.0, float(args.get("bm25_b", 0.75))))
+            rrf_k = max(1, min(10000, int(args.get("rrf_k", 60))))
+            rq = max(16, min(65536, int(args.get("rq_depth", 512))))
+            sl = ((max(4096, min(1048576, int(args.get("slice_bytes", 16384)))) + 4095) // 4096) * 4096
+            slab = ((rq * sl + 65535) // 65536) * 65536
+            payload = {
+                "ssi_header": "x-linda-ssi-snapshot",
+                "rrf_header": "x-linda-rrf-k",
+                "rio_slab_bytes_64k_aligned": slab,
+                "toml_snippet": (
+                    "[linda.scale.durability]\n"
+                    "enabled = true\n"
+                    f"bm25-k1 = {k1}\n"
+                    f"bm25-b = {b_val}\n"
+                    f"rrf-smoothing-k = {rrf_k}\n"
+                    "ssi-max-active-tx = 4096\n"
+                    "ec-data-shards = 6\n"
+                    "ec-parity-shards = 3\n"
+                ),
+                "windows10_rio_ps1": (
+                    "# WinSock2 Registered I/O: WSA_FLAG_REGISTERED_IO (0x100) + SIO_GET_MULTIPLE_EXTENSION_FUNCTION_POINTER (0xC8000024)\n"
+                    "Get-NetTCPSetting -SettingName InternetCustom | Select-Object AutoTuningLevelLocal, ScalingHeuristics"
+                ),
+            }
+        elif name == "erasure_coding_otelcol_and_fsharp_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            dk = max(2, min(64, int(args.get("data_k", 6))))
+            pm = max(1, min(32, int(args.get("parity_m", 3))))
+            slow = max(10, min(60000, int(args.get("slow_ms", 200))))
+            total_shards = dk + pm
+            payload = {
+                "engine": eng,
+                "data_shards_k": dk,
+                "parity_shards_m": pm,
+                "storage_overhead_ratio": round(total_shards / float(dk), 4),
+                "savings_vs_3x_replication_pct": round((1.0 - (total_shards / float(dk)) / 3.0) * 100.0, 2),
+                "degraded_stripe_sweep_sql": (
+                    'SELECT "object_key", COUNT(*) AS "healthy_shards" '
+                    'FROM "linda_erasure_shards" WHERE "status" = \'HEALTHY\' '
+                    f'GROUP BY "object_key" HAVING COUNT(*) < {total_shards} ORDER BY COUNT(*) ASC'
+                ),
+                "erasure_migration_command": f"cargo linda migrate add erasure_shards --template erasure-shards --db {eng}",
+                "otel_collector_command": f"cargo linda generate otel-collector --slow-ms {slow} --sample-pct 5 --force",
+                "fsharp_sdk_command": "cargo linda generate sdk --target fsharp --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2330,8 +2408,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 56
+        assert tools_res and len(tools_res["result"]["tools"]) == 58
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (56 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (58 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

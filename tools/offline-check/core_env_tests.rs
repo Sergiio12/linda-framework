@@ -27,6 +27,8 @@ pub mod bbr_pacing;
 pub mod blob_storage;
 #[path = "../../crates/linda-core/src/bloom_hyperloglog.rs"]
 pub mod bloom_hyperloglog;
+#[path = "../../crates/linda-core/src/bm25_rrf_hybrid.rs"]
+pub mod bm25_rrf_hybrid;
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
 pub mod cedar_rebac;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
@@ -95,6 +97,8 @@ pub mod p2c_balancer;
 pub mod pii_redaction;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
 pub mod raft_quorum;
+#[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
+pub mod reed_solomon_ec;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
@@ -109,6 +113,8 @@ pub mod security_policy;
 pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]
 pub mod slo_budget;
+#[path = "../../crates/linda-core/src/ssi_serializable.rs"]
+pub mod ssi_serializable;
 #[path = "../../crates/linda-core/src/structured_log.rs"]
 pub mod structured_log;
 #[path = "../../crates/linda-core/src/swim_gossip.rs"]

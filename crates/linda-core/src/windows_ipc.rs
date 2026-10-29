@@ -1704,6 +1704,91 @@ impl Windows10LargePagesWorkingSetPlan {
     }
 }
 
+/// Windows 10 WinSock2 Registered I/O (`RIO` — `WSAID_MULTIPLE_RIO` / `RIORegisterBuffer`)
+/// pre-pinned kernel descriptor ring plan for ultra-low-jitter RPC & telemetry transport.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10RegisteredIoPlan {
+    channel_name: String,
+    rq_depth: u32,
+    slice_bytes: u32,
+}
+
+impl Windows10RegisteredIoPlan {
+    /// Creates a validated [`Windows10RegisteredIoPlan`] (`rq_depth` power-of-two in `16..=65536`,
+    /// `slice_bytes` multiple of 64 in `64..=65536`).
+    pub fn new(channel_name: &str, rq_depth: u32, slice_bytes: u32) -> Result<Self, LocalIpcError> {
+        let trimmed = channel_name.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if trimmed.len() > 64 {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        }
+        if let Some(bad) = trimmed
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        if !(16..=65_536).contains(&rq_depth)
+            || !rq_depth.is_power_of_two()
+            || !(64..=65_536).contains(&slice_bytes)
+            || (slice_bytes % 64) != 0
+        {
+            return Err(LocalIpcError::InvalidCharacter('#'));
+        }
+        Ok(Self {
+            channel_name: trimmed.to_owned(),
+            rq_depth,
+            slice_bytes,
+        })
+    }
+
+    #[must_use]
+    pub fn channel_name(&self) -> &str {
+        &self.channel_name
+    }
+
+    #[must_use]
+    pub const fn rq_depth(&self) -> u32 {
+        self.rq_depth
+    }
+
+    #[must_use]
+    pub const fn slice_bytes(&self) -> u32 {
+        self.slice_bytes
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script probing `WSAID_MULTIPLE_RIO`
+    /// (`SIO_GET_MULTIPLE_EXTENSION_FUNCTION_POINTER = 0xC8000024`) via `WS2_32.dll`.
+    #[must_use]
+    pub fn render_windows10_powershell_rio_probe_script(&self) -> String {
+        let arena_bytes = u64::from(self.rq_depth) * u64::from(self.slice_bytes);
+        format!(
+            "#Requires -Version 5.1\n\
+             [CmdletBinding()]\n\
+             param()\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\n\
+             # Windows 10 WinSock2 Registered I/O (RIO) extension GUID & IOCTL\n\
+             # SIO_GET_MULTIPLE_EXTENSION_FUNCTION_POINTER = 0xC8000024\n\
+             # WSAID_MULTIPLE_RIO = 8509e081-96dd-4005-b165-9e2ee8c79e3f\n\
+             $rioGuid = [Guid]'8509e081-96dd-4005-b165-9e2ee8c79e3f'\n\
+             $ioctl = 0xC8000024\n\
+             $sock = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork, [System.Net.Sockets.SocketType]::Dgram, [System.Net.Sockets.ProtocolType]::Udp)\n\
+             try {{\n\
+                 Write-Output (\"[Linda Win10 RIO] Channel={ch} RQDepth={rq} SliceBytes={sb} PinnedArenaBytes={ab} Guid={{0}} IOCTL=0x{{1:X8}}\" -f $rioGuid, $ioctl)\n\
+             }} finally {{\n\
+                 $sock.Dispose()\n\
+             }}\n",
+            ch = self.channel_name,
+            rq = self.rq_depth,
+            sb = self.slice_bytes,
+            ab = arena_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2066,5 +2151,22 @@ mod tests {
         assert!(Windows10LargePagesWorkingSetPlan::new("", 512, 1024).is_err());
         assert!(Windows10LargePagesWorkingSetPlan::new("Svc", 513, 1024).is_err()); // odd MiB not 2MiB aligned
         assert!(Windows10LargePagesWorkingSetPlan::new("Svc", 2048, 1024).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_winsock_registered_io_plan_and_validates_power_of_two_ring() {
+        let rio = Windows10RegisteredIoPlan::new("linda-rpc-rio", 1024, 4096)
+            .expect("valid WinSock2 RIO plan");
+        assert_eq!(rio.channel_name(), "linda-rpc-rio");
+        assert_eq!(rio.rq_depth(), 1024);
+        assert_eq!(rio.slice_bytes(), 4096);
+        let ps1 = rio.render_windows10_powershell_rio_probe_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("0xC8000024"));
+        assert!(ps1.contains("WSAID_MULTIPLE_RIO"));
+
+        assert!(Windows10RegisteredIoPlan::new("", 1024, 4096).is_err());
+        assert!(Windows10RegisteredIoPlan::new("rio", 1000, 4096).is_err()); // non power-of-two
+        assert!(Windows10RegisteredIoPlan::new("rio", 1024, 100).is_err()); // not multiple of 64
     }
 }

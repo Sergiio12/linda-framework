@@ -15,6 +15,8 @@ pub mod bbr_pacing;
 pub mod blob_storage;
 /// Sub-linear Bloom filter, Count-Min Sketch, HyperLogLog & SingleFlight coalescer.
 pub mod bloom_hyperloglog;
+/// Okapi BM25 sparse lexical inverted index + Reciprocal Rank Fusion (`RRF`) hybrid retrieval.
+pub mod bm25_rrf_hybrid;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
 /// Google Zanzibar-inspired Relationship-Based Access Control (`ReBAC`) tuple graph & Zookies.
@@ -107,6 +109,8 @@ mod property_sources;
 pub mod qr;
 /// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
 pub mod raft_quorum;
+/// Systematic Galois Field GF(2^8) Reed-Solomon `(k + m)` erasure coding for cold storage.
+pub mod reed_solomon_ec;
 mod refresh;
 /// Distributed-systems fault-tolerance (`CircuitBreaker`, `TokenBucketRateLimiter`, `Bulkhead`, `BackoffPolicy`).
 pub mod resilience;
@@ -123,6 +127,8 @@ pub mod security_policy;
 pub mod slab_pool;
 /// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
 pub mod slo_budget;
+/// Cahill-Rohm-Fekete Serializable Snapshot Isolation (`SSI`) rw-antidependency conflict detector.
+pub mod ssi_serializable;
 /// The startup timeline behind `/actuator/startup`.
 pub mod startup;
 /// Structured RFC-8259 JSONL log sink and Windows 10 Event Viewer operational bridge.
@@ -181,6 +187,7 @@ pub use bloom_hyperloglog::{
     CountMinSketch, FlightClaim, HyperLogLog, ProbabilisticFilterPort, ScalableBloomFilter,
     SingleFlightGroup,
 };
+pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
@@ -331,6 +338,7 @@ pub use property_sources::{
     ENVIRONMENT_SOURCE, MASKED_VALUE, PROGRAMMATIC_SOURCE, UNKNOWN_SOURCE,
 };
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
+pub use reed_solomon_ec::ReedSolomonCodec;
 pub use refresh::{
     ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,
     FileStamp, PropertyChange, PropertyChangeKind, RebindReport, RefreshError, RefreshOutcome,
@@ -367,6 +375,7 @@ pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
     SLOW_BURN_RATE_WARNING,
 };
+pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
     scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
@@ -414,9 +423,9 @@ pub use windows_ipc::{
     Windows10EtwTraceSessionPlan, Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan,
     Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan,
     Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig,
-    Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
+    Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
