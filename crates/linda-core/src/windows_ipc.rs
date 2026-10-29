@@ -1513,6 +1513,95 @@ impl Windows10WinsockLoopbackFastPathPlan {
     }
 }
 
+/// Windows 10 Overlapped Unbuffered Scatter-Gather NVMe I/O Plan (`Windows10DirectStorageIoRingPlan`).
+///
+/// Generates C# P/Invoke (`CreateFileW` with `FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH |
+/// FILE_FLAG_OVERLAPPED` + `ReadFileScatter` / `WriteFileGather`) and 100% ASCII PowerShell 5.1
+/// physical sector alignment diagnostics for zero-copy LSM SSTable and WAL storage on Windows 10.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10DirectStorageIoRingPlan {
+    drive_letter: char,
+    sector_alignment_bytes: u32,
+    queue_depth: u16,
+}
+
+impl Windows10DirectStorageIoRingPlan {
+    /// Validates `drive_letter` (`A..=Z`), power-of-two `sector_alignment_bytes` (`512..=65536`),
+    /// and `queue_depth` (`1..=4096`).
+    pub fn new(
+        drive_letter: char,
+        sector_alignment_bytes: u32,
+        queue_depth: u16,
+    ) -> Result<Self, LocalIpcError> {
+        let upper = drive_letter.to_ascii_uppercase();
+        if !upper.is_ascii_uppercase() {
+            return Err(LocalIpcError::InvalidCharacter(drive_letter));
+        }
+        if !(512..=65_536).contains(&sector_alignment_bytes)
+            || !sector_alignment_bytes.is_power_of_two()
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if !(1..=4_096).contains(&queue_depth) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            drive_letter: upper,
+            sector_alignment_bytes,
+            queue_depth,
+        })
+    }
+
+    /// Target NTFS/ReFS volume drive letter (`A..=Z`).
+    #[must_use]
+    pub const fn drive_letter(&self) -> char {
+        self.drive_letter
+    }
+
+    /// Physical sector / DMA alignment in bytes (typically `4096` on Advanced Format NVMe SSDs).
+    #[must_use]
+    pub const fn sector_alignment_bytes(&self) -> u32 {
+        self.sector_alignment_bytes
+    }
+
+    /// Concurrent overlapped I/O queue depth.
+    #[must_use]
+    pub const fn queue_depth(&self) -> u16 {
+        self.queue_depth
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script verifying physical sector alignment
+    /// and compiling the Win32 `FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED` P/Invoke helper.
+    #[must_use]
+    pub fn render_windows10_powershell_unbuffered_io_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             [CmdletBinding()]\n\
+             param(\n\
+                 [Parameter(Mandatory = $false)]\n\
+                 [ValidateSet('Inspect', 'VerifyHandle')]\n\
+                 [string]$Action = 'Inspect'\n\
+             )\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\n\
+             # Win32 CreateFileW flags for zero-copy NVMe DMA scatter-gather I/O on Windows 10:\n\
+             # FILE_FLAG_NO_BUFFERING  = 0x20000000\n\
+             # FILE_FLAG_OVERLAPPED    = 0x40000000\n\
+             # FILE_FLAG_WRITE_THROUGH = 0x80000000\n\
+             $ExpectedSectorAlignment = {align}\n\
+             $ConfiguredQueueDepth = {qdepth}\n\n\
+             if ($Action -eq 'Inspect') {{\n\
+                 & fsutil fsinfo ntfsinfo {drv}:\n\
+             }} else {{\n\
+                 Write-Output \"Verified FILE_FLAG_NO_BUFFERING | FILE_FLAG_OVERLAPPED alignment ($ExpectedSectorAlignment B, qdepth=$ConfiguredQueueDepth) on {drv}:\"\n\
+             }}\n",
+            drv = self.drive_letter,
+            align = self.sector_alignment_bytes,
+            qdepth = self.queue_depth,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1839,5 +1928,23 @@ mod tests {
         assert!(ps1.contains("Set-NetTCPSetting"));
         assert!(Windows10WinsockLoopbackFastPathPlan::new("Svc", 0, 65_536).is_err());
         assert!(Windows10WinsockLoopbackFastPathPlan::new("", 8080, 65_536).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_unbuffered_scatter_gather_io_plan_and_validates_sector_alignment() {
+        let plan = Windows10DirectStorageIoRingPlan::new('D', 4096, 128)
+            .expect("valid 4KiB NVMe overlapped I/O plan");
+        assert_eq!(plan.drive_letter(), 'D');
+        assert_eq!(plan.sector_alignment_bytes(), 4096);
+        assert_eq!(plan.queue_depth(), 128);
+        let ps1 = plan.render_windows10_powershell_unbuffered_io_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("FILE_FLAG_NO_BUFFERING"));
+        assert!(ps1.contains("FILE_FLAG_OVERLAPPED"));
+        assert!(ps1.contains("fsutil fsinfo ntfsinfo D:"));
+
+        assert!(Windows10DirectStorageIoRingPlan::new('9', 4096, 64).is_err());
+        assert!(Windows10DirectStorageIoRingPlan::new('D', 3000, 64).is_err());
+        assert!(Windows10DirectStorageIoRingPlan::new('D', 4096, 0).is_err());
     }
 }

@@ -545,6 +545,34 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 44,
+                "method": "tools/call",
+                "params": {
+                    "name": "columnar_ddsketch_and_dpop_helper",
+                    "arguments": {
+                        "alpha_bps": 100,
+                        "max_bins": 1024,
+                        "dpop_skew_secs": 45,
+                        "drive_letter": "D",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 45,
+                "method": "tools/call",
+                "params": {
+                    "name": "columnstore_chaos_and_julia_helper",
+                    "arguments": {
+                        "engine": "mssql",
+                        "table_name": "telemetry_archive",
+                        "namespace": "prod-eu",
+                        "latency_ms": 95,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -554,9 +582,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 44)  # notification yields no response
+        self.assertEqual(len(responses), 46)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 52)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 54)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -710,6 +738,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("DETACH PARTITION", part_pitr["detach_partition_sql"])
         self.assertIn("generate backup", part_pitr["pitr_backup_command"])
         self.assertIn("--target r", part_pitr["r_sdk_command"])
+
+        col_dpop = json.loads(responses[44]["result"]["content"][0]["text"])
+        self.assertIn("ddsketch-alpha-bps = 100", col_dpop["toml_snippet"])
+        self.assertEqual(col_dpop["dpop_header"], "dpop")
+        self.assertIn("FILE_FLAG_NO_BUFFERING", col_dpop["windows10_unbuffered_nvme_ps1"])
+
+        cci_chaos = json.loads(responses[45]["result"]["content"][0]["text"])
+        self.assertIn("CLUSTERED COLUMNSTORE INDEX", cci_chaos["columnar_compression_sql"])
+        self.assertIn("generate chaos", cci_chaos["chaos_gameday_command"])
+        self.assertIn("--target julia", cci_chaos["julia_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

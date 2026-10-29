@@ -8,6 +8,7 @@ mod any_database;
 pub mod audit_sql;
 pub mod blob_sql;
 pub mod cdc_replication_sql;
+pub mod columnar_compression_sql;
 pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
@@ -48,6 +49,9 @@ pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
 pub use blob_sql::{BlobMetadataSqlCatalog, DEFAULT_BLOB_OBJECTS_TABLE};
 pub use cdc_replication_sql::{CdcReplicationSqlCatalog, DEFAULT_CDC_WATERMARKS_TABLE};
+pub use columnar_compression_sql::{
+    ColdTierPartitionRecord, ColumnarTierSqlCatalog, DEFAULT_COLUMNAR_TIERS_TABLE,
+};
 pub use cursor::{
     build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, SeekCursor, SeekValue, Spec,
     Specification, MAX_KEYSET_LIMIT,

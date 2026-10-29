@@ -28,6 +28,9 @@ mod audit;
 #[path = "../../crates/linda-cli/src/bench_gen.rs"]
 mod bench_gen;
 
+#[path = "../../crates/linda-cli/src/chaos_gen.rs"]
+mod chaos_gen;
+
 #[path = "../../crates/linda-cli/src/ci_gen.rs"]
 mod ci_gen;
 

@@ -11,14 +11,15 @@ use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
     BlobObjectKey, CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope,
-    ClusterMemberRecord, CommittedJournalEntry, CountMinSketch, DeadlineBudget, DomainError,
-    EntityTag, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
-    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
-    HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
-    LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet,
-    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
-    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
+    ClusterMemberRecord, CommittedJournalEntry, CountMinSketch, DdSketchQuantile, DdSketchSummary,
+    DeadlineBudget, DomainError, DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag,
+    ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort,
+    HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridLogicalClock,
+    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
+    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort,
+    PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
+    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
+    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
     ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SelectedBackend, SloTracker,
     SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort,
     TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
@@ -73,6 +74,12 @@ pub const X_DEADLINE_BUDGET_HEADER: &str = DEADLINE_BUDGET_HEADER;
 
 /// Inter-replica anti-entropy header carrying the 64-char SHA-256 Merkle root hex digest.
 pub const X_MERKLE_ROOT_HEADER: &str = "x-linda-merkle-root";
+
+/// RFC 9449 HTTP header carrying the sender-constrained OAuth 2.0 `DPoP` proof token.
+pub const DPOP_HEADER: &str = "dpop";
+
+/// Response telemetry header exposing the service's current DDSketch P99 latency in microseconds.
+pub const X_DDSKETCH_P99_US_HEADER: &str = "x-linda-p99-us";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
@@ -943,6 +950,28 @@ pub fn verify_replica_merkle_root_header(
 ) -> Result<bool, ApiError> {
     let peer_hex = header_str(headers, X_MERKLE_ROOT_HEADER)?;
     Ok(peer_hex.eq_ignore_ascii_case(&tree.root_hash_hex()))
+}
+
+/// Verifies an RFC 9449 `DPoP` sender-constrained proof against [`DpopVerifier`], converting
+/// method/URI/clock-skew/hash mismatches or `jti` replays into RFC 9457 [`ApiError`] responses.
+pub fn verify_dpop_proof_claims(
+    verifier: &DpopVerifier,
+    proof: &DpopProofClaims,
+    expectation: DpopRequestExpectation<'_>,
+) -> Result<(), ApiError> {
+    verifier
+        .verify_expectation(proof, expectation)
+        .map_err(ApiError::new)
+}
+
+/// Records an observed HTTP request latency (`latency_us`) into [`DdSketchQuantile`] and returns
+/// the live [`DdSketchSummary`] snapshot (`p50`, `p95`, `p99`).
+pub fn record_ddsketch_latency_us(
+    sketch: &DdSketchQuantile,
+    latency_us: f64,
+) -> Result<Option<DdSketchSummary>, ApiError> {
+    sketch.record(latency_us).map_err(ApiError::new)?;
+    Ok(sketch.summary())
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

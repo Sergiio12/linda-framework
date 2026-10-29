@@ -17,6 +17,8 @@ pub mod bloom_hyperloglog;
 pub mod cache;
 /// CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes & schema compatibility registry.
 pub mod cloud_events;
+/// Columnar Roaring-style hybrid bitmap index, ZoneMap pruning & FoR delta bit-packing.
+pub mod columnar_bitpack;
 mod conditions;
 mod configuration;
 /// Planet-scale Bounded-Load Consistent Hashing, AZ anti-affinity & Jump Consistent Hash.
@@ -28,6 +30,8 @@ pub mod cqrs;
 pub mod crdt_state;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
+/// Masson et al. (VLDB 2019) DDSketch bounded relative-error mergeable distributed quantiles.
+pub mod ddsketch_quantile;
 /// End-to-end distributed deadline budgets & cascading fan-out timeout propagation.
 pub mod deadline_budget;
 mod dependency;
@@ -125,6 +129,8 @@ pub mod telemetry;
 pub mod tenant_quota;
 /// Varghese-Lauck O(1) Hashed Wheel Timer for high-concurrency deadlines and retries.
 pub mod timing_wheel;
+/// RFC 9449 OAuth 2.0 Demonstrating Proof-of-Possession (`DPoP`) sender-constrained token verifier.
+pub mod token_dpop;
 /// Pure-`std` RFC 6238 TOTP & RFC 4226 HOTP Multi-Factor Authentication, Base32, and recovery codes.
 pub mod totp_mfa;
 /// Castagnoli CRC32C Write-Ahead Log (`WAL`) framing & group-commit coalescer.
@@ -176,6 +182,9 @@ pub use cloud_events::{
     CloudEventEnvelope, CloudEventType, EventSchemaVersion, InMemoryEventSchemaRegistry,
     SchemaCompatibilityMode, CLOUDEVENTS_SPEC_VERSION,
 };
+pub use columnar_bitpack::{
+    ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
+};
 pub use conditions::{
     describe_active_profiles, describe_profiles, observe_active_profiles, ConditionEntry,
     ConditionsReport,
@@ -195,6 +204,7 @@ pub use cqrs::{
 };
 pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
+pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
 };
@@ -365,6 +375,7 @@ pub use tenant_quota::{
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
 pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
+pub use token_dpop::{DpopProofClaims, DpopRequestExpectation, DpopValidationPolicy, DpopVerifier};
 pub use totp_mfa::{
     base32_decode, base32_encode_unpadded, InMemoryMfaReplayGuard, MfaReplayGuard, RecoveryCodeSet,
     TotpAlgorithm, TotpAuthenticator, TotpConfig, DEFAULT_TOTP_PERIOD_SECS,
@@ -390,12 +401,13 @@ pub use websocket_frame::{
 };
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
-    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
-    Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerfCounterPlan,
-    Windows10QosTrafficPolicyPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10DirectStorageIoRingPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
+    Windows10EtwTraceSessionPlan, Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan,
+    Windows10JobObjectLimitPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan, Windows10RegistryConfigPlan,
+    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan,
+    Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
+    MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

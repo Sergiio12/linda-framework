@@ -30,21 +30,22 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError,
-    ConsistentHashRing, CountMinSketch, CurrencyCode, DeadlineBudget, DeficitRoundRobinScheduler,
-    Environment, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter,
-    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
-    HtbClassSpec, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
-    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MtlsTrustVerifier, MvccMemTable,
-    P2cPeakEwmaBalancer, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric,
-    RaftNodeEngine, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShardNode,
-    SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SwimGossipEngine,
-    TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache, WalGroupCommitBuffer,
-    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    ConsistentHashRing, ContainerBitmap, CountMinSketch, CurrencyCode, DdSketchQuantile,
+    DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, Environment,
+    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HtbClassSpec,
+    HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PolicyEffect,
+    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RingOverflowStrategy,
+    RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec,
+    SloTracker, SnowflakeGenerator, SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer,
+    WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
+    WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -2615,6 +2616,117 @@ impl AutoConfiguration for StorageEngineAndAntiEntropyAutoConfiguration {
     }
 }
 
+/// Auto-configuration for DDSketch relative-error latency quantiles, columnar bit-packing bitmap
+/// index, and RFC 9449 OAuth 2.0 `DPoP` sender-constrained token verification (`linda.scale.analytics.*`).
+pub struct ColumnarTelemetryAndDpopAutoConfiguration;
+
+impl AutoConfiguration for ColumnarTelemetryAndDpopAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.analytics"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.analytics.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<DdSketchQuantile>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("linda.scale.analytics.enabled") {
+            let _ = parse_boolean("linda.scale.analytics.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+
+        let alpha_bps: u16 = match env.get("linda.scale.analytics.ddsketch-alpha-bps") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.analytics.ddsketch-alpha-bps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u16 in 10..=2500",
+                    },
+                )
+            })?,
+            None => 100,
+        };
+        let max_bins: usize = match env.get("linda.scale.analytics.ddsketch-max-bins") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.analytics.ddsketch-max-bins".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 64..=16384",
+                    },
+                )
+            })?,
+            None => 1_024,
+        };
+        let max_clock_skew_secs: u64 =
+            match env.get("linda.scale.analytics.dpop-max-clock-skew-secs") {
+                Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.analytics.dpop-max-clock-skew-secs".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "u64 in 1..=900",
+                        },
+                    )
+                })?,
+                None => 60,
+            };
+        let replay_cache_capacity: usize =
+            match env.get("linda.scale.analytics.dpop-replay-cache-capacity") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.analytics.dpop-replay-cache-capacity".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "usize in 64..=1000000",
+                        },
+                    )
+                })?,
+                None => 16_384,
+            };
+
+        let sketch = DdSketchQuantile::new(alpha_bps, max_bins).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.analytics.ddsketch-alpha-bps".to_owned(),
+                    value: format!("alpha_bps={alpha_bps}, max_bins={max_bins}"),
+                    expected: "alpha_bps in 10..=2500 and max_bins in 64..=16384",
+                },
+            )
+        })?;
+        let dpop = DpopVerifier::new(DpopValidationPolicy {
+            max_clock_skew_secs,
+            replay_cache_capacity,
+        })
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.analytics.dpop-max-clock-skew-secs".to_owned(),
+                    value: format!("skew={max_clock_skew_secs}, capacity={replay_cache_capacity}"),
+                    expected: "skew in 1..=900 and replay_cache_capacity in 64..=1000000",
+                },
+            )
+        })?;
+
+        context.register_arc(Arc::new(sketch))?;
+        if !context.contains::<DpopVerifier>() {
+            context.register_arc(Arc::new(dpop))?;
+        }
+        if !context.contains::<ContainerBitmap>() {
+            context.register(ContainerBitmap::new())?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -2625,7 +2737,7 @@ impl AutoConfiguration for StorageEngineAndAntiEntropyAutoConfiguration {
 /// [`ProbabilisticScaleAutoConfiguration`], [`ClusterGossipAutoConfiguration`],
 /// [`ConsensusAndTailScaleAutoConfiguration`], [`MultiRegionAndFairnessAutoConfiguration`],
 /// [`WalAndTrafficShapingAutoConfiguration`], [`StorageEngineAndAntiEntropyAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -2647,6 +2759,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(MultiRegionAndFairnessAutoConfiguration));
     all.push(Box::new(WalAndTrafficShapingAutoConfiguration));
     all.push(Box::new(StorageEngineAndAntiEntropyAutoConfiguration));
+    all.push(Box::new(ColumnarTelemetryAndDpopAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3566,7 +3679,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -4120,6 +4233,39 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.storage.merkle-buckets"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn columnar_telemetry_and_dpop_auto_configuration_registers_ddsketch_dpop_and_validates_alpha()
+    {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.analytics.ddsketch-alpha-bps", "150")
+                .property("linda.scale.analytics.ddsketch-max-bins", "512")
+                .property("linda.scale.analytics.dpop-max-clock-skew-secs", "45")
+                .build(),
+        );
+        assert!(apply(&ColumnarTelemetryAndDpopAutoConfiguration, &context)
+            .expect("valid analytics/dpop autoconfig"));
+        let sketch = context.get::<DdSketchQuantile>().expect("ddsketch bean");
+        assert_eq!(sketch.alpha_bps(), 150);
+        assert_eq!(sketch.max_bins(), 512);
+        let dpop = context.get::<DpopVerifier>().expect("dpop bean");
+        assert_eq!(dpop.policy().max_clock_skew_secs, 45);
+        assert!(context.contains::<ContainerBitmap>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.analytics.ddsketch-alpha-bps", "9999")
+                .build(),
+        );
+        let err = apply(&ColumnarTelemetryAndDpopAutoConfiguration, &bad_ctx)
+            .expect_err("ddsketch-alpha-bps=9999 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.analytics.ddsketch-alpha-bps"),
             "{err}"
         );
     }

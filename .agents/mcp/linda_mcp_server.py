@@ -920,6 +920,36 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "columnar_ddsketch_and_dpop_helper",
+        "description": "Generate DDSketch Relative-Error Quantile + Columnar FoR Bit-Packing + RFC 9449 OAuth 2.0 DPoP TOML configuration and Windows 10 NVMe `FILE_FLAG_NO_BUFFERING` alignment scripts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "alpha_bps": {"type": "integer", "default": 100},
+                "max_bins": {"type": "integer", "default": 1024},
+                "dpop_skew_secs": {"type": "integer", "default": 60},
+                "drive_letter": {"type": "string", "default": "D"},
+            },
+        },
+    },
+    {
+        "name": "columnstore_chaos_and_julia_helper",
+        "description": "Generate 6-engine HTAP Columnar Cold-Tier Compression SQL, CNCF Chaos Mesh GameDay (`cargo linda generate chaos`) commands, and Julia 1.10+ Scientific Computing SDK commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "mssql",
+                },
+                "table_name": {"type": "string", "default": "telemetry_archive"},
+                "namespace": {"type": "string", "default": "prod-eu"},
+                "latency_ms": {"type": "integer", "default": 80},
+            },
+        },
+    },
 ]
 
 
@@ -2069,6 +2099,47 @@ class LindaMcpServer:
                 "pitr_backup_command": f"cargo linda generate backup --bucket {bkt} --retention-days 14 --force",
                 "r_sdk_command": "cargo linda generate sdk --target r --force",
             }
+        elif name == "columnar_ddsketch_and_dpop_helper":
+            alpha = max(10, min(2500, int(args.get("alpha_bps", 100))))
+            bins = max(64, min(16384, int(args.get("max_bins", 1024))))
+            skew = max(1, min(900, int(args.get("dpop_skew_secs", 60))))
+            drv = str(args.get("drive_letter", "D")).strip().upper()[:1] or "D"
+            payload = {
+                "dpop_header": "dpop",
+                "p99_response_header": "x-linda-p99-us",
+                "toml_snippet": (
+                    "[linda.scale.analytics]\n"
+                    "enabled = true\n"
+                    f"ddsketch-alpha-bps = {alpha}\n"
+                    f"ddsketch-max-bins = {bins}\n"
+                    f"dpop-max-clock-skew-secs = {skew}\n"
+                    "dpop-replay-cache-capacity = 16384\n"
+                ),
+                "windows10_unbuffered_nvme_ps1": (
+                    f"# FILE_FLAG_NO_BUFFERING = 0x20000000 | FILE_FLAG_OVERLAPPED = 0x40000000\n"
+                    f"fsutil fsinfo ntfsinfo {drv}:"
+                ),
+            }
+        elif name == "columnstore_chaos_and_julia_helper":
+            eng = str(args.get("engine", "mssql")).lower()
+            tbl = str(args.get("table_name", "telemetry_archive")).strip()
+            ns = str(args.get("namespace", "prod-eu")).strip()
+            lat = max(1, min(30000, int(args.get("latency_ms", 80))))
+            cci_map = {
+                "mssql": f"CREATE CLUSTERED COLUMNSTORE INDEX [cci_{tbl}_cold] ON [{tbl}] WITH (DROP_EXISTING = OFF, DATA_COMPRESSION = COLUMNSTORE_ARCHIVE)",
+                "postgres": f'ALTER TABLE "{tbl}" ALTER COLUMN "recorded_at_ms" SET COMPRESSION lz4',
+                "oracle": f'ALTER TABLE "{tbl}" MOVE ROW STORE COMPRESS ADVANCED ONLINE',
+                "mysql": f"ALTER TABLE `{tbl}` ROW_FORMAT=COMPRESSED KEY_BLOCK_SIZE=8, ALGORITHM=INPLACE, LOCK=NONE",
+                "mariadb": f"ALTER TABLE `{tbl}` PAGE_COMPRESSED=1 PAGE_COMPRESSION_LEVEL=6, ALGORITHM=NOCOPY",
+                "sqlite": f'CREATE INDEX IF NOT EXISTS "cci_{tbl}_cold" ON "{tbl}" ("recorded_at_ms"); PRAGMA optimize',
+            }
+            payload = {
+                "engine": eng,
+                "columnar_compression_sql": cci_map.get(eng, cci_map["mssql"]),
+                "columnar_migration_command": f"cargo linda migrate add columnar_tiers --template columnar-tiers --db {eng}",
+                "chaos_gameday_command": f"cargo linda generate chaos --namespace {ns} --latency-ms {lat} --force",
+                "julia_sdk_command": "cargo linda generate sdk --target julia --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2189,8 +2260,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 52
+        assert tools_res and len(tools_res["result"]["tools"]) == 54
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (52 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (54 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

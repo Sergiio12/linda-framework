@@ -22,12 +22,16 @@ pub mod blob_storage;
 pub mod bloom_hyperloglog;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
+#[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
+pub mod columnar_bitpack;
 #[path = "../../crates/linda-core/src/consistent_sharding.rs"]
 pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
+#[path = "../../crates/linda-core/src/ddsketch_quantile.rs"]
+pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
 pub mod deadline_budget;
 #[path = "../../crates/linda-core/src/disruptor_ring.rs"]
@@ -100,6 +104,8 @@ pub mod telemetry;
 pub mod tenant_quota;
 #[path = "../../crates/linda-core/src/timing_wheel.rs"]
 pub mod timing_wheel;
+#[path = "../../crates/linda-core/src/token_dpop.rs"]
+pub mod token_dpop;
 #[path = "../../crates/linda-core/src/totp_mfa.rs"]
 pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/wal_group_commit.rs"]

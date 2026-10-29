@@ -2574,3 +2574,73 @@ fn generate_pitr_backup_r_sdk_and_partition_lifecycle_migration_succeed() {
         .expect("verify migrations including partition-lifecycle");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_chaos_gameday_julia_sdk_and_columnar_tiers_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("chaos-app");
+    super::project::create_project_command(&[
+        "chaos-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "chaos".to_string(),
+        "--namespace".to_string(),
+        "prod-eu".to_string(),
+        "--latency-ms".to_string(),
+        "95".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Chaos Mesh + SLO abort probe + Windows 10 GameDay script");
+
+    let wf =
+        std::fs::read_to_string(dest.join("deploy/chaos/chaos-mesh-network-pod.yaml")).unwrap();
+    assert!(wf.contains("95ms"), "{wf}");
+    let probe = std::fs::read_to_string(dest.join("deploy/chaos/slo-abort-probe.yaml")).unwrap();
+    assert!(probe.contains("/actuator/health/readiness"), "{probe}");
+    let ps1 = std::fs::read_to_string(dest.join("deploy/chaos/Invoke-LindaGameDay.ps1")).unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("SteadyStateHealthy"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "julia".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Julia 1.10+ Scientific Computing SDK");
+    let jl_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.jl")).unwrap();
+    assert!(
+        jl_sdk.contains("module LindaApiClient")
+            && jl_sdk.contains("new_traceparent")
+            && jl_sdk.contains("x-linda-deadline-ms"),
+        "{jl_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "columnar_tiers".to_string(),
+        "--template".to_string(),
+        "columnar-tiers".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add columnar-tiers migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including columnar-tiers");
+    assert_eq!(verified, 2);
+}

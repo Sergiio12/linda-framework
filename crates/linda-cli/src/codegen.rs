@@ -62,6 +62,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("backup" | "pitr" | "litestream" | "wal-g") => {
             super::pitr_gen::generate_pitr(&arguments[1..])
         }
+        Some("chaos" | "chaos-mesh" | "litmus" | "gameday") => {
+            super::chaos_gen::generate_chaos(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

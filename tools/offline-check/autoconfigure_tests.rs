@@ -131,6 +131,10 @@ pub mod architecture {
     }
 
     impl DomainError {
+        pub const fn code(&self) -> &'static str {
+            self.code
+        }
+
         pub fn validation(code: &'static str, message: impl Into<String>) -> Self {
             Self {
                 code,
@@ -237,6 +241,15 @@ pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/abac_policy.rs"]
 pub mod abac_policy;
 
+#[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
+pub mod columnar_bitpack;
+
+#[path = "../../crates/linda-core/src/ddsketch_quantile.rs"]
+pub mod ddsketch_quantile;
+
+#[path = "../../crates/linda-core/src/token_dpop.rs"]
+pub mod token_dpop;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -336,10 +349,14 @@ pub use bloom_hyperloglog::{
     CountMinSketch, FlightClaim, HyperLogLog, ProbabilisticFilterPort, ScalableBloomFilter,
     SingleFlightGroup,
 };
+pub use columnar_bitpack::{
+    ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
+};
 pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
     ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
 };
+pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
 };
@@ -413,6 +430,7 @@ pub use tenant_quota::{
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
 pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
+pub use token_dpop::{DpopProofClaims, DpopRequestExpectation, DpopValidationPolicy, DpopVerifier};
 pub use wal_group_commit::{
     crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,
     WAL_FRAME_HEADER_BYTES, WAL_FRAME_MAGIC,

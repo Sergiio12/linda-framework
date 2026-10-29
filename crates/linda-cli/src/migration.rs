@@ -37,6 +37,7 @@ pub(super) enum MigrationTemplate {
     OnlineBackfill,
     ProjectionWatermarks,
     PartitionLifecycle,
+    ColumnarTiers,
 }
 
 impl MigrationTemplate {
@@ -83,8 +84,11 @@ impl MigrationTemplate {
             "partition-lifecycle" | "partition_lifecycle" | "time-partitions" | "retention" => {
                 Ok(Self::PartitionLifecycle)
             }
+            "columnar-tiers" | "columnar_tiers" | "columnstore" | "cold-tier" => {
+                Ok(Self::ColumnarTiers)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, `projection-watermarks`, or `partition-lifecycle`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, `projection-watermarks`, `partition-lifecycle`, or `columnar-tiers`)"
             ))),
         }
     }
@@ -621,6 +625,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_partition_ledger` (\n    `table_name` VARCHAR(128) NOT NULL,\n    `partition_name` VARCHAR(128) NOT NULL,\n    `lower_bound_millis` BIGINT NOT NULL,\n    `upper_bound_millis` BIGINT NOT NULL,\n    `lifecycle_state` VARCHAR(32) NOT NULL,\n    `updated_at_millis` BIGINT NOT NULL,\n    PRIMARY KEY (`table_name`, `partition_name`),\n    INDEX `idx_linda_partition_expiry` (`lifecycle_state`, `upper_bound_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_partition_ledger', N'U') IS NULL\nCREATE TABLE [dbo].[linda_partition_ledger] (\n    [table_name] NVARCHAR(128) NOT NULL,\n    [partition_name] NVARCHAR(128) NOT NULL,\n    [lower_bound_millis] BIGINT NOT NULL,\n    [upper_bound_millis] BIGINT NOT NULL,\n    [lifecycle_state] NVARCHAR(32) NOT NULL,\n    [updated_at_millis] BIGINT NOT NULL,\n    CONSTRAINT [pk_linda_partition_ledger] PRIMARY KEY ([table_name], [partition_name])\n);\nCREATE INDEX [idx_linda_partition_expiry] ON [dbo].[linda_partition_ledger] ([lifecycle_state], [upper_bound_millis]);\n".to_owned(),
             DatabaseBackend::Oracle => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_partition_ledger\" (\n    \"table_name\" VARCHAR2(128 CHAR) NOT NULL,\n    \"partition_name\" VARCHAR2(128 CHAR) NOT NULL,\n    \"lower_bound_millis\" NUMBER(19) NOT NULL,\n    \"upper_bound_millis\" NUMBER(19) NOT NULL,\n    \"lifecycle_state\" VARCHAR2(32 CHAR) NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL,\n    CONSTRAINT \"pk_linda_partition_ledger\" PRIMARY KEY (\"table_name\", \"partition_name\")\n);\nCREATE INDEX \"idx_linda_partition_expiry\" ON \"linda_partition_ledger\" (\"lifecycle_state\", \"upper_bound_millis\");\n".to_owned(),
+        },
+        MigrationTemplate::ColumnarTiers => match backend {
+            DatabaseBackend::Sqlite => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_columnar_tiers\" (\n    \"partition_key\" TEXT PRIMARY KEY NOT NULL,\n    \"table_name\" TEXT NOT NULL,\n    \"compression_codec\" TEXT NOT NULL,\n    \"raw_bytes\" INTEGER NOT NULL,\n    \"compressed_bytes\" INTEGER NOT NULL,\n    \"compacted_at_millis\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_columnar_compacted\" ON \"linda_columnar_tiers\" (\"compacted_at_millis\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_columnar_tiers\" (\n    \"partition_key\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"table_name\" VARCHAR(128) NOT NULL,\n    \"compression_codec\" VARCHAR(64) NOT NULL,\n    \"raw_bytes\" BIGINT NOT NULL,\n    \"compressed_bytes\" BIGINT NOT NULL,\n    \"compacted_at_millis\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_columnar_compacted\" ON \"linda_columnar_tiers\" (\"compacted_at_millis\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_columnar_tiers` (\n    `partition_key` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `table_name` VARCHAR(128) NOT NULL,\n    `compression_codec` VARCHAR(64) NOT NULL,\n    `raw_bytes` BIGINT NOT NULL,\n    `compressed_bytes` BIGINT NOT NULL,\n    `compacted_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_columnar_compacted` (`compacted_at_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_columnar_tiers', N'U') IS NULL\nCREATE TABLE [dbo].[linda_columnar_tiers] (\n    [partition_key] NVARCHAR(128) NOT NULL PRIMARY KEY,\n    [table_name] NVARCHAR(128) NOT NULL,\n    [compression_codec] NVARCHAR(64) NOT NULL,\n    [raw_bytes] BIGINT NOT NULL,\n    [compressed_bytes] BIGINT NOT NULL,\n    [compacted_at_millis] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_columnar_compacted] ON [dbo].[linda_columnar_tiers] ([compacted_at_millis]);\n".to_owned(),
+            DatabaseBackend::Oracle => "-- HTAP Columnar Cold-Tier Compression Ledger DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_columnar_tiers\" (\n    \"partition_key\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"table_name\" VARCHAR2(128 CHAR) NOT NULL,\n    \"compression_codec\" VARCHAR2(64 CHAR) NOT NULL,\n    \"raw_bytes\" NUMBER(19) NOT NULL,\n    \"compressed_bytes\" NUMBER(19) NOT NULL,\n    \"compacted_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_columnar_compacted\" ON \"linda_columnar_tiers\" (\"compacted_at_millis\");\n".to_owned(),
         },
     }
 }
