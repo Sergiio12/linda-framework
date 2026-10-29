@@ -27,6 +27,8 @@ pub mod blob_storage;
 pub mod bloom_hyperloglog;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
+#[path = "../../crates/linda-core/src/configuration.rs"]
+mod configuration;
 #[path = "../../crates/linda-core/src/consistent_sharding.rs"]
 pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
@@ -77,10 +79,14 @@ pub mod security_policy;
 pub mod slo_budget;
 #[path = "../../crates/linda-core/src/structured_log.rs"]
 pub mod structured_log;
+#[path = "../../crates/linda-core/src/swim_gossip.rs"]
+pub mod swim_gossip;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]
 pub mod tenant_quota;
+#[path = "../../crates/linda-core/src/timing_wheel.rs"]
+pub mod timing_wheel;
 #[path = "../../crates/linda-core/src/totp_mfa.rs"]
 pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]
@@ -93,8 +99,8 @@ pub mod websocket_frame;
 pub mod windows_ipc;
 #[path = "../../crates/linda-core/src/write_batcher.rs"]
 pub mod write_batcher;
-#[path = "../../crates/linda-core/src/configuration.rs"]
-mod configuration;
+#[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
+pub mod wtinylfu_cache;
 // The reload engine reads the same files `Environment` does, so its tests run
 // against the real thing: it needs nothing but `std` and the crate root.
 #[path = "../../crates/linda-core/src/cron.rs"]

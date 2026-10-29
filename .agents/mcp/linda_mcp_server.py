@@ -767,6 +767,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "swim_gossip_and_wtinylfu_helper",
+        "description": "Compute Hayashibara Phi-Accrual suspicion score, W-TinyLFU SLRU segment capacities (Window / Probationary / Protected), Hashed Wheel Timer sizing, and Windows 10 MemoryMappedFile IPC commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mean_interval_ms": {"type": "number", "default": 100.0},
+                "std_dev_ms": {"type": "number", "default": 20.0},
+                "elapsed_ms": {"type": "number", "default": 900.0},
+                "wtinylfu_capacity": {"type": "integer", "default": 2048},
+                "wheel_slots": {"type": "integer", "default": 512},
+            },
+        },
+    },
+    {
+        "name": "stream_offsets_and_keda_helper",
+        "description": "Generate 6-engine monotonic epoch-fenced stream consumer offset SQL, CNCF KEDA v2.15+ ScaledObject + EnvoyFilter commands, and Ruby 3.3+ SDK commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "topic": {"type": "string", "default": "orders.events"},
+                "lag_threshold": {"type": "integer", "default": 250},
+                "max_replicas": {"type": "integer", "default": 64},
+            },
+        },
+    },
 ]
 
 
@@ -1685,6 +1716,61 @@ class LindaMcpServer:
                 "dart_sdk_command": "cargo linda generate sdk --target dart --force",
                 "windows10_numa_affinity_ps1": "$proc.ProcessorAffinity = [IntPtr]0x00000000000000ff; $proc.PriorityClass = 'High'",
             }
+        elif name == "swim_gossip_and_wtinylfu_helper":
+            import math
+
+            mean_ms = max(1.0, float(args.get("mean_interval_ms", 100.0)))
+            std_ms = max(1.0, float(args.get("std_dev_ms", 20.0)))
+            elapsed = max(0.0, float(args.get("elapsed_ms", 900.0)))
+            y = (elapsed - mean_ms) / std_ms
+            exp_arg = -y * (1.5976 + 0.070566 * y * y)
+            if exp_arg < -200.0:
+                phi = 100.0
+            else:
+                e_val = math.exp(exp_arg)
+                p_later = e_val / (1.0 + e_val) if elapsed > mean_ms else 1.0 - 1.0 / (1.0 + e_val)
+                phi = 100.0 if p_later <= 1e-100 else min(100.0, max(0.0, -math.log10(p_later)))
+
+            cap = max(4, int(args.get("wtinylfu_capacity", 2048)))
+            win_cap = max(1, cap // 5)
+            main_cap = max(2, cap - win_cap)
+            prot_cap = min(main_cap - 1, max(1, (main_cap * 4) // 5))
+            w_slots = max(16, int(args.get("wheel_slots", 512)))
+            payload = {
+                "phi_accrual_score": round(phi, 4),
+                "peer_verdict": "CONFIRM_DEAD" if phi >= 8.0 else ("SUSPECT" if phi >= 3.5 else "ALIVE"),
+                "wtinylfu_segments": {
+                    "total_capacity": cap,
+                    "window_lru": win_cap,
+                    "main_slru_total": main_cap,
+                    "protected_slru_cap": prot_cap,
+                },
+                "gossip_toml_snippet": (
+                    f"[linda.cluster.gossip]\nenabled = true\n"
+                    f"suspect-phi = 3.5\ndead-phi = 8.0\nwheel-slots = {w_slots}\nwtinylfu-capacity = {cap}"
+                ),
+                "windows10_mmf_ipc_ps1": "[System.IO.MemoryMappedFiles.MemoryMappedFile]::CreateOrOpen('Local\\LindaMmf_bus', 65536)",
+            }
+        elif name == "stream_offsets_and_keda_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            topic = str(args.get("topic", "orders.events")).strip()
+            lag_thr = max(1, int(args.get("lag_threshold", 250)))
+            max_r = max(1, int(args.get("max_replicas", 64)))
+            ph = {
+                "postgres": ("$1", "$2", "$3", "$4", "$5"),
+                "mssql": ("@p1", "@p2", "@p3", "@p4", "@p5"),
+                "oracle": (":1", ":2", ":3", ":4", ":5"),
+            }.get(eng, ("?", "?", "?", "?", "?"))
+            payload = {
+                "engine": eng,
+                "fenced_cas_advance_sql": (
+                    f"UPDATE linda_stream_consumer_offsets SET committed_offset = {ph[0]}, leader_epoch = {ph[1]} "
+                    f"WHERE partition_key = {ph[2]} AND (leader_epoch < {ph[3]} OR (leader_epoch = {ph[3]} AND committed_offset < {ph[4]}))"
+                ),
+                "stream_offsets_migration_command": f"cargo linda migrate add stream_offsets --template stream-offsets --db {eng}",
+                "keda_command": f"cargo linda generate keda --topic {topic} --lag-threshold {lag_thr} --max-replicas {max_r} --force",
+                "ruby_sdk_command": "cargo linda generate sdk --target ruby --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1805,8 +1891,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 42
+        assert tools_res and len(tools_res["result"]["tools"]) == 44
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (42 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (44 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

@@ -52,6 +52,9 @@ mod infra_gen;
 #[path = "../../crates/linda-cli/src/k8s_gen.rs"]
 mod k8s_gen;
 
+#[path = "../../crates/linda-cli/src/keda_gen.rs"]
+mod keda_gen;
+
 #[path = "../../crates/linda-cli/src/obs_gen.rs"]
 mod obs_gen;
 

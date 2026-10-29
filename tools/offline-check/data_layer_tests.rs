@@ -9,22 +9,22 @@ mod environment_shims;
 
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
+#[path = "../../crates/linda-core/src/event.rs"]
+pub mod event;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
-#[path = "../../crates/linda-core/src/event.rs"]
-pub mod event;
 
 pub use architecture::redact_connection_url;
-pub use hardware::{
-    CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
-};
 pub use environment_shims::{
     parse_boolean, parse_duration, ConfigurationProperties, ConfigurationPropertiesError,
     Environment, EnvironmentBuilder,
 };
 pub use event::*;
+pub use hardware::{
+    CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
+};
 
 #[path = "../../crates/starters/linda-starter-data/src/analytics_window_sql.rs"]
 pub mod analytics_window_sql;
@@ -34,14 +34,12 @@ pub mod audit_sql;
 pub mod blob_sql;
 #[path = "../../crates/starters/linda-starter-data/src/cdc_replication_sql.rs"]
 pub mod cdc_replication_sql;
-#[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
-pub mod dialect;
-#[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
-pub mod query_builder;
-#[path = "../../crates/starters/linda-starter-data/src/quota_sql.rs"]
-pub mod quota_sql;
 #[path = "../../crates/starters/linda-starter-data/src/cursor.rs"]
 pub mod cursor;
+#[path = "../../crates/starters/linda-starter-data/src/dbeaver.rs"]
+pub mod dbeaver;
+#[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
+pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/event_store.rs"]
 pub mod event_store;
 #[path = "../../crates/starters/linda-starter-data/src/fts_catalog.rs"]
@@ -60,18 +58,20 @@ pub mod lease_sql;
 pub mod ledger_sql;
 #[path = "../../crates/starters/linda-starter-data/src/mfa_sql.rs"]
 pub mod mfa_sql;
-#[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
-pub mod pool_config;
-#[path = "../../crates/starters/linda-starter-data/src/privacy_sql.rs"]
-pub mod privacy_sql;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]
 pub mod migration_engine;
-#[path = "../../crates/starters/linda-starter-data/src/dbeaver.rs"]
-pub mod dbeaver;
 #[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]
 pub mod outbox;
 #[path = "../../crates/starters/linda-starter-data/src/passkey_sql.rs"]
 pub mod passkey_sql;
+#[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
+pub mod pool_config;
+#[path = "../../crates/starters/linda-starter-data/src/privacy_sql.rs"]
+pub mod privacy_sql;
+#[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
+pub mod query_builder;
+#[path = "../../crates/starters/linda-starter-data/src/quota_sql.rs"]
+pub mod quota_sql;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]
@@ -80,6 +80,8 @@ pub mod schema_introspect;
 pub mod sharding_routing_sql;
 #[path = "../../crates/starters/linda-starter-data/src/soft_delete.rs"]
 pub mod soft_delete;
+#[path = "../../crates/starters/linda-starter-data/src/stream_offset_sql.rs"]
+pub mod stream_offset_sql;
 #[path = "../../crates/starters/linda-starter-data/src/temporal_history.rs"]
 pub mod temporal_history;
 #[path = "../../crates/starters/linda-starter-data/src/tenant_isolation.rs"]

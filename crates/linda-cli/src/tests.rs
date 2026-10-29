@@ -2213,3 +2213,88 @@ fn generate_helm_dart_sdk_and_timeseries_rollup_migration_emit_planet_scale_arti
         .expect("verify migrations including timeseries-rollup");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_keda_ruby_sdk_and_stream_offsets_migration_emit_event_driven_scale_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("stream-router");
+    super::project::create_project_command(&[
+        "stream-router".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "keda".to_string(),
+        "--min-replicas".to_string(),
+        "3".to_string(),
+        "--max-replicas".to_string(),
+        "64".to_string(),
+        "--lag-threshold".to_string(),
+        "250".to_string(),
+        "--topic".to_string(),
+        "orders.events".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate KEDA v2.15+ autoscaler + EnvoyFilter");
+
+    let scaled = std::fs::read_to_string(dest.join("k8s/keda/scaledobject.yaml")).unwrap();
+    let trigger_auth =
+        std::fs::read_to_string(dest.join("k8s/keda/triggerauthentication.yaml")).unwrap();
+    let envoy = std::fs::read_to_string(dest.join("k8s/keda/envoy-ratelimit-filter.yaml")).unwrap();
+    assert!(
+        scaled.contains("apiVersion: keda.sh/v1alpha1")
+            && scaled.contains("kind: ScaledObject")
+            && scaled.contains("minReplicaCount: 3")
+            && scaled.contains("maxReplicaCount: 64")
+            && scaled.contains("orders.events"),
+        "{scaled}"
+    );
+    assert!(
+        trigger_auth.contains("kind: TriggerAuthentication"),
+        "{trigger_auth}"
+    );
+    assert!(
+        envoy.contains("kind: EnvoyFilter") && envoy.contains("local_ratelimit"),
+        "{envoy}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "ruby".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Ruby 3.3+ SDK");
+    let rb_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.rb")).unwrap();
+    assert!(
+        rb_sdk.contains("# frozen_string_literal: true")
+            && rb_sdk.contains("class LindaApiClient")
+            && rb_sdk.contains("class LindaProblemError < StandardError")
+            && rb_sdk.contains("new_traceparent"),
+        "{rb_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "stream_offsets".to_string(),
+        "--template".to_string(),
+        "stream-offsets".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add stream-offsets migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including stream-offsets");
+    assert_eq!(verified, 2);
+}

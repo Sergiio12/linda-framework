@@ -1060,6 +1060,62 @@ impl Windows10NumaAffinityPlan {
     }
 }
 
+/// Windows 10 zero-copy shared-memory IPC plan using `MemoryMappedFile` (`Local\LindaMmf_<name>`)
+/// synchronized by a Win32 Named `Mutex` (`Local\LindaMtx_<name>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10SharedMemoryRingPlan {
+    pub channel_name: String,
+    pub capacity_bytes: u32,
+}
+
+impl Windows10SharedMemoryRingPlan {
+    /// Validates `channel_name` (safe Win32 object slug) and 4 KiB page-aligned `capacity_bytes`
+    /// (`4096..=268_435_456`, i.e. 4 KiB to 256 MiB).
+    pub fn new(
+        channel_name: impl Into<String>,
+        capacity_bytes: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let name = channel_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&name)?;
+        if !(4_096..=268_435_456).contains(&capacity_bytes) || capacity_bytes % 4_096 != 0 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            channel_name: name,
+            capacity_bytes,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script opening a page-aligned
+    /// `MemoryMappedFile` (`Local\LindaMmf_<name>`) guarded by a Win32 Named `Mutex`.
+    #[must_use]
+    pub fn render_windows10_powershell_mmf_script(&self) -> String {
+        format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $mmf = [System.IO.MemoryMappedFiles.MemoryMappedFile]::CreateOrOpen('Local\\LindaMmf_{name}', {cap})\n\
+             $mtx = New-Object System.Threading.Mutex($false, 'Local\\LindaMtx_{name}')\n\
+             $acquired = $false\n\
+             try {{\n\
+             \x20   $acquired = $mtx.WaitOne(2000)\n\
+             \x20   if (-not $acquired) {{ throw 'Timed out acquiring Windows 10 MMF mutex' }}\n\
+             \x20   $accessor = $mmf.CreateViewAccessor(0, 64)\n\
+             \x20   try {{\n\
+             \x20       $seq = $accessor.ReadInt64(0) + 1\n\
+             \x20       $accessor.Write(0, [int64]$seq)\n\
+             \x20   }} finally {{\n\
+             \x20       $accessor.Dispose()\n\
+             \x20   }}\n\
+             }} finally {{\n\
+             \x20   if ($acquired) {{ $mtx.ReleaseMutex() }}\n\
+             \x20   $mtx.Dispose()\n\
+             \x20   $mmf.Dispose()\n\
+             }}\n",
+            name = self.channel_name,
+            cap = self.capacity_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1300,5 +1356,18 @@ mod tests {
         assert!(Windows10NumaAffinityPlan::new("NUL", 0, 0x0F, false).is_err());
         assert!(Windows10NumaAffinityPlan::new("linda-orders", 0, 0, false).is_err());
         assert!(Windows10NumaAffinityPlan::new("linda-orders", 99, 0x0F, false).is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_memory_mapped_file_ipc_script_and_validates_page_bounds() {
+        let plan = Windows10SharedMemoryRingPlan::new("orders-ring-v1", 65_536)
+            .expect("valid 64 KiB page-aligned MMF plan");
+        let ps1 = plan.render_windows10_powershell_mmf_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("MemoryMappedFile]::CreateOrOpen('Local\\LindaMmf_orders-ring-v1'"));
+        assert!(ps1.contains("Local\\LindaMtx_orders-ring-v1"));
+        assert!(Windows10SharedMemoryRingPlan::new("CON", 65_536).is_err());
+        assert!(Windows10SharedMemoryRingPlan::new("orders-ring-v1", 5_000).is_err());
+        // not 4096-aligned
     }
 }

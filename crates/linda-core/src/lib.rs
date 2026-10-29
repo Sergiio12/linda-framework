@@ -95,10 +95,14 @@ pub mod slo_budget;
 pub mod startup;
 /// Structured RFC-8259 JSONL log sink and Windows 10 Event Viewer operational bridge.
 pub mod structured_log;
+/// Planet-scale SWIM Gossip cluster membership & Hayashibara Phi-Accrual failure detector.
+pub mod swim_gossip;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
 /// Multi-tenant resource quota governance, usage metering, and soft/hard spend thresholds.
 pub mod tenant_quota;
+/// Varghese-Lauck O(1) Hashed Wheel Timer for high-concurrency deadlines and retries.
+pub mod timing_wheel;
 /// Pure-`std` RFC 6238 TOTP & RFC 4226 HOTP Multi-Factor Authentication, Base32, and recovery codes.
 pub mod totp_mfa;
 /// Pure-`std` W3C WebAuthn Level 3 / FIDO2 Passkey ceremony & clone-detection verifier.
@@ -111,6 +115,8 @@ pub mod websocket_frame;
 pub mod windows_ipc;
 /// High-throughput micro-batching & bounded-memory write coalescer.
 pub mod write_batcher;
+/// Scan-resistant W-TinyLFU multi-tier L1 cache with decaying Count-Min admission sketch.
+pub mod wtinylfu_cache;
 
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
@@ -297,6 +303,10 @@ pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
     scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
 };
+pub use swim_gossip::{
+    ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
+    SwimGossipEngine,
+};
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
@@ -305,6 +315,7 @@ pub use tenant_quota::{
     InMemoryTenantQuotaEngine, QuotaDecision, QuotaGovernancePort, QuotaLimitSpec, QuotaMetric,
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
+pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
 pub use totp_mfa::{
     base32_decode, base32_encode_unpadded, InMemoryMfaReplayGuard, MfaReplayGuard, RecoveryCodeSet,
     TotpAlgorithm, TotpAuthenticator, TotpConfig, DEFAULT_TOTP_PERIOD_SECS,
@@ -329,9 +340,10 @@ pub use windows_ipc::{
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10NumaAffinityPlan,
     Windows10PerfCounterPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig,
-    MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
 };
+pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};

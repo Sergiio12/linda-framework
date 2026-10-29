@@ -267,6 +267,15 @@ pub mod bloom_hyperloglog;
 #[path = "../../crates/linda-core/src/write_batcher.rs"]
 pub mod write_batcher;
 
+#[path = "../../crates/linda-core/src/swim_gossip.rs"]
+pub mod swim_gossip;
+
+#[path = "../../crates/linda-core/src/timing_wheel.rs"]
+pub mod timing_wheel;
+
+#[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
+pub mod wtinylfu_cache;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -308,32 +317,31 @@ pub use gdpr_privacy::{
     ConsentGrant, ErasureRequest, ErasureState, InMemoryPrivacyRegistry, LegalBasis,
     PrivacyGovernancePort, ProcessingPurpose, DEFAULT_PRIVACY_RETENTION_DAYS,
 };
+pub use hardware::{
+    CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
+};
 pub use hlc_snowflake::{
     encode_u64_crockford_sortable, DistributedClockAndIdPort, HlcTimestamp, HybridLogicalClock,
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
     MAX_SNOWFLAKE_SEQUENCE,
 };
-pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
-pub use hardware::{
-    CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
-};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
-};
-pub use slo_budget::{
-    SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
-    SLOW_BURN_RATE_WARNING,
-};
-pub use webhook::{
-    hmac_sha256, sha256, SignedWebhookHeaders, WebhookError, WebhookKeyMatch, WebhookSigner,
-    WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
-    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
 pub use metrics::{
     parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
+};
+pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
+pub use slo_budget::{
+    SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
+    SLOW_BURN_RATE_WARNING,
+};
+pub use swim_gossip::{
+    ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
+    SwimGossipEngine,
 };
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
@@ -343,14 +351,21 @@ pub use tenant_quota::{
     InMemoryTenantQuotaEngine, QuotaDecision, QuotaGovernancePort, QuotaLimitSpec, QuotaMetric,
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
+pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
 pub use webauthn_passkey::{
     AuthenticatorDataSummary, AuthenticatorFlags, ClientDataCeremony, InMemoryPasskeyRegistry,
     PasskeyCeremonyPort, PasskeyCredentialRecord, WebAuthnRpPolicy,
     DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_AUTHENTICATOR_DATA_BYTES,
 };
+pub use webhook::{
+    hmac_sha256, sha256, SignedWebhookHeaders, WebhookError, WebhookKeyMatch, WebhookSigner,
+    WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
+    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+};
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
 };
+pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
 
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control

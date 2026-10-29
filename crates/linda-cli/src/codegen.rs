@@ -47,6 +47,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             super::terraform_gen::generate_terraform(&arguments[1..])
         }
         Some("helm" | "chart" | "helm-chart") => super::helm_gen::generate_helm(&arguments[1..]),
+        Some("keda" | "autoscaler" | "scaledobject") => {
+            super::keda_gen::generate_keda(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

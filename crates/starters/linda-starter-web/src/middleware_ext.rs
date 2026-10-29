@@ -10,16 +10,17 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, BlobObjectKey,
-    CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope, CommittedJournalEntry,
-    CountMinSketch, DomainError, EntityTag, ExecutionContext, HlcTimestamp, Hs256JwtCodec,
-    HttpMessageSigner, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
-    LegalBasis, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort,
-    PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
-    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
-    QuotaGovernancePort, QuotaMetric, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
-    ScimUserResource, SloTracker, SystemClock, TotpAuthenticator, VerifiedMtlsPeer,
-    WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE,
-    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord,
+    CommittedJournalEntry, CountMinSketch, DomainError, EntityTag, ExecutionContext, HlcTimestamp,
+    Hs256JwtCodec, HttpMessageSigner, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument,
+    LedgerPort, LegalBasis, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
+    QuotaDecision, QuotaGovernancePort, QuotaMetric, RequestPriority, ResourceDescriptor,
+    ScalableBloomFilter, ScimUserResource, SloTracker, SwimGossipEngine, SystemClock,
+    TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER,
+    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -42,6 +43,9 @@ pub const X_OAUTH_SCOPE_HEADER: &str = "x-oauth-scopes";
 
 /// Response header exposing remaining tenant quota units in the active window.
 pub const X_QUOTA_REMAINING_HEADER: &str = "x-quota-remaining";
+
+/// Inter-node SWIM gossip piggyback header (`node_id;endpoint;zone;incarnation;ALIVE|SUSPECT`).
+pub const X_SWIM_GOSSIP_HEADER: &str = "x-linda-swim-gossip";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
@@ -726,6 +730,72 @@ pub fn record_heavy_hitter_tenant(
     })?;
     let est = sketch.add_and_estimate(tenant_id, 1);
     Ok((est, est >= hot_threshold.max(1)))
+}
+
+/// Parses an inter-node `x-linda-swim-gossip` piggyback header
+/// (`node_id;endpoint;zone;incarnation;ALIVE|SUSPECT|DEAD|LEFT`) and feeds it into [`SwimGossipEngine`].
+pub fn ingest_swim_gossip_header(
+    headers: &HeaderMap,
+    engine: &SwimGossipEngine,
+    now_ms: u64,
+) -> Result<Option<ClusterMemberRecord>, ApiError> {
+    let Some(raw_val) = headers.get(X_SWIM_GOSSIP_HEADER) else {
+        return Ok(None);
+    };
+    let raw = raw_val.to_str().map_err(|_| {
+        ApiError::new(DomainError::validation(
+            "swim.invalid_header_encoding",
+            "Malformed non-ASCII `x-linda-swim-gossip` header",
+        ))
+    })?;
+    let parts: Vec<&str> = raw.split(';').map(str::trim).collect();
+    if parts.len() != 5 {
+        return Err(ApiError::new(DomainError::validation(
+            "swim.invalid_header_arity",
+            "Expected `node_id;endpoint;zone;incarnation;STATE` in `x-linda-swim-gossip`",
+        )));
+    }
+    let incarnation = parts[3].parse::<u64>().map_err(|_| {
+        ApiError::new(DomainError::validation(
+            "swim.invalid_incarnation",
+            "SWIM incarnation must be an unsigned 64-bit integer",
+        ))
+    })?;
+    let state = match parts[4].to_ascii_uppercase().as_str() {
+        "ALIVE" => MemberLifecycleState::Alive,
+        "SUSPECT" => MemberLifecycleState::Suspect,
+        "LEFT" => MemberLifecycleState::Left,
+        "DEAD" | "CONFIRM_DEAD" => MemberLifecycleState::ConfirmDead,
+        _ => {
+            return Err(ApiError::new(DomainError::validation(
+                "swim.invalid_state",
+                "SWIM state must be ALIVE, SUSPECT, LEFT, or DEAD",
+            )));
+        }
+    };
+    let rec = engine
+        .apply_rumour(parts[0], parts[1], parts[2], incarnation, state, now_ms)
+        .map_err(ApiError::new)?;
+    Ok(Some(rec))
+}
+
+/// Scan-resistant L1 cache read-through helper backed by any [`TieredCachePort`] (`WTinyLfuCache`),
+/// returning `(value, cache_hit)`.
+pub fn lookup_or_store_wtinylfu_l1<V, F>(
+    cache: &dyn TieredCachePort<V>,
+    cache_key: &str,
+    loader: F,
+) -> Result<(V, bool), ApiError>
+where
+    V: Clone,
+    F: FnOnce() -> Result<V, DomainError>,
+{
+    if let Some(hit) = cache.get(cache_key) {
+        return Ok((hit, true));
+    }
+    let fresh = loader().map_err(ApiError::new)?;
+    cache.put(cache_key.to_owned(), fresh.clone());
+    Ok((fresh, false))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

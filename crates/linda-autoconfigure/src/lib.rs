@@ -31,16 +31,17 @@ use linda_core::{
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig, CacheManager,
     CacheProperties, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
     CountMinSketch, CurrencyCode, Environment, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, HardwareProfile, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings,
-    MetricsRegistry, MtlsTrustVerifier, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec,
-    QuotaMetric, RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup, SloSpec,
-    SloTracker, SnowflakeGenerator, TenantTierPlan, Tracer, WebAuthnRpPolicy, WebhookError,
-    WebhookVerifier, WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    FileSinkOptions, HardwareProfile, HashedTimingWheel, HybridLogicalClock, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry,
+    LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier, PolicyEffect,
+    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, ScalableBloomFilter,
+    ShardNode, SingleFlightGroup, SloSpec, SloTracker, SnowflakeGenerator, SwimGossipEngine,
+    TenantTierPlan, Tracer, WTinyLfuCache, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
+    WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1968,6 +1969,149 @@ impl AutoConfiguration for ProbabilisticScaleAutoConfiguration {
     }
 }
 
+/// Registers planet-scale SWIM Gossip Cluster Membership (`SwimGossipEngine`),
+/// Varghese-Lauck $O(1)$ `HashedTimingWheel<String>`, and Einziger-Friedman-Manes
+/// `WTinyLfuCache<Vec<u8>>` L1 scan-resistant cache (`linda.cluster.gossip`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ClusterGossipAutoConfiguration;
+
+impl AutoConfiguration for ClusterGossipAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.cluster.gossip"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.cluster.gossip.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<SwimGossipEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let node_id = env
+            .get("linda.cluster.gossip.node-id")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("linda-node-0")
+            .to_owned();
+        let endpoint = env
+            .get("linda.cluster.gossip.endpoint")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("127.0.0.1:7946")
+            .to_owned();
+        let zone = env
+            .get("linda.cluster.gossip.zone")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("local-zone-a")
+            .to_owned();
+        let suspect_phi: f64 = match env.get("linda.cluster.gossip.suspect-phi") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.gossip.suspect-phi".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "finite f64 > 0.0",
+                    },
+                )
+            })?,
+            None => 3.5,
+        };
+        let dead_phi: f64 = match env.get("linda.cluster.gossip.dead-phi") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.gossip.dead-phi".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "finite f64 > suspect-phi",
+                    },
+                )
+            })?,
+            None => 8.0,
+        };
+        let wheel_tick_ms: u64 = match env.get("linda.cluster.gossip.wheel-tick-ms") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.gossip.wheel-tick-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= 1",
+                    },
+                )
+            })?,
+            None => 10,
+        };
+        let wheel_slots: usize = match env.get("linda.cluster.gossip.wheel-slots") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.gossip.wheel-slots".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "power-of-two usize in 16..=4096",
+                    },
+                )
+            })?,
+            None => 512,
+        };
+        let wtinylfu_cap: usize = match env.get("linda.cluster.gossip.wtinylfu-capacity") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.gossip.wtinylfu-capacity".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 4",
+                    },
+                )
+            })?,
+            None => 2_048,
+        };
+
+        let swim = SwimGossipEngine::new(node_id, endpoint, zone, suspect_phi, dead_phi, 0)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.gossip.dead-phi".to_owned(),
+                        value: format!("suspect={suspect_phi}, dead={dead_phi}"),
+                        expected: "0.0 < suspect-phi < dead-phi",
+                    },
+                )
+            })?;
+        let wheel =
+            HashedTimingWheel::<String>::new(wheel_tick_ms, wheel_slots, 0).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.gossip.wheel-slots".to_owned(),
+                        value: format!("tick_ms={wheel_tick_ms}, slots={wheel_slots}"),
+                        expected: "tick-ms >= 1 and power-of-two wheel-slots in 16..=4096",
+                    },
+                )
+            })?;
+        let cache = WTinyLfuCache::<Vec<u8>>::new(wtinylfu_cap).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.cluster.gossip.wtinylfu-capacity".to_owned(),
+                    value: wtinylfu_cap.to_string(),
+                    expected: "usize >= 4",
+                },
+            )
+        })?;
+
+        context.register_arc(Arc::new(swim))?;
+        if !context.contains::<HashedTimingWheel<String>>() {
+            context.register_arc(Arc::new(wheel))?;
+        }
+        if !context.contains::<WTinyLfuCache<Vec<u8>>>() {
+            context.register_arc(Arc::new(cache))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -1975,8 +2119,8 @@ impl AutoConfiguration for ProbabilisticScaleAutoConfiguration {
 /// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`],
 /// [`PrivacyGovernanceAutoConfiguration`], [`FinancialLedgerAutoConfiguration`],
 /// [`WebAuthnAutoConfiguration`], [`ClusterShardingAutoConfiguration`],
-/// [`ProbabilisticScaleAutoConfiguration`], [`MtlsTrustAutoConfiguration`],
-/// and [`WebhookAutoConfiguration`].
+/// [`ProbabilisticScaleAutoConfiguration`], [`ClusterGossipAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1993,6 +2137,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(WebAuthnAutoConfiguration));
     all.push(Box::new(ClusterShardingAutoConfiguration));
     all.push(Box::new(ProbabilisticScaleAutoConfiguration));
+    all.push(Box::new(ClusterGossipAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -2912,7 +3057,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, false, false
+                true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -3300,6 +3445,40 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.probabilistic.bloom-fp-bps"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn cluster_gossip_auto_configuration_registers_swim_wheel_wtinylfu_and_rejects_bad_wheel_slots()
+    {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.gossip.node-id", "node-mad-1")
+                .property("linda.cluster.gossip.endpoint", "10.20.0.5:7946")
+                .property("linda.cluster.gossip.zone", "eu-south-2a")
+                .property("linda.cluster.gossip.wheel-slots", "256")
+                .property("linda.cluster.gossip.wtinylfu-capacity", "512")
+                .build(),
+        );
+        assert!(apply(&ClusterGossipAutoConfiguration, &context).expect("valid gossip cfg"));
+        let swim = context.get::<SwimGossipEngine>().expect("swim bean");
+        assert_eq!(
+            linda_core::ClusterMembershipPort::local_node_id(&*swim),
+            "node-mad-1"
+        );
+        assert!(context.contains::<HashedTimingWheel<String>>());
+        assert!(context.contains::<WTinyLfuCache<Vec<u8>>>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.gossip.wheel-slots", "100")
+                .build(),
+        );
+        let err = apply(&ClusterGossipAutoConfiguration, &bad_ctx)
+            .expect_err("non-power-of-two wheel-slots must fail");
+        assert!(
+            err.to_string().contains("linda.cluster.gossip.wheel-slots"),
             "{err}"
         );
     }

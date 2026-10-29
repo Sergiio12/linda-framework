@@ -13,6 +13,7 @@ mod graphql_gen;
 mod helm_gen;
 mod infra_gen;
 mod k8s_gen;
+mod keda_gen;
 mod migration;
 mod obs_gen;
 mod openapi_gen;
@@ -36,7 +37,7 @@ USAGE:\n\
   cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
-  cargo linda generate sdk [--target typescript|javascript|csharp|python|java|kotlin|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
+  cargo linda generate sdk [--target typescript|javascript|csharp|python|java|kotlin|swift|dart|ruby|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
   cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
   cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
   cargo linda generate dbeaver [--db <engine>] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -52,6 +53,7 @@ USAGE:\n\
   cargo linda generate asyncapi [--service <slug>] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate terraform [--provider aws|azure|gcp] [--min-replicas 2] [--max-replicas 16] [--shards 4] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate helm [--name <app>] [--namespace default] [--min-replicas 3] [--max-replicas 32] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate keda [--name <app>] [--namespace default] [--min-replicas 2] [--max-replicas 64] [--lag-threshold 500] [--topic <stream>] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\
@@ -61,7 +63,7 @@ USAGE:\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
   cargo linda config <show|get|set|unset|diff> [options]\n\
              Sources, one value, an edit, or what differs from another project\n\
-  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue] [--db <engine>] [--path <dir>]\n\
+  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|stream-offsets] [--db <engine>] [--path <dir>]\n\
   cargo linda migrate status [--path <dir>]\n\
   cargo linda migrate verify [--path <dir>]\n\
   cargo linda migrate run\n\

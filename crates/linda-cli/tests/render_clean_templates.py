@@ -44,6 +44,9 @@ mod graphql_gen;
 #[path = "{root}/crates/linda-cli/src/helm_gen.rs"]
 #[allow(dead_code)]
 mod helm_gen;
+#[path = "{root}/crates/linda-cli/src/keda_gen.rs"]
+#[allow(dead_code)]
+mod keda_gen;
 #[path = "{root}/crates/linda-cli/src/infra_gen.rs"]
 #[allow(dead_code)]
 mod infra_gen;
@@ -184,6 +187,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&helm_args).expect("generate Helm v3 scale-out chart");
+            let keda_args = vec![
+                "keda".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&keda_args).expect("generate CNCF KEDA v2.15+ autoscaler");
         }}
     }}
 }}
@@ -287,6 +296,9 @@ def main() -> None:
             assert asyncapi["asyncapi"] == "3.0.0" and "channels" in asyncapi
 
             assert (variant / "sdk/linda_api_client.dart").is_file()
+            assert (variant / "sdk/linda_api_client.rb").is_file()
+            assert (variant / "k8s/keda/scaledobject.yaml").is_file()
+            assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(
                 encoding="utf-8"
             )

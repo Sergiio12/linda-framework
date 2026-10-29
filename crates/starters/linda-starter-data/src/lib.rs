@@ -33,6 +33,7 @@ pub mod schema_introspect;
 pub mod sharding_routing_sql;
 pub mod soft_delete;
 mod sqlx_relational;
+pub mod stream_offset_sql;
 pub mod temporal_history;
 pub mod tenant_isolation;
 pub mod timeseries_rollup_sql;
@@ -101,6 +102,9 @@ pub use sqlx_relational::MySqlRelationalRepository;
 #[cfg(feature = "postgres")]
 pub use sqlx_relational::PostgresRelationalRepository;
 pub use sqlx_relational::{AsyncSqlWireDriver, WireRelationalRepository};
+pub use stream_offset_sql::{
+    StreamConsumerOffsetSqlCatalog, StreamPartitionCheckpoint, DEFAULT_STREAM_OFFSETS_TABLE,
+};
 pub use temporal_history::{TemporalHistoryCatalog, DEFAULT_ENTITY_HISTORY_TABLE};
 pub use tenant_isolation::{
     TenantIsolationCatalog, TenantIsolationError, ValidatedTenantId, DEFAULT_TENANT_COLUMN,

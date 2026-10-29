@@ -402,6 +402,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"engine": "postgres", "min_replicas": 4, "max_replicas": 48},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 35,
+                "method": "tools/call",
+                "params": {
+                    "name": "swim_gossip_and_wtinylfu_helper",
+                    "arguments": {
+                        "mean_interval_ms": 100.0,
+                        "std_dev_ms": 20.0,
+                        "elapsed_ms": 950.0,
+                        "wtinylfu_capacity": 2048,
+                        "wheel_slots": 512,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 36,
+                "method": "tools/call",
+                "params": {
+                    "name": "stream_offsets_and_keda_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "topic": "orders.events",
+                        "lag_threshold": 250,
+                        "max_replicas": 64,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -411,9 +440,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 34)  # notification yields no response
+        self.assertEqual(len(responses), 36)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 42)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 44)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -516,6 +545,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("USING BRIN", ts_helm["timeseries_index_strategy"])
         self.assertIn("generate helm", ts_helm["helm_command"])
         self.assertIn("ProcessorAffinity", ts_helm["windows10_numa_affinity_ps1"])
+
+        swim_wtiny = json.loads(responses[34]["result"]["content"][0]["text"])
+        self.assertEqual(swim_wtiny["peer_verdict"], "CONFIRM_DEAD")
+        self.assertEqual(swim_wtiny["wtinylfu_segments"]["total_capacity"], 2048)
+        self.assertIn("MemoryMappedFile", swim_wtiny["windows10_mmf_ipc_ps1"])
+
+        offsets_keda = json.loads(responses[35]["result"]["content"][0]["text"])
+        self.assertIn("leader_epoch", offsets_keda["fenced_cas_advance_sql"])
+        self.assertIn("generate keda", offsets_keda["keda_command"])
+        self.assertIn("--target ruby", offsets_keda["ruby_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
