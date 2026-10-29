@@ -12,8 +12,9 @@ pub use axum::serve;
 pub use axum::{body, extract, http, response, Json, Router};
 pub use http::StatusCode;
 pub use middleware_ext::{
-    execution_context_middleware, verify_webhook_headers, ExecutionContextPolicy,
-    X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
+    authenticate_bearer_jwt, execution_context_middleware, extract_idempotency_key,
+    verify_webhook_headers, ExecutionContextPolicy, ValidatedIdempotencyKey,
+    IDEMPOTENCY_KEY_HEADER, X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
 };
 pub use problem::ApiError;
 pub use sse::sse_batch_response;

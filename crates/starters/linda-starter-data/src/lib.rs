@@ -8,6 +8,7 @@ pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
 pub mod event_store;
+pub mod job_queue_sql;
 pub mod migration_engine;
 pub mod outbox;
 pub mod pool_config;
@@ -15,6 +16,7 @@ pub mod query_builder;
 pub mod relational;
 mod repository;
 mod sqlx_relational;
+pub mod tenant_isolation;
 
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use cursor::{
@@ -27,6 +29,7 @@ pub use dbeaver::{
 };
 pub use dialect::{DialectError, SqlDialect};
 pub use event_store::{EventStoreSqlCatalog, DEFAULT_EVENT_STREAM_TABLE, DEFAULT_SNAPSHOT_TABLE};
+pub use job_queue_sql::{JobQueueSqlCatalog, DEFAULT_JOB_QUEUE_TABLE};
 pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
     MigrationEngineError, MigrationPlan, MigrationScript, MigrationStatusReport,
@@ -54,6 +57,9 @@ pub use sqlx_relational::MySqlRelationalRepository;
 #[cfg(feature = "postgres")]
 pub use sqlx_relational::PostgresRelationalRepository;
 pub use sqlx_relational::{AsyncSqlWireDriver, WireRelationalRepository};
+pub use tenant_isolation::{
+    TenantIsolationCatalog, TenantIsolationError, ValidatedTenantId, DEFAULT_TENANT_COLUMN,
+};
 
 #[cfg(any(
     feature = "sqlite",

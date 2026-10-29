@@ -34,6 +34,8 @@ pub mod query_builder;
 pub mod cursor;
 #[path = "../../crates/starters/linda-starter-data/src/event_store.rs"]
 pub mod event_store;
+#[path = "../../crates/starters/linda-starter-data/src/job_queue_sql.rs"]
+pub mod job_queue_sql;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
 pub mod pool_config;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]
@@ -44,3 +46,5 @@ pub mod dbeaver;
 pub mod outbox;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
+#[path = "../../crates/starters/linda-starter-data/src/tenant_isolation.rs"]
+pub mod tenant_isolation;

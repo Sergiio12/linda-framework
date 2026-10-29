@@ -241,6 +241,11 @@ Para tablas de millones de filas donde `OFFSET` degrada linealmente, `linda_star
 - **`linda_event_stream`**: clave primaria compuesta `(stream_id, stream_version)` que garantiza concurrencia optimista a nivel de motor relacional sin bloqueos globales, más `build_append_event` y `build_load_stream_since`.
 - **`linda_aggregate_snapshots`**: tabla de instantáneas por `stream_id` con `build_upsert_snapshot` (`ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE INTO` según dialecto).
 
+### Cola SQL de Trabajos Prioritarios (`SKIP LOCKED` / `READPAST`) y Aislamiento Multi-Tenant RLS (`linda_starter_data::{job_queue_sql, tenant_isolation}`)
+
+- **`JobQueueSqlCatalog` (`job_queue_sql.rs`)**: genera el esquema `linda_job_queue`, el índice compuesto de prioridad/visibilidad y las consultas parametrizadas de reclamación concurrente sin bloqueo (`FOR UPDATE SKIP LOCKED` en PostgreSQL, MySQL 8+, MariaDB 10.6+ y Oracle 19c+; `WITH (UPDLOCK, READPAST, ROWLOCK)` en Microsoft SQL Server / Windows 10 LocalDB; `LIMIT 1` bajo `BEGIN IMMEDIATE` en SQLite WAL).
+- **`TenantIsolationCatalog` y `ValidatedTenantId` (`tenant_isolation.rs`)**: valida slugs de inquilino contra inyección SQL y combina políticas de sesión/RLS nativas del motor (`set_config('app.current_tenant', ...)` + `ENABLE ROW LEVEL SECURITY` en PostgreSQL, `sp_set_session_context` en SQL Server, `DBMS_SESSION.SET_IDENTIFIER` en Oracle, `@linda_tenant_id` en MySQL/MariaDB) con constructores `scoped_select`, `scoped_update` y `scoped_delete` en defensa en profundidad.
+
 ## Errores y límites
 
 - Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción. `RepositoryError` implementa `From<SqlxError>` (envoltorio de los adapters) y `From<sqlx::Error>` (error crudo de SQLx), de modo que sirve tanto para `?` sobre operaciones de repositorio como sobre `begin`/`commit`/`rollback`; `SqlxError::into_inner()` devuelve el error SQLx envuelto.

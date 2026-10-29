@@ -197,7 +197,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Event Sourcing, Middleware `ExecutionContext` e IPC Local Windows 10 (`linda_core::event_sourcing`, `linda_starter_web::execution_context_middleware` y `linda_core::windows_ipc`)**:
   - `EventSourcedAggregate`, `InMemoryEventStore<E, S>` con control optimista de concurrencia (`ExpectedVersion::{Any, NoStream, Exact}`) y rehidratación acelerada en $O(\Delta)$ mediante `AggregateSnapshot<S>`.
   - `execution_context_middleware` (`ExecutionContextPolicy`): construye e inyecta automáticamente un `ExecutionContext` por petición HTTP propagando `x-request-id`, `x-tenant-id` y *deadline* por defecto.
-  - `LocalIpcEndpoint`: valida y construye rutas **Named Pipes de Windows 10** (`\\.\pipe\<nombre>`, rechazando dispositivos reservados `CON`, `NUL`, `COM1..9`, `LPT1..9`) con paridad Unix Domain Socket y generadores de clientes C#/.NET y PowerShell 5.1.
+  - `LocalIpcEndpoint`: valida y construye rutas **Named Pipes de Windows 10** (`\\.\pipe\<nombre>`, rechazando dispositivos reservados `CON`, `NUL`, `COM1..9`, `LPT1..9`) con paridad Unix Domain Socket y generadores de clientes C#/.NET y PowerShell 5.1, junto con `Windows10WerLocalDumpConfig` para captura automática post-mortem en `HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`.
+- **Cola prioritaria de trabajos en segundo plano + DLQ (`linda_core::job_queue` y `JobQueueAutoConfiguration`)**:
+  - Puerto Clean Architecture `JobQueuePort` e implementación `InMemoryJobQueue` con niveles `JobPriority::{Low, Normal, High, Critical}`, arrendamientos temporales tolerantes a caídas de *workers* (`lease_expires_at_millis`), *backoff* exponencial con *jitter* FNV-1a acotado (`JobRetryPolicy`) y cuarentena automática en `DeadLettered` (`requeue_dead_letter`).
 
 ## Configuración y condiciones
 

@@ -29,8 +29,9 @@
 use linda_core::{
     parse_boolean, parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry,
     ConfigurationPropertiesError, Environment, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, HardwareProfile, JobTiming, LogRegistry, LoggingError, MetricSettings,
-    MetricsRegistry, RuntimeTuningPlan, Tracer, WorkloadKind,
+    FileSinkOptions, HardwareProfile, InMemoryJobQueue, JobTiming, LogRegistry, LoggingError,
+    MetricSettings, MetricsRegistry, RuntimeTuningPlan, Tracer, WebhookError, WebhookVerifier,
+    WorkloadKind, MIN_WEBHOOK_SECRET_BYTES,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -143,6 +144,48 @@ impl Condition for PropertyCondition {
                 format!("property `{}` is not set, which matches", self.name)
             }
             None => format!("property `{}` is not set", self.name),
+        };
+        Some(observed)
+    }
+}
+
+/// Matches when a secret property is present and non-empty while strictly redacting
+/// its value (`[REDACTED]`) from `/actuator/conditions` observations.
+#[derive(Debug, Clone)]
+pub struct SecretPresentCondition {
+    name: String,
+}
+
+impl SecretPresentCondition {
+    /// Creates a redacted presence condition for `name` (e.g. `linda.webhook.secret`).
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into() }
+    }
+
+    /// Property key inspected by this condition.
+    pub fn property_name(&self) -> &str {
+        &self.name
+    }
+}
+
+impl Condition for SecretPresentCondition {
+    fn matches(&self, context: &ApplicationContext) -> bool {
+        context
+            .environment()
+            .get(&self.name)
+            .is_some_and(|val| !val.trim().is_empty())
+    }
+
+    fn description(&self) -> String {
+        format!("secret property `{}` is configured", self.name)
+    }
+
+    fn observation(&self, context: &ApplicationContext) -> Option<String> {
+        let observed = match context.environment().get(&self.name) {
+            Some(v) if !v.trim().is_empty() => {
+                format!("secret property `{}` is set ([REDACTED])", self.name)
+            }
+            _ => format!("secret property `{}` is not set", self.name),
         };
         Some(observed)
     }
@@ -881,13 +924,105 @@ impl AutoConfiguration for FeatureFlagAutoConfiguration {
     }
 }
 
+/// Auto-configures [`InMemoryJobQueue`] when `linda.jobs.enabled` is `true` (or omitted)
+/// and no job-queue bean has been registered yet.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct JobQueueAutoConfiguration;
+
+impl AutoConfiguration for JobQueueAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.job-queue"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.jobs.enabled", "true").match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<InMemoryJobQueue>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        context.register_arc(Arc::new(InMemoryJobQueue::new()))?;
+        Ok(())
+    }
+}
+
+/// Auto-configures [`WebhookVerifier`] from `linda.webhook.*` properties (`secret`,
+/// optional `previous-secret`, and optional `max-skew-seconds`) while keeping secret
+/// values strictly redacted in `/actuator/conditions`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WebhookAutoConfiguration;
+
+impl AutoConfiguration for WebhookAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.webhook"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(SecretPresentCondition::new("linda.webhook.secret")),
+            Box::new(MissingComponentCondition::<WebhookVerifier>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let raw_secret = env.get("linda.webhook.secret").unwrap_or_default();
+        let map_secret_err = |key: &str, err: WebhookError| {
+            let expected = match err {
+                WebhookError::SecretTooShort { .. } => "at least 16 secret bytes",
+                _ => "valid webhook secret",
+            };
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: key.to_owned(),
+                    value: "[REDACTED]".to_owned(),
+                    expected,
+                },
+            )
+        };
+
+        let _ = MIN_WEBHOOK_SECRET_BYTES;
+        let mut verifier = WebhookVerifier::new(raw_secret.as_bytes())
+            .map_err(|e| map_secret_err("linda.webhook.secret", e))?;
+
+        if let Some(prev) = env.get("linda.webhook.previous-secret") {
+            if !prev.trim().is_empty() {
+                verifier = verifier
+                    .with_retiring_secret(prev.as_bytes())
+                    .map_err(|e| map_secret_err("linda.webhook.previous-secret", e))?;
+            }
+        }
+        if let Some(raw_skew) = env.get("linda.webhook.max-skew-seconds") {
+            let skew: u64 = raw_skew.trim().parse().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.webhook.max-skew-seconds".to_owned(),
+                        value: raw_skew.to_owned(),
+                        expected: "u64 seconds",
+                    },
+                )
+            })?;
+            verifier = verifier.with_tolerance_secs(skew);
+        }
+
+        context.register_arc(Arc::new(verifier))?;
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
-/// [`HardwareAutoConfiguration`], and [`FeatureFlagAutoConfiguration`].
+/// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
+/// [`JobQueueAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
     all.push(Box::new(HardwareAutoConfiguration));
     all.push(Box::new(FeatureFlagAutoConfiguration));
+    all.push(Box::new(JobQueueAutoConfiguration));
+    all.push(Box::new(WebhookAutoConfiguration));
     all
 }
 
@@ -1801,13 +1936,62 @@ mod tests {
         );
 
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
-        assert_eq!(applied, vec![true, true, true, true, true, true]);
+        assert_eq!(
+            applied,
+            vec![true, true, true, true, true, true, true, false]
+        );
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
         let plan = context.get::<RuntimeTuningPlan>().expect("tuning plan");
         assert!(plan.tokio_worker_threads >= 1);
         assert!(context.contains::<HardwareProfile>());
         assert!(context.contains::<FeatureFlagRegistry>());
+        assert!(context.contains::<InMemoryJobQueue>());
+        assert!(!context.contains::<WebhookVerifier>());
+    }
+
+    #[test]
+    fn webhook_auto_configuration_registers_verifier_and_redacts_secret_in_conditions() {
+        let raw_secret = "whsec_super_sensitive_256bit_secret_do_not_leak";
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.webhook.secret", raw_secret)
+                .property(
+                    "linda.webhook.previous-secret",
+                    "whsec_previous_rotation_secret_0001",
+                )
+                .property("linda.webhook.max-skew-seconds", "180")
+                .build(),
+        );
+        assert!(apply(&WebhookAutoConfiguration, &context).expect("valid webhook config"));
+        assert!(context.contains::<WebhookVerifier>());
+
+        // Ensure `/actuator/conditions` NEVER leaks the raw secret value!
+        for entry in context.conditions().entries() {
+            assert!(
+                !entry.message.contains(raw_secret),
+                "leaked secret in condition message: {}",
+                entry.message
+            );
+        }
+        assert!(context
+            .conditions()
+            .entries()
+            .iter()
+            .any(|e| e.name == "linda.webhook" && e.message.contains("[REDACTED]")));
+
+        // Too-short secret fails with redacted error value
+        let short_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.webhook.secret", "short-secret")
+                .build(),
+        );
+        let err = apply(&WebhookAutoConfiguration, &short_ctx).expect_err("short secret");
+        assert!(
+            err.to_string().contains("linda.webhook.secret")
+                && !err.to_string().contains("short-secret"),
+            "{err}"
+        );
     }
 
     #[test]

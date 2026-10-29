@@ -28,6 +28,7 @@ Exposes:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -284,13 +285,13 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk` and `cargo linda generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Docker Compose, and PowerShell service scripts.",
+        "description": "Preview `cargo linda generate sdk` and `cargo linda generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, Docker Compose, and PowerShell service scripts.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "target": {
                     "type": "string",
-                    "enum": ["typescript", "csharp", "python", "all"],
+                    "enum": ["typescript", "csharp", "python", "java", "powershell", "all"],
                     "default": "all",
                 },
                 "engine": {
@@ -303,13 +304,13 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `event-store`, `job-queue`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "template": {
                     "type": "string",
-                    "enum": ["outbox", "idempotency", "audit", "event-store"],
+                    "enum": ["outbox", "idempotency", "audit", "event-store", "job-queue"],
                     "default": "outbox",
                 },
                 "engine": {
@@ -360,6 +361,40 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "pipe_name": {"type": "string"},
                 "timeout_ms": {"type": "integer", "default": 2000},
+            },
+        },
+    },
+    {
+        "name": "job_queue_sql_helper",
+        "description": "Preview `linda_starter_data::JobQueueSqlCatalog` non-blocking worker claim SQL (`SKIP LOCKED` / `READPAST`) and exponential jitter retry schedules across all 6 SQL engines.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "queue_name": {"type": "string", "default": "emails"},
+            },
+        },
+    },
+    {
+        "name": "jwt_and_tenant_rls_helper",
+        "description": "Mint an RFC 7519 HS256 test JWT (`linda_core::jwt_compact`) and preview 6-engine multi-tenant Row-Level Security / session-context SQL (`linda_starter_data::TenantIsolationCatalog`).",
+        "inputSchema": {
+            "type": "object",
+            "required": ["secret", "sub", "tenant_id"],
+            "properties": {
+                "secret": {"type": "string"},
+                "sub": {"type": "string"},
+                "tenant_id": {"type": "string"},
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "exp": {"type": "integer", "default": 2000000000},
             },
         },
     },
@@ -628,6 +663,8 @@ class LindaMcpServer:
                     "sdk/linda-client.ts",
                     "sdk/LindaApiClient.cs",
                     "sdk/linda_client.py",
+                    "sdk/LindaApiClient.java",
+                    "sdk/LindaApiClient.psm1",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -642,6 +679,7 @@ class LindaMcpServer:
                 "idempotency": "linda_idempotency_keys",
                 "audit": "linda_audit_events",
                 "event-store": "linda_event_stream",
+                "job-queue": "linda_job_queue",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -714,6 +752,60 @@ class LindaMcpServer:
                 "unix_socket": f"/tmp/{pname}.sock",
                 "csharp_snippet": f'using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "{pname}", System.IO.Pipes.PipeDirection.InOut); await pipe.ConnectAsync({timeout_ms});',
                 "powershell_snippet": f"$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', '{pname}', [System.IO.Pipes.PipeDirection]::InOut); $p.Connect({timeout_ms})",
+            }
+        elif name == "job_queue_sql_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            qname = str(args.get("queue_name", "emails"))
+            claim_map = {
+                "sqlite": 'SELECT * FROM "linda_job_queue" WHERE ... ORDER BY "priority" DESC, "available_at_millis" ASC LIMIT 1',
+                "postgres": 'SELECT * FROM "linda_job_queue" WHERE ... ORDER BY "priority" DESC LIMIT 1 FOR UPDATE SKIP LOCKED',
+                "mysql": "SELECT * FROM `linda_job_queue` WHERE ... ORDER BY `priority` DESC LIMIT 1 FOR UPDATE SKIP LOCKED",
+                "mariadb": "SELECT * FROM `linda_job_queue` WHERE ... ORDER BY `priority` DESC LIMIT 1 FOR UPDATE SKIP LOCKED",
+                "mssql": "SELECT TOP (1) * FROM [linda_job_queue] WITH (UPDLOCK, READPAST, ROWLOCK) WHERE ... ORDER BY [priority] DESC",
+                "oracle": 'SELECT * FROM "linda_job_queue" WHERE ... ORDER BY "priority" DESC FETCH FIRST 1 ROWS ONLY FOR UPDATE SKIP LOCKED',
+            }
+            payload = {
+                "engine": eng,
+                "queue_name": qname,
+                "claim_sql": claim_map.get(eng, claim_map["postgres"]),
+                "migration_command": f"cargo linda migrate add init_jobs --template job-queue --db {eng}",
+            }
+        elif name == "jwt_and_tenant_rls_helper":
+            secret_bytes = str(args.get("secret", "")).encode("utf-8")
+            if len(secret_bytes) < 32:
+                raise ValueError("HS256 secret must be at least 32 bytes")
+            sub = str(args.get("sub", "usr-1"))
+            tenant = str(args.get("tenant_id", "tenant-default")).strip()
+            if not tenant or len(tenant) > 64 or not all(c.isalnum() or c in "-_" for c in tenant):
+                raise ValueError(f"Invalid tenant_id `{tenant}`")
+            eng = str(args.get("engine", "postgres")).lower()
+            exp = int(args.get("exp", 2000000000))
+
+            def _b64u(raw: bytes) -> str:
+                return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+            hdr = _b64u(b'{"alg":"HS256","typ":"JWT","kid":"primary"}')
+            pld = _b64u(
+                json.dumps(
+                    {"sub": sub, "exp": exp, "tenant_id": tenant},
+                    separators=(",", ":"),
+                ).encode("utf-8")
+            )
+            signing_input = f"{hdr}.{pld}".encode("ascii")
+            sig = _b64u(hmac.new(secret_bytes, signing_input, hashlib.sha256).digest())
+            session_sql_map = {
+                "postgres": "SELECT set_config('app.current_tenant', $1, true)",
+                "mssql": "EXEC sys.sp_set_session_context @key = N'tenant_id', @value = @p1, @read_only = 1",
+                "oracle": "BEGIN DBMS_SESSION.SET_IDENTIFIER(:1); END;",
+                "mysql": "SET @linda_tenant_id = ?",
+                "mariadb": "SET @linda_tenant_id = ?",
+                "sqlite": "SELECT ?1 AS current_tenant_id",
+            }
+            payload = {
+                "jwt": f"{hdr}.{pld}.{sig}",
+                "tenant_id": tenant,
+                "engine": eng,
+                "session_tenant_sql": session_sql_map.get(eng, session_sql_map["postgres"]),
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")
@@ -835,8 +927,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 14
+        assert tools_res and len(tools_res["result"]["tools"]) == 20
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (14 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (20 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

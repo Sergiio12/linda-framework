@@ -26,7 +26,7 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             println!(
                 "Usage:\n\
                  \x20 cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate sdk [--target typescript|csharp|python|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate sdk [--target typescript|csharp|python|java|powershell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]\n\

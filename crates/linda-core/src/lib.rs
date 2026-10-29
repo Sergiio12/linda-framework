@@ -31,6 +31,10 @@ pub mod feature_flags;
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
 pub mod health;
+/// Priority background job queue, crash-safe visibility leases, backoff retries, and DLQ.
+pub mod job_queue;
+/// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
+pub mod jwt_compact;
 mod logging;
 /// The route mappings table behind `/actuator/mappings`.
 pub mod mappings;
@@ -120,6 +124,14 @@ pub use health::{
     HealthGroup, HealthGroupError, HealthGroups, HealthSettings, GROUP_PREFIX, HEALTH_PREFIX,
     LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
 };
+pub use job_queue::{
+    InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
+    QueueMetricsSnapshot, QueuedJob,
+};
+pub use jwt_compact::{
+    base64url_decode, base64url_encode, CompactJwtClaims, Hs256JwtCodec, JwtCompactError,
+    MIN_HS256_SECRET_BYTES,
+};
 pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
     StdoutSink, TeeSink,
@@ -174,4 +186,6 @@ pub use webhook::{
     WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
     WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
-pub use windows_ipc::{LocalIpcEndpoint, LocalIpcError, MAX_WIN32_NAMED_PIPE_CHARS};
+pub use windows_ipc::{
+    LocalIpcEndpoint, LocalIpcError, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+};

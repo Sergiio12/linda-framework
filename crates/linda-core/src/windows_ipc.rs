@@ -150,6 +150,94 @@ impl LocalIpcEndpoint {
     }
 }
 
+/// Windows 10 Windows Error Reporting (`WER LocalDumps`) post-mortem crash dump plan.
+///
+/// Configures `HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\<exe>`
+/// so native Rust services running unattended on Windows 10 automatically persist
+/// `.dmp` crash dumps to a bounded local directory without requiring Visual Studio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WerLocalDumpConfig {
+    exe_name: String,
+    dump_folder: String,
+    dump_count: u32,
+    full_dump: bool,
+}
+
+impl Windows10WerLocalDumpConfig {
+    /// Creates a bounded minidump (`DumpType = 1`) configuration for `<service>.exe`.
+    pub fn new(
+        exe_name: impl Into<String>,
+        dump_folder: impl Into<String>,
+    ) -> Result<Self, LocalIpcError> {
+        let mut exe = exe_name.into().trim().to_owned();
+        if exe.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if !exe.to_ascii_lowercase().ends_with(".exe") {
+            exe.push_str(".exe");
+        }
+        let stem = exe.trim_end_matches(".exe").trim_end_matches(".EXE");
+        // Reuse strict Win32 filename validation (`CON.exe`, slashes, control chars rejected)
+        let _ = LocalIpcEndpoint::new(stem)?;
+
+        let folder = dump_folder.into().trim().to_owned();
+        if folder.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        for ch in folder.chars() {
+            if !ch.is_ascii() || ch.is_ascii_control() || matches!(ch, '\'' | '"' | ';' | '|') {
+                return Err(LocalIpcError::InvalidCharacter(ch));
+            }
+        }
+        Ok(Self {
+            exe_name: exe,
+            dump_folder: folder,
+            dump_count: 10,
+            full_dump: false,
+        })
+    }
+
+    /// Bounds the number of retained `.dmp` files in `1..=50`.
+    pub fn with_dump_count(mut self, count: u32) -> Self {
+        self.dump_count = count.clamp(1, 50);
+        self
+    }
+
+    /// Switches between compact MiniDump (`DumpType = 1`) and FullDump (`DumpType = 2`).
+    pub const fn with_full_dump(mut self, full_dump: bool) -> Self {
+        self.full_dump = full_dump;
+        self
+    }
+
+    pub fn exe_name(&self) -> &str {
+        &self.exe_name
+    }
+
+    pub fn dump_folder(&self) -> &str {
+        &self.dump_folder
+    }
+
+    /// Renders a 100% ASCII Windows PowerShell 5.1 setup script configuring WER `LocalDumps`.
+    pub fn render_windows10_powershell_setup(&self) -> String {
+        let dump_type = if self.full_dump { 2 } else { 1 };
+        format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $dumpDir = '{}'\n\
+             if (-not (Test-Path -LiteralPath $dumpDir)) {{\n\
+             \x20 New-Item -ItemType Directory -Path $dumpDir -Force | Out-Null\n\
+             }}\n\
+             $regPath = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\{}'\n\
+             if (-not (Test-Path -LiteralPath $regPath)) {{\n\
+             \x20 New-Item -Path $regPath -Force | Out-Null\n\
+             }}\n\
+             New-ItemProperty -LiteralPath $regPath -Name 'DumpFolder' -PropertyType ExpandString -Value $dumpDir -Force | Out-Null\n\
+             New-ItemProperty -LiteralPath $regPath -Name 'DumpCount' -PropertyType DWord -Value {} -Force | Out-Null\n\
+             New-ItemProperty -LiteralPath $regPath -Name 'DumpType' -PropertyType DWord -Value {dump_type} -Force | Out-Null\n",
+            self.dump_folder, self.exe_name, self.dump_count
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +271,19 @@ mod tests {
             LocalIpcEndpoint::new(r"bad\slash"),
             Err(LocalIpcError::InvalidCharacter('\\'))
         ));
+    }
+
+    #[test]
+    fn renders_ascii_windows10_wer_local_dump_powershell_and_rejects_unsafe_paths() {
+        let cfg = Windows10WerLocalDumpConfig::new("orders-service", r"C:\ProgramData\Linda\Dumps")
+            .expect("valid wer config")
+            .with_dump_count(15);
+        assert_eq!(cfg.exe_name(), "orders-service.exe");
+        let ps1 = cfg.render_windows10_powershell_setup();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains(r"LocalDumps\orders-service.exe"));
+        assert!(ps1.contains("-Name 'DumpCount' -PropertyType DWord -Value 15"));
+        assert!(Windows10WerLocalDumpConfig::new("CON.exe", r"C:\Dumps").is_err());
+        assert!(Windows10WerLocalDumpConfig::new("svc", "C:\\Dumps';calc").is_err());
     }
 }

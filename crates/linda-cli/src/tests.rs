@@ -1367,3 +1367,63 @@ fn generate_ci_and_event_store_migration_produce_windows10_matrix_and_valid_ddl(
         .expect("verify migrations including event-store");
     assert_eq!(count, 2);
 }
+
+#[test]
+fn generate_java_and_powershell_sdks_and_job_queue_migration_across_engines() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("polyglot-app");
+    super::project::create_project_command(&[
+        "polyglot-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres app");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "all".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate all 5 polyglot SDKs");
+
+    let java = std::fs::read_to_string(dest.join("sdk/LindaApiClient.java")).unwrap();
+    let psm1 = std::fs::read_to_string(dest.join("sdk/LindaApiClient.psm1")).unwrap();
+    assert!(
+        java.contains("package dev.linda.sdk;")
+            && java.contains("HttpClient")
+            && java.contains("idempotency-key"),
+        "{java}"
+    );
+    assert!(
+        psm1.is_ascii(),
+        "Windows 10 PowerShell 5.1 module must be pure ASCII"
+    );
+    assert!(
+        psm1.contains("SecurityProtocolType]::Tls12")
+            && psm1.contains("Invoke-LindaApi")
+            && psm1.contains("Export-ModuleMember"),
+        "{psm1}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "background_jobs".to_string(),
+        "--template".to_string(),
+        "job-queue".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add job-queue migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including job-queue");
+    assert_eq!(verified, 2);
+}

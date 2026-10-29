@@ -114,6 +114,42 @@ pub mod architecture {
             self.tenant.as_deref()
         }
     }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct DomainError {
+        pub code: &'static str,
+        pub message: String,
+    }
+
+    impl DomainError {
+        pub fn validation(code: &'static str, message: impl Into<String>) -> Self {
+            Self {
+                code,
+                message: message.into(),
+            }
+        }
+
+        pub fn not_found(code: &'static str, message: impl Into<String>) -> Self {
+            Self {
+                code,
+                message: message.into(),
+            }
+        }
+
+        pub fn conflict(code: &'static str, message: impl Into<String>) -> Self {
+            Self {
+                code,
+                message: message.into(),
+            }
+        }
+
+        pub fn infrastructure(code: &'static str, message: impl Into<String>) -> Self {
+            Self {
+                code,
+                message: message.into(),
+            }
+        }
+    }
 }
 
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
@@ -122,8 +158,17 @@ pub mod feature_flags;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 
+#[path = "../../crates/linda-core/src/job_queue.rs"]
+pub mod job_queue;
+
+#[path = "../../crates/linda-core/src/security_policy.rs"]
+pub mod security_policy;
+
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
+
+#[path = "../../crates/linda-core/src/webhook.rs"]
+pub mod webhook;
 
 pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
@@ -132,6 +177,15 @@ pub use feature_flags::{
 };
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
+};
+pub use job_queue::{
+    InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
+    QueueMetricsSnapshot, QueuedJob,
+};
+pub use webhook::{
+    hmac_sha256, sha256, SignedWebhookHeaders, WebhookError, WebhookKeyMatch, WebhookSigner,
+    WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
+    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
 pub use metrics::{
     parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,

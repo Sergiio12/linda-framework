@@ -81,7 +81,10 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
 - **`jwt_problem_auth` y `jwt_rbac_problem_auth`**: variantes de autenticación Bearer que emiten desafíos estándar **RFC 6750 (`WWW-Authenticate: Bearer ...`)** junto con cuerpo **RFC 9457 `ProblemDetails`** en `401` y `403`.
 - **Webhooks firmados `HMAC-SHA256` con protección anti-replay (`linda_core::webhook` y `linda_starter_web::verify_webhook_headers`)**:
   - Implementación cero-dependencias de **FIPS 180-4 SHA-256** y **RFC 2104 HMAC-SHA256** (`WebhookSigner` y `WebhookVerifier`) compatible con **Standard Webhooks** (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<hex>`).
-  - Verifica ventana temporal anti-replay (`tolerance_secs`, `300s` por defecto) y soporta rotación sin caída con secreto activo + secreto en retirada (`WebhookKeyMatch::{Active, Retiring}`) evaluados en tiempo constante.
+  - Verifica ventana temporal anti-replay (`tolerance_secs`, `300s` por defecto) y soporta rotación sin caída con secreto activo + secreto en retirada (`WebhookKeyMatch::{Active, Retiring}`) evaluados en tiempo constante, además de `WebhookAutoConfiguration` (`SecretPresentCondition` redacta `[REDACTED]` en `/actuator/conditions`).
+- **Codec JWT compacto RFC 7519 `HS256` sin dependencias externas e idempotencia HTTP (`linda_core::jwt_compact` y `linda_starter_web::middleware_ext`)**:
+  - `Hs256JwtCodec` y `CompactJwtClaims`: emiten y verifican tokens Bearer `HS256` con clave mínima de 32 bytes (RFC 7518 §3.2), rotación por cabecera `kid`, bloqueo explícito de ataques `alg: "none"` y conversión directa a `ExecutionContext` (`authenticate_bearer_jwt`).
+  - `extract_idempotency_key`: valida cabeceras `Idempotency-Key` (`1..=128` ASCII imprimible) calculando la huella SHA-256 del cuerpo HTTP para deduplicación segura de mutaciones.
 
 ## Límites y checklist
 

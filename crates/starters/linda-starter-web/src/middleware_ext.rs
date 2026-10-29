@@ -7,8 +7,8 @@ use axum::http::{HeaderMap, HeaderValue};
 use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
-    Clock, DomainError, ExecutionContext, SystemClock, WebhookKeyMatch, WebhookVerifier,
-    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    sha256, Clock, DomainError, ExecutionContext, Hs256JwtCodec, SystemClock, WebhookKeyMatch,
+    WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -19,6 +19,16 @@ pub const X_REQUEST_ID_HEADER: &str = "x-request-id";
 
 /// Header carrying optional multi-tenant identifier (`<= 64` ASCII slug chars).
 pub const X_TENANT_ID_HEADER: &str = "x-tenant-id";
+
+/// Standard IETF HTTP header carrying client deduplication keys for mutating requests.
+pub const IDEMPOTENCY_KEY_HEADER: &str = "idempotency-key";
+
+/// Validated `Idempotency-Key` paired with the SHA-256 hex digest of the raw HTTP body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedIdempotencyKey {
+    pub key: String,
+    pub request_sha256_hex: String,
+}
 
 /// Policy configuring how [`execution_context_middleware`] builds [`ExecutionContext`]s.
 #[derive(Debug, Clone)]
@@ -96,6 +106,81 @@ pub fn verify_webhook_headers(
     verifier
         .verify(id, ts, sig, raw_body, now_secs)
         .map_err(|err| ApiError::new(DomainError::unauthorized(err.to_string())))
+}
+
+/// Extracts and validates an optional `Idempotency-Key` header (`1..=128` printable ASCII
+/// characters) and pairs it with the FIPS 180-4 SHA-256 hex fingerprint of `raw_body`.
+///
+/// Malformed or oversized `Idempotency-Key` values are rejected with an RFC 9457
+/// `400 Bad Request` [`ApiError`].
+pub fn extract_idempotency_key(
+    headers: &HeaderMap,
+    raw_body: &[u8],
+) -> Result<Option<ValidatedIdempotencyKey>, ApiError> {
+    let Some(raw_val) = headers.get(IDEMPOTENCY_KEY_HEADER) else {
+        return Ok(None);
+    };
+    let raw_str = raw_val.to_str().map_err(|_| {
+        ApiError::new(DomainError::validation(
+            "http.invalid_idempotency_key",
+            "`Idempotency-Key` header must contain valid ASCII characters",
+        ))
+    })?;
+    let trimmed = raw_str.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || !trimmed.bytes().all(|b| (0x21..=0x7e).contains(&b))
+    {
+        return Err(ApiError::new(DomainError::validation(
+            "http.invalid_idempotency_key",
+            "`Idempotency-Key` must be 1..=128 printable non-whitespace ASCII characters",
+        )));
+    }
+    let digest = sha256(raw_body);
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    Ok(Some(ValidatedIdempotencyKey {
+        key: trimmed.to_owned(),
+        request_sha256_hex: hex,
+    }))
+}
+
+/// Authenticates an `Authorization: Bearer <jwt>` header via [`Hs256JwtCodec`],
+/// hydrating a Clean Architecture [`ExecutionContext`] or returning an RFC 9457
+/// `401 Unauthorized` [`ApiError`].
+pub fn authenticate_bearer_jwt(
+    codec: &Hs256JwtCodec,
+    headers: &HeaderMap,
+    correlation_id: impl Into<String>,
+) -> Result<ExecutionContext, ApiError> {
+    let auth_raw = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| {
+            ApiError::new(DomainError::unauthorized(
+                "Missing `Authorization: Bearer <token>` header",
+            ))
+        })?;
+    let token = auth_raw
+        .trim()
+        .strip_prefix("Bearer ")
+        .or_else(|| auth_raw.trim().strip_prefix("bearer "))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            ApiError::new(DomainError::unauthorized(
+                "Malformed `Authorization` scheme (expected `Bearer <token>`)",
+            ))
+        })?;
+
+    let now_secs = SystemClock.now_millis() / 1_000;
+    let claims = codec
+        .verify(token, now_secs)
+        .map_err(|err| ApiError::new(DomainError::unauthorized(err.to_string())))?;
+    Ok(claims.into_execution_context(correlation_id))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {
