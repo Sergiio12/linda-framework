@@ -33,12 +33,16 @@ pub mod event_sourcing;
 pub mod exchange;
 /// Deterministic feature flags, progressive canary rollouts, and time-windowed toggles.
 pub mod feature_flags;
+/// Enterprise GDPR / ISO 27701 privacy consent, legal basis, and Art. 17 Right-to-Erasure governance.
+pub mod gdpr_privacy;
 /// Software-firmware-hardware topology, `CachePadded<T>`, and runtime pool sizing.
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
 pub mod health;
 /// Pure-`std` RFC 9110 `ETag`, `If-None-Match`, `If-Match`, and `Cache-Control` builders.
 pub mod http_cache;
+/// Pure-`std` RFC 9421 HTTP Message Signatures & RFC 9530 `Content-Digest` (`sha-256=:...:`).
+pub mod http_signature;
 /// Priority background job queue, crash-safe visibility leases, backoff retries, and DLQ.
 pub mod job_queue;
 /// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
@@ -150,6 +154,10 @@ pub use feature_flags::{
     FeatureFlagMetricsSnapshot, FeatureFlagRegistry, RolloutRule, FEATURE_FLAGS_PREFIX,
     MAX_ROLLOUT_BPS,
 };
+pub use gdpr_privacy::{
+    ConsentGrant, ErasureRequest, ErasureState, InMemoryPrivacyRegistry, LegalBasis,
+    PrivacyGovernancePort, ProcessingPurpose, DEFAULT_PRIVACY_RETENTION_DAYS,
+};
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
@@ -158,6 +166,11 @@ pub use health::{
     LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
 };
 pub use http_cache::{matches_if_none_match, satisfies_if_match, CacheControlPolicy, EntityTag};
+pub use http_signature::{
+    base64_std_encode, compute_content_digest_sha256, verify_content_digest_sha256,
+    HttpMessageSigner, SignedHttpMessageHeaders, DEFAULT_RFC9421_MAX_SKEW_SECS,
+    MIN_RFC9421_SECRET_BYTES,
+};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -248,7 +261,7 @@ pub use websocket_frame::{
 };
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
-    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10FirewallRulePlan,
-    Windows10JobObjectLimitPlan, Windows10ScmServicePlan, Windows10WerLocalDumpConfig,
-    MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
+    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10ScmServicePlan,
+    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };

@@ -10,9 +10,10 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, DomainError, EntityTag,
-    ExecutionContext, Hs256JwtCodec, MfaReplayGuard, OAuthScopeSet, PolicyDecision,
-    PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner, QuotaDecision, QuotaGovernancePort,
-    QuotaMetric, ResourceDescriptor, SloTracker, SystemClock, TotpAuthenticator, WebhookKeyMatch,
+    ExecutionContext, Hs256JwtCodec, HttpMessageSigner, LegalBasis, MfaReplayGuard, OAuthScopeSet,
+    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner,
+    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
+    ResourceDescriptor, SloTracker, SystemClock, TotpAuthenticator, WebhookKeyMatch,
     WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
     WEBSOCKET_VERSION,
 };
@@ -40,6 +41,15 @@ pub const X_QUOTA_REMAINING_HEADER: &str = "x-quota-remaining";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
+
+/// RFC 9530 HTTP payload integrity digest header (`sha-256=:<base64>:`).
+pub const CONTENT_DIGEST_HEADER: &str = "content-digest";
+
+/// RFC 9421 HTTP Message Signature metadata header (`sig1=("@method" ...);created=...`).
+pub const SIGNATURE_INPUT_HEADER: &str = "signature-input";
+
+/// RFC 9421 HTTP Message Signature byte-sequence header (`sig1=:<base64>:`).
+pub const SIGNATURE_HEADER: &str = "signature";
 
 /// Validated `Idempotency-Key` paired with the SHA-256 hex digest of the raw HTTP body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -464,6 +474,64 @@ pub fn enforce_tenant_quota(
     engine
         .check_and_consume(tenant_id, metric, delta, now_secs)
         .and_then(QuotaDecision::into_result)
+        .map_err(ApiError::new)
+}
+
+/// Verifies an incoming RFC 9421 HTTP Message Signature + RFC 9530 `Content-Digest`
+/// on `(method, path, headers, body)` and returns the authenticated `keyid`.
+pub fn verify_rfc9421_request_signature(
+    signer: &HttpMessageSigner,
+    method: &str,
+    path: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<String, ApiError> {
+    let content_digest = header_str(headers, CONTENT_DIGEST_HEADER)?;
+    let signature_input = header_str(headers, SIGNATURE_INPUT_HEADER)?;
+    let signature = header_str(headers, SIGNATURE_HEADER)?;
+
+    let mut lower = std::collections::BTreeMap::new();
+    for (name, val) in headers {
+        if let Ok(s) = val.to_str() {
+            lower.insert(name.as_str().to_ascii_lowercase(), s.trim().to_owned());
+        }
+    }
+    let now_secs = SystemClock.now_millis() / 1_000;
+    signer
+        .verify_request(
+            method,
+            path,
+            &lower,
+            content_digest,
+            signature_input,
+            signature,
+            body,
+            now_secs,
+        )
+        .map_err(ApiError::new)
+}
+
+/// Enforces that the authenticated `(tenant, actor)` in `ctx` holds an active GDPR
+/// [`LegalBasis`] for `raw_purpose` (blocking revoked/expired consent and Art. 17 erased subjects).
+pub fn enforce_privacy_purpose(
+    registry: &dyn PrivacyGovernancePort,
+    ctx: &ExecutionContext,
+    raw_purpose: &str,
+) -> Result<LegalBasis, ApiError> {
+    let tenant_id = ctx.tenant().ok_or_else(|| {
+        ApiError::new(DomainError::unauthorized(
+            "Missing authenticated `tenant` context required for GDPR governance",
+        ))
+    })?;
+    let subject_id = ctx.actor().ok_or_else(|| {
+        ApiError::new(DomainError::unauthorized(
+            "Missing authenticated `actor` context required for GDPR governance",
+        ))
+    })?;
+    let purpose = ProcessingPurpose::parse(raw_purpose).map_err(ApiError::new)?;
+    let now_secs = SystemClock.now_millis() / 1_000;
+    registry
+        .require_lawful_basis(tenant_id, subject_id, &purpose, now_secs)
         .map_err(ApiError::new)
 }
 

@@ -50,6 +50,9 @@ mod openapi_gen;
 #[path = "{root}/crates/linda-cli/src/proto_gen.rs"]
 #[allow(dead_code)]
 mod proto_gen;
+#[path = "{root}/crates/linda-cli/src/sbom_gen.rs"]
+#[allow(dead_code)]
+mod sbom_gen;
 #[path = "{root}/crates/linda-cli/src/sdk_gen.rs"]
 #[allow(dead_code)]
 mod sdk_gen;
@@ -130,6 +133,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&obs_args).expect("generate SRE Prometheus + Grafana + OTel stack");
+            let sbom_args = vec![
+                "sbom".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&sbom_args).expect("generate CycloneDX 1.5 SBOM + SLSA v1.0 provenance");
         }}
     }}
 }}
@@ -183,6 +192,7 @@ def main() -> None:
                 "sdk/linda_api_client.hpp",
                 "sdk/linda_client.go",
                 "sdk/linda_client.zig",
+                "sdk/linda_client.c",
                 "ffi/linda_bridge.h",
                 "ffi/linda_bridge.zig",
                 "ffi/LindaNativeBridge.cs",
@@ -197,8 +207,15 @@ def main() -> None:
                 "observability/alert_rules.yml",
                 "observability/grafana_dashboard.json",
                 "observability/otel-collector-config.yaml",
+                "sbom/bom.cdx.json",
+                "sbom/slsa-provenance.json",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
+
+            cdx = json.loads((variant / "sbom/bom.cdx.json").read_text(encoding="utf-8"))
+            assert cdx["bomFormat"] == "CycloneDX" and cdx["specVersion"] == "1.5"
+            slsa = json.loads((variant / "sbom/slsa-provenance.json").read_text(encoding="utf-8"))
+            assert slsa["predicateType"] == "https://slsa.dev/provenance/v1"
 
             grafana = json.loads(
                 (variant / "observability/grafana_dashboard.json").read_text(encoding="utf-8")

@@ -215,6 +215,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **OAuth 2.1 PKCE `S256` (`linda_core::oauth_pkce`) y Gobernanza de Cuotas Multi-Inquilino (`linda_core::tenant_quota`, `TenantQuotaAutoConfiguration`)**:
   - `PkceCodeVerifier`, `verify_pkce_s256`, `OAuthScopeSet` e `InMemoryOAuthPendingStore`: exige `code_challenge_method=S256` (rechazando *downgrades* a `plain`), valida vectores RFC 7636 y consume estados CSRF de un solo uso vinculando `client_id` y `redirect_uri` exacto.
   - `QuotaGovernancePort` e `InMemoryTenantQuotaEngine`: contabilidad por niveles comerciales (`starter`, `business`, `enterprise`) sobre peticiones API, bytes de almacenamiento, asientos activos y unidades de cómputo, con alertas tempranas en puntos básicos (`SoftWarning`) y corte estricto (`HardExceeded` -> `429 Too Many Requests`).
+- **Gobernanza de Privacidad GDPR / ISO 27701 (`linda_core::gdpr_privacy`, `PrivacyGovernanceAutoConfiguration`) y Firmas de Mensajes HTTP RFC 9421 + RFC 9530 (`linda_core::http_signature`)**:
+  - `PrivacyGovernancePort` e `InMemoryPrivacyRegistry`: modelan las 6 bases jurídicas del Art. 6 del RGPD (`LegalBasis`), revocación instantánea del consentimiento (Art. 7.3) y flujos de Derecho de Supresión / Olvido del Art. 17 (`ErasureState::{Requested, CryptoShredded, Purged}`) que bloquean en caliente cualquier procesamiento posterior (`enforce_privacy_purpose`).
+  - `HttpMessageSigner`, `compute_content_digest_sha256` y `verify_rfc9421_request_signature`: firman y verifican peticiones B2B/Open-Banking mediante `Content-Digest: sha-256=:...:` (RFC 9530) y `Signature-Input` / `Signature` (`hmac-sha256`, RFC 9421) con rotación de claves `keyid` y ventana anti-replay en tiempo constante.
 
 ## Configuración y condiciones
 

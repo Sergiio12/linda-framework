@@ -30,11 +30,12 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, ApplicationContext, AttributeCondition,
     CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, Environment,
     FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryJobQueue, InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming,
-    LogRegistry, LoggingError, MetricSettings, MetricsRegistry, PolicyEffect, PresignedBlobSigner,
-    QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec, SloTracker, TenantTierPlan, Tracer,
-    WebhookError, WebhookVerifier, WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_SOFT_WARN_BPS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    InMemoryBlobStore, InMemoryJobQueue, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, PolicyEffect,
+    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec, SloTracker,
+    TenantTierPlan, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1360,11 +1361,72 @@ impl AutoConfiguration for TenantQuotaAutoConfiguration {
     }
 }
 
+/// Auto-configures [`InMemoryPrivacyRegistry`] from `linda.privacy.*` properties:
+/// - `linda.privacy.enabled` (`bool`, default `true`)
+/// - `linda.privacy.default-retention-days` (`u32` in `1..=36_500`, default `365`)
+/// - `linda.privacy.strict-consent` (`bool`, default `true`)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PrivacyGovernanceAutoConfiguration;
+
+impl AutoConfiguration for PrivacyGovernanceAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.privacy"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.privacy.enabled", "true").match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<InMemoryPrivacyRegistry>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("linda.privacy.enabled") {
+            let _ = parse_boolean("linda.privacy.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+
+        let retention_days = match env.get("linda.privacy.default-retention-days") {
+            Some(raw) => raw
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|&d| (1..=36_500).contains(&d))
+                .ok_or_else(|| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.privacy.default-retention-days".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "u32 in 1..=36500 days",
+                        },
+                    )
+                })?,
+            None => DEFAULT_PRIVACY_RETENTION_DAYS,
+        };
+
+        let strict_consent = match env.get("linda.privacy.strict-consent") {
+            Some(raw) => parse_boolean("linda.privacy.strict-consent", raw)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+            None => true,
+        };
+
+        context.register_arc(Arc::new(InMemoryPrivacyRegistry::new(
+            retention_days,
+            strict_consent,
+        )))?;
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
 /// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`],
-/// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`],
+/// [`PrivacyGovernanceAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1376,6 +1438,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(SloAutoConfiguration));
     all.push(Box::new(AbacAutoConfiguration));
     all.push(Box::new(TenantQuotaAutoConfiguration));
+    all.push(Box::new(PrivacyGovernanceAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
 }
@@ -2292,7 +2355,9 @@ mod tests {
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
         assert_eq!(
             applied,
-            vec![true, true, true, true, true, true, true, true, true, true, true, true, false]
+            vec![
+                true, true, true, true, true, true, true, true, true, true, true, true, true, false
+            ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
@@ -2306,6 +2371,7 @@ mod tests {
         assert!(context.contains::<SloTracker>());
         assert!(context.contains::<AbacPolicyEngine>());
         assert!(context.contains::<InMemoryTenantQuotaEngine>());
+        assert!(context.contains::<InMemoryPrivacyRegistry>());
         assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
     }
@@ -2499,6 +2565,34 @@ mod tests {
         let err = apply(&TenantQuotaAutoConfiguration, &bad_ctx).expect_err("invalid bps");
         assert!(
             err.to_string().contains("linda.quotas.soft-warn-bps"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn privacy_governance_auto_configuration_binds_retention_and_rejects_zero_days() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.privacy.default-retention-days", "730")
+                .property("linda.privacy.strict-consent", "true")
+                .build(),
+        );
+        assert!(apply(&PrivacyGovernanceAutoConfiguration, &context).expect("valid privacy cfg"));
+        let reg = context
+            .get::<InMemoryPrivacyRegistry>()
+            .expect("privacy registry registered");
+        assert_eq!(reg.default_retention_days(), 730);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.privacy.default-retention-days", "0")
+                .build(),
+        );
+        let err =
+            apply(&PrivacyGovernanceAutoConfiguration, &bad_ctx).expect_err("zero retention days");
+        assert!(
+            err.to_string()
+                .contains("linda.privacy.default-retention-days"),
             "{err}"
         );
     }

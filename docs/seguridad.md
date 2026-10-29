@@ -98,6 +98,9 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
 - **OAuth 2.1 PKCE RFC 7636 (`S256`) y Gobernanza de Scopes RFC 6749 (`linda_core::oauth_pkce` y `linda_starter_web::enforce_oauth_scopes`)**:
   - `PkceCodeVerifier` oculta secretos en trazas `Debug`, calcula `BASE64URL(SHA256(verifier))` y bloquea explícitamente `code_challenge_method=plain`.
   - `InMemoryOAuthPendingStore` consume tokens `state` una única vez en tiempo constante comprobando expiración, `client_id` y coincidencia exacta de `redirect_uri`, mientras `OAuthScopeSet` y `enforce_oauth_scopes` aplican control estricto de alcances OAuth2.
+- **Firmas Criptográficas de Mensajes HTTP RFC 9421 + `Content-Digest` RFC 9530 y Gobernanza GDPR Art. 6/7/17 (`linda_core::{http_signature, gdpr_privacy}` y `linda_starter_web::{verify_rfc9421_request_signature, enforce_privacy_purpose}`)**:
+  - `HttpMessageSigner` construye la base canónica RFC 9421 sobre `@method`, `@path`, `content-digest` y cabeceras cubiertas adicionales, verificando `HMAC-SHA256` en tiempo constante con soporte de rotación de claves por `keyid` y tolerancia máxima de desfase de reloj.
+  - `InMemoryPrivacyRegistry` exige base legal vigente por `(tenant_id, subject_id, purpose)` y bloquea automáticamente sujetos con solicitud de borrado Art. 17 activa (`403 Forbidden` RFC 9457).
 
 ## Límites y checklist
 

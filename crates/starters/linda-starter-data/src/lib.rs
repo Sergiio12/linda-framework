@@ -14,10 +14,12 @@ pub mod event_store;
 pub mod fts_catalog;
 pub mod graph_cte;
 pub mod job_queue_sql;
+pub mod json_doc_sql;
 pub mod mfa_sql;
 pub mod migration_engine;
 pub mod outbox;
 pub mod pool_config;
+pub mod privacy_sql;
 pub mod query_builder;
 pub mod quota_sql;
 pub mod relational;
@@ -47,6 +49,7 @@ pub use graph_cte::{
     HierarchyGraphSqlCatalog, DEFAULT_HIERARCHY_NODES_TABLE, MAX_RECURSIVE_CTE_DEPTH,
 };
 pub use job_queue_sql::{JobQueueSqlCatalog, DEFAULT_JOB_QUEUE_TABLE};
+pub use json_doc_sql::{JsonDocumentSqlCatalog, MAX_JSON_PATH_SEGMENTS};
 pub use mfa_sql::{MfaEnrollmentSqlCatalog, DEFAULT_MFA_CREDENTIALS_TABLE};
 pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
@@ -58,6 +61,7 @@ pub use outbox::{
     OutboxSqlCatalog, OutboxStatus,
 };
 pub use pool_config::{DatabasePoolConfig, PoolLeaseGuard, PoolMetricsSnapshot, PoolTelemetry};
+pub use privacy_sql::{PrivacyConsentSqlCatalog, DEFAULT_PRIVACY_CONSENTS_TABLE};
 pub use query_builder::{
     BuiltQuery, DeleteBuilder, InsertBuilder, QueryBuildError, QueryBuilder, SelectBuilder,
     SortDirection, SqlValue, UpdateBuilder, UpsertBuilder,

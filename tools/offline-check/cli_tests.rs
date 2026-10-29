@@ -52,6 +52,9 @@ mod openapi_gen;
 #[path = "../../crates/linda-cli/src/proto_gen.rs"]
 mod proto_gen;
 
+#[path = "../../crates/linda-cli/src/sbom_gen.rs"]
+mod sbom_gen;
+
 #[path = "../../crates/linda-cli/src/sdk_gen.rs"]
 mod sdk_gen;
 

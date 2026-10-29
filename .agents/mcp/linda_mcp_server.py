@@ -333,6 +333,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "soft-delete-history",
                         "mfa-totp",
                         "tenant-quotas",
+                        "gdpr-privacy",
                     ],
                     "default": "outbox",
                 },
@@ -581,6 +582,34 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "default_tier": {"type": "string", "default": "business"},
                 "api_requests_limit": {"type": "integer", "default": 10000},
                 "slo_bps": {"type": "integer", "default": 9990},
+            },
+        },
+    },
+    {
+        "name": "gdpr_privacy_and_json_sql_helper",
+        "description": "Preview 6-engine GDPR Art. 6/7/17 consent SQL (`PrivacyConsentSqlCatalog`), hybrid JSON path extraction (`JsonDocumentSqlCatalog`), `linda.privacy.*` TOML config, and Windows 10 `logman.exe` ETW circular `.etl` trace scripts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "json_path": {"type": "string", "default": "preferences.currency"},
+                "retention_days": {"type": "integer", "default": 365},
+            },
+        },
+    },
+    {
+        "name": "rfc9421_and_sbom_helper",
+        "description": "Compute RFC 9530 `Content-Digest` (`sha-256=:...:`) + RFC 9421 HTTP Message Signature preview (`linda_core::http_signature`), CycloneDX 1.5 SBOM + SLSA v1.0 provenance (`cargo linda generate sbom`), and ISO C11 SDK (`--target c`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "body": {"type": "string", "default": "{\"amount\":4200}"},
+                "method": {"type": "string", "default": "POST"},
+                "path": {"type": "string", "default": "/api/v1/payments"},
             },
         },
     },
@@ -856,6 +885,7 @@ class LindaMcpServer:
                     "sdk/linda_client.go",
                     "sdk/linda_client.zig",
                     "sdk/linda_client.rs",
+                    "sdk/linda_client.c",
                     "ffi/linda_ffi_bridge.rs",
                     "ffi/linda_bridge.h",
                     "ffi/linda_bridge.zig",
@@ -871,6 +901,8 @@ class LindaMcpServer:
                     "observability/alert_rules.yml",
                     "observability/grafana_dashboard.json",
                     "observability/otel-collector-config.yaml",
+                    "sbom/bom.cdx.json",
+                    "sbom/slsa-provenance.json",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -891,6 +923,7 @@ class LindaMcpServer:
                 "soft-delete-history": "linda_entity_history",
                 "mfa-totp": "linda_mfa_credentials",
                 "tenant-quotas": "linda_tenant_quotas",
+                "gdpr-privacy": "linda_privacy_consents",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -1252,6 +1285,45 @@ class LindaMcpServer:
                 "observability_command": f"cargo linda generate observability --slo-bps {slo_bps} --force",
                 "rust_sdk_command": "cargo linda generate sdk --target rust --force",
             }
+        elif name == "gdpr_privacy_and_json_sql_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            jpath = str(args.get("json_path", "preferences.currency")).strip()
+            ret_days = max(1, min(36500, int(args.get("retention_days", 365))))
+            segs = [s for s in jpath.split(".") if s]
+            if eng == "sqlite":
+                jexpr = f"json_extract(\"payload_json\", '$.{jpath}')"
+            elif eng == "postgres":
+                jexpr = (
+                    f"\"payload_json\"->>'{segs[0]}'"
+                    if len(segs) == 1
+                    else f"\"payload_json\"#>>'{{{','.join(segs)}}}'"
+                )
+            elif eng in ("mysql", "mariadb"):
+                jexpr = f"JSON_UNQUOTE(JSON_EXTRACT(`payload_json`, '$.{jpath}'))"
+            elif eng == "mssql":
+                jexpr = f"JSON_VALUE([payload_json], N'$.{jpath}')"
+            else:
+                jexpr = f"JSON_VALUE(\"payload_json\", '$.{jpath}')"
+            payload = {
+                "engine": eng,
+                "json_scalar_extract_sql": jexpr,
+                "privacy_toml_snippet": f"[linda.privacy]\nenabled = true\ndefault-retention-days = {ret_days}\nstrict-consent = true",
+                "gdpr_migration_command": f"cargo linda migrate add add_gdpr --template gdpr-privacy --db {eng}",
+                "windows10_etw_logman": "logman.exe create trace 'LindaPetclinicEtw' -mode Circular -f bincirc -ow",
+            }
+        elif name == "rfc9421_and_sbom_helper":
+            body_bytes = str(args.get("body", "{\"amount\":4200}")).encode("utf-8")
+            method_up = str(args.get("method", "POST")).strip().upper()
+            req_path = str(args.get("path", "/api/v1/payments")).strip()
+            cdigest = "sha-256=:" + base64.b64encode(hashlib.sha256(body_bytes).digest()).decode("ascii") + ":"
+            payload = {
+                "content_digest_rfc9530": cdigest,
+                "signature_input_template": 'sig1=("@method" "@path" "content-digest");created=1760000000;keyid="k1";alg="hmac-sha256"',
+                "method": method_up,
+                "path": req_path,
+                "sbom_command": "cargo linda generate sbom --force",
+                "c11_sdk_command": "cargo linda generate sdk --target c --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1372,8 +1444,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 30
+        assert tools_res and len(tools_res["result"]["tools"]) == 32
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (30 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (32 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

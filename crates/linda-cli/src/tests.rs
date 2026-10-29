@@ -1795,3 +1795,72 @@ fn generate_observability_rust_sdk_and_tenant_quotas_migration_emit_sre_artifact
         .expect("verify migrations including tenant-quotas");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_sbom_c11_sdk_and_gdpr_privacy_migration_emit_compliance_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("compliance-svc");
+    super::project::create_project_command(&[
+        "compliance-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "sbom".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate CycloneDX 1.5 + SLSA v1.0 provenance");
+
+    let cdx = std::fs::read_to_string(dest.join("sbom/bom.cdx.json")).unwrap();
+    let slsa = std::fs::read_to_string(dest.join("sbom/slsa-provenance.json")).unwrap();
+    assert!(
+        cdx.contains("\"bomFormat\": \"CycloneDX\"")
+            && cdx.contains("\"specVersion\": \"1.5\"")
+            && cdx.contains("pkg:cargo/compliance-svc@0.1.0"),
+        "{cdx}"
+    );
+    assert!(
+        slsa.contains("https://in-toto.io/Statement/v1")
+            && slsa.contains("https://slsa.dev/provenance/v1"),
+        "{slsa}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "c".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate ISO C11 SDK");
+    let c_sdk = std::fs::read_to_string(dest.join("sdk/linda_client.c")).unwrap();
+    assert!(
+        c_sdk.contains("typedef struct linda_client_s")
+            && c_sdk.contains("#include <winsock2.h>")
+            && c_sdk.contains("linda_http_request"),
+        "{c_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "gdpr_privacy".to_string(),
+        "--template".to_string(),
+        "gdpr-privacy".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add gdpr-privacy migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including gdpr-privacy");
+    assert_eq!(verified, 2);
+}

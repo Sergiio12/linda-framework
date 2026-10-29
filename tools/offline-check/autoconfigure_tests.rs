@@ -208,6 +208,9 @@ pub mod blob_storage;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
 
+#[path = "../../crates/linda-core/src/gdpr_privacy.rs"]
+pub mod gdpr_privacy;
+
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 
@@ -252,6 +255,10 @@ pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
     FeatureFlagMetricsSnapshot, FeatureFlagRegistry, RolloutRule, FEATURE_FLAGS_PREFIX,
     MAX_ROLLOUT_BPS,
+};
+pub use gdpr_privacy::{
+    ConsentGrant, ErasureRequest, ErasureState, InMemoryPrivacyRegistry, LegalBasis,
+    PrivacyGovernancePort, ProcessingPurpose, DEFAULT_PRIVACY_RETENTION_DAYS,
 };
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,

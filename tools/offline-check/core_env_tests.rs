@@ -29,10 +29,14 @@ pub mod distributed;
 pub mod event_sourcing;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
+#[path = "../../crates/linda-core/src/gdpr_privacy.rs"]
+pub mod gdpr_privacy;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/http_cache.rs"]
 pub mod http_cache;
+#[path = "../../crates/linda-core/src/http_signature.rs"]
+pub mod http_signature;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]

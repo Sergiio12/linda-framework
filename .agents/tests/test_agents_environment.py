@@ -294,6 +294,24 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"engine": "oracle", "default_tier": "enterprise", "slo_bps": 9995},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 23,
+                "method": "tools/call",
+                "params": {
+                    "name": "gdpr_privacy_and_json_sql_helper",
+                    "arguments": {"engine": "postgres", "json_path": "preferences.currency", "retention_days": 730},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 24,
+                "method": "tools/call",
+                "params": {
+                    "name": "rfc9421_and_sbom_helper",
+                    "arguments": {"body": "hello world", "method": "POST", "path": "/api/v1/payments"},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -303,9 +321,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 22)  # notification yields no response
+        self.assertEqual(len(responses), 24)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 30)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 32)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -353,6 +371,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         quota_obs = json.loads(responses[21]["result"]["content"][0]["text"])
         self.assertIn("tenant-quotas", quota_obs["quotas_migration_command"])
         self.assertIn("generate observability", quota_obs["observability_command"])
+
+        gdpr_json = json.loads(responses[22]["result"]["content"][0]["text"])
+        self.assertIn("#>>'{preferences,currency}'", gdpr_json["json_scalar_extract_sql"])
+        self.assertIn("logman.exe", gdpr_json["windows10_etw_logman"])
+
+        sig_sbom = json.loads(responses[23]["result"]["content"][0]["text"])
+        self.assertEqual(
+            sig_sbom["content_digest_rfc9530"],
+            "sha-256=:uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=:",
+        )
+        self.assertIn("generate sbom", sig_sbom["sbom_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

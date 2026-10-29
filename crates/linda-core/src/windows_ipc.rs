@@ -635,6 +635,93 @@ impl Windows10CredentialManagerPlan {
     }
 }
 
+/// Windows 10 **Event Tracing for Windows (`ETW` / `logman.exe`)** circular `.etl` trace
+/// session plan for zero-overhead production diagnostics in Windows Performance Analyzer (`wpa.exe`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10EtwTraceSessionPlan {
+    session_name: String,
+    provider_guid: String,
+    max_size_mb: u32,
+}
+
+impl Windows10EtwTraceSessionPlan {
+    /// Validates `session_name`, canonical UUID `provider_guid` (`8-4-4-4-12` hex), and `max_size_mb` (`16..=4096`).
+    pub fn new(
+        session_name: impl Into<String>,
+        provider_guid: impl Into<String>,
+        max_size_mb: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let name = session_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&name)?;
+        let guid = provider_guid
+            .into()
+            .trim()
+            .trim_matches('{')
+            .trim_matches('}')
+            .to_ascii_lowercase();
+        if !is_canonical_guid(&guid) {
+            return Err(LocalIpcError::InvalidCharacter('{'));
+        }
+        if !(16..=4_096).contains(&max_size_mb) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            session_name: name,
+            provider_guid: guid,
+            max_size_mb,
+        })
+    }
+
+    /// Returns the validated lowercase provider GUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`).
+    #[must_use]
+    pub fn provider_guid(&self) -> &str {
+        &self.provider_guid
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script managing the `logman.exe` circular `.etl` session.
+    #[must_use]
+    pub fn render_windows10_powershell_etw_script(&self) -> String {
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Start', 'Stop', 'Query')][string]$Action = 'Start',\n\
+             \x20   [string]$TraceDir = 'C:\\ProgramData\\Linda\\Traces'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             if ($Action -eq 'Query') {{\n\
+             \x20   & logman.exe query '{session}'\n\
+             }} elseif ($Action -eq 'Stop') {{\n\
+             \x20   & logman.exe stop '{session}' -ets\n\
+             \x20   Write-Output 'Stopped Windows 10 ETW session {session}'\n\
+             }} else {{\n\
+             \x20   if (-not (Test-Path -LiteralPath $TraceDir)) {{ New-Item -ItemType Directory -Path $TraceDir -Force | Out-Null }}\n\
+             \x20   $etlFile = Join-Path $TraceDir '{session}.etl'\n\
+             \x20   & logman.exe create trace '{session}' -o $etlFile -p '{{{guid}}}' 0xffffffffffffffff 0x5 -nb 16 64 -bs 256 -max {max_mb} -mode Circular -f bincirc -ow\n\
+             \x20   & logman.exe start '{session}'\n\
+             \x20   Write-Output \"Started Windows 10 ETW circular trace '{session}' -> $etlFile ({max_mb} MB max)\"\n\
+             }}\n",
+            session = self.session_name,
+            guid = self.provider_guid,
+            max_mb = self.max_size_mb,
+        )
+    }
+}
+
+fn is_canonical_guid(s: &str) -> bool {
+    if s.len() != 36 {
+        return false;
+    }
+    for (idx, b) in s.bytes().enumerate() {
+        if matches!(idx, 8 | 13 | 18 | 23) {
+            if b != b'-' {
+                return false;
+            }
+        } else if !b.is_ascii_hexdigit() {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -770,6 +857,28 @@ mod tests {
             "secret",
             "svc",
             Windows10CredentialPersist::Session
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_etw_circular_trace_script_and_validates_guid() {
+        let etw = Windows10EtwTraceSessionPlan::new(
+            "LindaPetclinicEtw",
+            "{D4A7B1E2-89C0-4F31-9B12-001122334455}",
+            256,
+        )
+        .expect("valid etw plan");
+        assert_eq!(etw.provider_guid(), "d4a7b1e2-89c0-4f31-9b12-001122334455");
+        let ps1 = etw.render_windows10_powershell_etw_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("logman.exe create trace 'LindaPetclinicEtw'"));
+        assert!(ps1.contains("-mode Circular -f bincirc"));
+        assert!(Windows10EtwTraceSessionPlan::new("LindaEtw", "not-a-guid", 256).is_err());
+        assert!(Windows10EtwTraceSessionPlan::new(
+            "LindaEtw",
+            "d4a7b1e2-89c0-4f31-9b12-001122334455",
+            8
         )
         .is_err());
     }
