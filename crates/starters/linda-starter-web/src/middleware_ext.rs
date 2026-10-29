@@ -12,17 +12,17 @@ use linda_core::{
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, BlobObjectKey,
     CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord,
     CommittedJournalEntry, CountMinSketch, DomainError, EntityTag, ExecutionContext, FairQueuePort,
-    GeoFederationPort, GeoRoutePlan, HlcTimestamp, Hs256JwtCodec, HttpMessageSigner,
-    HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
-    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort,
-    PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
-    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
-    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
-    ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SloTracker, SwimGossipEngine,
-    SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort, TotpAuthenticator,
-    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE,
-    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
-    WEBSOCKET_VERSION,
+    GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec,
+    HtbAdmissionVerdict, HttpMessageSigner, HybridLogicalClock, JournalEntryDraft,
+    JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort, MemberLifecycleState,
+    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort, PasskeyCredentialRecord,
+    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner,
+    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
+    RaftQuorumPort, RaftRole, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
+    ScimUserResource, SelectedBackend, SloTracker, SwimGossipEngine, SystemClock,
+    TailHedgeDecision, TailLatencyHedgePort, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer,
+    WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE,
+    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -60,6 +60,12 @@ pub const X_RESIDENCY_ZONE_HEADER: &str = "x-linda-residency-zone";
 
 /// Response header advertising which federated region served the HTTP request.
 pub const X_SERVED_REGION_HEADER: &str = "x-linda-served-region";
+
+/// Request header selecting Hierarchical Token Bucket (`HTB`) QoS class (`realtime`, `interactive`, `bulk`).
+pub const X_TRAFFIC_CLASS_HEADER: &str = "x-linda-traffic-class";
+
+/// Response header advertising the upstream node chosen by `P2cPeakEwmaBalancer`.
+pub const X_UPSTREAM_BACKEND_HEADER: &str = "x-linda-upstream-backend";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
@@ -866,6 +872,36 @@ pub fn enqueue_fair_tenant_work<T>(
     scheduler
         .enqueue(tenant_id, payload, cost_units)
         .map_err(ApiError::new)
+}
+
+/// Evaluates [`HierarchicalShaperPort`] (`HierarchicalTokenBucket`) using `x-linda-traffic-class`
+/// (defaulting to `"interactive"`), returning `429 Too Many Requests` when CIR/EIR ceilings saturate.
+pub fn enforce_htb_bandwidth_class(
+    headers: &HeaderMap,
+    shaper: &dyn HierarchicalShaperPort,
+    tokens: u64,
+    now_ms: u64,
+) -> Result<HtbAdmissionVerdict, ApiError> {
+    let class_name = extract_safe_header(headers, X_TRAFFIC_CLASS_HEADER, 32)
+        .unwrap_or_else(|| "interactive".to_owned());
+    let verdict = shaper
+        .try_consume(&class_name, tokens, now_ms)
+        .map_err(ApiError::new)?;
+    match verdict {
+        HtbAdmissionVerdict::Throttled { retry_after_ms } => {
+            Err(ApiError::new(DomainError::rate_limited(format!(
+                "HTB class `{class_name}` exceeded CIR/EIR ceiling; retry after {retry_after_ms}ms"
+            ))))
+        }
+        admitted => Ok(admitted),
+    }
+}
+
+/// Picks the lowest-latency healthy upstream replica using [`LoadBalancerPort`] (`P2cPeakEwmaBalancer`).
+pub fn select_p2c_upstream_backend(
+    balancer: &dyn LoadBalancerPort,
+) -> Result<SelectedBackend, ApiError> {
+    balancer.pick_backend().map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

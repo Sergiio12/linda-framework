@@ -32,17 +32,19 @@ use linda_core::{
     BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError,
     ConsistentHashRing, CountMinSketch, CurrencyCode, DeficitRoundRobinScheduler, Environment,
     FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
-    HashedTimingWheel, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings,
-    MetricsRegistry, MtlsTrustVerifier, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HtbClassSpec,
+    HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry,
+    MtlsTrustVerifier, P2cPeakEwmaBalancer, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec,
     QuotaMetric, RaftNodeEngine, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
     ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator,
-    SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache, WebAuthnRpPolicy,
-    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache,
+    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -2366,6 +2368,139 @@ impl AutoConfiguration for MultiRegionAndFairnessAutoConfiguration {
     }
 }
 
+/// Auto-configures [`WalGroupCommitBuffer`], [`P2cPeakEwmaBalancer`], and
+/// [`HierarchicalTokenBucket`] (`linda.scale.io.*`).
+pub struct WalAndTrafficShapingAutoConfiguration;
+
+impl AutoConfiguration for WalAndTrafficShapingAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.io"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.io.enabled", "true").match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<WalGroupCommitBuffer>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let wal_max_batch_bytes: usize = match env.get("linda.scale.io.wal-max-batch-bytes") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.io.wal-max-batch-bytes".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 64",
+                    },
+                )
+            })?,
+            None => 65_536,
+        };
+        let wal_max_entries: usize = match env.get("linda.scale.io.wal-max-entries") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.io.wal-max-entries".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 1",
+                    },
+                )
+            })?,
+            None => 128,
+        };
+        let p2c_alpha_bps: u16 = match env.get("linda.scale.io.p2c-decay-alpha-bps") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.io.p2c-decay-alpha-bps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u16 in 1..=10000",
+                    },
+                )
+            })?,
+            None => 2_500,
+        };
+        let htb_root_ceil_tps: u64 = match env.get("linda.scale.io.htb-root-ceil-tps") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.io.htb-root-ceil-tps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= 10",
+                    },
+                )
+            })?,
+            None => 10_000,
+        };
+        let htb_root_burst: u64 = match env.get("linda.scale.io.htb-root-burst") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.io.htb-root-burst".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= 1",
+                    },
+                )
+            })?,
+            None => 1_000,
+        };
+
+        let wal =
+            WalGroupCommitBuffer::new(wal_max_batch_bytes, wal_max_entries).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.io.wal-max-batch-bytes".to_owned(),
+                        value: format!("bytes={wal_max_batch_bytes}, entries={wal_max_entries}"),
+                        expected: "wal-max-batch-bytes >= 64 and wal-max-entries >= 1",
+                    },
+                )
+            })?;
+        let p2c = P2cPeakEwmaBalancer::new(p2c_alpha_bps).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.io.p2c-decay-alpha-bps".to_owned(),
+                    value: p2c_alpha_bps.to_string(),
+                    expected: "u16 in 1..=10000",
+                },
+            )
+        })?;
+        let htb =
+            HierarchicalTokenBucket::new(htb_root_ceil_tps, htb_root_burst).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.io.htb-root-ceil-tps".to_owned(),
+                        value: format!("ceil={htb_root_ceil_tps}, burst={htb_root_burst}"),
+                        expected: "htb-root-ceil-tps >= 1 and htb-root-burst >= 1",
+                    },
+                )
+            })?;
+        let default_cir = (htb_root_ceil_tps / 4).max(1);
+        let default_burst = (htb_root_burst / 4).max(1);
+        for (name, ceil_div) in [("realtime", 1u64), ("interactive", 2u64), ("bulk", 4u64)] {
+            let ceil_tps = (htb_root_ceil_tps / ceil_div).max(default_cir);
+            let _ = htb.register_class(HtbClassSpec {
+                class_name: name.to_owned(),
+                cir_tokens_per_sec: default_cir,
+                ceil_tokens_per_sec: ceil_tps,
+                burst_tokens: default_burst,
+            });
+        }
+
+        context.register_arc(Arc::new(wal))?;
+        if !context.contains::<P2cPeakEwmaBalancer>() {
+            context.register_arc(Arc::new(p2c))?;
+        }
+        if !context.contains::<HierarchicalTokenBucket>() {
+            context.register_arc(Arc::new(htb))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -2375,6 +2510,7 @@ impl AutoConfiguration for MultiRegionAndFairnessAutoConfiguration {
 /// [`WebAuthnAutoConfiguration`], [`ClusterShardingAutoConfiguration`],
 /// [`ProbabilisticScaleAutoConfiguration`], [`ClusterGossipAutoConfiguration`],
 /// [`ConsensusAndTailScaleAutoConfiguration`], [`MultiRegionAndFairnessAutoConfiguration`],
+/// [`WalAndTrafficShapingAutoConfiguration`],
 /// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
@@ -2395,6 +2531,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(ClusterGossipAutoConfiguration));
     all.push(Box::new(ConsensusAndTailScaleAutoConfiguration));
     all.push(Box::new(MultiRegionAndFairnessAutoConfiguration));
+    all.push(Box::new(WalAndTrafficShapingAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3314,7 +3451,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -3806,6 +3943,36 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.cluster.federation.default-quantum"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn wal_and_traffic_shaping_auto_configuration_registers_wal_p2c_htb_and_validates_alpha() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.io.wal-max-batch-bytes", "131072")
+                .property("linda.scale.io.wal-max-entries", "256")
+                .property("linda.scale.io.p2c-decay-alpha-bps", "2000")
+                .property("linda.scale.io.htb-root-ceil-tps", "50000")
+                .build(),
+        );
+        assert!(apply(&WalAndTrafficShapingAutoConfiguration, &context).expect("valid wal/p2c/htb"));
+        let wal = context.get::<WalGroupCommitBuffer>().expect("wal bean");
+        assert_eq!(wal.max_batch_bytes(), 131_072);
+        assert!(context.contains::<P2cPeakEwmaBalancer>());
+        assert!(context.contains::<HierarchicalTokenBucket>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.io.p2c-decay-alpha-bps", "0")
+                .build(),
+        );
+        let err = apply(&WalAndTrafficShapingAutoConfiguration, &bad_ctx)
+            .expect_err("p2c-decay-alpha-bps=0 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.io.p2c-decay-alpha-bps"),
             "{err}"
         );
     }

@@ -489,6 +489,34 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 40,
+                "method": "tools/call",
+                "params": {
+                    "name": "wal_p2c_and_htb_helper",
+                    "arguments": {
+                        "wal_batch_bytes": 65536,
+                        "p2c_alpha_bps": 2500,
+                        "htb_root_ceil_tps": 50000,
+                        "drive_letter": "D",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 41,
+                "method": "tools/call",
+                "params": {
+                    "name": "materialized_view_and_cilium_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "view_name": "mv_tenant_daily_revenue",
+                        "namespace": "prod-ebpf",
+                        "egress_fqdn": "db.eu.linda.internal",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -498,9 +526,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 40)  # notification yields no response
+        self.assertEqual(len(responses), 42)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 48)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 50)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -632,6 +660,18 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertEqual(backfill_mesh["session_lock_timeout_sql"], "SET LOCAL lock_timeout = '2000ms'")
         self.assertIn("generate mesh", backfill_mesh["service_mesh_command"])
         self.assertIn("--target scala", backfill_mesh["scala3_sdk_command"])
+
+        wal_p2c = json.loads(responses[40]["result"]["content"][0]["text"])
+        self.assertEqual(wal_p2c["crc32c_test_vector_hex"], "0xE3069283")
+        self.assertIn("fsutil sparse setflag", wal_p2c["windows10_ntfs_wal_ps1"])
+
+        mv_cilium = json.loads(responses[41]["result"]["content"][0]["text"])
+        self.assertEqual(
+            mv_cilium["concurrent_refresh_sql"],
+            'REFRESH MATERIALIZED VIEW CONCURRENTLY "mv_tenant_daily_revenue"',
+        )
+        self.assertIn("generate cilium", mv_cilium["cilium_command"])
+        self.assertIn("--target lua", mv_cilium["lua_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

@@ -2441,3 +2441,70 @@ fn generate_service_mesh_scala3_sdk_and_online_backfill_migration_succeed() {
         .expect("verify migrations including online-backfill");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_cilium_ebpf_lua_sdk_and_projection_watermarks_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("ebpf-app");
+    super::project::create_project_command(&[
+        "ebpf-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "cilium".to_string(),
+        "--namespace".to_string(),
+        "prod-cni".to_string(),
+        "--egress-fqdn".to_string(),
+        "postgres.eu.linda.internal".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Cilium eBPF L7 + Tetragon manifests");
+
+    let l7 = std::fs::read_to_string(dest.join("deploy/cilium/cilium-l7-policy.yaml")).unwrap();
+    assert!(l7.contains("apiVersion: cilium.io/v2"), "{l7}");
+    let dns = std::fs::read_to_string(dest.join("deploy/cilium/cilium-egress-dns.yaml")).unwrap();
+    assert!(dns.contains("postgres.eu.linda.internal"), "{dns}");
+    let tetra =
+        std::fs::read_to_string(dest.join("deploy/cilium/tetragon-tracing-policy.yaml")).unwrap();
+    assert!(tetra.contains("sys_execve"), "{tetra}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "lua".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Lua 5.4 / LuaJIT / OpenResty SDK");
+    let lua_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.lua")).unwrap();
+    assert!(
+        lua_sdk.contains("local LindaApiClient = {}")
+            && lua_sdk.contains("new_traceparent")
+            && lua_sdk.contains("x-linda-traffic-class"),
+        "{lua_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "projection_watermarks".to_string(),
+        "--template".to_string(),
+        "projection-watermarks".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add projection-watermarks migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including projection-watermarks");
+    assert_eq!(verified, 2);
+}

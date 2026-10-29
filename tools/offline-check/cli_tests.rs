@@ -31,6 +31,9 @@ mod bench_gen;
 #[path = "../../crates/linda-cli/src/ci_gen.rs"]
 mod ci_gen;
 
+#[path = "../../crates/linda-cli/src/cilium_gen.rs"]
+mod cilium_gen;
+
 #[path = "../../crates/linda-cli/src/clean_scaffold.rs"]
 mod clean_scaffold;
 

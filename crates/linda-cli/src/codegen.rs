@@ -56,6 +56,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("mesh" | "istio" | "service-mesh") => {
             super::mesh_gen::generate_mesh(&arguments[1..])
         }
+        Some("cilium" | "ebpf" | "tetragon") => {
+            super::cilium_gen::generate_cilium(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

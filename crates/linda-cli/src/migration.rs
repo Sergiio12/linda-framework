@@ -35,6 +35,7 @@ pub(super) enum MigrationTemplate {
     StreamOffsets,
     XaTwoPhase,
     OnlineBackfill,
+    ProjectionWatermarks,
 }
 
 impl MigrationTemplate {
@@ -74,8 +75,12 @@ impl MigrationTemplate {
             "online-backfill" | "online_backfill" | "expand-contract" | "backfill" => {
                 Ok(Self::OnlineBackfill)
             }
+            "projection-watermarks"
+            | "projection_watermarks"
+            | "materialized-views"
+            | "cqrs-projections" => Ok(Self::ProjectionWatermarks),
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, or `online-backfill`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, or `projection-watermarks`)"
             ))),
         }
     }
@@ -598,6 +603,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_schema_backfills` (\n    `migration_key` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `target_table` VARCHAR(128) NOT NULL,\n    `last_cursor_pk` BIGINT NOT NULL DEFAULT 0,\n    `rows_migrated` BIGINT NOT NULL DEFAULT 0,\n    `status` VARCHAR(32) NOT NULL,\n    `updated_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_backfills_status` (`status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_schema_backfills', N'U') IS NULL\nCREATE TABLE [dbo].[linda_schema_backfills] (\n    [migration_key] NVARCHAR(128) NOT NULL PRIMARY KEY,\n    [target_table] NVARCHAR(128) NOT NULL,\n    [last_cursor_pk] BIGINT NOT NULL DEFAULT 0,\n    [rows_migrated] BIGINT NOT NULL DEFAULT 0,\n    [status] NVARCHAR(32) NOT NULL,\n    [updated_at_millis] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_backfills_status] ON [dbo].[linda_schema_backfills] ([status]);\n".to_owned(),
             DatabaseBackend::Oracle => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_schema_backfills\" (\n    \"migration_key\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"target_table\" VARCHAR2(128 CHAR) NOT NULL,\n    \"last_cursor_pk\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"rows_migrated\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"status\" VARCHAR2(32 CHAR) NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_backfills_status\" ON \"linda_schema_backfills\" (\"status\");\n".to_owned(),
+        },
+        MigrationTemplate::ProjectionWatermarks => match backend {
+            DatabaseBackend::Sqlite => "-- CQRS Materialized Read-Model Projection Watermarks DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_projection_watermarks\" (\n    \"projection_name\" TEXT PRIMARY KEY NOT NULL,\n    \"source_stream\" TEXT NOT NULL,\n    \"last_event_seq\" INTEGER NOT NULL DEFAULT 0,\n    \"lag_events\" INTEGER NOT NULL DEFAULT 0,\n    \"updated_at_millis\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_projection_lag\" ON \"linda_projection_watermarks\" (\"lag_events\" DESC);\n".to_owned(),
+            DatabaseBackend::Postgres => "-- CQRS Materialized Read-Model Projection Watermarks DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_projection_watermarks\" (\n    \"projection_name\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"source_stream\" VARCHAR(128) NOT NULL,\n    \"last_event_seq\" BIGINT NOT NULL DEFAULT 0,\n    \"lag_events\" BIGINT NOT NULL DEFAULT 0,\n    \"updated_at_millis\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_projection_lag\" ON \"linda_projection_watermarks\" (\"lag_events\" DESC);\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- CQRS Materialized Read-Model Projection Watermarks DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_projection_watermarks` (\n    `projection_name` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `source_stream` VARCHAR(128) NOT NULL,\n    `last_event_seq` BIGINT NOT NULL DEFAULT 0,\n    `lag_events` BIGINT NOT NULL DEFAULT 0,\n    `updated_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_projection_lag` (`lag_events`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- CQRS Materialized Read-Model Projection Watermarks DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_projection_watermarks', N'U') IS NULL\nCREATE TABLE [dbo].[linda_projection_watermarks] (\n    [projection_name] NVARCHAR(128) NOT NULL PRIMARY KEY,\n    [source_stream] NVARCHAR(128) NOT NULL,\n    [last_event_seq] BIGINT NOT NULL DEFAULT 0,\n    [lag_events] BIGINT NOT NULL DEFAULT 0,\n    [updated_at_millis] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_projection_lag] ON [dbo].[linda_projection_watermarks] ([lag_events] DESC);\n".to_owned(),
+            DatabaseBackend::Oracle => "-- CQRS Materialized Read-Model Projection Watermarks DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_projection_watermarks\" (\n    \"projection_name\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"source_stream\" VARCHAR2(128 CHAR) NOT NULL,\n    \"last_event_seq\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"lag_events\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_projection_lag\" ON \"linda_projection_watermarks\" (\"lag_events\");\n".to_owned(),
         },
     }
 }

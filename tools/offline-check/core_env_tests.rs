@@ -57,6 +57,8 @@ pub mod hardware;
 pub mod hedged_request;
 #[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
 pub mod hlc_snowflake;
+#[path = "../../crates/linda-core/src/htb_shaper.rs"]
+pub mod htb_shaper;
 #[path = "../../crates/linda-core/src/http_cache.rs"]
 pub mod http_cache;
 #[path = "../../crates/linda-core/src/http_signature.rs"]
@@ -71,6 +73,8 @@ pub mod mtls_spiffe;
 pub mod oauth_pkce;
 #[path = "../../crates/linda-core/src/openapi.rs"]
 pub mod openapi;
+#[path = "../../crates/linda-core/src/p2c_balancer.rs"]
+pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
 pub mod pii_redaction;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
@@ -101,6 +105,8 @@ pub mod tenant_quota;
 pub mod timing_wheel;
 #[path = "../../crates/linda-core/src/totp_mfa.rs"]
 pub mod totp_mfa;
+#[path = "../../crates/linda-core/src/wal_group_commit.rs"]
+pub mod wal_group_commit;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]
 pub mod webauthn_passkey;
 #[path = "../../crates/linda-core/src/webhook.rs"]

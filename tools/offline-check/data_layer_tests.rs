@@ -56,6 +56,8 @@ pub mod json_doc_sql;
 pub mod lease_sql;
 #[path = "../../crates/starters/linda-starter-data/src/ledger_sql.rs"]
 pub mod ledger_sql;
+#[path = "../../crates/starters/linda-starter-data/src/materialized_view_sql.rs"]
+pub mod materialized_view_sql;
 #[path = "../../crates/starters/linda-starter-data/src/mfa_sql.rs"]
 pub mod mfa_sql;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]

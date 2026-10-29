@@ -860,6 +860,36 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "wal_p2c_and_htb_helper",
+        "description": "Generate Castagnoli CRC32C WAL Group-Commit, P2C + Peak-EWMA Load Balancer & HTB CIR/EIR Bandwidth Shaper TOML configuration plus Windows 10 NTFS `fsutil` WAL pre-allocation scripts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wal_batch_bytes": {"type": "integer", "default": 65536},
+                "p2c_alpha_bps": {"type": "integer", "default": 2500},
+                "htb_root_ceil_tps": {"type": "integer", "default": 50000},
+                "drive_letter": {"type": "string", "default": "D"},
+            },
+        },
+    },
+    {
+        "name": "materialized_view_and_cilium_helper",
+        "description": "Generate 6-engine CQRS Materialized View concurrent refresh & projection watermark SQL, CNCF Cilium eBPF L7 + Tetragon policy commands, and Lua 5.4 / LuaJIT Edge Gateway SDK commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "view_name": {"type": "string", "default": "mv_tenant_daily_revenue"},
+                "namespace": {"type": "string", "default": "prod-ebpf"},
+                "egress_fqdn": {"type": "string", "default": "db.eu.linda.internal"},
+            },
+        },
+    },
 ]
 
 
@@ -1928,6 +1958,46 @@ class LindaMcpServer:
                 "service_mesh_command": f"cargo linda generate mesh --primary-region {prim} --failover-region {fail} --force",
                 "scala3_sdk_command": "cargo linda generate sdk --target scala --force",
             }
+        elif name == "wal_p2c_and_htb_helper":
+            wal_bytes = max(64, int(args.get("wal_batch_bytes", 65536)))
+            alpha = max(1, min(10000, int(args.get("p2c_alpha_bps", 2500))))
+            ceil_tps = max(10, int(args.get("htb_root_ceil_tps", 50000)))
+            drv = (str(args.get("drive_letter", "D")).strip()[:1] or "D").upper()
+            payload = {
+                "crc32c_test_vector_hex": "0xE3069283",
+                "scale_io_toml_snippet": (
+                    "[linda.scale.io]\n"
+                    "enabled = true\n"
+                    f"wal-max-batch-bytes = {wal_bytes}\n"
+                    f"p2c-decay-alpha-bps = {alpha}\n"
+                    f"htb-root-ceil-tps = {ceil_tps}"
+                ),
+                "windows10_ntfs_wal_ps1": (
+                    f"fsutil behavior set disablelastaccess 1; "
+                    f"fsutil file createnew {drv}:\\ProgramData\\Linda\\wal\\linda.wal 67108864; "
+                    f"fsutil sparse setflag {drv}:\\ProgramData\\Linda\\wal\\linda.wal 1"
+                ),
+            }
+        elif name == "materialized_view_and_cilium_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            vname = str(args.get("view_name", "mv_tenant_daily_revenue")).strip()
+            ns = str(args.get("namespace", "prod-ebpf")).strip()
+            fqdn = str(args.get("egress_fqdn", "db.eu.linda.internal")).strip()
+            refresh_map = {
+                "postgres": f'REFRESH MATERIALIZED VIEW CONCURRENTLY "{vname}"',
+                "oracle": f"BEGIN DBMS_MVIEW.REFRESH('{vname}', method => 'F', atomic_refresh => FALSE); END;",
+                "mssql": f"ALTER INDEX ALL ON [{vname}] REBUILD WITH (ONLINE = ON)",
+                "mysql": f"ANALYZE LOCAL TABLE `{vname}`",
+                "mariadb": f"ANALYZE LOCAL TABLE `{vname}`",
+                "sqlite": f'ANALYZE "{vname}"',
+            }
+            payload = {
+                "engine": eng,
+                "concurrent_refresh_sql": refresh_map.get(eng, refresh_map["postgres"]),
+                "projection_migration_command": f"cargo linda migrate add projection_watermarks --template projection-watermarks --db {eng}",
+                "cilium_command": f"cargo linda generate cilium --namespace {ns} --egress-fqdn {fqdn} --force",
+                "lua_sdk_command": "cargo linda generate sdk --target lua --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2048,8 +2118,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 48
+        assert tools_res and len(tools_res["result"]["tools"]) == 50
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (48 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (50 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

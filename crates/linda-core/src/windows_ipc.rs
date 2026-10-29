@@ -1339,6 +1339,99 @@ impl Windows10QosTrafficPolicyPlan {
     }
 }
 
+/// Windows 10 High-Throughput NTFS WAL & Sparse Storage Tuning plan (`fsutil`).
+///
+/// Pre-allocates sparse/contiguous WAL segments (`fsutil file createnew` + `fsutil sparse setflag`)
+/// and disables legacy 8.3 short-name / `LastAccess` NTFS metadata updates on dedicated data directories.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10NtfsStorageTuningPlan {
+    drive_letter: char,
+    wal_file_name: String,
+    prealloc_bytes: u64,
+}
+
+impl Windows10NtfsStorageTuningPlan {
+    pub fn new(
+        drive_letter: char,
+        wal_file_name: impl Into<String>,
+        prealloc_bytes: u64,
+    ) -> Result<Self, LocalIpcError> {
+        if !drive_letter.is_ascii_alphabetic() {
+            return Err(LocalIpcError::InvalidCharacter(drive_letter));
+        }
+        let wal_file_name = wal_file_name.into();
+        if wal_file_name.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if wal_file_name.len() > 128 {
+            return Err(LocalIpcError::TooLong {
+                len: wal_file_name.len(),
+                max: 128,
+            });
+        }
+        for ch in wal_file_name.chars() {
+            if !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')) {
+                return Err(LocalIpcError::InvalidCharacter(ch));
+            }
+        }
+        if wal_file_name.starts_with('.') || wal_file_name.ends_with('.') {
+            return Err(LocalIpcError::InvalidCharacter('.'));
+        }
+        let stem = wal_file_name.split('.').next().unwrap_or("");
+        if RESERVED_DOS_DEVICES
+            .iter()
+            .any(|dev| dev.eq_ignore_ascii_case(stem))
+        {
+            return Err(LocalIpcError::ReservedWindowsDevice(stem.to_owned()));
+        }
+        if prealloc_bytes < 65_536 || prealloc_bytes % 4_096 != 0 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            drive_letter: drive_letter.to_ascii_uppercase(),
+            wal_file_name,
+            prealloc_bytes,
+        })
+    }
+
+    #[must_use]
+    pub const fn drive_letter(&self) -> char {
+        self.drive_letter
+    }
+
+    #[must_use]
+    pub const fn prealloc_bytes(&self) -> u64 {
+        self.prealloc_bytes
+    }
+
+    #[must_use]
+    pub fn render_windows10_powershell_ntfs_wal_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             param([ValidateSet('Apply', 'Rollback')][string]$Action = 'Apply')\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $WalDir = '{drive}:\\ProgramData\\Linda\\wal'\n\
+             $WalPath = Join-Path $WalDir '{file}'\n\
+             if ($Action -eq 'Rollback') {{\n\
+             \x20   if (Test-Path $WalPath) {{ Remove-Item -LiteralPath $WalPath -Force }}\n\
+             \x20   Write-Output \"Removed pre-allocated Windows 10 WAL segment $WalPath\"\n\
+             }} else {{\n\
+             \x20   New-Item -ItemType Directory -Path $WalDir -Force | Out-Null\n\
+             \x20   fsutil behavior set disablelastaccess 1 | Out-Null\n\
+             \x20   fsutil 8dot3name set {drive}: 1 | Out-Null\n\
+             \x20   if (-not (Test-Path $WalPath)) {{\n\
+             \x20       fsutil file createnew $WalPath {bytes} | Out-Null\n\
+             \x20       fsutil sparse setflag $WalPath 1 | Out-Null\n\
+             \x20   }}\n\
+             \x20   Write-Output \"Pre-allocated Windows 10 NTFS WAL segment $WalPath ({bytes} bytes)\"\n\
+             }}\n",
+            drive = self.drive_letter,
+            file = self.wal_file_name,
+            bytes = self.prealloc_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1637,5 +1730,20 @@ mod tests {
         assert!(ps1.contains("Remove-NetQosPolicy"));
 
         assert!(Windows10QosTrafficPolicyPlan::new("BadDscp", "app.exe", 64, None).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_ntfs_fsutil_wal_tuning_plan_and_validates_alignment() {
+        let plan = Windows10NtfsStorageTuningPlan::new('D', "linda-raft.wal", 67_108_864)
+            .expect("valid 64 MiB NTFS WAL plan");
+        assert_eq!(plan.drive_letter(), 'D');
+        let ps1 = plan.render_windows10_powershell_ntfs_wal_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("fsutil behavior set disablelastaccess 1"));
+        assert!(ps1.contains("fsutil file createnew"));
+        assert!(ps1.contains("fsutil sparse setflag"));
+        assert!(Windows10NtfsStorageTuningPlan::new('1', "linda.wal", 65_536).is_err());
+        assert!(Windows10NtfsStorageTuningPlan::new('C', "CON", 65_536).is_err());
+        assert!(Windows10NtfsStorageTuningPlan::new('C', "linda.wal", 5_000).is_err());
     }
 }

@@ -32,6 +32,9 @@ mod bench_gen;
 #[path = "{root}/crates/linda-cli/src/ci_gen.rs"]
 #[allow(dead_code)]
 mod ci_gen;
+#[path = "{root}/crates/linda-cli/src/cilium_gen.rs"]
+#[allow(dead_code)]
+mod cilium_gen;
 #[path = "{root}/crates/linda-cli/src/codegen.rs"]
 #[allow(dead_code)]
 mod codegen;

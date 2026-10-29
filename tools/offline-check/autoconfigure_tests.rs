@@ -294,6 +294,15 @@ pub mod geo_federation;
 #[path = "../../crates/linda-core/src/slab_pool.rs"]
 pub mod slab_pool;
 
+#[path = "../../crates/linda-core/src/wal_group_commit.rs"]
+pub mod wal_group_commit;
+
+#[path = "../../crates/linda-core/src/p2c_balancer.rs"]
+pub mod p2c_balancer;
+
+#[path = "../../crates/linda-core/src/htb_shaper.rs"]
+pub mod htb_shaper;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -353,6 +362,9 @@ pub use hlc_snowflake::{
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
     MAX_SNOWFLAKE_SEQUENCE,
 };
+pub use htb_shaper::{
+    HierarchicalShaperPort, HierarchicalTokenBucket, HtbAdmissionVerdict, HtbClassSpec,
+};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -363,6 +375,7 @@ pub use metrics::{
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
+pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
@@ -382,6 +395,10 @@ pub use tenant_quota::{
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
 pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
+pub use wal_group_commit::{
+    crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,
+    WAL_FRAME_HEADER_BYTES, WAL_FRAME_MAGIC,
+};
 pub use webauthn_passkey::{
     AuthenticatorDataSummary, AuthenticatorFlags, ClientDataCeremony, InMemoryPasskeyRegistry,
     PasskeyCeremonyPort, PasskeyCredentialRecord, WebAuthnRpPolicy,

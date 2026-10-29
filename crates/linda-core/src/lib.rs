@@ -61,6 +61,8 @@ pub mod health;
 pub mod hedged_request;
 /// Causally ordered Hybrid Logical Clocks (HLC) & 64-bit K-sortable Snowflake IDs.
 pub mod hlc_snowflake;
+/// Hierarchical Token Bucket (`HTB`) guaranteed-CIR & borrowable-EIR traffic shaper.
+pub mod htb_shaper;
 /// Pure-`std` RFC 9110 `ETag`, `If-None-Match`, `If-Match`, and `Cache-Control` builders.
 pub mod http_cache;
 /// Pure-`std` RFC 9421 HTTP Message Signatures & RFC 9530 `Content-Digest` (`sha-256=:...:`).
@@ -80,6 +82,8 @@ pub mod mtls_spiffe;
 pub mod oauth_pkce;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
 pub mod openapi;
+/// Power-of-Two-Choices (`P2C`) + Peak-EWMA latency-aware upstream load balancer.
+pub mod p2c_balancer;
 /// GDPR / PCI-DSS PII masking and deterministic HMAC-SHA256 blind indexing.
 pub mod pii_redaction;
 mod property_sources;
@@ -117,6 +121,8 @@ pub mod tenant_quota;
 pub mod timing_wheel;
 /// Pure-`std` RFC 6238 TOTP & RFC 4226 HOTP Multi-Factor Authentication, Base32, and recovery codes.
 pub mod totp_mfa;
+/// Castagnoli CRC32C Write-Ahead Log (`WAL`) framing & group-commit coalescer.
+pub mod wal_group_commit;
 /// Pure-`std` W3C WebAuthn Level 3 / FIDO2 Passkey ceremony & clone-detection verifier.
 pub mod webauthn_passkey;
 /// FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and replay-safe Standard Webhooks signer/verifier.
@@ -243,6 +249,9 @@ pub use hlc_snowflake::{
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
     MAX_SNOWFLAKE_SEQUENCE,
 };
+pub use htb_shaper::{
+    HierarchicalShaperPort, HierarchicalTokenBucket, HtbAdmissionVerdict, HtbClassSpec,
+};
 pub use http_cache::{matches_if_none_match, satisfies_if_match, CacheControlPolicy, EntityTag};
 pub use http_signature::{
     base64_std_encode, compute_content_digest_sha256, verify_content_digest_sha256,
@@ -277,6 +286,7 @@ pub use openapi::{
     render_openapi_explorer_html, OpenApi31Spec, OpenApiEndpointSpec, OpenApiParamSpec,
     ParameterLocation, OPENAPI_31_DIALECT,
 };
+pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
 pub use pii_redaction::{
     mask_email, mask_iban, mask_payment_card, mask_phone, redact_sensitive_json_fields,
     BlindIndexHasher, MIN_BLIND_INDEX_KEY_BYTES,
@@ -344,6 +354,10 @@ pub use totp_mfa::{
     base32_decode, base32_encode_unpadded, InMemoryMfaReplayGuard, MfaReplayGuard, RecoveryCodeSet,
     TotpAlgorithm, TotpAuthenticator, TotpConfig, DEFAULT_TOTP_PERIOD_SECS,
 };
+pub use wal_group_commit::{
+    crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,
+    WAL_FRAME_HEADER_BYTES, WAL_FRAME_MAGIC,
+};
 pub use webauthn_passkey::{
     AuthenticatorDataSummary, AuthenticatorFlags, ClientDataCeremony, InMemoryPasskeyRegistry,
     PasskeyCeremonyPort, PasskeyCredentialRecord, WebAuthnRpPolicy,
@@ -363,10 +377,10 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig,
-    MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerfCounterPlan,
+    Windows10QosTrafficPolicyPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
+    Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
