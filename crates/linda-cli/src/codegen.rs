@@ -21,6 +21,7 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("infra" | "compose") => super::infra_gen::generate_infra(&arguments[1..]),
         Some("openapi" | "oas") => super::openapi_gen::generate_openapi(&arguments[1..]),
         Some("dbeaver") => super::openapi_gen::generate_dbeaver(&arguments[1..]),
+        Some("ci" | "pipeline") => super::ci_gen::generate_ci(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
@@ -28,12 +29,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate sdk [--target typescript|csharp|python|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate ci [--provider github|azure-devops|gitlab|all] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, or `dbeaver`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, or `ci`)"
         ))),
     }
 }

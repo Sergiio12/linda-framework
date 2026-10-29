@@ -234,6 +234,13 @@ Para tablas de millones de filas donde `OFFSET` degrada linealmente, `linda_star
 - **`build_keyset_select`**: construye consultas lexicográficas parametrizadas `(sort_col > ? OR (sort_col = ? AND id > ?))` adaptadas a los **6 motores SQL** (`LIMIT n+1` en SQLite/PostgreSQL/MySQL/MariaDB y `OFFSET 0 ROWS FETCH NEXT n+1 ROWS ONLY` en Microsoft SQL Server y Oracle).
 - **`Specification<T>` y `Spec<T>`**: álgebra booleana composable (`and`, `or`, `not`, `filter`) para reglas de dominio reutilizables en casos de uso y repositorios de prueba.
 
+### Catálogo SQL de Event Sourcing + Snapshots (`linda_starter_data::event_store`)
+
+`EventStoreSqlCatalog` genera DDL idempotente y consultas parametrizadas para los **6 motores SQL** (`SQLite`, `PostgreSQL`, `MySQL`, `MariaDB`, `Microsoft SQL Server` y `Oracle Database`):
+
+- **`linda_event_stream`**: clave primaria compuesta `(stream_id, stream_version)` que garantiza concurrencia optimista a nivel de motor relacional sin bloqueos globales, más `build_append_event` y `build_load_stream_since`.
+- **`linda_aggregate_snapshots`**: tabla de instantáneas por `stream_id` con `build_upsert_snapshot` (`ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE INTO` según dialecto).
+
 ## Errores y límites
 
 - Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción. `RepositoryError` implementa `From<SqlxError>` (envoltorio de los adapters) y `From<sqlx::Error>` (error crudo de SQLx), de modo que sirve tanto para `?` sobre operaciones de repositorio como sobre `begin`/`commit`/`rollback`; `SqlxError::into_inner()` devuelve el error SQLx envuelto.

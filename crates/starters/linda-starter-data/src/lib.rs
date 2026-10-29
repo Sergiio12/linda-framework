@@ -7,6 +7,7 @@ mod any_database;
 pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
+pub mod event_store;
 pub mod migration_engine;
 pub mod outbox;
 pub mod pool_config;
@@ -25,6 +26,7 @@ pub use dbeaver::{
     DbeaverDataSource, DbeaverError,
 };
 pub use dialect::{DialectError, SqlDialect};
+pub use event_store::{EventStoreSqlCatalog, DEFAULT_EVENT_STREAM_TABLE, DEFAULT_SNAPSHOT_TABLE};
 pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
     MigrationEngineError, MigrationPlan, MigrationScript, MigrationStatusReport,

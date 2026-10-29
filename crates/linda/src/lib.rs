@@ -16,16 +16,18 @@ pub use tokio;
 pub use linda_starter_web as web;
 #[cfg(feature = "web")]
 pub use linda_starter_web::{
-    sse_batch_response, trace_requests, with_otlp_traces_route, ApiError, HttpResponse,
-    OpenApiOperation, RouteDescription, WebApplication,
+    execution_context_middleware, sse_batch_response, trace_requests, verify_webhook_headers,
+    with_otlp_traces_route, ApiError, ExecutionContextPolicy, HttpResponse, OpenApiOperation,
+    RouteDescription, WebApplication, X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
 };
 
 #[cfg(feature = "data")]
 pub use linda_starter_data as data;
 #[cfg(feature = "data")]
 pub use linda_starter_data::{
-    build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, QueryBuilder, SeekCursor,
-    SeekValue, SortDirection, Spec, Specification, SqlDialect, SqlValue,
+    build_keyset_select, CursorError, EventStoreSqlCatalog, KeysetPage, KeysetPageRequest,
+    QueryBuilder, SeekCursor, SeekValue, SortDirection, Spec, Specification, SqlDialect, SqlValue,
+    DEFAULT_EVENT_STREAM_TABLE, DEFAULT_SNAPSHOT_TABLE,
 };
 
 #[cfg(feature = "security")]

@@ -194,6 +194,10 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Feature Flags deterministas y Sagas con compensación LIFO (`linda_core::feature_flags` y `linda_core::saga`)**:
   - `FeatureFlagRegistry` y `FeatureFlag` con reglas `Disabled` (kill-switch prioritario), `Enabled` y `Percentage { basis_points }` (`0..=10_000`) mediante *bucketing* pegajoso **FNV-1a + avalancha Murmur3** de 64 bits sobre `(flag_key, subject)`, listas blancas de `tenant`, `actor` y `roles`, ventanas temporales (`not_before_millis`/`not_after_millis`) y recarga en caliente desde `linda.features.<clave>.*`.
   - `SagaOrchestrator<S>` y `SagaStep<S>` / `FnSagaStep`: ejecuta pasos distribuidos secuencialmente verificando *deadlines* de `ExecutionContext` y, ante cualquier fallo, ejecuta las compensaciones en estricto orden inverso (`LIFO`) devolviendo un `SagaExecutionReport` auditable.
+- **Event Sourcing, Middleware `ExecutionContext` e IPC Local Windows 10 (`linda_core::event_sourcing`, `linda_starter_web::execution_context_middleware` y `linda_core::windows_ipc`)**:
+  - `EventSourcedAggregate`, `InMemoryEventStore<E, S>` con control optimista de concurrencia (`ExpectedVersion::{Any, NoStream, Exact}`) y rehidratación acelerada en $O(\Delta)$ mediante `AggregateSnapshot<S>`.
+  - `execution_context_middleware` (`ExecutionContextPolicy`): construye e inyecta automáticamente un `ExecutionContext` por petición HTTP propagando `x-request-id`, `x-tenant-id` y *deadline* por defecto.
+  - `LocalIpcEndpoint`: valida y construye rutas **Named Pipes de Windows 10** (`\\.\pipe\<nombre>`, rechazando dispositivos reservados `CON`, `NUL`, `COM1..9`, `LPT1..9`) con paridad Unix Domain Socket y generadores de clientes C#/.NET y PowerShell 5.1.
 
 ## Configuración y condiciones
 

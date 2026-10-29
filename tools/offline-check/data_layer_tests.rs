@@ -32,6 +32,8 @@ pub mod dialect;
 pub mod query_builder;
 #[path = "../../crates/starters/linda-starter-data/src/cursor.rs"]
 pub mod cursor;
+#[path = "../../crates/starters/linda-starter-data/src/event_store.rs"]
+pub mod event_store;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
 pub mod pool_config;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]

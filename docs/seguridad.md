@@ -79,6 +79,9 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
 - **`ApiKeyRing` y `api_key_auth`**: anillo de API keys (`x-api-key` o cabecera personalizada) con comparación en **tiempo constante** (`constant_time_eq`) y soporte nativo de rotación sin caída (`Active` + `Retiring`).
 - **`HttpRateLimitPolicy` y `http_rate_limit`**: limitador HTTP por ruta o IP de cliente verificada, respaldado por `KeyedRateLimiter`, que responde `429 Too Many Requests` con cabeceras `Retry-After`, `X-RateLimit-Remaining` y cuerpo **RFC 9457 `application/problem+json`**.
 - **`jwt_problem_auth` y `jwt_rbac_problem_auth`**: variantes de autenticación Bearer que emiten desafíos estándar **RFC 6750 (`WWW-Authenticate: Bearer ...`)** junto con cuerpo **RFC 9457 `ProblemDetails`** en `401` y `403`.
+- **Webhooks firmados `HMAC-SHA256` con protección anti-replay (`linda_core::webhook` y `linda_starter_web::verify_webhook_headers`)**:
+  - Implementación cero-dependencias de **FIPS 180-4 SHA-256** y **RFC 2104 HMAC-SHA256** (`WebhookSigner` y `WebhookVerifier`) compatible con **Standard Webhooks** (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<hex>`).
+  - Verifica ventana temporal anti-replay (`tolerance_secs`, `300s` por defecto) y soporta rotación sin caída con secreto activo + secreto en retirada (`WebhookKeyMatch::{Active, Retiring}`) evaluados en tiempo constante.
 
 ## Límites y checklist
 

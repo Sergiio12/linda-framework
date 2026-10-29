@@ -1313,3 +1313,57 @@ fn migrate_templates_and_verify_linter_validate_six_dialects_and_reject_corrupt_
         "{conflict_err}"
     );
 }
+
+#[test]
+fn generate_ci_and_event_store_migration_produce_windows10_matrix_and_valid_ddl() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("ci-app");
+    super::project::create_project_command(&[
+        "ci-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean mssql app");
+
+    super::codegen::generate_command(&[
+        "ci".to_string(),
+        "--provider".to_string(),
+        "all".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate all CI pipelines");
+
+    let gh = std::fs::read_to_string(dest.join(".github/workflows/ci.yml")).unwrap();
+    let ado = std::fs::read_to_string(dest.join("azure-pipelines.yml")).unwrap();
+    let gl = std::fs::read_to_string(dest.join(".gitlab-ci.yml")).unwrap();
+    assert!(
+        gh.contains("windows-latest") && gh.contains("cargo clippy"),
+        "{gh}"
+    );
+    assert!(
+        ado.contains("Windows_MSVC") && ado.contains("windows-latest"),
+        "{ado}"
+    );
+    assert!(gl.contains("stages:") && gl.contains("cargo test"), "{gl}");
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "init_event_sourcing".to_string(),
+        "--template".to_string(),
+        "event-store".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add event-store migration");
+
+    let count = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including event-store");
+    assert_eq!(count, 2);
+}

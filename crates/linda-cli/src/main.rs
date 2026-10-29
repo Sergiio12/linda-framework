@@ -1,4 +1,5 @@
 mod audit;
+mod ci_gen;
 mod clean_scaffold;
 mod codegen;
 mod config;
@@ -28,6 +29,7 @@ USAGE:\n\
   cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
   cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
   cargo linda generate dbeaver [--db <engine>] [--db-url <url>] [--path <dir>] [--force]\n\
+  cargo linda generate ci [--provider github|azure-devops|gitlab|all] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\
@@ -37,7 +39,7 @@ USAGE:\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
   cargo linda config <show|get|set|unset|diff> [options]\n\
              Sources, one value, an edit, or what differs from another project\n\
-  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit] [--db <engine>] [--path <dir>]\n\
+  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|event-store] [--db <engine>] [--path <dir>]\n\
   cargo linda migrate status [--path <dir>]\n\
   cargo linda migrate verify [--path <dir>]\n\
   cargo linda migrate run\n\

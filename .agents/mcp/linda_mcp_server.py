@@ -28,10 +28,12 @@ Exposes:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import os
 import pathlib
 import sys
-import json
 from typing import Any, BinaryIO, Dict, List, Optional
 
 AGENTS_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -307,7 +309,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "template": {
                     "type": "string",
-                    "enum": ["outbox", "idempotency", "audit"],
+                    "enum": ["outbox", "idempotency", "audit", "event-store"],
                     "default": "outbox",
                 },
                 "engine": {
@@ -332,6 +334,32 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                     "items": {"type": "string"},
                     "default": ["user-1", "user-2", "user-3", "user-4"],
                 },
+            },
+        },
+    },
+    {
+        "name": "webhook_hmac_helper",
+        "description": "Compute Standard Webhooks RFC 2104 HMAC-SHA256 signature headers (`v1,<hex>`) and curl / Windows 10 PowerShell `Invoke-RestMethod` test snippets.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["secret", "body"],
+            "properties": {
+                "secret": {"type": "string"},
+                "webhook_id": {"type": "string", "default": "msg_demo_01"},
+                "timestamp_secs": {"type": "integer", "default": 1760000000},
+                "body": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "windows10_ipc_helper",
+        "description": "Validate a service pipe name against Windows 10 Win32 Named Pipe (`\\\\.\\pipe\\<name>`) & DOS device rules and emit C# + ASCII PowerShell 5.1 client snippets.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["pipe_name"],
+            "properties": {
+                "pipe_name": {"type": "string"},
+                "timeout_ms": {"type": "integer", "default": 2000},
             },
         },
     },
@@ -613,6 +641,7 @@ class LindaMcpServer:
                 "outbox": "linda_outbox_messages",
                 "idempotency": "linda_idempotency_keys",
                 "audit": "linda_audit_events",
+                "event-store": "linda_event_stream",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -649,6 +678,42 @@ class LindaMcpServer:
                 "rollout_bps": bps,
                 "config_property": f"linda.features.{flag_key}.rollout-bps = \"{bps}\"",
                 "decisions": decisions,
+            }
+        elif name == "webhook_hmac_helper":
+            secret = str(args.get("secret", "")).encode("utf-8")
+            if len(secret) < 16:
+                raise ValueError("Webhook secret must be at least 16 bytes")
+            wid = str(args.get("webhook_id", "msg_demo_01"))
+            ts = int(args.get("timestamp_secs", 1760000000))
+            body = str(args.get("body", "{}")).encode("utf-8")
+            signed_msg = wid.encode("utf-8") + b"." + str(ts).encode("utf-8") + b"." + body
+            sig = "v1," + hmac.new(secret, signed_msg, hashlib.sha256).hexdigest()
+            payload = {
+                "webhook_id": wid,
+                "webhook_timestamp": str(ts),
+                "webhook_signature": sig,
+                "powershell_test": (
+                    f"$headers = @{{ 'webhook-id'='{wid}'; 'webhook-timestamp'='{ts}'; 'webhook-signature'='{sig}' }}; "
+                    "Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8080/webhooks' -Headers $headers -ContentType 'application/json'"
+                ),
+            }
+        elif name == "windows10_ipc_helper":
+            pname = str(args.get("pipe_name", "linda-ipc")).strip()
+            reserved = {
+                "CON", "PRN", "AUX", "NUL",
+                *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10)),
+            }
+            stem = pname.split(".")[0].upper()
+            if not pname or stem in reserved or any(c in pname for c in "\\/: "):
+                raise ValueError(f"Invalid or reserved Windows 10 Named Pipe `{pname}`")
+            timeout_ms = int(args.get("timeout_ms", 2000))
+            payload = {
+                "pipe_name": pname,
+                "windows10_named_pipe": f"\\\\.\\pipe\\{pname}",
+                "unix_socket": f"/tmp/{pname}.sock",
+                "csharp_snippet": f'using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "{pname}", System.IO.Pipes.PipeDirection.InOut); await pipe.ConnectAsync({timeout_ms});',
+                "powershell_snippet": f"$p = New-Object System.IO.Pipes.NamedPipeClientStream('.', '{pname}', [System.IO.Pipes.PipeDirection]::InOut); $p.Connect({timeout_ms})",
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")

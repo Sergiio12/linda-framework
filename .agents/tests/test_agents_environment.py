@@ -140,6 +140,29 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"flag_key": "canary-billing", "rollout_bps": 2500},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "webhook_hmac_helper",
+                    "arguments": {
+                        "secret": "whsec_new_primary_secret_key_0002",
+                        "webhook_id": "msg_29Oct2026_01",
+                        "timestamp_secs": 1760000000,
+                        "body": "{\"event\":\"invoice.paid\"}",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "windows10_ipc_helper",
+                    "arguments": {"pipe_name": "linda-orders-ipc"},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -149,9 +172,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 8)  # notification yields no response
+        self.assertEqual(len(responses), 10)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 16)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 18)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

@@ -22,6 +22,9 @@ mod error;
 #[path = "../../crates/linda-cli/src/audit.rs"]
 mod audit;
 
+#[path = "../../crates/linda-cli/src/ci_gen.rs"]
+mod ci_gen;
+
 #[path = "../../crates/linda-cli/src/clean_scaffold.rs"]
 mod clean_scaffold;
 

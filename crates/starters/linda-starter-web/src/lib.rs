@@ -1,6 +1,7 @@
 //! Axum-based web starter with a small typed route builder and OpenAPI output.
 
 mod application;
+mod middleware_ext;
 mod problem;
 mod sse;
 pub mod telemetry;
@@ -10,6 +11,10 @@ pub use axum::routing::{delete, get, patch, post, put};
 pub use axum::serve;
 pub use axum::{body, extract, http, response, Json, Router};
 pub use http::StatusCode;
+pub use middleware_ext::{
+    execution_context_middleware, verify_webhook_headers, ExecutionContextPolicy,
+    X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
+};
 pub use problem::ApiError;
 pub use sse::sse_batch_response;
 pub use telemetry::{trace_requests, with_otlp_traces_route};

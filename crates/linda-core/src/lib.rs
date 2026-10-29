@@ -21,6 +21,8 @@ mod duration;
 pub mod endpoints;
 mod environment;
 mod event;
+/// Clean Architecture Event Sourcing contracts, optimistic concurrency, and snapshots.
+pub mod event_sourcing;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
 /// Deterministic feature flags, progressive canary rollouts, and time-windowed toggles.
@@ -53,6 +55,10 @@ pub mod startup;
 pub mod structured_log;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
+/// FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and replay-safe Standard Webhooks signer/verifier.
+pub mod webhook;
+/// Windows 10 Named Pipes (`\\.\pipe\<name>`) and POSIX socket local IPC addressing.
+pub mod windows_ipc;
 
 pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
@@ -93,6 +99,10 @@ pub use environment::{DotenvExport, Environment, EnvironmentBuilder, Environment
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
+};
+pub use event_sourcing::{
+    rehydrate_aggregate, AggregateSnapshot, EventSourcedAggregate, ExpectedVersion,
+    InMemoryEventStore, StoredEvent,
 };
 pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
@@ -159,3 +169,9 @@ pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
 };
+pub use webhook::{
+    hmac_sha256, sha256, SignedWebhookHeaders, WebhookError, WebhookKeyMatch, WebhookSigner,
+    WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
+    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+};
+pub use windows_ipc::{LocalIpcEndpoint, LocalIpcError, MAX_WIN32_NAMED_PIPE_CHARS};

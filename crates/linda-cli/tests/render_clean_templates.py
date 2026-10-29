@@ -23,6 +23,9 @@ mod error;
 #[path = "{root}/crates/linda-cli/src/clean_scaffold.rs"]
 #[allow(dead_code)]
 mod clean_scaffold;
+#[path = "{root}/crates/linda-cli/src/ci_gen.rs"]
+#[allow(dead_code)]
+mod ci_gen;
 #[path = "{root}/crates/linda-cli/src/codegen.rs"]
 #[allow(dead_code)]
 mod codegen;
