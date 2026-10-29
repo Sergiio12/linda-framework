@@ -1,6 +1,8 @@
 //! Core primitives for Linda: a type-keyed singleton container, application
 //! lifecycle, dependency validation, Clean Architecture contracts, and layered configuration.
 
+/// Enterprise Attribute-Based Access Control (ABAC) & Zero-Trust Policy Decision Point.
+pub mod abac_policy;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
 pub mod architecture;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
@@ -69,6 +71,8 @@ pub mod startup;
 pub mod structured_log;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
+/// Pure-`std` RFC 6238 TOTP & RFC 4226 HOTP Multi-Factor Authentication, Base32, and recovery codes.
+pub mod totp_mfa;
 /// FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and replay-safe Standard Webhooks signer/verifier.
 pub mod webhook;
 /// Pure-`std` RFC 6455 WebSocket handshake, CSWSH `Origin` guard, frame codec, and pub/sub hub.
@@ -76,6 +80,10 @@ pub mod websocket_frame;
 /// Windows 10 Named Pipes (`\\.\pipe\<name>`) and POSIX socket local IPC addressing.
 pub mod windows_ipc;
 
+pub use abac_policy::{
+    AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
+    PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
+};
 pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
     DomainErrorKind, DomainEventPort, EntityId, EventBusPortAdapter, ExecutionContext, FieldIssue,
@@ -211,6 +219,10 @@ pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
 };
+pub use totp_mfa::{
+    base32_decode, base32_encode_unpadded, InMemoryMfaReplayGuard, MfaReplayGuard, RecoveryCodeSet,
+    TotpAlgorithm, TotpAuthenticator, TotpConfig, DEFAULT_TOTP_PERIOD_SECS,
+};
 pub use webhook::{
     hmac_sha256, sha256, SignedWebhookHeaders, WebhookError, WebhookKeyMatch, WebhookSigner,
     WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
@@ -222,6 +234,7 @@ pub use websocket_frame::{
     WEBSOCKET_VERSION,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10FirewallRulePlan, Windows10JobObjectLimitPlan,
-    Windows10ScmServicePlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    LocalIpcEndpoint, LocalIpcError, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
+    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10ScmServicePlan,
+    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };

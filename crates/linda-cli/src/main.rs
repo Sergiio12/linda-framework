@@ -9,6 +9,7 @@ mod doctor;
 mod error;
 mod ffi_gen;
 mod infra_gen;
+mod k8s_gen;
 mod migration;
 mod openapi_gen;
 mod project;
@@ -28,7 +29,7 @@ USAGE:\n\
   cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
-  cargo linda generate sdk [--target typescript|csharp|python|java|powershell|php|cpp|go|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
+  cargo linda generate sdk [--target typescript|csharp|python|java|powershell|php|cpp|go|zig|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
   cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
   cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
   cargo linda generate dbeaver [--db <engine>] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -36,6 +37,7 @@ USAGE:\n\
   cargo linda generate ffi [--name <lib_name>] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate grpc [--package <pkg.v1>] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate loadtest [--url <base_url>] [--vus 20] [--duration 30s] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate k8s [--name <app>] [--namespace default] [--image <img:tag>] [--port 8080] [--replicas 2] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

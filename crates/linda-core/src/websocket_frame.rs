@@ -427,7 +427,7 @@ impl WebSocketHubPort for InMemoryWebSocketHub {
 }
 
 /// Pure-`std` FIPS 180-4 SHA-1 used exclusively for RFC 6455 `Sec-WebSocket-Accept`.
-fn sha1_rfc6455(data: &[u8]) -> [u8; 20] {
+pub(crate) fn sha1_rfc6455(data: &[u8]) -> [u8; 20] {
     let mut h0: u32 = 0x6745_2301;
     let mut h1: u32 = 0xEFCD_AB89;
     let mut h2: u32 = 0x98BA_DCFE;

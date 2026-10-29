@@ -40,6 +40,9 @@ mod ffi_gen;
 #[path = "../../crates/linda-cli/src/infra_gen.rs"]
 mod infra_gen;
 
+#[path = "../../crates/linda-cli/src/k8s_gen.rs"]
+mod k8s_gen;
+
 #[path = "../../crates/linda-cli/src/openapi_gen.rs"]
 mod openapi_gen;
 

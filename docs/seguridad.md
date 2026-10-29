@@ -92,6 +92,9 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
   - `mask_email`, `mask_payment_card`, `mask_iban`, `mask_phone` y `redact_sensitive_json_fields`: enmascaran datos sensibles preservando la estructura JSON válida.
 - **Protección anti-CSWSH en WebSockets RFC 6455 (`linda_core::websocket_frame::validate_websocket_origin` y `linda_starter_web::verify_websocket_upgrade_headers`)**:
   - Verifica cabeceras `Upgrade: websocket`, `Sec-WebSocket-Version: 13`, lista blanca estricta de cabeceras `Origin` (evitando *Cross-Site WebSocket Hijacking*) y enmascaramiento obligatorio de tramas de cliente (`WsFrame::decode_client_frame`).
+- **Autenticación *Step-Up* MFA RFC 6238 TOTP y Control de Acceso Basado en Atributos ABAC (`linda_core::{totp_mfa, abac_policy}`, `linda_starter_web::{verify_totp_header, enforce_abac_policy}` y `linda_starter_data::mfa_sql`)**:
+  - `TotpAuthenticator` valida códigos de 6 u 8 dígitos en tiempo constante (`x-linda-totp`), genera URIs `otpauth://totp/...` (RFC 4648 Base32) e impide reutilización del mismo código dentro de la ventana de 30 s tanto en memoria (`InMemoryMfaReplayGuard`) como en clúster SQL (`MfaEnrollmentSqlCatalog::claim_totp_step_sql`).
+  - `AbacPolicyEngine` evalúa reglas con algoritmo **Deny-Overrides** (`SubjectHasRole`, `TenantMatchesResource`, `ResourceOwnerMatchesSubject`, `MinimumSensitivity`, `MfaMissing`, `ClientInIpv4Cidr`, `WithinUtcHours`), convirtiendo cualquier denegación en respuestas RFC 9457 `403 Forbidden`.
 
 ## Límites y checklist
 

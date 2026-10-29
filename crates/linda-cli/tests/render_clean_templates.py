@@ -38,6 +38,9 @@ mod ffi_gen;
 #[path = "{root}/crates/linda-cli/src/infra_gen.rs"]
 #[allow(dead_code)]
 mod infra_gen;
+#[path = "{root}/crates/linda-cli/src/k8s_gen.rs"]
+#[allow(dead_code)]
+mod k8s_gen;
 #[path = "{root}/crates/linda-cli/src/openapi_gen.rs"]
 #[allow(dead_code)]
 mod openapi_gen;
@@ -112,6 +115,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&loadtest_args).expect("generate k6 + Windows 10 PowerShell loadtest");
+            let k8s_args = vec![
+                "k8s".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&k8s_args).expect("generate Zero-Trust Kubernetes manifests");
         }}
     }}
 }}
@@ -163,12 +172,17 @@ def main() -> None:
                 "sdk/LindaApiClient.psm1",
                 "sdk/linda_api_client.hpp",
                 "sdk/linda_client.go",
+                "sdk/linda_client.zig",
                 "ffi/linda_bridge.h",
                 "ffi/linda_bridge.zig",
                 "ffi/LindaNativeBridge.cs",
                 "proto/buf.yaml",
                 "loadtest/k6_smoke_and_slo.js",
                 "loadtest/Invoke-LindaLoadTest.ps1",
+                "k8s/deployment.yaml",
+                "k8s/service.yaml",
+                "k8s/hpa.yaml",
+                "k8s/networkpolicy.yaml",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
 

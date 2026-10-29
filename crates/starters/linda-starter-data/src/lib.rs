@@ -11,7 +11,9 @@ pub mod dbeaver;
 pub mod dialect;
 pub mod event_store;
 pub mod fts_catalog;
+pub mod graph_cte;
 pub mod job_queue_sql;
+pub mod mfa_sql;
 pub mod migration_engine;
 pub mod outbox;
 pub mod pool_config;
@@ -38,7 +40,11 @@ pub use dbeaver::{
 pub use dialect::{DialectError, SqlDialect};
 pub use event_store::{EventStoreSqlCatalog, DEFAULT_EVENT_STREAM_TABLE, DEFAULT_SNAPSHOT_TABLE};
 pub use fts_catalog::FullTextSearchCatalog;
+pub use graph_cte::{
+    HierarchyGraphSqlCatalog, DEFAULT_HIERARCHY_NODES_TABLE, MAX_RECURSIVE_CTE_DEPTH,
+};
 pub use job_queue_sql::{JobQueueSqlCatalog, DEFAULT_JOB_QUEUE_TABLE};
+pub use mfa_sql::{MfaEnrollmentSqlCatalog, DEFAULT_MFA_CREDENTIALS_TABLE};
 pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
     MigrationEngineError, MigrationPlan, MigrationScript, MigrationStatusReport,

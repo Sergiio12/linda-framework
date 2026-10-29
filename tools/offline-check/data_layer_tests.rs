@@ -40,8 +40,12 @@ pub mod cursor;
 pub mod event_store;
 #[path = "../../crates/starters/linda-starter-data/src/fts_catalog.rs"]
 pub mod fts_catalog;
+#[path = "../../crates/starters/linda-starter-data/src/graph_cte.rs"]
+pub mod graph_cte;
 #[path = "../../crates/starters/linda-starter-data/src/job_queue_sql.rs"]
 pub mod job_queue_sql;
+#[path = "../../crates/starters/linda-starter-data/src/mfa_sql.rs"]
+pub mod mfa_sql;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
 pub mod pool_config;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]

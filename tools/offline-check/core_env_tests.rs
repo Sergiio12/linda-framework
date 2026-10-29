@@ -13,6 +13,8 @@
 //! The only stand-ins are the crates those modules link: `thiserror` (the
 //! hand-written derive in `shim_thiserror.rs`), `parking_lot` and `tempfile`.
 
+#[path = "../../crates/linda-core/src/abac_policy.rs"]
+pub mod abac_policy;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
@@ -51,6 +53,8 @@ pub mod slo_budget;
 pub mod structured_log;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
+#[path = "../../crates/linda-core/src/totp_mfa.rs"]
+pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 #[path = "../../crates/linda-core/src/websocket_frame.rs"]

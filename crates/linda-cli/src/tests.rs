@@ -1656,3 +1656,73 @@ fn generate_loadtest_go_sdk_and_soft_delete_history_migration_emit_ascii_valid_a
         .expect("verify migrations including soft-delete-history");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_k8s_zig_sdk_and_mfa_totp_migration_emit_zero_trust_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("identity-guard");
+    super::project::create_project_command(&[
+        "identity-guard".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean mssql app");
+
+    super::codegen::generate_command(&[
+        "k8s".to_string(),
+        "--namespace".to_string(),
+        "security-prod".to_string(),
+        "--replicas".to_string(),
+        "3".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate k8s manifests");
+
+    let deploy = std::fs::read_to_string(dest.join("k8s/deployment.yaml")).unwrap();
+    let netpol = std::fs::read_to_string(dest.join("k8s/networkpolicy.yaml")).unwrap();
+    assert!(
+        deploy.contains("name: identity-guard")
+            && deploy.contains("namespace: security-prod")
+            && deploy.contains("runAsNonRoot: true")
+            && deploy.contains("/actuator/health/readiness"),
+        "{deploy}"
+    );
+    assert!(netpol.contains("kind: NetworkPolicy"), "{netpol}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "zig".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Zig SDK");
+    let zig_sdk = std::fs::read_to_string(dest.join("sdk/linda_client.zig")).unwrap();
+    assert!(
+        zig_sdk.contains("pub const LindaApiClient = struct")
+            && zig_sdk.contains("std.http.Client")
+            && zig_sdk.contains("newTraceparent"),
+        "{zig_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "mfa_credentials".to_string(),
+        "--template".to_string(),
+        "mfa-totp".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add mfa-totp migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including mfa-totp");
+    assert_eq!(verified, 2);
+}

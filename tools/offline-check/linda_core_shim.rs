@@ -8,6 +8,8 @@
 //! end to end offline. The real crate remains the source of truth, and the real
 //! workspace test suite is what a normal checkout runs.
 
+#[path = "../../crates/linda-core/src/abac_policy.rs"]
+pub mod abac_policy;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
@@ -44,6 +46,8 @@ pub mod security_policy;
 pub mod slo_budget;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
+#[path = "../../crates/linda-core/src/totp_mfa.rs"]
+pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 #[path = "../../crates/linda-core/src/websocket_frame.rs"]

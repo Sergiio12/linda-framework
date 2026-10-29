@@ -285,7 +285,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, Go 1.22+, and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, Go 1.22+, Zig 0.13+, and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -300,6 +300,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "php",
                         "cpp",
                         "go",
+                        "zig",
                         "all",
                     ],
                     "default": "all",
@@ -314,7 +315,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -329,6 +330,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "job-queue",
                         "blob-store",
                         "soft-delete-history",
+                        "mfa-totp",
                     ],
                     "default": "outbox",
                 },
@@ -515,6 +517,36 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 "table_name": {"type": "string", "default": "users"},
                 "unique_column": {"type": "string", "default": "email"},
                 "max_memory_mb": {"type": "integer", "default": 512},
+            },
+        },
+    },
+    {
+        "name": "totp_and_dpapi_helper",
+        "description": "Compute RFC 6238 TOTP codes + `otpauth://` URIs (`linda_core::totp_mfa`) and Windows 10 DPAPI `ProtectedData` secret-vault PowerShell commands (`Windows10DpapiSecretVaultPlan`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "secret_ascii": {"type": "string", "default": "12345678901234567890"},
+                "unix_secs": {"type": "integer", "default": 59},
+                "digits": {"type": "integer", "default": 8},
+                "issuer": {"type": "string", "default": "LindaEnterprise"},
+                "account": {"type": "string", "default": "ada@linda.dev"},
+            },
+        },
+    },
+    {
+        "name": "abac_and_k8s_helper",
+        "description": "Preview 6-engine recursive CTE SQL (`WITH RECURSIVE` vs MSSQL/Oracle `WITH`), Zero-Trust ABAC `linda.security.abac.*` settings, `cargo linda generate k8s`, and Zig 0.13+ SDK generation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "oracle",
+                },
+                "corporate_cidr": {"type": "string", "default": "10.0.0.0/8"},
+                "namespace": {"type": "string", "default": "production"},
             },
         },
     },
@@ -788,6 +820,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.php",
                     "sdk/linda_api_client.hpp",
                     "sdk/linda_client.go",
+                    "sdk/linda_client.zig",
                     "ffi/linda_ffi_bridge.rs",
                     "ffi/linda_bridge.h",
                     "ffi/linda_bridge.zig",
@@ -795,6 +828,10 @@ class LindaMcpServer:
                     "proto/buf.yaml",
                     "loadtest/k6_smoke_and_slo.js",
                     "loadtest/Invoke-LindaLoadTest.ps1",
+                    "k8s/deployment.yaml",
+                    "k8s/service.yaml",
+                    "k8s/hpa.yaml",
+                    "k8s/networkpolicy.yaml",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -813,6 +850,7 @@ class LindaMcpServer:
                 "job-queue": "linda_job_queue",
                 "blob-store": "linda_blob_objects",
                 "soft-delete-history": "linda_entity_history",
+                "mfa-totp": "linda_mfa_credentials",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -1100,6 +1138,46 @@ class LindaMcpServer:
                 "go_sdk_command": "cargo linda generate sdk --target go --force",
                 "windows10_job_object_limit_mb": mem_mb,
             }
+        elif name == "totp_and_dpapi_helper":
+            sec = str(args.get("secret_ascii", "12345678901234567890")).encode("utf-8")
+            if len(sec) < 10:
+                raise ValueError("`secret_ascii` must be at least 10 bytes per RFC 4226")
+            unix_secs = max(int(args.get("unix_secs", 59)), 0)
+            digits = int(args.get("digits", 8))
+            if digits not in (6, 8):
+                raise ValueError("`digits` must be 6 or 8")
+            step = unix_secs // 30
+            mac = hmac.new(sec, step.to_bytes(8, "big"), hashlib.sha1).digest()
+            off = mac[-1] & 0x0F
+            binary = (
+                ((mac[off] & 0x7F) << 24)
+                | (mac[off + 1] << 16)
+                | (mac[off + 2] << 8)
+                | mac[off + 3]
+            )
+            totp_code = f"{binary % (10 ** digits):0{digits}d}"
+            b32 = base64.b32encode(sec).decode("ascii").rstrip("=")
+            iss = str(args.get("issuer", "LindaEnterprise")).strip()
+            acc = str(args.get("account", "ada@linda.dev")).strip()
+            payload = {
+                "totp_code": totp_code,
+                "time_step": step,
+                "otpauth_uri": f"otpauth://totp/{iss}:{acc}?secret={b32}&issuer={iss}&algorithm=SHA1&digits={digits}&period=30",
+                "mfa_migration_command": "cargo linda migrate add add_mfa --template mfa-totp",
+                "windows10_dpapi_protect_ps1": "[System.Security.Cryptography.ProtectedData]::Protect($plainBytes, $entropyBytes, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)",
+            }
+        elif name == "abac_and_k8s_helper":
+            eng = str(args.get("engine", "oracle")).lower()
+            cidr = str(args.get("corporate_cidr", "10.0.0.0/8")).strip()
+            ns = str(args.get("namespace", "production")).strip()
+            cte_kw = "WITH" if eng in ("mssql", "oracle") else "WITH RECURSIVE"
+            payload = {
+                "engine": eng,
+                "recursive_cte_keyword": cte_kw,
+                "abac_toml_snippet": f'[linda.security.abac]\nenabled = true\nrequire-tenant-match = true\ncorporate-cidr = "{cidr}"',
+                "k8s_command": f"cargo linda generate k8s --namespace {ns} --force",
+                "zig_sdk_command": "cargo linda generate sdk --target zig --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1220,8 +1298,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 26
+        assert tools_res and len(tools_res["result"]["tools"]) == 28
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (26 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (28 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

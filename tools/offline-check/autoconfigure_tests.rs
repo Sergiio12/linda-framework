@@ -93,6 +93,15 @@ pub mod architecture {
             self
         }
 
+        pub fn with_roles<I, S>(mut self, roles: I) -> Self
+        where
+            I: IntoIterator<Item = S>,
+            S: Into<String>,
+        {
+            self.roles = roles.into_iter().map(Into::into).collect();
+            self
+        }
+
         pub fn with_tenant(mut self, tenant: impl Into<String>) -> Self {
             self.tenant = Some(tenant.into());
             self
@@ -194,6 +203,9 @@ pub mod http_cache;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 
+#[path = "../../crates/linda-core/src/abac_policy.rs"]
+pub mod abac_policy;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -206,6 +218,10 @@ pub mod telemetry;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
+pub use abac_policy::{
+    AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
+    PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
+};
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,

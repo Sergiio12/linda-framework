@@ -27,12 +27,13 @@
 //! ```
 
 use linda_core::{
-    parse_boolean, parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry,
-    ConfigurationPropertiesError, Environment, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, HardwareProfile, InMemoryAuditLedger, InMemoryBlobStore, InMemoryJobQueue,
-    JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, PresignedBlobSigner,
-    RuntimeTuningPlan, SloSpec, SloTracker, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, MIN_WEBHOOK_SECRET_BYTES,
+    parse_boolean, parse_size, AbacPolicyEngine, AbacRule, ApplicationContext, AttributeCondition,
+    CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, Environment,
+    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryJobQueue, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
+    MetricSettings, MetricsRegistry, PolicyEffect, PresignedBlobSigner, RuntimeTuningPlan, SloSpec,
+    SloTracker, Tracer, WebhookError, WebhookVerifier, WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    MIN_WEBHOOK_SECRET_BYTES,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1173,11 +1174,74 @@ impl AutoConfiguration for WebhookAutoConfiguration {
     }
 }
 
+/// Auto-configuration registering a Zero-Trust [`AbacPolicyEngine`] (`linda.security.abac`).
+///
+/// Properties:
+/// - `linda.security.abac.enabled`: boolean (`true` by default)
+/// - `linda.security.abac.require-tenant-match`: boolean (`true` by default)
+/// - `linda.security.abac.corporate-cidr`: optional IPv4 CIDR (e.g. `10.0.0.0/8`); when set,
+///   registers an explicit `Deny` rule blocking requests outside the CIDR!
+pub struct AbacAutoConfiguration;
+
+impl AutoConfiguration for AbacAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.security.abac"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(MissingComponentCondition::<AbacPolicyEngine>::new()),
+            Box::new(
+                PropertyCondition::equals("linda.security.abac.enabled", "true")
+                    .match_if_missing(true),
+            ),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let require_tenant = match env.get("linda.security.abac.require-tenant-match") {
+            Some(raw) => parse_boolean("linda.security.abac.require-tenant-match", raw)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+            None => true,
+        };
+
+        let mut engine = AbacPolicyEngine::new(require_tenant);
+        if let Some(raw_cidr) = env.get("linda.security.abac.corporate-cidr") {
+            let trimmed = raw_cidr.trim();
+            if !trimmed.is_empty() {
+                let cidr = Ipv4Cidr::parse(trimmed).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.security.abac.corporate-cidr".to_owned(),
+                            value: raw_cidr.to_owned(),
+                            expected: "IPv4 CIDR block such as `10.0.0.0/8`",
+                        },
+                    )
+                })?;
+                engine = engine.with_rule(
+                    AbacRule::new(
+                        "autoconfig.corporate_cidr_guard",
+                        PolicyEffect::Deny,
+                        "*",
+                        "*",
+                        "Client IPv4 is outside configured corporate CIDR perimeter",
+                    )
+                    .when(AttributeCondition::ClientOutsideIpv4Cidr(cidr)),
+                );
+            }
+        }
+
+        context.register_arc(Arc::new(engine))?;
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
-/// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`], and
-/// [`WebhookAutoConfiguration`].
+/// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`],
+/// [`AbacAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1187,6 +1251,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(AuditChainAutoConfiguration));
     all.push(Box::new(BlobStorageAutoConfiguration));
     all.push(Box::new(SloAutoConfiguration));
+    all.push(Box::new(AbacAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
 }
@@ -2103,7 +2168,7 @@ mod tests {
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
         assert_eq!(
             applied,
-            vec![true, true, true, true, true, true, true, true, true, true, false]
+            vec![true, true, true, true, true, true, true, true, true, true, true, false]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
@@ -2115,8 +2180,29 @@ mod tests {
         assert!(context.contains::<InMemoryAuditLedger>());
         assert!(context.contains::<InMemoryBlobStore>());
         assert!(context.contains::<SloTracker>());
+        assert!(context.contains::<AbacPolicyEngine>());
         assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
+    }
+
+    #[test]
+    fn abac_auto_configuration_binds_cidr_perimeter_and_rejects_malformed_cidr() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.security.abac.corporate-cidr", "10.10.0.0/16")
+                .build(),
+        );
+        assert!(apply(&AbacAutoConfiguration, &ctx).expect("valid abac"));
+        let abac = ctx.get::<AbacPolicyEngine>().expect("abac bean");
+        assert!(abac.requires_tenant_match());
+        assert_eq!(abac.rule_count(), 1);
+
+        let bad = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.security.abac.corporate-cidr", "999.0.0.1/8")
+                .build(),
+        );
+        assert!(apply(&AbacAutoConfiguration, &bad).is_err());
     }
 
     #[test]

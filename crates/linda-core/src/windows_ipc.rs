@@ -430,6 +430,87 @@ impl Windows10JobObjectLimitPlan {
     }
 }
 
+/// Protection scope for Windows 10 DPAPI (`CryptProtectData` / `ProtectedData`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Windows10DpapiScope {
+    /// Bound to the active Windows 10 user / service logon profile (`DataProtectionScope::CurrentUser`).
+    #[default]
+    CurrentUser,
+    /// Bound to the Windows 10 machine (`DataProtectionScope::LocalMachine`) for NT services.
+    LocalMachine,
+}
+
+impl Windows10DpapiScope {
+    /// .NET `System.Security.Cryptography.DataProtectionScope` enum member.
+    pub const fn as_dotnet_enum(self) -> &'static str {
+        match self {
+            Self::CurrentUser => "CurrentUser",
+            Self::LocalMachine => "LocalMachine",
+        }
+    }
+}
+
+/// Windows 10 Data Protection API (**DPAPI**) at-rest secret encryption plan emitting
+/// 100% ASCII PowerShell 5.1 scripts (`System.Security.Cryptography.ProtectedData`)
+/// with domain-separated entropy so encrypted secrets in `.dpapi` files cannot be
+/// decrypted outside the target Windows 10 workstation/server or service context.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10DpapiSecretVaultPlan {
+    secret_name: String,
+    entropy_tag: String,
+    scope: Windows10DpapiScope,
+}
+
+impl Windows10DpapiSecretVaultPlan {
+    /// Validates `secret_name` and `entropy_tag` as safe ASCII identifiers (`1..=128`, no quotes/reserved names).
+    pub fn new(
+        secret_name: impl Into<String>,
+        entropy_tag: impl Into<String>,
+        scope: Windows10DpapiScope,
+    ) -> Result<Self, LocalIpcError> {
+        let name = secret_name.into().trim().to_owned();
+        let entropy = entropy_tag.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&name)?;
+        let _ = LocalIpcEndpoint::new(&entropy)?;
+        Ok(Self {
+            secret_name: name,
+            entropy_tag: entropy,
+            scope,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script offering `-Mode Protect` and
+    /// `-Mode Unprotect` backed by Win32 DPAPI (`System.Security` assembly).
+    pub fn render_windows10_powershell_dpapi_script(&self) -> String {
+        let scope_member = self.scope.as_dotnet_enum();
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Protect', 'Unprotect')][string]$Mode = 'Protect',\n\
+             \x20   [string]$InputValue = '',\n\
+             \x20   [string]$VaultFile = '.\\secrets\\{}.dpapi'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             Add-Type -AssemblyName System.Security\n\
+             $entropy = [System.Text.Encoding]::UTF8.GetBytes('linda-dpapi:{}')\n\
+             $scope = [System.Security.Cryptography.DataProtectionScope]::{}\n\
+             if ($Mode -eq 'Protect') {{\n\
+             \x20   $dir = Split-Path -Parent $VaultFile\n\
+             \x20   if ($dir -and -not (Test-Path -LiteralPath $dir)) {{ New-Item -ItemType Directory -Path $dir -Force | Out-Null }}\n\
+             \x20   $plain = [System.Text.Encoding]::UTF8.GetBytes($InputValue)\n\
+             \x20   $cipher = [System.Security.Cryptography.ProtectedData]::Protect($plain, $entropy, $scope)\n\
+             \x20   [Array]::Clear($plain, 0, $plain.Length)\n\
+             \x20   [System.IO.File]::WriteAllBytes($VaultFile, $cipher)\n\
+             \x20   Write-Output \"Encrypted secret '{}' with Windows 10 DPAPI ($scope) -> $VaultFile\"\n\
+             }} else {{\n\
+             \x20   $cipher = [System.IO.File]::ReadAllBytes($VaultFile)\n\
+             \x20   $plain = [System.Security.Cryptography.ProtectedData]::Unprotect($cipher, $entropy, $scope)\n\
+             \x20   try {{ [System.Text.Encoding]::UTF8.GetString($plain) }} finally {{ [Array]::Clear($plain, 0, $plain.Length) }}\n\
+             }}\n",
+            self.secret_name, self.entropy_tag, scope_member, self.secret_name
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -524,5 +605,24 @@ mod tests {
         assert!(Windows10JobObjectLimitPlan::new("LindaWorkerSandbox", 8, 5_000).is_err());
         assert!(Windows10JobObjectLimitPlan::new("LindaWorkerSandbox", 512, 10_001).is_err());
         assert!(Windows10JobObjectLimitPlan::new("LPT1", 512, 5_000).is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_dpapi_secret_vault_script_and_clears_plaintext_buffers() {
+        let vault = Windows10DpapiSecretVaultPlan::new(
+            "database-master-password",
+            "petclinic-prod-v1",
+            Windows10DpapiScope::LocalMachine,
+        )
+        .expect("valid dpapi plan");
+        let ps1 = vault.render_windows10_powershell_dpapi_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("ProtectedData]::Protect"));
+        assert!(ps1.contains("DataProtectionScope]::LocalMachine"));
+        assert!(ps1.contains("[Array]::Clear($plain"));
+        assert!(
+            Windows10DpapiSecretVaultPlan::new("AUX", "tag", Windows10DpapiScope::CurrentUser)
+                .is_err()
+        );
     }
 }

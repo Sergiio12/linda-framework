@@ -209,6 +209,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **WebSockets RFC 6455 sin dependencias externas y presupuestos SRE/SLO (`linda_core::{websocket_frame, slo_budget}`, `linda_autoconfigure::SloAutoConfiguration` y `linda_starter_web::{verify_websocket_upgrade_headers, slo_json_response}`)**:
   - `compute_websocket_accept` (SHA-1 FIPS 180-4 + Base64 puro), protección anti-CSWSH `validate_websocket_origin`, codec de tramas `WsFrame` con enmascaramiento de cliente y puerto Clean Architecture `WebSocketHubPort` / `InMemoryWebSocketHub` aislado por `tenant_id`.
   - `SloSpec`, `SloTracker` y `SloAlertState` (`HEALTHY`, `WARNING_SLOW_BURN` `>= 6.0x`, `CRITICAL_FAST_BURN` `>= 14.4x`, `BUDGET_EXHAUSTED`) miden disponibilidad en puntos básicos, presupuesto de errores restante y satisfacción de latencia Apdex sin bloqueos (`AtomicU64`).
+- **Autenticación Multifactor RFC 6238 TOTP/HOTP y Motor de Políticas Zero-Trust ABAC (`linda_core::{totp_mfa, abac_policy}`, `linda_autoconfigure::AbacAutoConfiguration` y `linda_starter_web::{verify_totp_header, enforce_abac_policy}`)**:
+  - `TotpAuthenticator`, `MfaReplayGuard` / `InMemoryMfaReplayGuard` y `RecoveryCodeSet`: generación y verificación en tiempo constante de códigos `HMAC-SHA1`/`HMAC-SHA256`, URIs `otpauth://` listas para dibujar en QR (`linda_core::qr`) en Microsoft/Google Authenticator, bloqueo anti-replay por ventana temporal y códigos de recuperación de un solo uso.
+  - `PolicyEnginePort` y `AbacPolicyEngine`: punto de decisión Zero-Trust con algoritmo **Deny-Overrides**, aislamiento automático entre inquilinos, subredes `Ipv4Cidr`, sensibilidad del recurso, exigencia *step-up* MFA y horarios UTC.
 
 ## Configuración y condiciones
 

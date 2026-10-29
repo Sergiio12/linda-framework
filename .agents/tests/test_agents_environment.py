@@ -250,6 +250,28 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"engine": "mssql", "table_name": "users", "unique_column": "email"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 19,
+                "method": "tools/call",
+                "params": {
+                    "name": "totp_and_dpapi_helper",
+                    "arguments": {
+                        "secret_ascii": "12345678901234567890",
+                        "unix_secs": 59,
+                        "digits": 8,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {
+                    "name": "abac_and_k8s_helper",
+                    "arguments": {"engine": "oracle", "corporate_cidr": "10.20.0.0/16", "namespace": "sec"},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -259,9 +281,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 18)  # notification yields no response
+        self.assertEqual(len(responses), 20)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 26)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 28)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -290,6 +312,14 @@ class AgentsEnvironmentTests(unittest.TestCase):
         temporal_info = json.loads(responses[17]["result"]["content"][0]["text"])
         self.assertIn("WHERE [deleted_at_millis] IS NULL", temporal_info["active_unique_index_ddl"])
         self.assertIn("loadtest", temporal_info["loadtest_command"])
+
+        totp_info = json.loads(responses[18]["result"]["content"][0]["text"])
+        self.assertEqual(totp_info["totp_code"], "94287082")
+        self.assertIn("ProtectedData", totp_info["windows10_dpapi_protect_ps1"])
+
+        abac_k8s = json.loads(responses[19]["result"]["content"][0]["text"])
+        self.assertEqual(abac_k8s["recursive_cte_keyword"], "WITH")
+        self.assertIn("generate k8s", abac_k8s["k8s_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

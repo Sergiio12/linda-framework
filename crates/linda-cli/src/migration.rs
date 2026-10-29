@@ -24,6 +24,7 @@ pub(super) enum MigrationTemplate {
     JobQueue,
     BlobStore,
     SoftDeleteHistory,
+    MfaTotp,
 }
 
 impl MigrationTemplate {
@@ -40,8 +41,9 @@ impl MigrationTemplate {
             "soft-delete-history" | "soft_delete_history" | "temporal" | "history" => {
                 Ok(Self::SoftDeleteHistory)
             }
+            "mfa-totp" | "mfa_totp" | "mfa" | "totp" => Ok(Self::MfaTotp),
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, or `soft-delete-history`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, or `mfa-totp`)"
             ))),
         }
     }
@@ -487,6 +489,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_entity_history` (\n    `entity_type` VARCHAR(128) NOT NULL,\n    `entity_id` VARCHAR(128) NOT NULL,\n    `valid_from_millis` BIGINT NOT NULL,\n    `valid_to_millis` BIGINT NULL,\n    `operation` VARCHAR(32) NOT NULL,\n    `changed_by` VARCHAR(128) NULL,\n    `snapshot_json` JSON NOT NULL,\n    PRIMARY KEY (`entity_type`, `entity_id`, `valid_from_millis`),\n    INDEX `idx_linda_history_as_of` (`entity_type`, `entity_id`, `valid_to_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_entity_history', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_entity_history] (\n        [entity_type] NVARCHAR(128) NOT NULL,\n        [entity_id] NVARCHAR(128) NOT NULL,\n        [valid_from_millis] BIGINT NOT NULL,\n        [valid_to_millis] BIGINT NULL,\n        [operation] NVARCHAR(32) NOT NULL,\n        [changed_by] NVARCHAR(128) NULL,\n        [snapshot_json] NVARCHAR(MAX) NOT NULL,\n        CONSTRAINT [PK_linda_entity_history] PRIMARY KEY ([entity_type], [entity_id], [valid_from_millis])\n    );\n    CREATE INDEX [idx_linda_history_as_of] ON [dbo].[linda_entity_history] ([entity_type], [entity_id], [valid_to_millis]);\nEND;\n".to_owned(),
             DatabaseBackend::Oracle => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_entity_history\" (\n    \"entity_type\" VARCHAR2(128 CHAR) NOT NULL,\n    \"entity_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"valid_from_millis\" NUMBER(19) NOT NULL,\n    \"valid_to_millis\" NUMBER(19),\n    \"operation\" VARCHAR2(32 CHAR) NOT NULL,\n    \"changed_by\" VARCHAR2(128 CHAR),\n    \"snapshot_json\" CLOB NOT NULL,\n    CONSTRAINT \"PK_linda_entity_history\" PRIMARY KEY (\"entity_type\", \"entity_id\", \"valid_from_millis\")\n);\nCREATE INDEX \"idx_linda_history_as_of\" ON \"linda_entity_history\" (\"entity_type\", \"entity_id\", \"valid_to_millis\");\n".to_owned(),
+        },
+        MigrationTemplate::MfaTotp => match backend {
+            DatabaseBackend::Sqlite => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_mfa_credentials\" (\n    \"subject_id\" TEXT PRIMARY KEY NOT NULL,\n    \"tenant_id\" TEXT,\n    \"encrypted_secret\" TEXT NOT NULL,\n    \"algorithm\" TEXT NOT NULL DEFAULT 'SHA1',\n    \"digits\" INTEGER NOT NULL DEFAULT 6,\n    \"enabled\" INTEGER NOT NULL DEFAULT 1,\n    \"last_used_step\" INTEGER,\n    \"enrolled_at_millis\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_mfa_tenant\" ON \"linda_mfa_credentials\" (\"tenant_id\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_mfa_credentials\" (\n    \"subject_id\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR(64),\n    \"encrypted_secret\" TEXT NOT NULL,\n    \"algorithm\" VARCHAR(16) NOT NULL DEFAULT 'SHA1',\n    \"digits\" SMALLINT NOT NULL DEFAULT 6,\n    \"enabled\" SMALLINT NOT NULL DEFAULT 1,\n    \"last_used_step\" BIGINT,\n    \"enrolled_at_millis\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_mfa_tenant\" ON \"linda_mfa_credentials\" (\"tenant_id\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_mfa_credentials` (\n    `subject_id` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `tenant_id` VARCHAR(64) NULL,\n    `encrypted_secret` TEXT NOT NULL,\n    `algorithm` VARCHAR(16) NOT NULL DEFAULT 'SHA1',\n    `digits` SMALLINT NOT NULL DEFAULT 6,\n    `enabled` SMALLINT NOT NULL DEFAULT 1,\n    `last_used_step` BIGINT NULL,\n    `enrolled_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_mfa_tenant` (`tenant_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_mfa_credentials', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_mfa_credentials] (\n        [subject_id] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [tenant_id] NVARCHAR(64) NULL,\n        [encrypted_secret] NVARCHAR(MAX) NOT NULL,\n        [algorithm] NVARCHAR(16) NOT NULL DEFAULT N'SHA1',\n        [digits] SMALLINT NOT NULL DEFAULT 6,\n        [enabled] SMALLINT NOT NULL DEFAULT 1,\n        [last_used_step] BIGINT NULL,\n        [enrolled_at_millis] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_mfa_tenant] ON [dbo].[linda_mfa_credentials] ([tenant_id]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_mfa_credentials\" (\n    \"subject_id\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR2(64 CHAR),\n    \"encrypted_secret\" CLOB NOT NULL,\n    \"algorithm\" VARCHAR2(16 CHAR) DEFAULT 'SHA1' NOT NULL,\n    \"digits\" NUMBER(5) DEFAULT 6 NOT NULL,\n    \"enabled\" NUMBER(5) DEFAULT 1 NOT NULL,\n    \"last_used_step\" NUMBER(19),\n    \"enrolled_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_mfa_tenant\" ON \"linda_mfa_credentials\" (\"tenant_id\");\n".to_owned(),
         },
     }
 }

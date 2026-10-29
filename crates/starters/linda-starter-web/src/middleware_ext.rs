@@ -10,9 +10,10 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, DomainError, EntityTag,
-    ExecutionContext, Hs256JwtCodec, PresignedBlobSigner, SloTracker, SystemClock, WebhookKeyMatch,
-    WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
-    WEBSOCKET_VERSION,
+    ExecutionContext, Hs256JwtCodec, MfaReplayGuard, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PresignedBlobSigner, ResourceDescriptor, SloTracker, SystemClock,
+    TotpAuthenticator, WebhookKeyMatch, WebhookVerifier, WEBHOOK_ID_HEADER,
+    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -26,6 +27,9 @@ pub const X_TENANT_ID_HEADER: &str = "x-tenant-id";
 
 /// Standard IETF HTTP header carrying client deduplication keys for mutating requests.
 pub const IDEMPOTENCY_KEY_HEADER: &str = "idempotency-key";
+
+/// HTTP header carrying step-up RFC 6238 TOTP code for privileged operations.
+pub const X_LINDA_TOTP_HEADER: &str = "x-linda-totp";
 
 /// Validated `Idempotency-Key` paired with the SHA-256 hex digest of the raw HTTP body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -377,6 +381,49 @@ pub fn slo_json_response(tracker: &SloTracker) -> Response {
         resp.headers_mut().insert("x-slo-alert-state", v);
     }
     resp
+}
+
+/// Verifies an RFC 6238 step-up TOTP header (`x-linda-totp`) against `authenticator`
+/// and optional `replay_guard`, returning the verified `time_step` or an RFC 9457 `ApiError`.
+pub fn verify_totp_header(
+    headers: &HeaderMap,
+    subject_id: &str,
+    authenticator: &TotpAuthenticator,
+    replay_guard: Option<&dyn MfaReplayGuard>,
+) -> Result<u64, ApiError> {
+    let code = headers
+        .get(X_LINDA_TOTP_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| {
+            ApiError::new(DomainError::unauthorized(
+                "Missing required `x-linda-totp` step-up MFA header",
+            ))
+        })?;
+    let now_secs = SystemClock.now_millis() / 1_000;
+    match replay_guard {
+        Some(guard) => authenticator
+            .verify_once(subject_id, code, now_secs, guard)
+            .map_err(ApiError::new),
+        None => authenticator
+            .verify_at(code, now_secs)
+            .map_err(ApiError::new),
+    }
+}
+
+/// Evaluates `engine` on `(ctx, resource, action, env)` and converts any `Deny` into
+/// a structured `403 Forbidden` RFC 9457 `ApiError`.
+pub fn enforce_abac_policy(
+    engine: &dyn PolicyEnginePort,
+    ctx: &ExecutionContext,
+    resource: &ResourceDescriptor,
+    action: &str,
+    env: &PolicyEnvironment,
+) -> Result<PolicyDecision, ApiError> {
+    engine
+        .evaluate(ctx, resource, action, env)
+        .into_result()
+        .map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

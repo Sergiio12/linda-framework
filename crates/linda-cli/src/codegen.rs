@@ -25,23 +25,27 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("ffi" | "abi") => super::ffi_gen::generate_ffi(&arguments[1..]),
         Some("grpc" | "proto" | "protobuf") => super::proto_gen::generate_grpc(&arguments[1..]),
         Some("loadtest" | "bench" | "k6") => super::bench_gen::generate_loadtest(&arguments[1..]),
+        Some("k8s" | "kubernetes" | "openshift") => {
+            super::k8s_gen::generate_k8s(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
                  \x20 cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate sdk [--target typescript|csharp|python|java|powershell|php|cpp|go|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate sdk [--target typescript|csharp|python|java|powershell|php|cpp|go|zig|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate ci [--provider github|azure-devops|gitlab|all] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate ffi [--name <lib_name>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate grpc [--package <pkg.v1>] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate loadtest [--url <base_url>] [--vus 20] [--duration 30s] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate loadtest [--url <base_url>] [--vus 20] [--duration 30s] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate k8s [--name <app>] [--namespace default] [--image <img:tag>] [--port 8080] [--replicas 2] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, or `loadtest`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, or `k8s`)"
         ))),
     }
 }
