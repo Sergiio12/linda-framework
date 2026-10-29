@@ -3259,3 +3259,92 @@ fn generates_dataplane_envoy_xdp_win10_rss_nim_sdk_and_distributed_snapshots_mig
         assert!(sql.contains("cut_digest_sha256_hex"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_karpenter_vpa_win10_powerplan_crystal_sdk_and_craq_versions_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("craq-crystal-app");
+    super::project::create_project_command(&[
+        "craq-crystal-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "node-autoscaler".to_string(),
+        "--name".to_string(),
+        "craq-crystal-app".to_string(),
+        "--namespace".to_string(),
+        "production".to_string(),
+        "--max-cpu-cores".to_string(),
+        "64".to_string(),
+        "--max-memory-gi".to_string(),
+        "256".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Karpenter v1 + VPA + Win10 High-Perf Power Plan bundle");
+    assert!(dest
+        .join("deploy/autoscaling/karpenter-nodepool.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/autoscaling/vpa-rightsizing.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/autoscaling/Set-LindaWin10HighPerfPowerPlan.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "crystal".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Crystal 1.13+ HTTP::Client SDK");
+    let cr_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.cr")).unwrap();
+    assert!(
+        cr_sdk.contains("require \"http/client\"")
+            && cr_sdk.contains("def self.new_traceparent")
+            && cr_sdk.contains("x-linda-craq-role"),
+        "{cr_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "craq_versions".to_string(),
+        "--template".to_string(),
+        "craq-versions".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add craq-versions migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including craq-versions");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("craq-versions")
+                .expect("craq-versions template"),
+            backend,
+        );
+        assert!(sql.contains("linda_craq_versions"), "{backend:?}: {sql}");
+        assert!(sql.contains("payload_sha256_hex"), "{backend:?}: {sql}");
+    }
+}

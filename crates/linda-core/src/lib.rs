@@ -42,6 +42,8 @@ pub mod consistent_sharding;
 mod context;
 /// Clean Architecture CQRS `Mediator` (`Command`/`Query` bus) and WHATWG Server-Sent Events (`SseEvent`).
 pub mod cqrs;
+/// van Renesse & Schneider / Terrace & Freedman `CRAQ` Chain Replication with Apportioned Queries.
+pub mod cr_chain_replication;
 /// Active-Active multi-region Conflict-Free Replicated Data Types (`GCounter`, `PnCounter`, `LwwRegister`, `OrSet`).
 pub mod crdt_state;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
@@ -116,6 +118,8 @@ pub mod mappings;
 pub mod merkle_antientropy;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
 pub mod metrics;
+/// Dayan, Athanassoulis & Idreos (SIGMOD 2017) `Monkey` Optimal LSM-Tree Bloom Filter Co-Tuner.
+pub mod monkey_lsm_tuning;
 /// Zero-Trust mTLS SPIFFE SVID (`spiffe://`) & RFC 8705 certificate-bound token verifier.
 pub mod mtls_spiffe;
 /// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
@@ -138,6 +142,8 @@ mod refresh;
 pub mod resilience;
 /// Pure-`std` RFC 6901 JSON Pointer, RFC 6902 JSON Patch, and RFC 7396 JSON Merge Patch.
 pub mod rfc6902_json_patch;
+/// Yang, Zhang, Qiu, Yue & Rashmi (SOSP 2023) `S3-FIFO` Three-Queue Scan-Resistant Cache.
+pub mod s3_fifo_cache;
 /// Clean Architecture Saga orchestrator with reverse-order compensating actions.
 pub mod saga;
 mod schedule;
@@ -255,6 +261,7 @@ pub use cqrs::{
     Command, CommandHandler, Mediator, MediatorMetrics, Query, QueryHandler, SseEvent,
     SseRingBuffer,
 };
+pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
 pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
@@ -366,6 +373,7 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use oauth_pkce::{
     verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
@@ -406,6 +414,7 @@ pub use rfc6902_json_patch::{
     APPLICATION_JSON_PATCH_CONTENT_TYPE, APPLICATION_MERGE_PATCH_CONTENT_TYPE,
     MAX_JSON_POINTER_DEPTH,
 };
+pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use saga::{
     FnSagaStep, SagaExecutionReport, SagaOrchestrator, SagaOutcome, SagaStep, SagaStepFailure,
 };
@@ -434,7 +443,6 @@ pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
     scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
 };
-pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use swim_gossip::{
     ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
@@ -479,17 +487,18 @@ pub use websocket_frame::{
     WEBSOCKET_VERSION,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
-    Windows10DirectStorageIoRingPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
-    Windows10EtwTraceSessionPlan, Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan,
-    Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan,
-    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
-    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CredentialManagerPlan,
+    Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiScope,
+    Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan, Windows10FirewallRulePlan,
+    Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan,
+    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerfCounterPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

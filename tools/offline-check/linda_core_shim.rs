@@ -44,6 +44,8 @@ pub mod columnar_bitpack;
 pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
+#[path = "../../crates/linda-core/src/cr_chain_replication.rs"]
+pub mod cr_chain_replication;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
 #[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
@@ -100,6 +102,8 @@ pub mod lsm_memtable;
 pub mod maglev_consistent_table;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
+#[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
+pub mod monkey_lsm_tuning;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
@@ -120,6 +124,8 @@ pub mod reed_solomon_ec;
 pub mod resilience;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
 pub mod rfc6902_json_patch;
+#[path = "../../crates/linda-core/src/s3_fifo_cache.rs"]
+pub mod s3_fifo_cache;
 #[path = "../../crates/linda-core/src/saga.rs"]
 pub mod saga;
 #[path = "../../crates/linda-core/src/scim_provisioning.rs"]
@@ -181,6 +187,7 @@ pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, Zan
 pub use chandy_lamport_cut::{
     GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
 };
+pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use epaxos_leaderless::{
@@ -194,10 +201,12 @@ pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, I
 pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };
+pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
 pub use reed_solomon_ec::ReedSolomonCodec;
+pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
@@ -208,10 +217,11 @@ pub use tapir_inconsistent_replication::{
 };
 pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
 pub use windows_ipc::{
-    Windows10LargePagesWorkingSetPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan,
+    Windows10AlpcFastIpcPortPlan, Windows10LargePagesWorkingSetPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WinsockUdpUsoUroPlan,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

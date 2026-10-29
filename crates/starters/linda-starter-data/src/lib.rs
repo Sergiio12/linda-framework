@@ -10,6 +10,7 @@ pub mod bandit_experiment_sql;
 pub mod blob_sql;
 pub mod cdc_replication_sql;
 pub mod columnar_compression_sql;
+pub mod craq_replica_sql;
 pub mod cursor;
 pub mod dbeaver;
 pub mod dedup_chunk_sql;
@@ -62,6 +63,9 @@ pub use blob_sql::{BlobMetadataSqlCatalog, DEFAULT_BLOB_OBJECTS_TABLE};
 pub use cdc_replication_sql::{CdcReplicationSqlCatalog, DEFAULT_CDC_WATERMARKS_TABLE};
 pub use columnar_compression_sql::{
     ColdTierPartitionRecord, ColumnarTierSqlCatalog, DEFAULT_COLUMNAR_TIERS_TABLE,
+};
+pub use craq_replica_sql::{
+    CraqChainSqlCatalog, CraqVersionSlotRecord, DEFAULT_CRAQ_VERSIONS_TABLE,
 };
 pub use cursor::{
     build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, SeekCursor, SeekValue, Spec,

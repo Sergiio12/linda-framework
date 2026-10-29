@@ -31,6 +31,7 @@ pub(super) enum SdkTarget {
     Clojure,
     Racket,
     Nim,
+    Crystal,
     Haskell,
     OCaml,
     Lua,
@@ -67,6 +68,7 @@ impl SdkTarget {
             "clj" | "clojure" | "babashka" | "deps-edn" => Ok(Self::Clojure),
             "rkt" | "racket" | "scheme" | "racket-cs" => Ok(Self::Racket),
             "nim" | "nimlang" | "nimble" => Ok(Self::Nim),
+            "cr" | "crystal" | "crystal-lang" => Ok(Self::Crystal),
             "hs" | "haskell" | "ghc" | "cabal" | "stack" => Ok(Self::Haskell),
             "ocaml" | "ml" | "opam" => Ok(Self::OCaml),
             "lua" | "luajit" | "openresty" | "kong" => Ok(Self::Lua),
@@ -83,7 +85,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -217,6 +219,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Nim | SdkTarget::All) {
         let p = sdk_dir.join("linda_api_client.nim");
         write_sdk_file(&p, &render_nim_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::Crystal | SdkTarget::All) {
+        let p = sdk_dir.join("linda_api_client.cr");
+        write_sdk_file(&p, &render_crystal_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
     if matches!(target, SdkTarget::Haskell | SdkTarget::All) {
@@ -4342,5 +4349,148 @@ proc getHealth*(
   return await client.request("GET", "/actuator/health", newJNull(), extraHeaders)
 
 {procs}"#
+    )
+}
+
+fn render_crystal_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut methods = String::new();
+    for ep in endpoints {
+        let fn_name: String = ep
+            .fn_name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let mut params = Vec::new();
+        let mut cr_path = String::new();
+        for seg in ep.full_path.split('/') {
+            if seg.is_empty() {
+                continue;
+            }
+            cr_path.push('/');
+            if let Some(inner) = seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+                let clean: String = inner
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() {
+                            c.to_ascii_lowercase()
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                params.push(format!("{clean} : String"));
+                cr_path.push_str("#{URI.encode_path_segment(");
+                cr_path.push_str(&clean);
+                cr_path.push_str(")}");
+            } else {
+                cr_path.push_str(seg);
+            }
+        }
+        if cr_path.is_empty() {
+            cr_path.push('/');
+        }
+        let has_body = matches!(ep.method.as_str(), "POST" | "PUT" | "PATCH");
+        if has_body {
+            params.push("payload : JSON::Any? = nil".to_owned());
+        }
+        params.push("extra_headers : Hash(String, String) = {} of String => String".to_owned());
+        let body_arg = if has_body { "payload" } else { "nil" };
+        methods.push_str(&format!(
+            "      def {fn_name}({params_sig}) : JSON::Any\n\
+             \x20       request(\"{method}\", \"{cr_path}\", {body_arg}, extra_headers)\n\
+             \x20     end\n\n",
+            params_sig = params.join(", "),
+            method = ep.method,
+        ));
+    }
+
+    format!(
+        r##"# Auto-generated Crystal 1.13+ fiber-concurrent HTTP client for Linda (`sdk/linda_api_client.cr`).
+# Zero external shards — uses Crystal stdlib `http/client`, `json`, `random/secure`, and `uri`.
+
+require "http/client"
+require "json"
+require "random/secure"
+require "uri"
+
+module Linda
+  module Sdk
+    class LindaProblemError < Exception
+      getter status : Int32
+      getter problem : JSON::Any
+
+      def initialize(@status : Int32, @problem : JSON::Any, message : String)
+        super(message)
+      end
+    end
+
+    class Client
+      property base_url : String
+      property bearer_token : String
+      property tenant_id : String
+      property deadline_ms : Int32
+
+      def initialize(
+        base_url : String = "{base_url}",
+        @bearer_token : String = "",
+        @tenant_id : String = "",
+        @deadline_ms : Int32 = 5000
+      )
+        @base_url = base_url.rstrip('/')
+      end
+
+      def self.new_traceparent : String
+        "00-#{{Random::Secure.hex(16)}}-#{{Random::Secure.hex(8)}}-01"
+      end
+
+      def request(
+        http_method : String,
+        rel_path : String,
+        payload : JSON::Any? = nil,
+        extra_headers : Hash(String, String) = {{}} of String => String
+      ) : JSON::Any
+        uri = URI.parse("#{{@base_url}}#{{rel_path}}")
+        headers = HTTP::Headers{{
+          "Accept"            => "application/json, application/problem+json",
+          "traceparent"       => self.class.new_traceparent,
+          "x-linda-deadline-ms" => @deadline_ms.to_s,
+          "x-linda-craq-role" => "apportioned",
+        }}
+        headers["Authorization"] = "Bearer #{{@bearer_token}}" unless @bearer_token.empty?
+        headers["x-tenant-id"] = @tenant_id unless @tenant_id.empty?
+        extra_headers.each {{ |k, v| headers[k] = v }}
+
+        body_str : String? = nil
+        if body = payload
+          headers["Content-Type"] = "application/json"
+          body_str = body.to_json
+        end
+
+        resp = HTTP::Client.exec(http_method, uri, headers: headers, body: body_str)
+        parsed = resp.body.empty? ? JSON.parse("null") : (JSON.parse(resp.body) rescue JSON::Any.new(resp.body))
+        unless (200..299).includes?(resp.status_code)
+          raise LindaProblemError.new(
+            resp.status_code,
+            parsed,
+            "Linda HTTP #{{resp.status_code}} on #{{http_method}} #{{rel_path}}"
+          )
+        end
+        parsed
+      end
+
+      def get_health(extra_headers : Hash(String, String) = {{}} of String => String) : JSON::Any
+        request("GET", "/actuator/health", nil, extra_headers)
+      end
+
+{methods}    end
+  end
+end
+"##
     )
 }

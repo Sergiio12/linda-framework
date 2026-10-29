@@ -2261,6 +2261,80 @@ impl Windows10WinsockUdpUsoUroPlan {
     }
 }
 
+/// Windows 10 NT Kernel `ALPC` (`\\RPC Control\\<port>`) + Shared Section View Zero-Copy Sidecar IPC Plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10AlpcFastIpcPortPlan {
+    port_name: String,
+    inline_max_bytes: u32,
+    section_view_bytes: usize,
+}
+
+impl Windows10AlpcFastIpcPortPlan {
+    pub fn new(
+        port_name: &str,
+        inline_max_bytes: u32,
+        section_view_bytes: usize,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = port_name.trim();
+        if trimmed.is_empty() || trimmed.len() > 64 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if RESERVED_DOS_DEVICES.contains(&trimmed.to_ascii_uppercase().as_str()) {
+            return Err(LocalIpcError::ReservedWindowsDevice(trimmed.to_owned()));
+        }
+        if let Some(bad) = trimmed
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        // Windows NT ALPC_MAX_ALLOWED_DATA_LENGTH = 65,488 bytes
+        if !(64..=65_488).contains(&inline_max_bytes) {
+            return Err(LocalIpcError::InvalidCharacter('4'));
+        }
+        if !(65_536..=268_435_456).contains(&section_view_bytes)
+            || !section_view_bytes.is_multiple_of(65_536)
+        {
+            return Err(LocalIpcError::InvalidCharacter('6'));
+        }
+        Ok(Self {
+            port_name: trimmed.to_owned(),
+            inline_max_bytes,
+            section_view_bytes,
+        })
+    }
+
+    pub fn port_name(&self) -> &str {
+        &self.port_name
+    }
+
+    pub fn nt_object_path(&self) -> String {
+        format!("\\RPC Control\\{}", self.port_name)
+    }
+
+    pub const fn inline_max_bytes(&self) -> u32 {
+        self.inline_max_bytes
+    }
+
+    pub const fn section_view_bytes(&self) -> usize {
+        self.section_view_bytes
+    }
+
+    pub fn render_windows10_powershell_alpc_diagnostic_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 NT Kernel ALPC (\\RPC Control\\{port}) & Shared Section View Zero-Copy IPC\n\
+             $rpcSvc = Get-Service -Name 'RpcSs' -ErrorAction Stop\n\
+             Write-Output \"[Linda Win10 ALPC] Port='\\RPC Control\\{port}' RpcSs=$($rpcSvc.Status) InlineMax={inline} SectionViewBytes={sec}\"\n",
+            port = self.port_name,
+            inline = self.inline_max_bytes,
+            sec = self.section_view_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2749,5 +2823,22 @@ mod tests {
         assert!(Windows10WinsockUdpUsoUroPlan::new("quic", 400, 60_750).is_err()); // MSS < 512
         assert!(Windows10WinsockUdpUsoUroPlan::new("quic", 1_350, 70_000).is_err());
         // > 65535 IPv4/UDP max
+    }
+
+    #[test]
+    fn builds_windows10_alpc_fast_ipc_port_and_shared_section_view_plan() {
+        let alpc = Windows10AlpcFastIpcPortPlan::new("linda_sidecar_rpc", 4_096, 1_048_576)
+            .expect("valid Win10 NT ALPC + shared section view plan");
+        assert_eq!(alpc.nt_object_path(), "\\RPC Control\\linda_sidecar_rpc");
+        assert_eq!(alpc.inline_max_bytes(), 4_096);
+        assert_eq!(alpc.section_view_bytes(), 1_048_576);
+        let ps1 = alpc.render_windows10_powershell_alpc_diagnostic_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("RpcSs"));
+        assert!(ps1.contains("linda_sidecar_rpc"));
+
+        // Exceeding ALPC_MAX_ALLOWED_DATA_LENGTH (65488) or non-64KiB section view must fail
+        assert!(Windows10AlpcFastIpcPortPlan::new("linda_sidecar_rpc", 70_000, 1_048_576).is_err());
+        assert!(Windows10AlpcFastIpcPortPlan::new("linda_sidecar_rpc", 4_096, 100_000).is_err());
     }
 }

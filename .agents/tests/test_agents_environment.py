@@ -800,6 +800,38 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 62,
+                "method": "tools/call",
+                "params": {
+                    "name": "craq_monkey_s3fifo_and_alpc_helper",
+                    "arguments": {
+                        "craq_chain_len": 5,
+                        "lsm_size_ratio": 10,
+                        "lsm_levels": 5,
+                        "lsm_bits_per_entry": 8.0,
+                        "s3fifo_capacity": 1024,
+                        "alpc_port_name": "linda-alpc-bus",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 63,
+                "method": "tools/call",
+                "params": {
+                    "name": "craq_sql_karpenter_and_crystal_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "object_key": "acct:42",
+                        "app_name": "craq-storage-api",
+                        "namespace": "production",
+                        "max_cpu_cores": 64,
+                        "max_memory_gi": 256,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -809,9 +841,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 62)  # notification yields no response
+        self.assertEqual(len(responses), 64)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 70)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 72)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1060,6 +1092,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_distributed_snapshots", snap_nim["latest_completed_cuts_sql"])
         self.assertIn("generate dataplane", snap_nim["dataplane_command"])
         self.assertIn("--target nim", snap_nim["nim_sdk_command"])
+
+        craq_alpc = json.loads(responses[62]["result"]["content"][0]["text"])
+        self.assertEqual(craq_alpc["craq_chain_len"], 5)
+        self.assertEqual(craq_alpc["s3fifo_small_queue_capacity"], 102)
+        self.assertEqual(craq_alpc["craq_role_header"], "x-linda-craq-role")
+        self.assertIn("\\RPC Control\\linda-alpc-bus", craq_alpc["windows10_alpc_nt_path"])
+
+        karpenter_cr = json.loads(responses[63]["result"]["content"][0]["text"])
+        self.assertIn("linda_craq_versions", karpenter_cr["clean_craq_versions_sql"])
+        self.assertIn("generate node-autoscaler", karpenter_cr["node_autoscaler_command"])
+        self.assertIn("--target crystal", karpenter_cr["crystal_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

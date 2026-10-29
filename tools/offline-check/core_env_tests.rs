@@ -51,6 +51,8 @@ mod configuration;
 pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
+#[path = "../../crates/linda-core/src/cr_chain_replication.rs"]
+pub mod cr_chain_replication;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
 #[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
@@ -107,6 +109,8 @@ pub mod lsm_memtable;
 pub mod maglev_consistent_table;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
+#[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
+pub mod monkey_lsm_tuning;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
@@ -127,6 +131,8 @@ pub mod reed_solomon_ec;
 pub mod resilience;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
 pub mod rfc6902_json_patch;
+#[path = "../../crates/linda-core/src/s3_fifo_cache.rs"]
+pub mod s3_fifo_cache;
 #[path = "../../crates/linda-core/src/saga.rs"]
 pub mod saga;
 #[path = "../../crates/linda-core/src/scim_provisioning.rs"]

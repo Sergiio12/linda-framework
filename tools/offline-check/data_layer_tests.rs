@@ -38,6 +38,8 @@ pub mod blob_sql;
 pub mod cdc_replication_sql;
 #[path = "../../crates/starters/linda-starter-data/src/columnar_compression_sql.rs"]
 pub mod columnar_compression_sql;
+#[path = "../../crates/starters/linda-starter-data/src/craq_replica_sql.rs"]
+pub mod craq_replica_sql;
 #[path = "../../crates/starters/linda-starter-data/src/cursor.rs"]
 pub mod cursor;
 #[path = "../../crates/starters/linda-starter-data/src/dbeaver.rs"]

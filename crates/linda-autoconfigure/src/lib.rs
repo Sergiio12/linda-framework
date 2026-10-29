@@ -30,20 +30,21 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
-    CalvinSequencer, ConcurrentArtIndex, ConcurrentMaglevRouter, ConcurrentTDigest, ConditionEntry,
-    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CountMinSketch,
-    CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
-    DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
-    FastCdcChunker, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter,
-    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
-    HtbClassSpec, HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
-    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MtlsTrustVerifier, MvccMemTable,
-    P2cPeakEwmaBalancer, PidAutoscalerConfig, PolicyEffect, PredictivePidAutoscaler,
-    PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
-    ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
-    ScalableBloomFilter, ShamirThresholdVault, ShardNode, ShardedSieveCache, SingleFlightGroup,
+    CalvinSequencer, ChainReplicationTopology, ConcurrentArtIndex, ConcurrentMaglevRouter,
+    ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
+    ContainerBitmap, CountMinSketch, CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget,
+    DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment,
+    EpaxosReplicaEngine, FastCdcChunker, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions,
+    GeoFederationRouter, HardwareProfile, HashedTimingWheel, HierarchicalShaperPort,
+    HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock, IbltSketch,
+    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
+    JobTiming, LogRegistry, LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer,
+    PidAutoscalerConfig, PolicyEffect, PredictivePidAutoscaler, PresignedBlobSigner,
+    PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
+    ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
+    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
     SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator, SnowflakeGenerator,
     SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
     TapirCoordinatorEngine, TenantTierPlan, ThompsonBetaRouter, Tracer, WTinyLfuCache,
@@ -3799,6 +3800,142 @@ impl AutoConfiguration for MaglevSurfAndSnapshotCutAutoConfiguration {
     }
 }
 
+/// Auto-configures van Renesse & Terrace `CRAQ` [`ChainReplicationTopology`],
+/// Dayan SIGMOD 2017 `Monkey` [`MonkeyLsmBudgetPlanner`], and Yang SOSP 2023 `S3-FIFO`
+/// [`ShardedS3FifoCache`] (`linda.scale.storage_tier.*`).
+pub struct CraqMonkeyAndS3FifoAutoConfiguration;
+
+impl AutoConfiguration for CraqMonkeyAndS3FifoAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.storage-tier"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.storage_tier.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<ChainReplicationTopology>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let nodes_csv = env
+            .get("linda.scale.storage_tier.craq-nodes")
+            .unwrap_or("craq-head,craq-mid,craq-tail");
+        let nodes: Vec<String> = nodes_csv
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        let craq = ChainReplicationTopology::new(&nodes).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.storage_tier.craq-nodes".into(),
+                    value: nodes_csv.into(),
+                    expected: "1..=64 unique comma-separated CRAQ replica identifiers",
+                },
+            )
+        })?;
+        context.register(craq)?;
+
+        if !context.contains::<MonkeyLsmBudgetPlanner>() {
+            let size_ratio = match env.get("linda.scale.storage_tier.lsm-size-ratio") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.storage_tier.lsm-size-ratio".into(),
+                            value: raw.into(),
+                            expected: "usize in 2..=64",
+                        },
+                    )
+                })?,
+                None => 10_usize,
+            };
+            let levels = match env.get("linda.scale.storage_tier.lsm-levels") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.storage_tier.lsm-levels".into(),
+                            value: raw.into(),
+                            expected: "usize in 1..=16",
+                        },
+                    )
+                })?,
+                None => 4_usize,
+            };
+            let bpe = match env.get("linda.scale.storage_tier.lsm-memory-bits-per-entry") {
+                Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.storage_tier.lsm-memory-bits-per-entry".into(),
+                            value: raw.into(),
+                            expected: "finite f64 in 1.0..=32.0",
+                        },
+                    )
+                })?,
+                None => 8.0_f64,
+            };
+            let policy = match env.get("linda.scale.storage_tier.lsm-merge-policy") {
+                Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                    "leveled" => LsmMergePolicy::Leveled,
+                    "tiered" => LsmMergePolicy::Tiered,
+                    _ => {
+                        return Err(linda_core::ContextError::ConfigurationProperties(
+                            ConfigurationPropertiesError::InvalidValue {
+                                key: "linda.scale.storage_tier.lsm-merge-policy".into(),
+                                value: raw.into(),
+                                expected: "`leveled` or `tiered`",
+                            },
+                        ));
+                    }
+                },
+                None => LsmMergePolicy::Leveled,
+            };
+            let monkey =
+                MonkeyLsmBudgetPlanner::plan(size_ratio, levels, bpe, policy).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.storage_tier.lsm-memory-bits-per-entry".into(),
+                            value: format!("T={size_ratio},L={levels},M={bpe}"),
+                            expected: "T in 2..=64, L in 1..=16, M in 1.0..=32.0",
+                        },
+                    )
+                })?;
+            context.register(monkey)?;
+        }
+
+        if !context.contains::<ShardedS3FifoCache>() {
+            let cap = match env.get("linda.scale.storage_tier.s3fifo-capacity") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.storage_tier.s3fifo-capacity".into(),
+                            value: raw.into(),
+                            expected: "usize >= 160",
+                        },
+                    )
+                })?,
+                None => 1024_usize,
+            };
+            let s3fifo = ShardedS3FifoCache::new(cap).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.storage_tier.s3fifo-capacity".into(),
+                        value: cap.to_string(),
+                        expected: "usize >= 160 (16 shards x 10 minimum)",
+                    },
+                )
+            })?;
+            context.register(s3fifo)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3813,7 +3950,8 @@ impl AutoConfiguration for MaglevSurfAndSnapshotCutAutoConfiguration {
 /// [`HybridSearchSsiAndErasureAutoConfiguration`], [`CdcDedupCalvinAndDpAutoConfiguration`],
 /// [`TapirBanditAndXorFilterAutoConfiguration`], [`IbltEnvelopeKmsAndPidAutoConfiguration`],
 /// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`EpaxosTDigestAndSieveCacheAutoConfiguration`],
-/// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`CraqMonkeyAndS3FifoAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -3844,6 +3982,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(ArtCuckooAndThresholdQuorumAutoConfiguration));
     all.push(Box::new(EpaxosTDigestAndSieveCacheAutoConfiguration));
     all.push(Box::new(MaglevSurfAndSnapshotCutAutoConfiguration));
+    all.push(Box::new(CraqMonkeyAndS3FifoAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -4764,7 +4903,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, false, false
+                true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -5676,6 +5815,51 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.dataplane.maglev-table-size"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn craq_monkey_and_s3fifo_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.storage_tier.craq-nodes", "n-head,n-mid,n-tail")
+                .property("linda.scale.storage_tier.lsm-size-ratio", "10")
+                .property("linda.scale.storage_tier.lsm-levels", "5")
+                .property("linda.scale.storage_tier.lsm-memory-bits-per-entry", "8.0")
+                .property("linda.scale.storage_tier.lsm-merge-policy", "leveled")
+                .property("linda.scale.storage_tier.s3fifo-capacity", "512")
+                .build(),
+        );
+        assert!(apply(&CraqMonkeyAndS3FifoAutoConfiguration, &context)
+            .expect("valid craq/monkey/s3fifo autoconfig"));
+        let craq = context
+            .get::<ChainReplicationTopology>()
+            .expect("craq chain bean");
+        assert_eq!(craq.chain_len(), 3);
+        assert_eq!(craq.head_node(), "n-head");
+        assert_eq!(craq.tail_node(), "n-tail");
+        let monkey = context
+            .get::<MonkeyLsmBudgetPlanner>()
+            .expect("monkey lsm planner bean");
+        assert_eq!(monkey.size_ratio(), 10);
+        assert_eq!(monkey.levels(), 5);
+        assert_eq!(monkey.policy(), LsmMergePolicy::Leveled);
+        let s3fifo = context
+            .get::<ShardedS3FifoCache>()
+            .expect("sharded s3fifo cache bean");
+        assert_eq!(s3fifo.total_capacity(), 512);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.storage_tier.s3fifo-capacity", "32")
+                .build(),
+        );
+        let err = apply(&CraqMonkeyAndS3FifoAutoConfiguration, &bad_ctx)
+            .expect_err("too-small s3fifo capacity must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.storage_tier.s3fifo-capacity"),
             "{err}"
         );
     }

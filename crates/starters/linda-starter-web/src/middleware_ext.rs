@@ -10,27 +10,28 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
-    AutoscalerDecision, BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex,
-    CacheControlPolicy, CalvinSequencer, ClientDataCeremony, Clock, CloudEventEnvelope,
-    ClusterMemberRecord, CommittedJournalEntry, ConcurrentArtIndex, ConcurrentMaglevRouter,
-    ConcurrentTDigest, CountMinSketch, CuckooFilter, DdSketchQuantile, DdSketchSummary,
-    DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims,
-    DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext,
-    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
-    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
-    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
-    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef,
-    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
+    ApportionedReadDecision, AutoscalerDecision, BbrPacingController, BbrSnapshot, BlobObjectKey,
+    Bm25InvertedIndex, CacheControlPolicy, CalvinSequencer, ChainReplicationTopology,
+    ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord, CommittedJournalEntry,
+    ConcurrentArtIndex, ConcurrentMaglevRouter, ConcurrentTDigest, CountMinSketch, CuckooFilter,
+    DdSketchQuantile, DdSketchSummary, DeadlineBudget, DeterministicTxRequest, DomainError,
+    DpQueryReceipt, DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag,
+    EnvelopeKmsVault, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
+    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
+    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
+    LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier,
+    OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision,
+    PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
     PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
     QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, ReciprocalRankFusion,
     RequestPriority, ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob,
-    SelectedBackend, ShardedSieveCache, SloTracker, SsiConflictManager, SuccinctRangeFilter,
-    SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision, TailLatencyHedgePort,
-    TapirCoordinatorEngine, TapirQuorumOutcome, ThompsonBetaRouter, TieredCachePort,
-    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
-    APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
-    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    SelectedBackend, ShardedS3FifoCache, ShardedSieveCache, SloTracker, SsiConflictManager,
+    SuccinctRangeFilter, SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision,
+    TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome, ThompsonBetaRouter,
+    TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER,
+    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -89,6 +90,12 @@ pub const X_MAGLEV_BACKEND_HEADER: &str = "x-linda-maglev-backend";
 
 /// Request/response header carrying Chandy-Lamport consistent distributed snapshot cut epoch.
 pub const X_SNAPSHOT_EPOCH_HEADER: &str = "x-linda-snapshot-epoch";
+
+/// Response header advertising the `CRAQ` replica role (`head`, `middle`, `tail`, `single`) serving the read.
+pub const X_CRAQ_REPLICA_ROLE_HEADER: &str = "x-linda-craq-role";
+
+/// Response header reporting `S3-FIFO` cache tier status (`hit` vs `miss-small`).
+pub const X_S3FIFO_TIER_HEADER: &str = "x-linda-s3fifo-tier";
 
 /// Optional request header overriding the Reciprocal Rank Fusion (`RRF`) smoothing constant `k`.
 pub const X_HYBRID_RRF_K_HEADER: &str = "x-linda-rrf-k";
@@ -1310,6 +1317,33 @@ pub fn guard_surf_range_scan(
 ) -> Result<bool, ApiError> {
     surf.may_contain_range(lower_key.as_bytes(), upper_key.as_bytes())
         .map_err(ApiError::new)
+}
+
+/// Executes a linearizable `CRAQ` Apportioned Query on [`ChainReplicationTopology`], serving
+/// `Clean` keys locally in 0 network hops and returning `QueryTailVersion` when `Dirty` writes are in flight.
+pub fn resolve_craq_apportioned_read(
+    craq: &ChainReplicationTopology,
+    object_key: &str,
+) -> Result<ApportionedReadDecision, ApiError> {
+    craq.apportioned_read(object_key).map_err(ApiError::new)
+}
+
+///Read-through helper over SOSP 2023 [`ShardedS3FifoCache`]: returns `(payload, true)` on lock-free
+/// atomic hit or populates `Small`/`Main` FIFO via `loader` and returns `(payload, false)`.
+pub fn lookup_or_populate_s3fifo_cache<F>(
+    s3fifo: &ShardedS3FifoCache,
+    cache_key: &str,
+    loader: F,
+) -> Result<(Vec<u8>, bool), ApiError>
+where
+    F: FnOnce() -> Result<Vec<u8>, ApiError>,
+{
+    if let Some(hit) = s3fifo.get(cache_key) {
+        return Ok((hit, true));
+    }
+    let fresh = loader()?;
+    s3fifo.put(cache_key, fresh.clone());
+    Ok((fresh, false))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

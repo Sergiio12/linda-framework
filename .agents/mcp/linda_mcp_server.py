@@ -32,6 +32,7 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import os
 import pathlib
 import sys
@@ -1197,6 +1198,40 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "craq_monkey_s3fifo_and_alpc_helper",
+        "description": "Computes van Renesse & Terrace `CRAQ` linearizable chain read amplification, Dayan SIGMOD 2017 `Monkey` LSM Bloom bit-step (`ln(T)/(ln 2)^2`), Yang SOSP 2023 `S3-FIFO` Small/Main/Ghost queue sizing (`linda.scale.storage_tier.*` TOML), and Windows 10 NT Kernel `ALPC` (`\\RPC Control\\<port>`) zero-copy shared section IPC diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "craq_chain_len": {"type": "integer", "default": 3},
+                "lsm_size_ratio": {"type": "integer", "default": 10},
+                "lsm_levels": {"type": "integer", "default": 5},
+                "lsm_bits_per_entry": {"type": "number", "default": 8.0},
+                "s3fifo_capacity": {"type": "integer", "default": 1024},
+                "alpc_port_name": {"type": "string", "default": "linda-alpc-bus"},
+            },
+        },
+    },
+    {
+        "name": "craq_sql_karpenter_and_crystal_helper",
+        "description": "Emits 6-engine `linda_craq_versions` Apportioned Query SQL, `craq-versions` migration command, `generate node-autoscaler` Karpenter v1 + Kubernetes VPA + Windows 10 High-Performance CPU unparking command, and Crystal 1.13+ `HTTP::Client` (`sdk/linda_api_client.cr`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "object_key": {"type": "string", "default": "acct:42"},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "namespace": {"type": "string", "default": "default"},
+                "max_cpu_cores": {"type": "integer", "default": 64},
+                "max_memory_gi": {"type": "integer", "default": 256},
+            },
+        },
+    },
 ]
 
 
@@ -1939,7 +1974,6 @@ class LindaMcpServer:
                 "mtls_toml_snippet": f'[linda.security.mtls]\nenabled = true\ntrust-domain = "{tdom}"\nrequire-cert-bound-jwt = true',
             }
         elif name == "geospatial_and_winget_helper":
-            import math
 
             eng = str(args.get("engine", "postgres")).lower()
             lat1 = float(args.get("lat1", 39.4753))
@@ -2072,7 +2106,6 @@ class LindaMcpServer:
                 "windows10_tcp_ephemeral_command": "netsh int ipv4 set dynamicport tcp start=10000 num=55000",
             }
         elif name == "probabilistic_and_crdt_helper":
-            import math
 
             n_items = max(1, int(args.get("expected_items", 250000)))
             fp_bps = min(2500, max(1, int(args.get("false_positive_bps", 100))))
@@ -2116,7 +2149,6 @@ class LindaMcpServer:
                 "windows10_numa_affinity_ps1": "$proc.ProcessorAffinity = [IntPtr]0x00000000000000ff; $proc.PriorityClass = 'High'",
             }
         elif name == "swim_gossip_and_wtinylfu_helper":
-            import math
 
             mean_ms = max(1.0, float(args.get("mean_interval_ms", 100.0)))
             std_ms = max(1.0, float(args.get("std_dev_ms", 20.0)))
@@ -2566,7 +2598,6 @@ class LindaMcpServer:
                 "haskell_sdk_command": "cargo linda generate sdk --target haskell --force",
             }
         elif name == "iblt_pid_autoscale_and_smb_rdma_helper":
-            import math
 
             diff_d = max(4, int(args.get("expected_diff_d", 64)))
             raw_cells = max(9, math.ceil(diff_d * 1.5))
@@ -2616,7 +2647,6 @@ class LindaMcpServer:
                 "perl_sdk_command": "cargo linda generate sdk --target perl --force",
             }
         elif name == "art_cuckoo_and_proc_groups_helper":
-            import math
 
             cap = max(16, int(args.get("cuckoo_capacity", 8192)))
             min_buckets = max(4, math.ceil(cap / 4))
@@ -2675,7 +2705,6 @@ class LindaMcpServer:
                 "erlang_sdk_command": "cargo linda generate sdk --target erlang --force",
             }
         elif name == "epaxos_tdigest_sieve_and_ring_helper":
-            import math
 
             n = max(3, min(31, int(args.get("cluster_size", 5))))
             if n % 2 == 0:
@@ -2785,6 +2814,62 @@ class LindaMcpServer:
                     f"--maglev-table-size 65537 --rss-queues {rss_q} --force"
                 ),
                 "nim_sdk_command": "cargo linda generate sdk --target nim --force",
+            }
+        elif name == "craq_monkey_s3fifo_and_alpc_helper":
+            chain_len = max(1, min(64, int(args.get("craq_chain_len", 3))))
+            t_ratio = max(2, min(64, int(args.get("lsm_size_ratio", 10))))
+            l_levels = max(1, min(16, int(args.get("lsm_levels", 5))))
+            bpe = max(1.0, min(32.0, float(args.get("lsm_bits_per_entry", 8.0))))
+            s3_cap = max(160, int(args.get("s3fifo_capacity", 1024)))
+            alpc_port = str(args.get("alpc_port_name", "linda-alpc-bus")).strip()
+            ln2_sq = math.log(2.0) ** 2
+            monkey_delta_b = round(math.log(t_ratio) / ln2_sq, 4)
+            small_q = max(1, s3_cap // 10)
+            main_q = s3_cap - small_q
+            nodes_csv = ",".join(f"craq-n{i}" for i in range(chain_len))
+            payload = {
+                "craq_chain_len": chain_len,
+                "craq_clean_read_throughput_multiplier": chain_len,
+                "monkey_adjacent_level_bit_step": monkey_delta_b,
+                "s3fifo_small_queue_capacity": small_q,
+                "s3fifo_main_and_ghost_capacity": main_q,
+                "craq_role_header": "x-linda-craq-role",
+                "s3fifo_tier_header": "x-linda-s3fifo-tier",
+                "windows10_alpc_nt_path": f"\\RPC Control\\{alpc_port}",
+                "storage_tier_toml": (
+                    "[linda.scale.storage_tier]\n"
+                    "enabled = true\n"
+                    f'craq-nodes = "{nodes_csv}"\n'
+                    f"lsm-size-ratio = {t_ratio}\n"
+                    f"lsm-levels = {l_levels}\n"
+                    f"lsm-memory-bits-per-entry = {bpe}\n"
+                    f"s3fifo-capacity = {s3_cap}"
+                ),
+            }
+        elif name == "craq_sql_karpenter_and_crystal_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            obj_key = str(args.get("object_key", "acct:42")).strip()
+            app_slug = str(args.get("app_name", "linda-app")).strip()
+            ns = str(args.get("namespace", "default")).strip()
+            cpu_max = max(2, min(4096, int(args.get("max_cpu_cores", 64))))
+            mem_max = max(2, min(16384, int(args.get("max_memory_gi", 256))))
+            payload = {
+                "engine": eng,
+                "object_key": obj_key,
+                "clean_craq_versions_sql": (
+                    'SELECT "slot_id", "object_key", "version", "is_clean", "replica_node", '
+                    '"payload_sha256_hex", "payload_uri" '
+                    f'FROM "linda_craq_versions" WHERE "object_key" = \'{obj_key}\' AND "is_clean" = 1 '
+                    'ORDER BY "version" DESC LIMIT 8'
+                ),
+                "craq_versions_migration_command": (
+                    f"cargo linda migrate add craq_versions --template craq-versions --db {eng}"
+                ),
+                "node_autoscaler_command": (
+                    f"cargo linda generate node-autoscaler --name {app_slug} --namespace {ns} "
+                    f"--max-cpu-cores {cpu_max} --max-memory-gi {mem_max} --force"
+                ),
+                "crystal_sdk_command": "cargo linda generate sdk --target crystal --force",
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")
@@ -2906,8 +2991,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 70
+        assert tools_res and len(tools_res["result"]["tools"]) == 72
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (70 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (72 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())
