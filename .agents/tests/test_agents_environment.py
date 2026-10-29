@@ -682,6 +682,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 54,
+                "method": "tools/call",
+                "params": {
+                    "name": "iblt_pid_autoscale_and_smb_rdma_helper",
+                    "arguments": {
+                        "expected_diff_d": 64,
+                        "arrival_rps": 1800.0,
+                        "p95_latency_ms": 80.0,
+                        "rdma_nics": 2,
+                        "link_speed_gbps": 100,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 55,
+                "method": "tools/call",
+                "params": {
+                    "name": "envelope_kms_falco_and_perl_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "active_kek_version": 3,
+                        "app_name": "vault-api",
+                        "port": 8443,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -691,9 +720,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 54)  # notification yields no response
+        self.assertEqual(len(responses), 56)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 62)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 64)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -899,6 +928,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_bandit_arms", mab_gitops["active_arms_sql"])
         self.assertIn("generate gitops", mab_gitops["gitops_command"])
         self.assertIn("--target haskell", mab_gitops["haskell_sdk_command"])
+
+        iblt_pid = json.loads(responses[54]["result"]["content"][0]["text"])
+        self.assertGreaterEqual(iblt_pid["iblt_cells_recommended"], 96)
+        self.assertEqual(iblt_pid["target_replicas_header"], "x-linda-target-replicas")
+        self.assertIn("Get-SmbClientNetworkInterface", iblt_pid["windows10_smb_rdma_ps1"])
+
+        kms_falco = json.loads(responses[55]["result"]["content"][0]["text"])
+        self.assertIn("linda_kms_envelopes", kms_falco["stale_kek_rewrap_sql"])
+        self.assertIn("generate runtime-sec", kms_falco["runtime_sec_command"])
+        self.assertIn("--target perl", kms_falco["perl_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

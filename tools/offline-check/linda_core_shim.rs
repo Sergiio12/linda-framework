@@ -12,6 +12,8 @@
 pub mod abac_policy;
 #[path = "../../crates/linda-core/src/adaptive_concurrency.rs"]
 pub mod adaptive_concurrency;
+#[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
+pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
@@ -54,6 +56,8 @@ pub mod distributed;
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
+#[path = "../../crates/linda-core/src/ewma_pid_autoscaler.rs"]
+pub mod ewma_pid_autoscaler;
 #[path = "../../crates/linda-core/src/fair_scheduler.rs"]
 pub mod fair_scheduler;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
@@ -76,6 +80,8 @@ pub mod htb_shaper;
 pub mod http_cache;
 #[path = "../../crates/linda-core/src/http_signature.rs"]
 pub mod http_signature;
+#[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
+pub mod iblt_set_reconciliation;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
@@ -146,6 +152,7 @@ pub mod write_batcher;
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
+pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use architecture::redact_connection_url;
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
@@ -153,8 +160,10 @@ pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, Reciproca
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
+pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
+pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
@@ -166,7 +175,8 @@ pub use tapir_inconsistent_replication::{
 };
 pub use windows_ipc::{
     Windows10LargePagesWorkingSetPlan, Windows10RegisteredIoPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10WaitOnAddressFutexPlan,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

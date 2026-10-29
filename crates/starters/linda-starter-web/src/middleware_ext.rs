@@ -10,22 +10,24 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
-    BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex, CacheControlPolicy,
-    CalvinSequencer, ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord,
-    CommittedJournalEntry, CountMinSketch, DdSketchQuantile, DdSketchSummary, DeadlineBudget,
-    DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims, DpopRequestExpectation,
-    DpopVerifier, EntityTag, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
-    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
-    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
-    LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier,
-    OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision,
-    PolicyEnginePort, PolicyEnvironment, PrepareVote, PresignedBlobSigner, PrivacyBudgetAccountant,
-    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
-    RaftQuorumPort, RaftRole, ReciprocalRankFusion, RequestPriority, ResourceDescriptor,
-    ScalableBloomFilter, ScimUserResource, SelectedBackend, SloTracker, SsiConflictManager,
-    SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine,
-    TapirQuorumOutcome, ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer,
-    WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
+    AutoscalerDecision, BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex,
+    CacheControlPolicy, CalvinSequencer, ClientDataCeremony, Clock, CloudEventEnvelope,
+    ClusterMemberRecord, CommittedJournalEntry, CountMinSketch, DdSketchQuantile, DdSketchSummary,
+    DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims,
+    DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext,
+    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
+    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
+    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
+    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
+    PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
+    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, ReciprocalRankFusion,
+    RequestPriority, ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob,
+    SelectedBackend, SloTracker, SsiConflictManager, SwimGossipEngine, SystemClock,
+    TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome,
+    ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch,
+    WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
     DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
     WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
@@ -89,6 +91,12 @@ pub const X_BANDIT_ARM_HEADER: &str = "x-linda-bandit-arm";
 
 /// Response header advertising whether `TAPIR` committed on `1rtt-fast` or `2rtt-slow` quorum.
 pub const X_TAPIR_QUORUM_PATH_HEADER: &str = "x-linda-tapir-quorum";
+
+/// Response header exposing the active Envelope KMS KEK version sealing tenant payloads.
+pub const X_KMS_KEK_VERSION_HEADER: &str = "x-linda-kek-version";
+
+/// Response telemetry header exposing the PID + Little's Law recommended replica count.
+pub const X_AUTOSCALER_RECOMMENDED_REPLICAS_HEADER: &str = "x-linda-target-replicas";
 
 /// Request/response header advertising the Thomson-Abadi `Calvin` deterministic epoch slot.
 pub const X_CALVIN_EPOCH_HEADER: &str = "x-linda-calvin-epoch";
@@ -1161,6 +1169,37 @@ pub fn decide_tapir_consensus_quorum(
             )))
         }
     }
+}
+
+/// Seals `plaintext` under [`EnvelopeKmsVault`] with tenant-bound AEAD AAD (`X-Tenant-Id`),
+/// returning the [`SealedEnvelopeBlob`] encrypted under an ephemeral ChaCha20-Poly1305 DEK.
+pub fn seal_tenant_payload_envelope(
+    headers: &HeaderMap,
+    vault: &EnvelopeKmsVault,
+    resource_id: &str,
+    plaintext: &[u8],
+) -> Result<SealedEnvelopeBlob, ApiError> {
+    let tenant =
+        extract_safe_header(headers, X_TENANT_ID_HEADER, 64).unwrap_or_else(|| "default".into());
+    let aad = format!("tenant={tenant};resource={resource_id}");
+    vault
+        .seal_envelope(aad.as_bytes(), plaintext)
+        .map_err(ApiError::new)
+}
+
+/// Feeds live request telemetry into [`PredictivePidAutoscaler`] (EWMA + Anti-Windup PID +
+/// Little's Law `L = lambda * W`) and returns the bounded [`AutoscalerDecision`].
+pub fn recommend_pid_autoscaler_replicas(
+    autoscaler: &PredictivePidAutoscaler,
+    arrival_rate_rps: f64,
+    p95_service_latency_ms: f64,
+    observed_utilization: f64,
+) -> AutoscalerDecision {
+    autoscaler.evaluate_tick(
+        arrival_rate_rps,
+        (p95_service_latency_ms / 1_000.0).max(0.000_1),
+        observed_utilization,
+    )
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

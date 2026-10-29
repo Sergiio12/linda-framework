@@ -17,6 +17,8 @@
 pub mod abac_policy;
 #[path = "../../crates/linda-core/src/adaptive_concurrency.rs"]
 pub mod adaptive_concurrency;
+#[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
+pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
@@ -61,6 +63,8 @@ pub mod distributed;
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
+#[path = "../../crates/linda-core/src/ewma_pid_autoscaler.rs"]
+pub mod ewma_pid_autoscaler;
 #[path = "../../crates/linda-core/src/fair_scheduler.rs"]
 pub mod fair_scheduler;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
@@ -83,6 +87,8 @@ pub mod htb_shaper;
 pub mod http_cache;
 #[path = "../../crates/linda-core/src/http_signature.rs"]
 pub mod http_signature;
+#[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
+pub mod iblt_set_reconciliation;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]

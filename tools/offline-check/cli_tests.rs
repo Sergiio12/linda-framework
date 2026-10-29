@@ -55,6 +55,9 @@ mod clean_scaffold;
 #[path = "../../crates/linda-cli/src/codegen.rs"]
 mod codegen;
 
+#[path = "../../crates/linda-cli/src/falco_tetragon_gen.rs"]
+mod falco_tetragon_gen;
+
 #[path = "../../crates/linda-cli/src/ffi_gen.rs"]
 mod ffi_gen;
 

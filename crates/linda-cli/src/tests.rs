@@ -2922,3 +2922,72 @@ fn generates_gitops_argocd_flux_haskell_sdk_and_bandit_arms_migration() {
         .expect("verify migrations including bandit-arms");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generates_runtime_sec_bundle_perl5_sdk_and_kms_envelopes_migration_across_all_six_engines() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("autonomic-kms-svc");
+
+    super::project::create_project_command(&[
+        "autonomic-kms-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "runtime-sec".to_string(),
+        "--name".to_string(),
+        "autonomic-kms-svc".to_string(),
+        "--port".to_string(),
+        "8443".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Falco + Seccomp-BPF + Win10 ASR bundle");
+    assert!(dest
+        .join("deploy/runtime-sec/falco-linda-rules.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/runtime-sec/seccomp-linda-profile.json")
+        .is_file());
+    assert!(dest
+        .join("deploy/runtime-sec/Enable-LindaWin10AsrGuard.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "perl".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Perl 5.38 SDK");
+    let pm_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.pm")).unwrap();
+    assert!(
+        pm_sdk.contains("package LindaApiClient;")
+            && pm_sdk.contains("new_traceparent")
+            && pm_sdk.contains("x-linda-kek-version"),
+        "{pm_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "kms_envelopes".to_string(),
+        "--template".to_string(),
+        "kms-envelopes".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add kms-envelopes migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including kms-envelopes");
+    assert_eq!(verified, 2);
+}

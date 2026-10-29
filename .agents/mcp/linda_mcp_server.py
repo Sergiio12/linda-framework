@@ -1071,6 +1071,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "iblt_pid_autoscale_and_smb_rdma_helper",
+        "description": "Computes Goodrich-Mitzenmacher `IbltSketch` `O(d)` symmetric-difference cell sizing (`ceil(1.5*d)` aligned to 3 sub-tables), Little's Law `L = lambda * W` feed-forward + `linda.scale.autonomic.*` TOML, and Windows 10 `SMB 3.1.1` Direct `RDMA` (`RoCEv2`/`iWARP`) Multichannel PowerShell snippet.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "expected_diff_d": {"type": "integer", "default": 64},
+                "arrival_rps": {"type": "number", "default": 1800.0},
+                "p95_latency_ms": {"type": "number", "default": 80.0},
+                "rdma_nics": {"type": "integer", "default": 2},
+                "link_speed_gbps": {"type": "integer", "default": 100},
+            },
+        },
+    },
+    {
+        "name": "envelope_kms_falco_and_perl_helper",
+        "description": "Emits 6-engine `linda_kms_envelopes` RFC 8439 ChaCha20-Poly1305 wrapped-DEK re-wrap SQL, `kms-envelopes` migration command, `generate runtime-sec` CNCF Falco + Seccomp-BPF + Windows 10 Defender ASR command, and Perl 5.38 `HTTP::Tiny` SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "active_kek_version": {"type": "integer", "default": 2},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "port": {"type": "integer", "default": 8080},
+            },
+        },
+    },
 ]
 
 
@@ -2439,6 +2470,56 @@ class LindaMcpServer:
                 "gitops_command": f"cargo linda generate gitops --repo-url {repo} --branch main --sync-interval 2m --force",
                 "haskell_sdk_command": "cargo linda generate sdk --target haskell --force",
             }
+        elif name == "iblt_pid_autoscale_and_smb_rdma_helper":
+            import math
+
+            diff_d = max(4, int(args.get("expected_diff_d", 64)))
+            raw_cells = max(9, math.ceil(diff_d * 1.5))
+            iblt_cells = ((raw_cells + 2) // 3) * 3
+            arr_rps = max(1.0, float(args.get("arrival_rps", 1800.0)))
+            lat_ms = max(0.5, float(args.get("p95_latency_ms", 80.0)))
+            littles_l = arr_rps * (lat_ms / 1000.0)
+            ff_replicas = max(1, math.ceil(littles_l / (64.0 * 0.70)))
+            nics = max(1, min(32, int(args.get("rdma_nics", 2))))
+            gbps = max(1, int(args.get("link_speed_gbps", 100)))
+            payload = {
+                "iblt_cells_recommended": iblt_cells,
+                "iblt_wire_bytes": iblt_cells * 40,
+                "littles_law_concurrency_l": round(littles_l, 3),
+                "littles_law_feedforward_replicas": ff_replicas,
+                "target_replicas_header": "x-linda-target-replicas",
+                "kek_version_header": "x-linda-kek-version",
+                "toml_snippet": (
+                    "[linda.scale.autonomic]\n"
+                    "enabled = true\n"
+                    f"iblt-cells = {iblt_cells}\n"
+                    "min-replicas = 2\n"
+                    f"max-replicas = {max(16, ff_replicas * 4)}\n"
+                    "target-utilization = 0.70\n"
+                    "per-replica-concurrency = 64.0\n"
+                ),
+                "windows10_smb_rdma_ps1": (
+                    f"# Windows 10 SMB 3.1.1 Direct RDMA ({nics}x {gbps} Gbps RoCEv2/iWARP)\n"
+                    "Get-SmbClientNetworkInterface | Where-Object RdmaCapable -eq $true; "
+                    "Set-SmbClientConfiguration -EnableMultiChannel $true -ConnectionCountPerRssNetworkInterface 4 -Force"
+                ),
+            }
+        elif name == "envelope_kms_falco_and_perl_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            kek_v = max(1, int(args.get("active_kek_version", 2)))
+            app_slug = str(args.get("app_name", "linda-app")).strip()
+            prt = max(1, min(65535, int(args.get("port", 8080))))
+            payload = {
+                "engine": eng,
+                "active_kek_version": kek_v,
+                "stale_kek_rewrap_sql": (
+                    'SELECT "resource_id", "tenant_id", "kek_version", "wrapped_dek_hex", "dek_nonce_hex", "dek_tag_hex" '
+                    f'FROM "linda_kms_envelopes" WHERE "kek_version" < {kek_v} ORDER BY "rotated_at_secs" ASC, "resource_id" ASC'
+                ),
+                "kms_migration_command": f"cargo linda migrate add kms_envelopes --template kms-envelopes --db {eng}",
+                "runtime_sec_command": f"cargo linda generate runtime-sec --name {app_slug} --port {prt} --force",
+                "perl_sdk_command": "cargo linda generate sdk --target perl --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2559,8 +2640,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 62
+        assert tools_res and len(tools_res["result"]["tools"]) == 64
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (62 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (64 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

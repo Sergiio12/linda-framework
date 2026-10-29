@@ -32,13 +32,14 @@ use linda_core::{
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
     CalvinSequencer, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
     ContainerBitmap, CountMinSketch, CurrencyCode, DdSketchQuantile, DeadlineBudget,
-    DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, Environment, FastCdcChunker,
-    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
-    HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PolicyEffect,
+    DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment,
+    FastCdcChunker, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter,
+    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
+    HtbClassSpec, HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
+    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MtlsTrustVerifier, MvccMemTable,
+    P2cPeakEwmaBalancer, PidAutoscalerConfig, PolicyEffect, PredictivePidAutoscaler,
     PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
     ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
     ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
@@ -3263,6 +3264,188 @@ impl AutoConfiguration for TapirBanditAndXorFilterAutoConfiguration {
     }
 }
 
+/// Auto-configuration for Goodrich-Mitzenmacher `IBLT` symmetric-difference set reconciliation,
+/// control-theoretic Anti-Windup PID + Little's Law predictive autoscaling, and optional
+/// RFC 8439 ChaCha20-Poly1305 Envelope KMS Vault (`linda.scale.autonomic.*`).
+pub struct IbltEnvelopeKmsAndPidAutoConfiguration;
+
+impl AutoConfiguration for IbltEnvelopeKmsAndPidAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.autonomic"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.autonomic.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<PredictivePidAutoscaler>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let iblt_cells: usize = match env.get("linda.scale.autonomic.iblt-cells") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.autonomic.iblt-cells".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 9..=1048576",
+                    },
+                )
+            })?,
+            None => 120,
+        };
+        let min_replicas: u32 = match env.get("linda.scale.autonomic.min-replicas") {
+            Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.autonomic.min-replicas".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u32 >= 1",
+                    },
+                )
+            })?,
+            None => 1,
+        };
+        let max_replicas: u32 = match env.get("linda.scale.autonomic.max-replicas") {
+            Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.autonomic.max-replicas".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u32 <= 65535",
+                    },
+                )
+            })?,
+            None => 64,
+        };
+        let target_util: f64 = match env.get("linda.scale.autonomic.target-utilization") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.autonomic.target-utilization".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "f64 in [0.10, 0.95]",
+                    },
+                )
+            })?,
+            None => 0.70,
+        };
+        let per_replica_concurrency: f64 =
+            match env.get("linda.scale.autonomic.per-replica-concurrency") {
+                Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.autonomic.per-replica-concurrency".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "positive f64",
+                        },
+                    )
+                })?,
+                None => 64.0,
+            };
+        let cooldown_ticks: u32 = match env.get("linda.scale.autonomic.cooldown-ticks") {
+            Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.autonomic.cooldown-ticks".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u32",
+                    },
+                )
+            })?,
+            None => 5,
+        };
+
+        let iblt = IbltSketch::new(iblt_cells).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.autonomic.iblt-cells".to_owned(),
+                    value: iblt_cells.to_string(),
+                    expected: "usize in 9..=1048576",
+                },
+            )
+        })?;
+
+        let pid_cfg = PidAutoscalerConfig {
+            target_utilization: target_util,
+            per_replica_concurrency,
+            min_replicas,
+            max_replicas,
+            scale_down_cooldown_ticks: cooldown_ticks,
+            ..PidAutoscalerConfig::default()
+        };
+        let pid = PredictivePidAutoscaler::new(pid_cfg).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.autonomic.min-replicas".to_owned(),
+                    value: format!("min={min_replicas}, max={max_replicas}, util={target_util}"),
+                    expected: "1 <= min-replicas <= max-replicas <= 65535 and util in [0.10, 0.95]",
+                },
+            )
+        })?;
+
+        if let Some(raw_hex) = env.get("linda.scale.autonomic.master-kek-hex") {
+            let trimmed = raw_hex.trim();
+            if !trimmed.is_empty() {
+                let kek = parse_hex_32(trimmed).ok_or_else(|| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.autonomic.master-kek-hex".to_owned(),
+                            value: "<redacted>".to_owned(),
+                            expected: "64-character hex-encoded 256-bit ChaCha20-Poly1305 KEK",
+                        },
+                    )
+                })?;
+                let vault = EnvelopeKmsVault::new(1, kek).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.autonomic.master-kek-hex".to_owned(),
+                            value: "<redacted>".to_owned(),
+                            expected: "non-zero 256-bit ChaCha20-Poly1305 KEK",
+                        },
+                    )
+                })?;
+                if !context.contains::<EnvelopeKmsVault>() {
+                    context.register(vault)?;
+                }
+            }
+        }
+
+        context.register(pid)?;
+        if !context.contains::<IbltSketch>() {
+            context.register(iblt)?;
+        }
+        Ok(())
+    }
+}
+
+fn parse_hex_32(hex: &str) -> Option<[u8; 32]> {
+    if hex.len() != 64 {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let mut out = [0_u8; 32];
+    for (idx, dst) in out.iter_mut().enumerate() {
+        let hi = decode_hex_nibble(bytes[idx * 2])?;
+        let lo = decode_hex_nibble(bytes[idx * 2 + 1])?;
+        *dst = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+const fn decode_hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3275,7 +3458,8 @@ impl AutoConfiguration for TapirBanditAndXorFilterAutoConfiguration {
 /// [`WalAndTrafficShapingAutoConfiguration`], [`StorageEngineAndAntiEntropyAutoConfiguration`],
 /// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`VectorAnnBbrAndRebacAutoConfiguration`],
 /// [`HybridSearchSsiAndErasureAutoConfiguration`], [`CdcDedupCalvinAndDpAutoConfiguration`],
-/// [`TapirBanditAndXorFilterAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`TapirBanditAndXorFilterAutoConfiguration`], [`IbltEnvelopeKmsAndPidAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -3302,6 +3486,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(HybridSearchSsiAndErasureAutoConfiguration));
     all.push(Box::new(CdcDedupCalvinAndDpAutoConfiguration));
     all.push(Box::new(TapirBanditAndXorFilterAutoConfiguration));
+    all.push(Box::new(IbltEnvelopeKmsAndPidAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -4221,7 +4406,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 false, false
             ]
         );
@@ -4958,6 +5143,47 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.tapir.fault-tolerance-f"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn iblt_envelope_kms_and_pid_auto_configuration_registers_beans_and_validates_properties() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.autonomic.iblt-cells", "120")
+                .property("linda.scale.autonomic.min-replicas", "3")
+                .property("linda.scale.autonomic.max-replicas", "24")
+                .property("linda.scale.autonomic.target-utilization", "0.75")
+                .property(
+                    "linda.scale.autonomic.master-kek-hex",
+                    "1111111111111111111111111111111111111111111111111111111111111111",
+                )
+                .build(),
+        );
+        assert!(apply(&IbltEnvelopeKmsAndPidAutoConfiguration, &context)
+            .expect("valid autonomic autoconfig"));
+        let pid = context
+            .get::<PredictivePidAutoscaler>()
+            .expect("pid autoscaler bean");
+        assert_eq!(pid.config().min_replicas, 3);
+        assert_eq!(pid.config().max_replicas, 24);
+        let iblt = context.get::<IbltSketch>().expect("iblt sketch bean");
+        assert_eq!(iblt.cell_count(), 120);
+        let kms = context.get::<EnvelopeKmsVault>().expect("kms vault bean");
+        assert_eq!(kms.active_kek_version(), 1);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.autonomic.master-kek-hex", "deadbeef-bad")
+                .build(),
+        );
+        let err = apply(&IbltEnvelopeKmsAndPidAutoConfiguration, &bad_ctx)
+            .expect_err("invalid hex KEK must fail with redacted value");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.autonomic.master-kek-hex")
+                && !err.to_string().contains("deadbeef-bad"),
             "{err}"
         );
     }

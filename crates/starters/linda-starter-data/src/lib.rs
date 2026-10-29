@@ -21,6 +21,7 @@ pub mod geo_spatial_sql;
 pub mod graph_cte;
 pub mod job_queue_sql;
 pub mod json_doc_sql;
+pub mod kms_envelope_sql;
 pub mod lease_sql;
 pub mod ledger_sql;
 pub mod materialized_view_sql;
@@ -84,6 +85,9 @@ pub use graph_cte::{
 };
 pub use job_queue_sql::{JobQueueSqlCatalog, DEFAULT_JOB_QUEUE_TABLE};
 pub use json_doc_sql::{JsonDocumentSqlCatalog, MAX_JSON_PATH_SEGMENTS};
+pub use kms_envelope_sql::{
+    EnvelopeKeyVaultSqlCatalog, WrappedDekMetadataRecord, DEFAULT_KMS_ENVELOPES_TABLE,
+};
 pub use lease_sql::{DistributedLeaseSqlCatalog, DEFAULT_DISTRIBUTED_LEASES_TABLE};
 pub use ledger_sql::{DoubleEntryLedgerSqlCatalog, DEFAULT_LEDGER_POSTINGS_TABLE};
 pub use materialized_view_sql::{

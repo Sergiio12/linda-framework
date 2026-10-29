@@ -5,6 +5,8 @@
 pub mod abac_policy;
 /// Adaptive AIMD / Vegas concurrency control & multi-tier priority load shedding.
 pub mod adaptive_concurrency;
+/// Pure-`std` RFC 8439 `ChaCha20-Poly1305` AEAD & Envelope KMS Key-Rotation Vault.
+pub mod aead_envelope_kms;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
 pub mod architecture;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
@@ -61,6 +63,8 @@ mod environment;
 mod event;
 /// Clean Architecture Event Sourcing contracts, optimistic concurrency, and snapshots.
 pub mod event_sourcing;
+/// Control-theoretic anti-windup PID + Little's Law (`L = lambda * W`) predictive autoscaler.
+pub mod ewma_pid_autoscaler;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
 /// Deficit Round-Robin (`DRR`) / Weighted Fair Queuing (`WFQ`) multi-tenant scheduler.
@@ -87,6 +91,8 @@ pub mod htb_shaper;
 pub mod http_cache;
 /// Pure-`std` RFC 9421 HTTP Message Signatures & RFC 9530 `Content-Digest` (`sha-256=:...:`).
 pub mod http_signature;
+/// Goodrich & Mitzenmacher `O(d)` Invertible Bloom Lookup Table (`IBLT`) set reconciliation.
+pub mod iblt_set_reconciliation;
 /// Priority background job queue, crash-safe visibility leases, backoff retries, and DLQ.
 pub mod job_queue;
 /// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
@@ -178,6 +184,7 @@ pub use adaptive_concurrency::{
     AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
     AdaptivePermit, LoadShedderPort, RequestPriority,
 };
+pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
     DomainErrorKind, DomainEventPort, EntityId, EventBusPortAdapter, ExecutionContext, FieldIssue,
@@ -264,6 +271,7 @@ pub use event_sourcing::{
     rehydrate_aggregate, AggregateSnapshot, EventSourcedAggregate, ExpectedVersion,
     InMemoryEventStore, StoredEvent,
 };
+pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
     masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
@@ -306,6 +314,7 @@ pub use http_signature::{
     HttpMessageSigner, SignedHttpMessageHeaders, DEFAULT_RFC9421_MAX_SKEW_SECS,
     MIN_RFC9421_SECRET_BYTES,
 };
+pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -444,9 +453,10 @@ pub use windows_ipc::{
     Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan,
     Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
     Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
+    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

@@ -60,6 +60,8 @@ pub mod graph_cte;
 pub mod job_queue_sql;
 #[path = "../../crates/starters/linda-starter-data/src/json_doc_sql.rs"]
 pub mod json_doc_sql;
+#[path = "../../crates/starters/linda-starter-data/src/kms_envelope_sql.rs"]
+pub mod kms_envelope_sql;
 #[path = "../../crates/starters/linda-starter-data/src/lease_sql.rs"]
 pub mod lease_sql;
 #[path = "../../crates/starters/linda-starter-data/src/ledger_sql.rs"]

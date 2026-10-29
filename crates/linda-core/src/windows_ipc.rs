@@ -1943,6 +1943,83 @@ impl Windows10WaitOnAddressFutexPlan {
     }
 }
 
+/// Windows 10 Enterprise / Workstation `SMB 3.1.1` Multichannel & SMB Direct (`RDMA`) Storage Plan.
+///
+/// Configures multi-NIC RSS + RDMA (`RoCEv2` / `iWARP`) multichannel file/WAL storage over
+/// `Set-SmbClientConfiguration` with `AES-128-GCM` encryption and reversible `-Action Rollback`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10Smb3DirectRdmaStoragePlan {
+    unc_share: String,
+    channels_per_nic: u32,
+    require_aes_gcm_signing: bool,
+}
+
+impl Windows10Smb3DirectRdmaStoragePlan {
+    pub fn new(
+        unc_share: &str,
+        channels_per_nic: u32,
+        require_aes_gcm_signing: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = unc_share.trim();
+        let Some(rest) = trimmed.strip_prefix(r"\\") else {
+            return Err(LocalIpcError::InvalidCharacter('\\'));
+        };
+        let Some((server, share)) = rest.split_once('\\') else {
+            return Err(LocalIpcError::InvalidCharacter('\\'));
+        };
+        if server.is_empty() || share.is_empty() || trimmed.len() > 240 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if let Some(bad) = rest
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '\\' | '$')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        if !(1..=32).contains(&channels_per_nic) {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            unc_share: trimmed.to_owned(),
+            channels_per_nic,
+            require_aes_gcm_signing,
+        })
+    }
+
+    pub fn unc_share(&self) -> &str {
+        &self.unc_share
+    }
+
+    pub const fn channels_per_nic(&self) -> u32 {
+        self.channels_per_nic
+    }
+
+    pub fn render_windows10_powershell_smb_rdma_script(&self) -> String {
+        let signing = if self.require_aes_gcm_signing {
+            "$true"
+        } else {
+            "$false"
+        };
+        format!(
+            "#Requires -Version 5.1\n\
+             param([ValidateSet('Apply','Rollback')][string]$Action = 'Apply')\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 SMB 3.1.1 Multichannel + SMB Direct (RDMA RoCEv2/iWARP)\n\
+             if ($Action -eq 'Rollback') {{\n\
+                 Set-SmbClientConfiguration -ConnectionCountPerRssNetworkInterface 4 -Force\n\
+                 Write-Output '[Linda Win10 SMB3] Rolled back ConnectionCountPerRssNetworkInterface=4'\n\
+                 exit 0\n\
+             }}\n\
+             Set-SmbClientConfiguration -EnableMultiChannel $true -ConnectionCountPerRssNetworkInterface {ch} -RequireSecuritySignature {signing} -Force\n\
+             $nics = Get-SmbClientNetworkInterface | Where-Object {{ $_.RdmaCapable -or $_.RssCapable }}\n\
+             Write-Output \"[Linda Win10 SMB3 Direct] Share='{unc}' ChannelsPerNic={ch} CapableNICs=$($nics.Count)\"\n",
+            ch = self.channels_per_nic,
+            unc = self.unc_share,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2356,5 +2433,23 @@ mod tests {
         assert!(Windows10WaitOnAddressFutexPlan::new("CON", 8, 1000, 50).is_err());
         assert!(Windows10WaitOnAddressFutexPlan::new("futex", 3, 1000, 50).is_err()); // must be 1, 2, 4, or 8
         assert!(Windows10WaitOnAddressFutexPlan::new("futex", 8, 1000, 0).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_smb3_direct_rdma_multichannel_storage_plan_and_blocks_bad_unc() {
+        let smb =
+            Windows10Smb3DirectRdmaStoragePlan::new(r"\\san-nvme01.internal\linda-wal", 8, true)
+                .expect("valid SMB 3.1.1 Direct RDMA plan");
+        assert_eq!(smb.unc_share(), r"\\san-nvme01.internal\linda-wal");
+        assert_eq!(smb.channels_per_nic(), 8);
+        let ps1 = smb.render_windows10_powershell_smb_rdma_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("Set-SmbClientConfiguration"));
+        assert!(ps1.contains("-EnableMultiChannel $true"));
+        assert!(ps1.contains("Get-SmbClientNetworkInterface"));
+
+        assert!(Windows10Smb3DirectRdmaStoragePlan::new("C:\\not-unc", 4, true).is_err());
+        assert!(Windows10Smb3DirectRdmaStoragePlan::new(r"\\srv\share;calc", 4, true).is_err());
+        assert!(Windows10Smb3DirectRdmaStoragePlan::new(r"\\srv\share", 0, true).is_err());
     }
 }

@@ -277,6 +277,15 @@ pub mod tapir_inconsistent_replication;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
 
+#[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
+pub mod aead_envelope_kms;
+
+#[path = "../../crates/linda-core/src/ewma_pid_autoscaler.rs"]
+pub mod ewma_pid_autoscaler;
+
+#[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
+pub mod iblt_set_reconciliation;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -372,6 +381,7 @@ pub use adaptive_concurrency::{
     AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
     AdaptivePermit, LoadShedderPort, RequestPriority,
 };
+pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
@@ -409,6 +419,7 @@ pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
     LedgerPort, LedgerPosting,
 };
+pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use fair_scheduler::{
     DeficitRoundRobinScheduler, FairDispatchTicket, FairQueuePort, FairSchedulerSnapshot,
 };
@@ -437,6 +448,7 @@ pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use htb_shaper::{
     HierarchicalShaperPort, HierarchicalTokenBucket, HtbAdmissionVerdict, HtbClassSpec,
 };
+pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
