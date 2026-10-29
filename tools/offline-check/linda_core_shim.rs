@@ -32,6 +32,8 @@ pub mod http_cache;
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
 pub mod jwt_compact;
+#[path = "../../crates/linda-core/src/oauth_pkce.rs"]
+pub mod oauth_pkce;
 #[path = "../../crates/linda-core/src/openapi.rs"]
 pub mod openapi;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
@@ -46,6 +48,8 @@ pub mod security_policy;
 pub mod slo_budget;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
+#[path = "../../crates/linda-core/src/tenant_quota.rs"]
+pub mod tenant_quota;
 #[path = "../../crates/linda-core/src/totp_mfa.rs"]
 pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/webhook.rs"]

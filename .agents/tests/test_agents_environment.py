@@ -272,6 +272,28 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"engine": "oracle", "corporate_cidr": "10.20.0.0/16", "namespace": "sec"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "tools/call",
+                "params": {
+                    "name": "oauth_pkce_and_credman_helper",
+                    "arguments": {
+                        "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                        "scopes": "orders:write openid",
+                        "app_name": "petclinic",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {
+                    "name": "tenant_quota_and_observability_helper",
+                    "arguments": {"engine": "oracle", "default_tier": "enterprise", "slo_bps": 9995},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -281,9 +303,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 20)  # notification yields no response
+        self.assertEqual(len(responses), 22)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 28)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 30)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -320,6 +342,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         abac_k8s = json.loads(responses[19]["result"]["content"][0]["text"])
         self.assertEqual(abac_k8s["recursive_cte_keyword"], "WITH")
         self.assertIn("generate k8s", abac_k8s["k8s_command"])
+
+        pkce_info = json.loads(responses[20]["result"]["content"][0]["text"])
+        self.assertEqual(
+            pkce_info["code_challenge"],
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        )
+        self.assertIn("CredWriteW", pkce_info["windows10_credman_pinvoke"])
+
+        quota_obs = json.loads(responses[21]["result"]["content"][0]["text"])
+        self.assertIn("tenant-quotas", quota_obs["quotas_migration_command"])
+        self.assertIn("generate observability", quota_obs["observability_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

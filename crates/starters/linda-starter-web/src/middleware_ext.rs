@@ -10,10 +10,11 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, DomainError, EntityTag,
-    ExecutionContext, Hs256JwtCodec, MfaReplayGuard, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PresignedBlobSigner, ResourceDescriptor, SloTracker, SystemClock,
-    TotpAuthenticator, WebhookKeyMatch, WebhookVerifier, WEBHOOK_ID_HEADER,
-    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    ExecutionContext, Hs256JwtCodec, MfaReplayGuard, OAuthScopeSet, PolicyDecision,
+    PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner, QuotaDecision, QuotaGovernancePort,
+    QuotaMetric, ResourceDescriptor, SloTracker, SystemClock, TotpAuthenticator, WebhookKeyMatch,
+    WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -30,6 +31,15 @@ pub const IDEMPOTENCY_KEY_HEADER: &str = "idempotency-key";
 
 /// HTTP header carrying step-up RFC 6238 TOTP code for privileged operations.
 pub const X_LINDA_TOTP_HEADER: &str = "x-linda-totp";
+
+/// HTTP header carrying space-delimited OAuth 2.0 / 2.1 granted scopes from an upstream gateway.
+pub const X_OAUTH_SCOPE_HEADER: &str = "x-oauth-scopes";
+
+/// Response header exposing remaining tenant quota units in the active window.
+pub const X_QUOTA_REMAINING_HEADER: &str = "x-quota-remaining";
+
+/// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
+pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
 
 /// Validated `Idempotency-Key` paired with the SHA-256 hex digest of the raw HTTP body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -423,6 +433,37 @@ pub fn enforce_abac_policy(
     engine
         .evaluate(ctx, resource, action, env)
         .into_result()
+        .map_err(ApiError::new)
+}
+
+/// Validates RFC 6749 §3.3 space-delimited `raw_scopes` (or [`X_OAUTH_SCOPE_HEADER`])
+/// and enforces that every scope in `required_scopes` is granted (`403 Forbidden` otherwise).
+pub fn enforce_oauth_scopes(
+    raw_scopes: &str,
+    required_scopes: &[&str],
+) -> Result<OAuthScopeSet, ApiError> {
+    let parsed = OAuthScopeSet::parse(raw_scopes).map_err(ApiError::new)?;
+    parsed.require_all(required_scopes).map_err(ApiError::new)?;
+    Ok(parsed)
+}
+
+/// Consumes `delta` units of `metric` for the tenant in `ctx` (converting `HardExceeded`
+/// into an RFC 9457 `429 Too Many Requests` `ApiError`).
+pub fn enforce_tenant_quota(
+    engine: &dyn QuotaGovernancePort,
+    ctx: &ExecutionContext,
+    metric: &QuotaMetric,
+    delta: u64,
+) -> Result<QuotaDecision, ApiError> {
+    let tenant_id = ctx.tenant().ok_or_else(|| {
+        ApiError::new(DomainError::unauthorized(
+            "Missing authenticated `tenant` context required for quota governance",
+        ))
+    })?;
+    let now_secs = SystemClock.now_millis() / 1_000;
+    engine
+        .check_and_consume(tenant_id, metric, delta, now_secs)
+        .and_then(QuotaDecision::into_result)
         .map_err(ApiError::new)
 }
 

@@ -1726,3 +1726,72 @@ fn generate_k8s_zig_sdk_and_mfa_totp_migration_emit_zero_trust_artifacts() {
         .expect("verify migrations including mfa-totp");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_observability_rust_sdk_and_tenant_quotas_migration_emit_sre_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("quota-gateway");
+    super::project::create_project_command(&[
+        "quota-gateway".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean oracle app");
+
+    super::codegen::generate_command(&[
+        "observability".to_string(),
+        "--slo-bps".to_string(),
+        "9995".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate observability stack");
+
+    let alerts = std::fs::read_to_string(dest.join("observability/alert_rules.yml")).unwrap();
+    let grafana =
+        std::fs::read_to_string(dest.join("observability/grafana_dashboard.json")).unwrap();
+    assert!(
+        alerts.contains("LindaSloCriticalFastBurn") && alerts.contains("14.4 *"),
+        "{alerts}"
+    );
+    assert!(
+        grafana.contains("\"uid\": \"linda-quota-gateway-sre\""),
+        "{grafana}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "rust".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Rust SDK");
+    let rust_sdk = std::fs::read_to_string(dest.join("sdk/linda_client.rs")).unwrap();
+    assert!(
+        rust_sdk.contains("pub struct LindaApiClient")
+            && rust_sdk.contains("pub struct LindaProblemError")
+            && rust_sdk.contains("new_traceparent"),
+        "{rust_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "tenant_quotas".to_string(),
+        "--template".to_string(),
+        "tenant-quotas".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add tenant-quotas migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including tenant-quotas");
+    assert_eq!(verified, 2);
+}

@@ -41,6 +41,9 @@ mod infra_gen;
 #[path = "{root}/crates/linda-cli/src/k8s_gen.rs"]
 #[allow(dead_code)]
 mod k8s_gen;
+#[path = "{root}/crates/linda-cli/src/obs_gen.rs"]
+#[allow(dead_code)]
+mod obs_gen;
 #[path = "{root}/crates/linda-cli/src/openapi_gen.rs"]
 #[allow(dead_code)]
 mod openapi_gen;
@@ -121,6 +124,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&k8s_args).expect("generate Zero-Trust Kubernetes manifests");
+            let obs_args = vec![
+                "observability".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&obs_args).expect("generate SRE Prometheus + Grafana + OTel stack");
         }}
     }}
 }}
@@ -160,6 +169,7 @@ def main() -> None:
                 "src/presentation/order_line_controller.rs",
                 "src/main.rs",
                 "ffi/linda_ffi_bridge.rs",
+                "sdk/linda_client.rs",
             ]:
                 rs_path = variant / rel
                 assert rs_path.is_file(), f"missing {rs_path}"
@@ -183,8 +193,17 @@ def main() -> None:
                 "k8s/service.yaml",
                 "k8s/hpa.yaml",
                 "k8s/networkpolicy.yaml",
+                "observability/prometheus.yml",
+                "observability/alert_rules.yml",
+                "observability/grafana_dashboard.json",
+                "observability/otel-collector-config.yaml",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
+
+            grafana = json.loads(
+                (variant / "observability/grafana_dashboard.json").read_text(encoding="utf-8")
+            )
+            assert "panels" in grafana and len(grafana["panels"]) >= 3
 
             mcp = json.loads((variant / ".agents/mcp.json").read_text(encoding="utf-8"))
             assert "mcpServers" in mcp

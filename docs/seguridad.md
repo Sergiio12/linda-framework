@@ -95,6 +95,9 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
 - **Autenticación *Step-Up* MFA RFC 6238 TOTP y Control de Acceso Basado en Atributos ABAC (`linda_core::{totp_mfa, abac_policy}`, `linda_starter_web::{verify_totp_header, enforce_abac_policy}` y `linda_starter_data::mfa_sql`)**:
   - `TotpAuthenticator` valida códigos de 6 u 8 dígitos en tiempo constante (`x-linda-totp`), genera URIs `otpauth://totp/...` (RFC 4648 Base32) e impide reutilización del mismo código dentro de la ventana de 30 s tanto en memoria (`InMemoryMfaReplayGuard`) como en clúster SQL (`MfaEnrollmentSqlCatalog::claim_totp_step_sql`).
   - `AbacPolicyEngine` evalúa reglas con algoritmo **Deny-Overrides** (`SubjectHasRole`, `TenantMatchesResource`, `ResourceOwnerMatchesSubject`, `MinimumSensitivity`, `MfaMissing`, `ClientInIpv4Cidr`, `WithinUtcHours`), convirtiendo cualquier denegación en respuestas RFC 9457 `403 Forbidden`.
+- **OAuth 2.1 PKCE RFC 7636 (`S256`) y Gobernanza de Scopes RFC 6749 (`linda_core::oauth_pkce` y `linda_starter_web::enforce_oauth_scopes`)**:
+  - `PkceCodeVerifier` oculta secretos en trazas `Debug`, calcula `BASE64URL(SHA256(verifier))` y bloquea explícitamente `code_challenge_method=plain`.
+  - `InMemoryOAuthPendingStore` consume tokens `state` una única vez en tiempo constante comprobando expiración, `client_id` y coincidencia exacta de `redirect_uri`, mientras `OAuthScopeSet` y `enforce_oauth_scopes` aplican control estricto de alcances OAuth2.
 
 ## Límites y checklist
 

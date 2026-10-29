@@ -511,6 +511,130 @@ impl Windows10DpapiSecretVaultPlan {
     }
 }
 
+/// Persistence scope for Windows 10 Credential Manager (`Advapi32.dll` `CREDENTIALW.Persist`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Windows10CredentialPersist {
+    /// Credential persists only for the current logon session (`CRED_PERSIST_SESSION = 1`).
+    Session,
+    /// Credential persists on the local Windows 10 computer (`CRED_PERSIST_LOCAL_MACHINE = 2`).
+    #[default]
+    LocalMachine,
+    /// Credential roams across domain-joined Active Directory machines (`CRED_PERSIST_ENTERPRISE = 3`).
+    Enterprise,
+}
+
+impl Windows10CredentialPersist {
+    /// Win32 `CRED_PERSIST_*` integer constant.
+    #[must_use]
+    pub const fn as_win32_u32(self) -> u32 {
+        match self {
+            Self::Session => 1,
+            Self::LocalMachine => 2,
+            Self::Enterprise => 3,
+        }
+    }
+}
+
+/// Windows 10 Credential Manager (`Vault` / `Advapi32.dll` `CredWriteW` & `CredReadW`) plan
+/// generating 100% ASCII PowerShell 5.1 P/Invoke scripts with unmanaged UTF-16 buffer zeroization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10CredentialManagerPlan {
+    target_name: String,
+    user_name: String,
+    persist: Windows10CredentialPersist,
+}
+
+impl Windows10CredentialManagerPlan {
+    /// Validates `app_name`, `secret_key`, and `user_name` to form `Linda/<app_name>/<secret_key>`.
+    pub fn new(
+        app_name: impl Into<String>,
+        secret_key: impl Into<String>,
+        user_name: impl Into<String>,
+        persist: Windows10CredentialPersist,
+    ) -> Result<Self, LocalIpcError> {
+        let app = app_name.into().trim().to_owned();
+        let key = secret_key.into().trim().to_owned();
+        let user = user_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&app)?;
+        let _ = LocalIpcEndpoint::new(&key)?;
+        let _ = LocalIpcEndpoint::new(&user)?;
+        Ok(Self {
+            target_name: format!("Linda/{app}/{key}"),
+            user_name: user,
+            persist,
+        })
+    }
+
+    /// Returns the canonical Windows 10 Credential Manager target (`Linda/<app>/<secret>`).
+    #[must_use]
+    pub fn target_name(&self) -> &str {
+        &self.target_name
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script calling `Advapi32.dll`
+    /// (`CredWriteW`, `CredDeleteW`) with `Marshal::ZeroFreeCoTaskMemUnicode` cleanup.
+    #[must_use]
+    pub fn render_windows10_powershell_credman_script(&self) -> String {
+        let persist_val = self.persist.as_win32_u32();
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Write', 'Delete')][string]$Action = 'Write',\n\
+             \x20   [string]$SecretValue = ''\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             Add-Type -TypeDefinition @'\n\
+             using System;\n\
+             using System.Runtime.InteropServices;\n\
+             public static class LindaWin10CredMan {{\n\
+             \x20   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]\n\
+             \x20   public struct CREDENTIALW {{\n\
+             \x20       public uint Flags;\n\
+             \x20       public uint Type;\n\
+             \x20       public string TargetName;\n\
+             \x20       public string Comment;\n\
+             \x20       public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;\n\
+             \x20       public uint CredentialBlobSize;\n\
+             \x20       public IntPtr CredentialBlob;\n\
+             \x20       public uint Persist;\n\
+             \x20       public uint AttributeCount;\n\
+             \x20       public IntPtr Attributes;\n\
+             \x20       public string TargetAlias;\n\
+             \x20       public string UserName;\n\
+             \x20   }}\n\
+             \x20   [DllImport(\"advapi32.dll\", SetLastError = true, CharSet = CharSet.Unicode)]\n\
+             \x20   public static extern bool CredWriteW(ref CREDENTIALW userCredential, uint flags);\n\
+             \x20   [DllImport(\"advapi32.dll\", SetLastError = true, CharSet = CharSet.Unicode)]\n\
+             \x20   public static extern bool CredDeleteW(string target, uint type, uint flags);\n\
+             }}\n\
+             '@\n\
+             if ($Action -eq 'Delete') {{\n\
+             \x20   [void][LindaWin10CredMan]::CredDeleteW('{target}', 1, 0)\n\
+             \x20   Write-Output 'Deleted Windows 10 Generic Credential {target}'\n\
+             }} else {{\n\
+             \x20   $blobPtr = [System.Runtime.InteropServices.Marshal]::StringToCoTaskMemUnicode($SecretValue)\n\
+             \x20   try {{\n\
+             \x20       $cred = New-Object LindaWin10CredMan+CREDENTIALW\n\
+             \x20       $cred.Type = 1\n\
+             \x20       $cred.TargetName = '{target}'\n\
+             \x20       $cred.UserName = '{user}'\n\
+             \x20       $cred.Persist = {persist}\n\
+             \x20       $cred.CredentialBlobSize = [uint32]($SecretValue.Length * 2)\n\
+             \x20       $cred.CredentialBlob = $blobPtr\n\
+             \x20       if (-not [LindaWin10CredMan]::CredWriteW([ref]$cred, 0)) {{\n\
+             \x20           throw \"CredWriteW failed with Win32 error $([System.Runtime.InteropServices.Marshal]::GetLastWin32Error())\"\n\
+             \x20       }}\n\
+             \x20       Write-Output 'Stored Windows 10 Generic Credential {target}'\n\
+             \x20   }} finally {{\n\
+             \x20       [System.Runtime.InteropServices.Marshal]::ZeroFreeCoTaskMemUnicode($blobPtr)\n\
+             \x20   }}\n\
+             }}\n",
+            target = self.target_name,
+            user = self.user_name,
+            persist = persist_val,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -624,5 +748,29 @@ mod tests {
             Windows10DpapiSecretVaultPlan::new("AUX", "tag", Windows10DpapiScope::CurrentUser)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn renders_ascii_windows10_credential_manager_pinvoke_and_zeroizes_unmanaged_memory() {
+        let plan = Windows10CredentialManagerPlan::new(
+            "petclinic",
+            "db-password",
+            "svc-petclinic",
+            Windows10CredentialPersist::LocalMachine,
+        )
+        .expect("valid credman plan");
+        assert_eq!(plan.target_name(), "Linda/petclinic/db-password");
+        let ps1 = plan.render_windows10_powershell_credman_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("CredWriteW"));
+        assert!(ps1.contains("ZeroFreeCoTaskMemUnicode"));
+        assert!(ps1.contains("$cred.Persist = 2"));
+        assert!(Windows10CredentialManagerPlan::new(
+            "CON",
+            "secret",
+            "svc",
+            Windows10CredentialPersist::Session
+        )
+        .is_err());
     }
 }

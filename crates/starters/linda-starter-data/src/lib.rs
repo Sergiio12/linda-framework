@@ -3,6 +3,7 @@
 //! exporter, and native adapters for SQLite, PostgreSQL, MySQL, MariaDB,
 //! Microsoft SQL Server (MSSQL), and Oracle Database.
 
+pub mod analytics_window_sql;
 mod any_database;
 pub mod audit_sql;
 pub mod blob_sql;
@@ -18,6 +19,7 @@ pub mod migration_engine;
 pub mod outbox;
 pub mod pool_config;
 pub mod query_builder;
+pub mod quota_sql;
 pub mod relational;
 mod repository;
 pub mod schema_introspect;
@@ -26,6 +28,7 @@ mod sqlx_relational;
 pub mod temporal_history;
 pub mod tenant_isolation;
 
+pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
 pub use blob_sql::{BlobMetadataSqlCatalog, DEFAULT_BLOB_OBJECTS_TABLE};
@@ -59,6 +62,7 @@ pub use query_builder::{
     BuiltQuery, DeleteBuilder, InsertBuilder, QueryBuildError, QueryBuilder, SelectBuilder,
     SortDirection, SqlValue, UpdateBuilder, UpsertBuilder,
 };
+pub use quota_sql::{TenantQuotaSqlCatalog, DEFAULT_TENANT_QUOTAS_TABLE};
 pub use relational::{
     RecordingWireDriver, RelationalColumn, RelationalDecodeError, RelationalPlanner,
     RelationalRecordContract, RelationalRow, SqlColumnKind, SyncSqlWireDriver,

@@ -212,6 +212,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Autenticación Multifactor RFC 6238 TOTP/HOTP y Motor de Políticas Zero-Trust ABAC (`linda_core::{totp_mfa, abac_policy}`, `linda_autoconfigure::AbacAutoConfiguration` y `linda_starter_web::{verify_totp_header, enforce_abac_policy}`)**:
   - `TotpAuthenticator`, `MfaReplayGuard` / `InMemoryMfaReplayGuard` y `RecoveryCodeSet`: generación y verificación en tiempo constante de códigos `HMAC-SHA1`/`HMAC-SHA256`, URIs `otpauth://` listas para dibujar en QR (`linda_core::qr`) en Microsoft/Google Authenticator, bloqueo anti-replay por ventana temporal y códigos de recuperación de un solo uso.
   - `PolicyEnginePort` y `AbacPolicyEngine`: punto de decisión Zero-Trust con algoritmo **Deny-Overrides**, aislamiento automático entre inquilinos, subredes `Ipv4Cidr`, sensibilidad del recurso, exigencia *step-up* MFA y horarios UTC.
+- **OAuth 2.1 PKCE `S256` (`linda_core::oauth_pkce`) y Gobernanza de Cuotas Multi-Inquilino (`linda_core::tenant_quota`, `TenantQuotaAutoConfiguration`)**:
+  - `PkceCodeVerifier`, `verify_pkce_s256`, `OAuthScopeSet` e `InMemoryOAuthPendingStore`: exige `code_challenge_method=S256` (rechazando *downgrades* a `plain`), valida vectores RFC 7636 y consume estados CSRF de un solo uso vinculando `client_id` y `redirect_uri` exacto.
+  - `QuotaGovernancePort` e `InMemoryTenantQuotaEngine`: contabilidad por niveles comerciales (`starter`, `business`, `enterprise`) sobre peticiones API, bytes de almacenamiento, asientos activos y unidades de cómputo, con alertas tempranas en puntos básicos (`SoftWarning`) y corte estricto (`HardExceeded` -> `429 Too Many Requests`).
 
 ## Configuración y condiciones
 

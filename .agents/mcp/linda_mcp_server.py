@@ -285,7 +285,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, Go 1.22+, Zig 0.13+, and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, Go 1.22+, Zig 0.13+, Rust `std`, and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -301,6 +301,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "cpp",
                         "go",
                         "zig",
+                        "rust",
                         "all",
                     ],
                     "default": "all",
@@ -315,7 +316,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -331,6 +332,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "blob-store",
                         "soft-delete-history",
                         "mfa-totp",
+                        "tenant-quotas",
                     ],
                     "default": "outbox",
                 },
@@ -547,6 +549,38 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 },
                 "corporate_cidr": {"type": "string", "default": "10.0.0.0/8"},
                 "namespace": {"type": "string", "default": "production"},
+            },
+        },
+    },
+    {
+        "name": "oauth_pkce_and_credman_helper",
+        "description": "Compute RFC 7636 OAuth 2.1 `S256` `code_challenge` (`linda_core::oauth_pkce`), validate RFC 6749 scopes, and preview Windows 10 Credential Manager `Advapi32.dll` P/Invoke PowerShell scripts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "code_verifier": {
+                    "type": "string",
+                    "default": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+                },
+                "scopes": {"type": "string", "default": "openid orders:read orders:write"},
+                "app_name": {"type": "string", "default": "petclinic"},
+            },
+        },
+    },
+    {
+        "name": "tenant_quota_and_observability_helper",
+        "description": "Preview 6-engine atomic tenant quota SQL (`TenantQuotaSqlCatalog`) + `OVER (PARTITION BY ...)` window analytics (`WindowAnalyticsSqlCatalog`), `linda.quotas.*` TOML config, `cargo linda generate observability`, and Rust SDK generation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "default_tier": {"type": "string", "default": "business"},
+                "api_requests_limit": {"type": "integer", "default": 10000},
+                "slo_bps": {"type": "integer", "default": 9990},
             },
         },
     },
@@ -821,6 +855,7 @@ class LindaMcpServer:
                     "sdk/linda_api_client.hpp",
                     "sdk/linda_client.go",
                     "sdk/linda_client.zig",
+                    "sdk/linda_client.rs",
                     "ffi/linda_ffi_bridge.rs",
                     "ffi/linda_bridge.h",
                     "ffi/linda_bridge.zig",
@@ -832,6 +867,10 @@ class LindaMcpServer:
                     "k8s/service.yaml",
                     "k8s/hpa.yaml",
                     "k8s/networkpolicy.yaml",
+                    "observability/prometheus.yml",
+                    "observability/alert_rules.yml",
+                    "observability/grafana_dashboard.json",
+                    "observability/otel-collector-config.yaml",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -851,6 +890,7 @@ class LindaMcpServer:
                 "blob-store": "linda_blob_objects",
                 "soft-delete-history": "linda_entity_history",
                 "mfa-totp": "linda_mfa_credentials",
+                "tenant-quotas": "linda_tenant_quotas",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -1178,6 +1218,40 @@ class LindaMcpServer:
                 "k8s_command": f"cargo linda generate k8s --namespace {ns} --force",
                 "zig_sdk_command": "cargo linda generate sdk --target zig --force",
             }
+        elif name == "oauth_pkce_and_credman_helper":
+            verifier = str(
+                args.get("code_verifier", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+            ).strip()
+            if not (43 <= len(verifier) <= 128):
+                raise ValueError("`code_verifier` must be 43..=128 ASCII chars per RFC 7636")
+            digest = hashlib.sha256(verifier.encode("ascii")).digest()
+            s256_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+            scopes = sorted(
+                {t for t in str(args.get("scopes", "openid")).split(" ") if t}
+            )
+            app = str(args.get("app_name", "petclinic")).strip()
+            payload = {
+                "code_challenge_method": "S256",
+                "code_challenge": s256_challenge,
+                "canonical_scopes": " ".join(scopes),
+                "windows10_credman_target": f"Linda/{app}/oauth-client-secret",
+                "windows10_credman_pinvoke": "[LindaWin10CredMan]::CredWriteW([ref]$cred, 0) # ZeroFreeCoTaskMemUnicode",
+            }
+        elif name == "tenant_quota_and_observability_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            tier = str(args.get("default_tier", "business")).strip()
+            api_lim = max(int(args.get("api_requests_limit", 10000)), 1)
+            slo_bps = int(args.get("slo_bps", 9990))
+            payload = {
+                "engine": eng,
+                "quotas_toml_snippet": (
+                    f'[linda.quotas]\nenabled = true\ndefault-tier = "{tier}"\n'
+                    f'api-requests-limit = {api_lim}\nstorage-bytes-limit = "2GB"\nsoft-warn-bps = 8000'
+                ),
+                "quotas_migration_command": f"cargo linda migrate add add_quotas --template tenant-quotas --db {eng}",
+                "observability_command": f"cargo linda generate observability --slo-bps {slo_bps} --force",
+                "rust_sdk_command": "cargo linda generate sdk --target rust --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1298,8 +1372,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 28
+        assert tools_res and len(tools_res["result"]["tools"]) == 30
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (28 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (30 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

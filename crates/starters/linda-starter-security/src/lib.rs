@@ -18,10 +18,12 @@ pub use cors::{CorsPolicy, SecurityError};
 pub use headers::{security_headers, with_security_headers};
 pub use jwt::{Claims, TokenError, TokenService};
 pub use linda_core::{
-    AbacPolicyEngine, AbacRule, ApiKeyRing, ApiKeyStatus, AttributeCondition,
-    InMemoryMfaReplayGuard, Ipv4Cidr, MfaReplayGuard, PolicyDecision, PolicyEffect,
-    PolicyEnginePort, PolicyEnvironment, RecoveryCodeSet, ResourceDescriptor, ResourceSensitivity,
-    SecurityHeadersPolicy, TotpAlgorithm, TotpAuthenticator, TotpConfig, VerifiedApiKey,
+    verify_pkce_s256, AbacPolicyEngine, AbacRule, ApiKeyRing, ApiKeyStatus, AttributeCondition,
+    InMemoryMfaReplayGuard, InMemoryOAuthPendingStore, Ipv4Cidr, MfaReplayGuard,
+    OAuthPendingSession, OAuthPendingStorePort, OAuthScopeSet, PkceCodeVerifier, PolicyDecision,
+    PolicyEffect, PolicyEnginePort, PolicyEnvironment, RecoveryCodeSet, ResourceDescriptor,
+    ResourceSensitivity, SecurityHeadersPolicy, TotpAlgorithm, TotpAuthenticator, TotpConfig,
+    VerifiedApiKey,
 };
 pub use oauth::{OAuth2Error, OAuth2Flow, OAuth2Tokens, PendingAuthorization};
 pub use password::{PasswordError, PasswordService};

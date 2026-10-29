@@ -48,6 +48,8 @@ mod logging;
 pub mod mappings;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
 pub mod metrics;
+/// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
+pub mod oauth_pkce;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
 pub mod openapi;
 /// GDPR / PCI-DSS PII masking and deterministic HMAC-SHA256 blind indexing.
@@ -71,6 +73,8 @@ pub mod startup;
 pub mod structured_log;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
+/// Multi-tenant resource quota governance, usage metering, and soft/hard spend thresholds.
+pub mod tenant_quota;
 /// Pure-`std` RFC 6238 TOTP & RFC 4226 HOTP Multi-Factor Authentication, Base32, and recovery codes.
 pub mod totp_mfa;
 /// FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and replay-safe Standard Webhooks signer/verifier.
@@ -172,6 +176,11 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use oauth_pkce::{
+    verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
+    OAuthScopeSet, PkceCodeVerifier, DEFAULT_MAX_PENDING_OAUTH_SESSIONS, MAX_PKCE_VERIFIER_LEN,
+    MIN_PKCE_VERIFIER_LEN,
+};
 pub use openapi::{
     render_openapi_explorer_html, OpenApi31Spec, OpenApiEndpointSpec, OpenApiParamSpec,
     ParameterLocation, OPENAPI_31_DIALECT,
@@ -219,6 +228,10 @@ pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
 };
+pub use tenant_quota::{
+    InMemoryTenantQuotaEngine, QuotaDecision, QuotaGovernancePort, QuotaLimitSpec, QuotaMetric,
+    QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
+};
 pub use totp_mfa::{
     base32_decode, base32_encode_unpadded, InMemoryMfaReplayGuard, MfaReplayGuard, RecoveryCodeSet,
     TotpAlgorithm, TotpAuthenticator, TotpConfig, DEFAULT_TOTP_PERIOD_SECS,
@@ -234,7 +247,8 @@ pub use websocket_frame::{
     WEBSOCKET_VERSION,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
-    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10ScmServicePlan,
-    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
+    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10FirewallRulePlan,
+    Windows10JobObjectLimitPlan, Windows10ScmServicePlan, Windows10WerLocalDumpConfig,
+    MAX_WIN32_NAMED_PIPE_CHARS,
 };

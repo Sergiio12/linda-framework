@@ -255,11 +255,17 @@ Sin requerir Python ni herramientas externas en Windows 10, `cargo linda audit [
   - `sdk/linda_api_client.hpp` (**C++20 *header-only*** con soporte nativo **Windows 10 WinHTTP** `<winhttp.h>` sin dependencias de terceros, RAII `WinHttpGuard`, `traceparent` e `idempotency-key`)
   - `sdk/linda_client.go` (**Go 1.22+** `net/http` + `context.Context` sin dependencias externas con `traceparent` criptográfico, `x-tenant-id`, `idempotency-key` y `LindaProblemError`)
   - `sdk/linda_client.zig` (**Zig 0.13+** `std.http.Client` sin dependencias externas con `traceparent` criptográfico `std.crypto.random`, `x-tenant-id`, `x-api-key` y `LindaProblemError`)
+  - `sdk/linda_client.rs` (**Rust `std`** HTTP/1.1 sin dependencias externas con `traceparent` W3C, `x-tenant-id`, `x-api-key`, `idempotency-key` y `LindaProblemError`)
 - **Manifiestos Kubernetes / OpenShift Zero-Trust (`cargo linda generate k8s`)**:
   ```powershell
   cargo linda generate k8s --namespace produccion --replicas 3 --port 8080 --force
   ```
   Genera en `k8s/` manifiestos endurecidos `deployment.yaml` (`runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, sondas `/actuator/health/liveness` y `/actuator/health/readiness`), `service.yaml`, `hpa.yaml` (`autoscaling/v2`) y `networkpolicy.yaml`.
+- **Pila SRE de Observabilidad: Prometheus, Alertas Burn-Rate, Grafana y OTel (`cargo linda generate observability`)**:
+  ```powershell
+  cargo linda generate observability --slo-bps 9990 --port 8080 --force
+  ```
+  Genera en `observability/` `prometheus.yml`, `alert_rules.yml` (alertas Google SRE `14.4x` *fast burn* y `6.0x` *slow burn*), `grafana_dashboard.json` y `otel-collector-config.yaml`.
 - **Suites de pruebas de carga y SLOs (`cargo linda generate loadtest`)**:
   ```powershell
   cargo linda generate loadtest --url http://127.0.0.1:8080 --vus 20 --duration 30s --force
@@ -305,6 +311,6 @@ Sin requerir Python ni herramientas externas en Windows 10, `cargo linda audit [
 
 - `cargo linda generate slice <PascalName> [--fields campo:Tipo,...] [--path <dir>] [--force]`: genera de forma incremental un *vertical slice* completo sobre un proyecto Clean Architecture existente (`src/domain/<entidad>.rs`, `src/application/<entidad>_use_cases.rs`, `src/presentation/<entidad>_controller.rs` y la siguiente migración `migrations/<N>_create_<plural>.sql` adaptada al dialecto SQL detectado en `Cargo.toml`), enlazándolo automáticamente en los `mod.rs` correspondientes sin sobrescribir ficheros previos salvo con `--force`.
 - `cargo linda doctor [--path <dir>] [--json]`: inspecciona la topología de CPU y línea de caché del host (`hardware.cpu`), versión estable de `rustc` (`>= 1.88.0`), compilador nativo (`cl.exe` MSVC en Windows 10 o `cc` POSIX), presencia de las 4 capas Clean Architecture, exclusión de `.env` en `.gitignore`, integridad y orden de `migrations/*.sql`, descriptor `.dbeaver/data-sources.json` y espacio `.agents/`.
-- `cargo linda migrate add <nombre> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|blob-store|soft-delete-history|mfa-totp] [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--path <dir>]`: crea migraciones en blanco o con DDL empresarial listo para producción (`linda_outbox_messages`, `linda_idempotency_keys`, `linda_audit_events`, `linda_audit_chain`, `linda_event_stream` + `linda_aggregate_snapshots`, `linda_job_queue` + índice `idx_linda_job_queue_ready`, `linda_blob_objects` + índice `idx_linda_blob_sha256`, `linda_entity_history` + índice `idx_linda_history_as_of`, `linda_mfa_credentials` + índice `idx_linda_mfa_tenant`) adaptado al dialecto SQL elegido.
+- `cargo linda migrate add <nombre> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|blob-store|soft-delete-history|mfa-totp|tenant-quotas] [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--path <dir>]`: crea migraciones en blanco o con DDL empresarial listo para producción (`linda_outbox_messages`, `linda_idempotency_keys`, `linda_audit_events`, `linda_audit_chain`, `linda_event_stream` + `linda_aggregate_snapshots`, `linda_job_queue` + índice `idx_linda_job_queue_ready`, `linda_blob_objects` + índice `idx_linda_blob_sha256`, `linda_entity_history` + índice `idx_linda_history_as_of`, `linda_mfa_credentials` + índice `idx_linda_mfa_tenant`, `linda_tenant_quotas` + índice `idx_linda_quotas_window`) adaptado al dialecto SQL elegido.
 - `cargo linda migrate status [--path <dir>]` y `cargo linda migrate verify [--path <dir>]`: enumeran y verifican en CI/CD versiones monotónicas, ausencia de marcadores de conflicto Git, comillas simples y comentarios `/* ... */` balanceados y sumas `FNV-1a` normalizando `CRLF`/`LF` entre **Windows 10** y Linux.
 

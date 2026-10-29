@@ -26,6 +26,8 @@ pub use environment_shims::{
 };
 pub use event::*;
 
+#[path = "../../crates/starters/linda-starter-data/src/analytics_window_sql.rs"]
+pub mod analytics_window_sql;
 #[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
 pub mod audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/blob_sql.rs"]
@@ -34,6 +36,8 @@ pub mod blob_sql;
 pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
 pub mod query_builder;
+#[path = "../../crates/starters/linda-starter-data/src/quota_sql.rs"]
+pub mod quota_sql;
 #[path = "../../crates/starters/linda-starter-data/src/cursor.rs"]
 pub mod cursor;
 #[path = "../../crates/starters/linda-starter-data/src/event_store.rs"]

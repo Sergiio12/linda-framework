@@ -30,10 +30,11 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, ApplicationContext, AttributeCondition,
     CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, Environment,
     FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryJobQueue, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
-    MetricSettings, MetricsRegistry, PolicyEffect, PresignedBlobSigner, RuntimeTuningPlan, SloSpec,
-    SloTracker, Tracer, WebhookError, WebhookVerifier, WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    MIN_WEBHOOK_SECRET_BYTES,
+    InMemoryBlobStore, InMemoryJobQueue, InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming,
+    LogRegistry, LoggingError, MetricSettings, MetricsRegistry, PolicyEffect, PresignedBlobSigner,
+    QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec, SloTracker, TenantTierPlan, Tracer,
+    WebhookError, WebhookVerifier, WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_SOFT_WARN_BPS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1237,11 +1238,133 @@ impl AutoConfiguration for AbacAutoConfiguration {
     }
 }
 
+/// Auto-configures [`InMemoryTenantQuotaEngine`] from `linda.quotas.*` properties:
+/// - `linda.quotas.enabled` (`bool`, default `true`)
+/// - `linda.quotas.default-tier` (`String`, default `"standard"`)
+/// - `linda.quotas.api-requests-limit` (`u64`, default `10_000`)
+/// - `linda.quotas.storage-bytes-limit` (`size`, default `"1GB"`)
+/// - `linda.quotas.soft-warn-bps` (`u16` in `1..=10_000`, default `8_000`)
+/// - `linda.quotas.window-seconds` (`u64`, default `3_600`)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TenantQuotaAutoConfiguration;
+
+impl AutoConfiguration for TenantQuotaAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.quotas"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.quotas.enabled", "true").match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<InMemoryTenantQuotaEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("linda.quotas.enabled") {
+            let _ = parse_boolean("linda.quotas.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+
+        let tier_name = env.get("linda.quotas.default-tier").unwrap_or("standard");
+        let tier_plan = TenantTierPlan::new(tier_name).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.quotas.default-tier".to_owned(),
+                    value: tier_name.to_owned(),
+                    expected: "non-empty tier name (1..=64 chars)",
+                },
+            )
+        })?;
+
+        let api_limit = match env.get("linda.quotas.api-requests-limit") {
+            Some(raw) => raw
+                .trim()
+                .parse::<u64>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.quotas.api-requests-limit".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "positive u64",
+                        },
+                    )
+                })?,
+            None => 10_000,
+        };
+
+        let storage_limit = match env.get("linda.quotas.storage-bytes-limit") {
+            Some(raw) => parse_size(raw).filter(|&v| v > 0).ok_or_else(|| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.quotas.storage-bytes-limit".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "positive byte size (e.g. `512MB`, `10GB`)",
+                    },
+                )
+            })?,
+            None => 1_073_741_824,
+        };
+
+        let soft_warn_bps = match env.get("linda.quotas.soft-warn-bps") {
+            Some(raw) => raw
+                .trim()
+                .parse::<u16>()
+                .ok()
+                .filter(|&v| (1..=QUOTA_BPS_SCALE).contains(&v))
+                .ok_or_else(|| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.quotas.soft-warn-bps".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "u16 in 1..=10000",
+                        },
+                    )
+                })?,
+            None => DEFAULT_SOFT_WARN_BPS,
+        };
+
+        let window_secs = match env.get("linda.quotas.window-seconds") {
+            Some(raw) => raw
+                .trim()
+                .parse::<u64>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.quotas.window-seconds".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "positive u64 seconds",
+                        },
+                    )
+                })?,
+            None => 3_600,
+        };
+
+        let api_spec =
+            QuotaLimitSpec::new(api_limit, soft_warn_bps, window_secs).expect("validated");
+        let storage_spec =
+            QuotaLimitSpec::new(storage_limit, soft_warn_bps, window_secs).expect("validated");
+        let plan = tier_plan
+            .with_limit(QuotaMetric::ApiRequests, api_spec)
+            .with_limit(QuotaMetric::StorageBytes, storage_spec);
+
+        context.register_arc(Arc::new(InMemoryTenantQuotaEngine::new(plan)))?;
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
 /// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`],
-/// [`AbacAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1252,6 +1375,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(BlobStorageAutoConfiguration));
     all.push(Box::new(SloAutoConfiguration));
     all.push(Box::new(AbacAutoConfiguration));
+    all.push(Box::new(TenantQuotaAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
 }
@@ -2168,7 +2292,7 @@ mod tests {
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
         assert_eq!(
             applied,
-            vec![true, true, true, true, true, true, true, true, true, true, true, false]
+            vec![true, true, true, true, true, true, true, true, true, true, true, true, false]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
@@ -2181,6 +2305,7 @@ mod tests {
         assert!(context.contains::<InMemoryBlobStore>());
         assert!(context.contains::<SloTracker>());
         assert!(context.contains::<AbacPolicyEngine>());
+        assert!(context.contains::<InMemoryTenantQuotaEngine>());
         assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
     }
@@ -2341,5 +2466,40 @@ mod tests {
         );
         let err = apply(&HardwareAutoConfiguration, &context).expect_err("invalid workload");
         assert!(err.to_string().contains("runtime.workload"), "{err}");
+    }
+
+    #[test]
+    fn tenant_quota_auto_configuration_binds_limits_sizes_and_rejects_bad_bps() {
+        use linda_core::QuotaGovernancePort;
+
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.quotas.default-tier", "business")
+                .property("linda.quotas.api-requests-limit", "500")
+                .property("linda.quotas.storage-bytes-limit", "2GB")
+                .property("linda.quotas.soft-warn-bps", "7500")
+                .build(),
+        );
+        assert!(apply(&TenantQuotaAutoConfiguration, &context).expect("valid quota config"));
+        let engine = context
+            .get::<InMemoryTenantQuotaEngine>()
+            .expect("quota engine registered");
+        assert_eq!(engine.default_tier_name(), "business");
+        let decision = engine
+            .check_and_consume("acme", &QuotaMetric::ApiRequests, 400, 60)
+            .expect("consume quota");
+        assert_eq!(decision.hard_limit, 500);
+        assert_eq!(decision.utilization_bps, 8_000);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.quotas.soft-warn-bps", "25000")
+                .build(),
+        );
+        let err = apply(&TenantQuotaAutoConfiguration, &bad_ctx).expect_err("invalid bps");
+        assert!(
+            err.to_string().contains("linda.quotas.soft-warn-bps"),
+            "{err}"
+        );
     }
 }

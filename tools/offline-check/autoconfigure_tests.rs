@@ -159,6 +159,20 @@ pub mod architecture {
             }
         }
 
+        pub fn unauthorized(message: impl Into<String>) -> Self {
+            Self {
+                code: "unauthorized",
+                message: message.into(),
+            }
+        }
+
+        pub fn rate_limited(message: impl Into<String>) -> Self {
+            Self {
+                code: "rate_limited",
+                message: message.into(),
+            }
+        }
+
         pub fn infrastructure(code: &'static str, message: impl Into<String>) -> Self {
             Self {
                 code,
@@ -215,6 +229,9 @@ pub mod slo_budget;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 
+#[path = "../../crates/linda-core/src/tenant_quota.rs"]
+pub mod tenant_quota;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -260,6 +277,10 @@ pub use metrics::{
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
+};
+pub use tenant_quota::{
+    InMemoryTenantQuotaEngine, QuotaDecision, QuotaGovernancePort, QuotaLimitSpec, QuotaMetric,
+    QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
 
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the

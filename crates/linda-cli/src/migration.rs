@@ -25,6 +25,7 @@ pub(super) enum MigrationTemplate {
     BlobStore,
     SoftDeleteHistory,
     MfaTotp,
+    TenantQuotas,
 }
 
 impl MigrationTemplate {
@@ -42,8 +43,9 @@ impl MigrationTemplate {
                 Ok(Self::SoftDeleteHistory)
             }
             "mfa-totp" | "mfa_totp" | "mfa" | "totp" => Ok(Self::MfaTotp),
+            "tenant-quotas" | "tenant_quotas" | "quotas" | "quota" => Ok(Self::TenantQuotas),
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, or `mfa-totp`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, or `tenant-quotas`)"
             ))),
         }
     }
@@ -496,6 +498,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_mfa_credentials` (\n    `subject_id` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `tenant_id` VARCHAR(64) NULL,\n    `encrypted_secret` TEXT NOT NULL,\n    `algorithm` VARCHAR(16) NOT NULL DEFAULT 'SHA1',\n    `digits` SMALLINT NOT NULL DEFAULT 6,\n    `enabled` SMALLINT NOT NULL DEFAULT 1,\n    `last_used_step` BIGINT NULL,\n    `enrolled_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_mfa_tenant` (`tenant_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_mfa_credentials', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_mfa_credentials] (\n        [subject_id] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [tenant_id] NVARCHAR(64) NULL,\n        [encrypted_secret] NVARCHAR(MAX) NOT NULL,\n        [algorithm] NVARCHAR(16) NOT NULL DEFAULT N'SHA1',\n        [digits] SMALLINT NOT NULL DEFAULT 6,\n        [enabled] SMALLINT NOT NULL DEFAULT 1,\n        [last_used_step] BIGINT NULL,\n        [enrolled_at_millis] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_mfa_tenant] ON [dbo].[linda_mfa_credentials] ([tenant_id]);\nEND;\n".to_owned(),
             DatabaseBackend::Oracle => "-- RFC 6238 TOTP MFA Enrollment & Replay Watermark DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_mfa_credentials\" (\n    \"subject_id\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR2(64 CHAR),\n    \"encrypted_secret\" CLOB NOT NULL,\n    \"algorithm\" VARCHAR2(16 CHAR) DEFAULT 'SHA1' NOT NULL,\n    \"digits\" NUMBER(5) DEFAULT 6 NOT NULL,\n    \"enabled\" NUMBER(5) DEFAULT 1 NOT NULL,\n    \"last_used_step\" NUMBER(19),\n    \"enrolled_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_mfa_tenant\" ON \"linda_mfa_credentials\" (\"tenant_id\");\n".to_owned(),
+        },
+        MigrationTemplate::TenantQuotas => match backend {
+            DatabaseBackend::Sqlite => "-- Multi-Tenant Resource Quotas & Usage Metering DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_tenant_quotas\" (\n    \"tenant_id\" TEXT NOT NULL,\n    \"metric_key\" TEXT NOT NULL,\n    \"window_start_secs\" INTEGER NOT NULL,\n    \"consumed_units\" INTEGER NOT NULL DEFAULT 0,\n    \"hard_limit_units\" INTEGER NOT NULL,\n    \"updated_at_millis\" INTEGER NOT NULL,\n    PRIMARY KEY (\"tenant_id\", \"metric_key\", \"window_start_secs\")\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_quotas_window\" ON \"linda_tenant_quotas\" (\"tenant_id\", \"window_start_secs\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Multi-Tenant Resource Quotas & Usage Metering DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_tenant_quotas\" (\n    \"tenant_id\" VARCHAR(64) NOT NULL,\n    \"metric_key\" VARCHAR(64) NOT NULL,\n    \"window_start_secs\" BIGINT NOT NULL,\n    \"consumed_units\" BIGINT NOT NULL DEFAULT 0,\n    \"hard_limit_units\" BIGINT NOT NULL,\n    \"updated_at_millis\" BIGINT NOT NULL,\n    PRIMARY KEY (\"tenant_id\", \"metric_key\", \"window_start_secs\")\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_quotas_window\" ON \"linda_tenant_quotas\" (\"tenant_id\", \"window_start_secs\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Multi-Tenant Resource Quotas & Usage Metering DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_tenant_quotas` (\n    `tenant_id` VARCHAR(64) NOT NULL,\n    `metric_key` VARCHAR(64) NOT NULL,\n    `window_start_secs` BIGINT NOT NULL,\n    `consumed_units` BIGINT NOT NULL DEFAULT 0,\n    `hard_limit_units` BIGINT NOT NULL,\n    `updated_at_millis` BIGINT NOT NULL,\n    PRIMARY KEY (`tenant_id`, `metric_key`, `window_start_secs`),\n    INDEX `idx_linda_quotas_window` (`tenant_id`, `window_start_secs`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Multi-Tenant Resource Quotas & Usage Metering DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_tenant_quotas', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_tenant_quotas] (\n        [tenant_id] NVARCHAR(64) NOT NULL,\n        [metric_key] NVARCHAR(64) NOT NULL,\n        [window_start_secs] BIGINT NOT NULL,\n        [consumed_units] BIGINT NOT NULL DEFAULT 0,\n        [hard_limit_units] BIGINT NOT NULL,\n        [updated_at_millis] BIGINT NOT NULL,\n        CONSTRAINT [PK_linda_tenant_quotas] PRIMARY KEY ([tenant_id], [metric_key], [window_start_secs])\n    );\n    CREATE INDEX [idx_linda_quotas_window] ON [dbo].[linda_tenant_quotas] ([tenant_id], [window_start_secs]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Multi-Tenant Resource Quotas & Usage Metering DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_tenant_quotas\" (\n    \"tenant_id\" VARCHAR2(64 CHAR) NOT NULL,\n    \"metric_key\" VARCHAR2(64 CHAR) NOT NULL,\n    \"window_start_secs\" NUMBER(19) NOT NULL,\n    \"consumed_units\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"hard_limit_units\" NUMBER(19) NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL,\n    CONSTRAINT \"PK_linda_tenant_quotas\" PRIMARY KEY (\"tenant_id\", \"metric_key\", \"window_start_secs\")\n);\nCREATE INDEX \"idx_linda_quotas_window\" ON \"linda_tenant_quotas\" (\"tenant_id\", \"window_start_secs\");\n".to_owned(),
         },
     }
 }
