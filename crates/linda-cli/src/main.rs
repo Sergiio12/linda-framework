@@ -5,9 +5,11 @@ mod config;
 mod dev;
 mod doctor;
 mod error;
+mod infra_gen;
 mod migration;
 mod project;
 mod qr;
+mod sdk_gen;
 mod ui;
 
 #[cfg(test)]
@@ -21,6 +23,8 @@ USAGE:\n\
   cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
+  cargo linda generate sdk [--target typescript|csharp|python|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
+  cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

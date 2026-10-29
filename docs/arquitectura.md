@@ -188,6 +188,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Coordinación distribuida (`linda_core::distributed`)**:
   - Codec de protocolo **RESP2/RESP3** (`RespFrame`, `RespCommand`) para **Redis / Valkey** (`GET`, `SET PX`, bloqueo atómico `SET NX PX` y desbloqueo Lua con verificación de propietario).
   - Puertos `DistributedCachePort`, `DistributedLockPort` con *fencing tokens* monotónicos (`InMemoryDistributedLock`), `DistributedRateLimiter` (`429 Too Many Requests`) y catálogo **`SqlAdvisoryLockCatalog`** (`pg_try_advisory_lock` en PostgreSQL, `GET_LOCK` en MySQL/MariaDB y `sp_getapplock` en Microsoft SQL Server).
+- **Bus CQRS (`linda_core::cqrs`) y Server-Sent Events (`linda_starter_web::sse_batch_response`)**:
+  - `Mediator` en proceso desacoplando controladores de `CommandHandler<C>` y `QueryHandler<Q>` con verificación automática de *deadlines* de `ExecutionContext` y métricas atómicas (`MediatorMetrics`).
+  - `SseEvent` y `SseRingBuffer` conformes con WHATWG Server-Sent Events (protegidos contra inyección CR/LF y con *replay* por `Last-Event-ID`), más apagado elegante nativo en **Windows 10** escuchando `CTRL_C`, `CTRL_BREAK`, `CTRL_CLOSE` y `CTRL_SHUTDOWN`.
 
 ## Configuración y condiciones
 

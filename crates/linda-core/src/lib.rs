@@ -8,6 +8,8 @@ pub mod cache;
 mod conditions;
 mod configuration;
 mod context;
+/// Clean Architecture CQRS `Mediator` (`Command`/`Query` bus) and WHATWG Server-Sent Events (`SseEvent`).
+pub mod cqrs;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
 mod dependency;
@@ -63,6 +65,10 @@ pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPro
 pub use context::{
     ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding,
     ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
+};
+pub use cqrs::{
+    Command, CommandHandler, Mediator, MediatorMetrics, Query, QueryHandler, SseEvent,
+    SseRingBuffer,
 };
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use dependency::{DependencyError, DependencyGraph};

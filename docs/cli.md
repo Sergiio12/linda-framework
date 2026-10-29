@@ -239,6 +239,22 @@ Sin requerir Python ni herramientas externas en Windows 10, `cargo linda audit [
 - **Higiene de secretos** (`weak-secret-length`, `plaintext-credential`): detecta secretos cortos (`< 32` bytes) o contraseñas literales en `application*.toml`.
 - **Seguridad en migraciones SQL** (`duplicate-migration-version`, `destructive-sql-migration`): detecta prefijos de versión duplicados y sentencias `DROP TABLE` / `TRUNCATE TABLE` sin guardia `IF EXISTS`.
 
+### Generadores Políglotas de SDKs e Infraestructura (`generate sdk` y `generate infra`)
+
+- **Clientes HTTP tipados multi-lenguaje (`cargo linda generate sdk`)**:
+  ```powershell
+  cargo linda generate sdk --target all --base-url http://127.0.0.1:8080 --force
+  ```
+  Escanea automáticamente `#[rest_controller]` y genera clientes sin dependencias externas con propagación W3C `traceparent` y manejo de `ProblemDetails` RFC 9457 en:
+  - `sdk/linda-client.ts` (**TypeScript / Angular / Fetch**)
+  - `sdk/LindaApiClient.cs` (**C# / .NET** para escritorio **Windows 10** WPF/WinForms/MAUI y ASP.NET)
+  - `sdk/linda_client.py` (**Python 3** `stdlib` con `dataclass`)
+- **Infraestructura local y servicio Windows 10 (`cargo linda generate infra`)**:
+  ```powershell
+  cargo linda generate infra --db mssql --port 8080 --force
+  ```
+  Genera `docker-compose.yml` con *healthchecks* para el motor elegido (`postgres`, `mysql`, `mariadb`, `mssql`, `oracle` o `valkey`) + coleccionador **Jaeger OTLP** (`:16686` / `:4318`) y el script ASCII limpio **`scripts/windows10-service.ps1`** para registrar tareas de arranque y reglas de Firewall en **Windows 10**.
+
 ### `cargo linda generate slice`, `cargo linda doctor` y `cargo linda migrate status`
 
 - `cargo linda generate slice <PascalName> [--fields campo:Tipo,...] [--path <dir>] [--force]`: genera de forma incremental un *vertical slice* completo sobre un proyecto Clean Architecture existente (`src/domain/<entidad>.rs`, `src/application/<entidad>_use_cases.rs`, `src/presentation/<entidad>_controller.rs` y la siguiente migración `migrations/<N>_create_<plural>.sql` adaptada al dialecto SQL detectado en `Cargo.toml`), enlazándolo automáticamente en los `mod.rs` correspondientes sin sobrescribir ficheros previos salvo con `--force`.

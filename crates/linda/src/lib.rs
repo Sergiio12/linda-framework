@@ -56,5 +56,6 @@ pub use linda_starter_test as test;
 pub use linda_starter_validation as validation;
 #[cfg(feature = "validation")]
 pub use linda_starter_validation::{
-    ProblemDetails, ValidatedJson, ValidationErrors, ValidationViolation,
+    ProblemDetails, SlugValue, UrlValue, UuidValue, ValidatedJson, ValidationErrors,
+    ValidationViolation,
 };

@@ -535,7 +535,44 @@ async fn shutdown_signal() {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+async fn shutdown_signal() {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+
+    let mut sig_c = ctrl_c().ok();
+    let mut sig_break = ctrl_break().ok();
+    let mut sig_close = ctrl_close().ok();
+    let mut sig_shutdown = ctrl_shutdown().ok();
+
+    tokio::select! {
+        _ = async {
+            match &mut sig_c {
+                Some(s) => { let _ = s.recv().await; }
+                None => { let _ = tokio::signal::ctrl_c().await; }
+            }
+        } => {}
+        _ = async {
+            match &mut sig_break {
+                Some(s) => { let _ = s.recv().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
+        _ = async {
+            match &mut sig_close {
+                Some(s) => { let _ = s.recv().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
+        _ = async {
+            match &mut sig_shutdown {
+                Some(s) => { let _ = s.recv().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }

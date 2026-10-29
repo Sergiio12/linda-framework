@@ -28,6 +28,12 @@ mod clean_scaffold;
 #[path = "../../crates/linda-cli/src/codegen.rs"]
 mod codegen;
 
+#[path = "../../crates/linda-cli/src/infra_gen.rs"]
+mod infra_gen;
+
+#[path = "../../crates/linda-cli/src/sdk_gen.rs"]
+mod sdk_gen;
+
 #[path = "../../crates/linda-cli/src/doctor.rs"]
 mod doctor;
 

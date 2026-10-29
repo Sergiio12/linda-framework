@@ -34,6 +34,9 @@ struct NewAccount {
 | `length(min = N, max = N)` | `String`/`str`: cuenta puntos de código Unicode, no bytes UTF-8; `Vec<T>`: cuenta elementos. En `Option<T>` omite `None`. Al menos un límite y enteros no negativos; `min` no puede superar `max`. |
 | `range(min = N, max = N)` | Comparación inclusiva mediante `<` y `>`; está pensada para tipos numéricos que implementen `PartialOrd` y `Display`. Para `Option<T>` omite `None`. Al menos un límite literal numérico. |
 | `email` | Comprobación estructural básica de una dirección. En `Option<T>` omite `None`. No es validación RFC completa, comprobación de dominio ni verificación de entrega. |
+| `uuid` | Comprobación de formato UUID canónico RFC 9562 (`8-4-4-4-12` dígitos hexadecimales). En `Option<T>` omite `None`. |
+| `url` | Comprobación de URL `http://` o `https://` con host no vacío y sin espacios ni caracteres de control. En `Option<T>` omite `None`. |
+| `slug` | Identificador ASCII amigable para rutas (`^[a-z0-9]+(-[a-z0-9]+)*$`). En `Option<T>` omite `None`. |
 
 El derive admite structs con campos nombrados. Actualmente no valida structs tuple/unit, enums, reglas entre varios campos, validación anidada ni alias `serde(rename)`; el `field` del error es el nombre Rust. Los tipos de campo que no implementan la regla requerida producen un error de compilación en la expansión/chequeo de tipos.
 

@@ -280,6 +280,25 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "polyglot_sdk_preview",
+        "description": "Preview `cargo linda generate sdk` and `cargo linda generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Docker Compose, and PowerShell service scripts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {
+                    "type": "string",
+                    "enum": ["typescript", "csharp", "python", "all"],
+                    "default": "all",
+                },
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "mssql",
+                },
+            },
+        },
+    },
 ]
 
 
@@ -533,6 +552,20 @@ class LindaMcpServer:
                 "api_key_rotation": 'ApiKeyRing::new().with_active_key("primary", std::env::var("API_KEY")?)?',
                 "cli_audit_command": "cargo linda audit --strict",
             }
+        elif name == "polyglot_sdk_preview":
+            tgt = str(args.get("target", "all"))
+            eng = str(args.get("engine", "mssql"))
+            payload = {
+                "sdk_command": f"cargo linda generate sdk --target {tgt} --force",
+                "infra_command": f"cargo linda generate infra --db {eng} --force",
+                "generated_artifacts": [
+                    "sdk/linda-client.ts",
+                    "sdk/LindaApiClient.cs",
+                    "sdk/linda_client.py",
+                    "docker-compose.yml",
+                    "scripts/windows10-service.ps1",
+                ],
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -653,8 +686,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 13
+        assert tools_res and len(tools_res["result"]["tools"]) == 14
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (13 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (14 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

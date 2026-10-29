@@ -10,6 +10,8 @@
 
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
+#[path = "../../crates/linda-core/src/cqrs.rs"]
+pub mod cqrs;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
 #[path = "../../crates/linda-core/src/hardware.rs"]

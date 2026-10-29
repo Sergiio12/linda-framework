@@ -17,14 +17,19 @@ pub(super) struct FieldSpec {
 pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     match arguments.first().map(String::as_str) {
         Some("slice" | "entity") => generate_vertical_slice(&arguments[1..]),
+        Some("sdk" | "client") => super::sdk_gen::generate_sdk(&arguments[1..]),
+        Some("infra" | "compose") => super::infra_gen::generate_infra(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
-                "Usage: cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]"
+                "Usage:\n\
+                 \x20 cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate sdk [--target typescript|csharp|python|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice` or `entity`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, or `infra`)"
         ))),
     }
 }

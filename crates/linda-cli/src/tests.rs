@@ -1138,3 +1138,63 @@ fn audit_command_passes_clean_scaffold_and_flags_boundary_and_migration_issues()
         "{json}"
     );
 }
+
+#[test]
+fn generate_sdk_and_infra_produce_polyglot_clients_compose_and_windows10_ps1() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("polyglot-app");
+    let new_args = [
+        "polyglot-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ];
+    super::project::create_project_command(&new_args).expect("scaffold clean mssql app");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "all".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate polyglot SDKs");
+
+    let ts = std::fs::read_to_string(dest.join("sdk/linda-client.ts")).unwrap();
+    let cs = std::fs::read_to_string(dest.join("sdk/LindaApiClient.cs")).unwrap();
+    let py = std::fs::read_to_string(dest.join("sdk/linda_client.py")).unwrap();
+    assert!(
+        ts.contains("/api/v1/items") && ts.contains("traceparent"),
+        "{ts}"
+    );
+    assert!(
+        cs.contains("namespace Linda.Sdk") && cs.contains("LindaProblemException"),
+        "{cs}"
+    );
+    assert!(
+        py.contains("class LindaApiClient:") && py.contains("traceparent"),
+        "{py}"
+    );
+
+    super::codegen::generate_command(&[
+        "infra".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate docker-compose + windows10-service.ps1");
+
+    let compose = std::fs::read_to_string(dest.join("docker-compose.yml")).unwrap();
+    let ps1 = std::fs::read_to_string(dest.join("scripts/windows10-service.ps1")).unwrap();
+    assert!(
+        compose.contains("mcr.microsoft.com/mssql/server:2022-latest"),
+        "{compose}"
+    );
+    assert!(compose.contains("jaegertracing/all-in-one"), "{compose}");
+    assert!(
+        ps1.contains("Register-ScheduledTask") && ps1.contains("New-NetFirewallRule"),
+        "{ps1}"
+    );
+}
