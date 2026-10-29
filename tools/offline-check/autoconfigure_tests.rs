@@ -53,10 +53,23 @@ pub use cache::{
 #[path = "../../crates/linda-core/src/metrics.rs"]
 pub mod metrics;
 
+#[path = "../../crates/linda-core/src/hardware.rs"]
+pub mod hardware;
+
+#[path = "../../crates/linda-core/src/telemetry.rs"]
+pub mod telemetry;
+
+pub use hardware::{
+    CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
+};
 pub use metrics::{
     parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
+};
+pub use telemetry::{
+    ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
+    TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
 };
 
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the

@@ -1229,7 +1229,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {{
 {repo_setup}    let context = ApplicationContext::new(environment.clone());
     context.register_named_arc("item_repository", Arc::new(repository), Vec::new())?;
     context.register(context.event_bus().clone())?;
-    linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
+    linda::autoconfigure::apply_all(&linda::autoconfigure::enterprise(), &context)?;
+    let tracer = context.get::<linda::core::Tracer>()?;
 
     let use_cases = Arc::new(ItemUseCases::from_context(&context)?);
     context.register_named_arc("item_use_cases", use_cases, vec!["item_repository".to_owned()])?;
@@ -1239,12 +1240,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {{
 
     let router = ItemController::linda_register_routes(Router::new(), controller)
         .route("/", linda::web::get(|| async {{ "Linda Clean Architecture ready" }}));
+    let router = linda::web::trace_requests(router, tracer);
 {actuator_block}    let address: std::net::SocketAddr = environment
         .get_or("server.address", "0.0.0.0:{server_port}")
         .parse()?;
     linda::WebApplication::from_router(router)
         .with_route_descriptions(ItemController::linda_route_descriptions())
-        .with_openapi()
+        .with_openapi_info(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+        .with_openapi_ui("/docs")
         .serve(address)
         .await?;
     let _ = context.shutdown().await;

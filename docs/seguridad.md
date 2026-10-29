@@ -71,9 +71,18 @@ let app = WebApplication::new()
 
 En producción añade solo el origen HTTPS del frontend. CORS no bloquea clientes no navegador ni sustituye auth. Usa `allow_credentials(true)` solo si de verdad envías cookies/credenciales de navegador; con bearer token en `Authorization` normalmente no hace falta. Consulta [Integración Angular](angular-integration.md).
 
+## Cabeceras OWASP, API Keys en Tiempo Constante, Rate Limiting HTTP y RFC 6750/9457
+
+Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_core::security_policy` proporcionan defensas de perímetro listas para producción:
+
+- **`SecurityHeadersPolicy` y `with_security_headers`**: perfiles `strict_api()` e `interactive_docs()` que inyectan `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Permissions-Policy`, `Content-Security-Policy` y `Strict-Transport-Security`.
+- **`ApiKeyRing` y `api_key_auth`**: anillo de API keys (`x-api-key` o cabecera personalizada) con comparación en **tiempo constante** (`constant_time_eq`) y soporte nativo de rotación sin caída (`Active` + `Retiring`).
+- **`HttpRateLimitPolicy` y `http_rate_limit`**: limitador HTTP por ruta o IP de cliente verificada, respaldado por `KeyedRateLimiter`, que responde `429 Too Many Requests` con cabeceras `Retry-After`, `X-RateLimit-Remaining` y cuerpo **RFC 9457 `application/problem+json`**.
+- **`jwt_problem_auth` y `jwt_rbac_problem_auth`**: variantes de autenticación Bearer que emiten desafíos estándar **RFC 6750 (`WWW-Authenticate: Bearer ...`)** junto con cuerpo **RFC 9457 `ProblemDetails`** en `401` y `403`.
+
 ## Límites y checklist
 
-El starter no incluye usuarios, login/registro, recuperación de cuentas, sesiones, refresh-token rotation, cierre/revocación de JWT, limitación de peticiones ni un store de secretos. Tampoco impone autorización global ni protege automáticamente todos los endpoints. Antes de producción:
+El starter no incluye usuarios, login/registro, recuperación de cuentas, sesiones, refresh-token rotation, cierre/revocación de JWT ni un store externo de secretos. Tampoco impone autorización global ni protege automáticamente todos los endpoints. Antes de producción:
 
 - verifica los permisos en cada handler/servicio del lado servidor;
 - no confíes en guards Angular como frontera de seguridad;

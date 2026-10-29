@@ -8,7 +8,7 @@ pub use linda_core::{log_debug, log_error, log_info, log_trace, log_warn};
 pub use linda_macros::{
     bean, component, configuration, configuration_properties, delete, event_listener, get,
     linda_application, linda_data_test, linda_web_test, patch, post, pre_authorize, profile, put,
-    rest_controller, scheduled, transactional, Repository, Validate,
+    rest_controller, scheduled, transactional, RelationalRecord, Repository, Validate,
 };
 pub use tokio;
 
@@ -24,8 +24,10 @@ pub use linda_starter_data as data;
 pub use linda_starter_security as security;
 #[cfg(feature = "security")]
 pub use linda_starter_security::{
-    jwt_auth, jwt_rbac_auth, Claims, CorsPolicy, JwtRbacPolicy, OAuth2Error, OAuth2Flow,
-    OAuth2Tokens, PasswordService, PendingAuthorization, Rbac, TokenService,
+    api_key_auth, http_rate_limit, jwt_auth, jwt_problem_auth, jwt_rbac_auth,
+    jwt_rbac_problem_auth, security_headers, with_security_headers, Claims, CorsPolicy,
+    HttpRateLimitPolicy, JwtRbacPolicy, OAuth2Error, OAuth2Flow, OAuth2Tokens, PasswordService,
+    PendingAuthorization, Rbac, TokenService,
 };
 
 #[cfg(feature = "actuator")]

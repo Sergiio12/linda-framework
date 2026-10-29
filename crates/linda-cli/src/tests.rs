@@ -1087,3 +1087,54 @@ fn scaffold_supports_git_crates_io_and_explicit_path_dependency_sources() {
     ];
     assert!(super::project::create_project_command(&bad_args).is_err());
 }
+
+#[test]
+fn audit_command_passes_clean_scaffold_and_flags_boundary_and_migration_issues() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("audited-app");
+    let new_args = [
+        "audited-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ];
+    super::project::create_project_command(&new_args).expect("scaffold clean project");
+
+    let clean_report = super::audit::audit_project(&dest).expect("audit clean project");
+    assert_eq!(clean_report.error_count(), 0, "{clean_report:?}");
+    assert_eq!(clean_report.warning_count(), 0, "{clean_report:?}");
+    assert!(clean_report.passed(true));
+    assert!(clean_report.render_text().contains("PASS"));
+    super::audit::audit_command(&[
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+        "--strict".to_string(),
+    ])
+    .expect("audit_command CLI succeeds on clean scaffold");
+
+    // Inject a Clean Architecture violation in `src/domain/leak.rs` + destructive migration
+    std::fs::write(
+        dest.join("src/domain/leak.rs"),
+        "use axum::Router;\npub struct Bad;\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dest.join("migrations/2_drop_items.sql"),
+        "DROP TABLE items;\n",
+    )
+    .unwrap();
+
+    let bad_report = super::audit::audit_project(&dest).expect("audit broken project");
+    assert_eq!(bad_report.error_count(), 1, "{bad_report:?}");
+    assert_eq!(bad_report.warning_count(), 1, "{bad_report:?}");
+    assert!(!bad_report.passed(false));
+    let json = bad_report.render_json();
+    assert!(json.contains("\"rule\":\"clean-arch-boundary\""), "{json}");
+    assert!(
+        json.contains("\"rule\":\"destructive-sql-migration\""),
+        "{json}"
+    );
+}

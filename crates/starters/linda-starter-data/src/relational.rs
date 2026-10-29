@@ -170,6 +170,20 @@ impl RelationalRow {
         }
     }
 
+    /// Extracts an optional `f64` column.
+    pub fn try_get_opt_f64(&self, column: &str) -> Result<Option<f64>, RelationalDecodeError> {
+        match self.columns.get(column) {
+            None | Some(SqlValue::Null) => Ok(None),
+            Some(SqlValue::Float64(v)) => Ok(Some(*v)),
+            Some(SqlValue::Int64(v)) => Ok(Some(*v as f64)),
+            Some(other) => Err(RelationalDecodeError::TypeMismatch {
+                column: column.to_owned(),
+                expected: "Option<Float64>",
+                actual: value_kind_name(other),
+            }),
+        }
+    }
+
     /// Extracts a required `bool` column (accepts `Bool` and `0`/`1` integers from SQLite/Oracle/MSSQL).
     pub fn try_get_bool(&self, column: &str) -> Result<bool, RelationalDecodeError> {
         match self.columns.get(column) {
@@ -180,6 +194,20 @@ impl RelationalRow {
             Some(other) => Err(RelationalDecodeError::TypeMismatch {
                 column: column.to_owned(),
                 expected: "Bool",
+                actual: value_kind_name(other),
+            }),
+        }
+    }
+
+    /// Extracts an optional `bool` column.
+    pub fn try_get_opt_bool(&self, column: &str) -> Result<Option<bool>, RelationalDecodeError> {
+        match self.columns.get(column) {
+            None | Some(SqlValue::Null) => Ok(None),
+            Some(SqlValue::Bool(b)) => Ok(Some(*b)),
+            Some(SqlValue::Int64(n)) => Ok(Some(*n != 0)),
+            Some(other) => Err(RelationalDecodeError::TypeMismatch {
+                column: column.to_owned(),
+                expected: "Option<Bool>",
                 actual: value_kind_name(other),
             }),
         }
@@ -224,6 +252,22 @@ impl RelationalRow {
             Some(other) => Err(RelationalDecodeError::TypeMismatch {
                 column: column.to_owned(),
                 expected: "Bytes",
+                actual: value_kind_name(other),
+            }),
+        }
+    }
+
+    /// Extracts an optional `Vec<u8>` binary column.
+    pub fn try_get_opt_bytes(
+        &self,
+        column: &str,
+    ) -> Result<Option<Vec<u8>>, RelationalDecodeError> {
+        match self.columns.get(column) {
+            None | Some(SqlValue::Null) => Ok(None),
+            Some(SqlValue::Bytes(b)) => Ok(Some(b.clone())),
+            Some(other) => Err(RelationalDecodeError::TypeMismatch {
+                column: column.to_owned(),
+                expected: "Option<Bytes>",
                 actual: value_kind_name(other),
             }),
         }

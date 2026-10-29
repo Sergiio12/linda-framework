@@ -51,16 +51,55 @@ impl std::ops::Deref for TestContext {
 #[derive(Clone)]
 pub struct TestClient {
     router: Router,
+    default_headers: Vec<(http::HeaderName, http::HeaderValue)>,
 }
 
 impl TestClient {
     /// Creates a client for the supplied router.
     pub fn new(router: Router) -> Self {
-        Self { router }
+        Self {
+            router,
+            default_headers: Vec::new(),
+        }
     }
 
-    /// Sends a request through the router in-process.
-    pub async fn request(&self, request: Request<Body>) -> Result<Response<Body>, TestError> {
+    /// Attaches a default HTTP header sent on every request unless already present.
+    pub fn with_default_header(
+        mut self,
+        name: impl AsRef<str>,
+        value: impl AsRef<str>,
+    ) -> Result<Self, TestError> {
+        let header_name = http::HeaderName::from_bytes(name.as_ref().as_bytes())
+            .map_err(|err| TestError::Request(err.to_string()))?;
+        let header_val = http::HeaderValue::from_str(value.as_ref())
+            .map_err(|err| TestError::Request(err.to_string()))?;
+        self.default_headers.push((header_name, header_val));
+        Ok(self)
+    }
+
+    /// Configures a default `Authorization: Bearer <token>` header.
+    pub fn with_bearer_token(self, token: &str) -> Result<Self, TestError> {
+        self.with_default_header("authorization", format!("Bearer {}", token.trim()))
+    }
+
+    /// Configures a default `x-api-key: <secret>` header.
+    pub fn with_api_key(self, secret: &str) -> Result<Self, TestError> {
+        self.with_default_header("x-api-key", secret.trim())
+    }
+
+    /// Configures a default W3C `traceparent` header for distributed-tracing tests.
+    pub fn with_traceparent(self, traceparent: &str) -> Result<Self, TestError> {
+        self.with_default_header("traceparent", traceparent.trim())
+    }
+
+    /// Sends a request through the router in-process, applying configured default headers.
+    pub async fn request(&self, mut request: Request<Body>) -> Result<Response<Body>, TestError> {
+        for (name, val) in &self.default_headers {
+            request
+                .headers_mut()
+                .entry(name.clone())
+                .or_insert_with(|| val.clone());
+        }
         self.router
             .clone()
             .oneshot(request)
@@ -71,6 +110,12 @@ impl TestClient {
     /// Sends a GET request with an empty body.
     pub async fn get(&self, uri: &str) -> Result<Response<Body>, TestError> {
         self.request(build_request(Method::GET, uri, Body::empty())?)
+            .await
+    }
+
+    /// Sends a DELETE request with an empty body.
+    pub async fn delete(&self, uri: &str) -> Result<Response<Body>, TestError> {
+        self.request(build_request(Method::DELETE, uri, Body::empty())?)
             .await
     }
 
@@ -98,6 +143,24 @@ impl TestClient {
         value: &T,
     ) -> Result<Response<Body>, TestError> {
         self.request_json(Method::POST, uri, value).await
+    }
+
+    /// Sends a JSON PUT request.
+    pub async fn put_json<T: serde::Serialize>(
+        &self,
+        uri: &str,
+        value: &T,
+    ) -> Result<Response<Body>, TestError> {
+        self.request_json(Method::PUT, uri, value).await
+    }
+
+    /// Sends a JSON PATCH request.
+    pub async fn patch_json<T: serde::Serialize>(
+        &self,
+        uri: &str,
+        value: &T,
+    ) -> Result<Response<Body>, TestError> {
+        self.request_json(Method::PATCH, uri, value).await
     }
 }
 

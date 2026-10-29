@@ -75,7 +75,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         register_log_pet_deleted(&context),
     ];
 
-    linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
+    linda::autoconfigure::apply_all(&linda::autoconfigure::enterprise(), &context)?;
+    let tracer = context.get::<linda::core::Tracer>()?;
 
     let metrics = context.get::<linda::core::MetricsRegistry>()?;
     let saved_metrics = metrics.clone();
@@ -207,6 +208,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let router = actuator.record_exchanges(pets_router);
     let router = router.merge(actuator.router());
     let router = actuator.instrument_router(router)?;
+    let router = linda::web::trace_requests(router, tracer);
+    let router = linda::security::with_security_headers(
+        router,
+        linda::core::SecurityHeadersPolicy::interactive_docs().without_hsts(),
+    );
     startup.record(
         linda::core::StartupStep::timed("http", router_started.elapsed())
             .with_detail("exchanges", "50")
@@ -225,7 +231,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cors_origins = cors_properties.origins.clone();
     let mut application = linda::WebApplication::from_router(router)
         .with_route_descriptions(PetController::linda_route_descriptions())
-        .with_openapi();
+        .with_openapi_info(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+        .with_openapi_ui("/docs");
     if !cors_origins.is_empty() {
         let mut cors = CorsPolicy::new();
         for origin in cors_origins {

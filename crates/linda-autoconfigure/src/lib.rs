@@ -27,8 +27,10 @@
 //! ```
 
 use linda_core::{
-    parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry, Environment,
-    FileSinkOptions, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry,
+    parse_boolean, parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry,
+    ConfigurationPropertiesError, Environment, FileSinkOptions, HardwareProfile, JobTiming,
+    LogRegistry, LoggingError, MetricSettings, MetricsRegistry, RuntimeTuningPlan, Tracer,
+    WorkloadKind,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -728,6 +730,111 @@ pub fn standard() -> Vec<Box<dyn AutoConfiguration>> {
         Box::new(LoggingAutoConfiguration),
         Box::new(MetricsAutoConfiguration),
     ]
+}
+
+/// Auto-configures [`Tracer`] from `management.tracing.*` and `application.name`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TelemetryAutoConfiguration;
+
+impl AutoConfiguration for TelemetryAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.telemetry"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("management.tracing.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<Tracer>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("management.tracing.enabled") {
+            let _ = parse_boolean("management.tracing.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+        let service_name = env
+            .get("application.name")
+            .or_else(|| env.get("spring.application.name"))
+            .unwrap_or("linda-service");
+        let service_version = env.get("application.version").unwrap_or("0.1.0");
+        let max_spans = match env.get("management.tracing.max-spans") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "management.tracing.max-spans".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize",
+                    },
+                )
+            })?,
+            None => 512,
+        };
+        context.register_arc(Arc::new(Tracer::new(
+            service_name,
+            service_version,
+            max_spans,
+        )))?;
+        Ok(())
+    }
+}
+
+/// Auto-configures [`HardwareProfile`] and [`RuntimeTuningPlan`] from `runtime.workload`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HardwareAutoConfiguration;
+
+impl AutoConfiguration for HardwareAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.hardware"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(
+            MissingComponentCondition::<RuntimeTuningPlan>::new(),
+        )]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let workload = match env.get("runtime.workload") {
+            None => WorkloadKind::MixedWebSql,
+            Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "cpu" | "compute" => WorkloadKind::CpuBound,
+                "mixed" | "mixed_web_sql" | "web" => WorkloadKind::MixedWebSql,
+                "io" | "async_io" => WorkloadKind::IoBound,
+                "edge" | "embedded" | "embedded_edge" => WorkloadKind::EmbeddedEdge,
+                _ => {
+                    return Err(linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "runtime.workload".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "cpu | mixed | io | edge",
+                        },
+                    ));
+                }
+            },
+        };
+        let profile = HardwareProfile::detect();
+        let plan = profile.recommend_tuning(workload);
+        if !context.contains::<HardwareProfile>() {
+            context.register_arc(Arc::new(profile))?;
+        }
+        context.register_arc(Arc::new(plan))?;
+        Ok(())
+    }
+}
+
+/// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`]
+/// and [`HardwareAutoConfiguration`].
+pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
+    let mut all = standard();
+    all.push(Box::new(TelemetryAutoConfiguration));
+    all.push(Box::new(HardwareAutoConfiguration));
+    all
 }
 
 /// Applies every configuration in order, stopping at the first failure.
@@ -1626,5 +1733,36 @@ mod tests {
             .iter()
             .any(|entry| entry.name == "linda.cache"));
         assert!(!context.contains::<CacheManager>());
+    }
+
+    #[test]
+    fn telemetry_and_hardware_auto_configurations_register_beans_and_validate_properties() {
+        let _guard = global_logging();
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("application.name", "orders-api")
+                .property("management.tracing.max-spans", "128")
+                .property("runtime.workload", "io")
+                .build(),
+        );
+
+        let applied = apply_all(&enterprise(), &context).expect("enterprise set");
+        assert_eq!(applied, vec![true, true, true, true, true]);
+        let tracer = context.get::<Tracer>().expect("tracer bean");
+        assert_eq!(tracer.service_name(), "orders-api");
+        let plan = context.get::<RuntimeTuningPlan>().expect("tuning plan");
+        assert!(plan.tokio_worker_threads >= 1);
+        assert!(context.contains::<HardwareProfile>());
+    }
+
+    #[test]
+    fn hardware_auto_configuration_rejects_unknown_workload_with_key_name() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("runtime.workload", "quantum-gpu")
+                .build(),
+        );
+        let err = apply(&HardwareAutoConfiguration, &context).expect_err("invalid workload");
+        assert!(err.to_string().contains("runtime.workload"), "{err}");
     }
 }

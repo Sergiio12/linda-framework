@@ -10,6 +10,7 @@ mod configuration_properties;
 mod controller;
 mod event_listener;
 mod profile;
+mod relational_record;
 mod repository;
 mod scheduled;
 mod shared;
@@ -35,6 +36,16 @@ pub fn linda_application(_attributes: TokenStream, item: TokenStream) -> TokenSt
 #[proc_macro_derive(Repository, attributes(id))]
 pub fn repository_derive(input: TokenStream) -> TokenStream {
     repository::expand(input)
+}
+
+/// Derives `linda::data::RelationalRecordContract` for column-mapped SQL persistence
+/// across PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, Oracle, and SQLite.
+///
+/// Supports `#[relational(table = "...")]` on the struct, `#[id]` on the primary-key
+/// field, and `#[column(name = "...")]` on individual fields.
+#[proc_macro_derive(RelationalRecord, attributes(relational, id, column))]
+pub fn relational_record_derive(input: TokenStream) -> TokenStream {
+    relational_record::expand(input)
 }
 
 /// Derives field-level validation from `#[validate(...)]` constraints.

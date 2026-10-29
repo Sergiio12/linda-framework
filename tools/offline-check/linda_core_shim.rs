@@ -18,6 +18,8 @@ pub mod hardware;
 pub mod openapi;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
+#[path = "../../crates/linda-core/src/security_policy.rs"]
+pub mod security_policy;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 pub use architecture::redact_connection_url;

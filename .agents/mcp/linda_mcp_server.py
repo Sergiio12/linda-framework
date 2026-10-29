@@ -265,6 +265,21 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "security_hardening_advisor",
+        "description": "Generate OWASP HTTP security headers, constant-time API-key rotation, RFC 6750/9457 JWT middleware, and HTTP rate-limiter snippets for Linda services.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "profile": {
+                    "type": "string",
+                    "enum": ["strict_api", "interactive_docs"],
+                    "default": "strict_api",
+                },
+                "requests_per_second": {"type": "integer", "default": 50},
+            },
+        },
+    },
 ]
 
 
@@ -508,6 +523,16 @@ class LindaMcpServer:
                 dep = f'linda = {{ git = "https://github.com/Sergiio12/linda-framework.git", branch = "main", features = ["web", "{data_feat}", "{act_feat}", "validation"] }}'
                 cli_cmd = f"cargo linda new {proj} --architecture clean --db {eng} --source git --git-branch main --with-env --dbeaver --agents"
             payload = {"mode": mode, "cargo_toml_snippet": dep, "cli_command": cli_cmd}
+        elif name == "security_hardening_advisor":
+            prof = str(args.get("profile", "strict_api"))
+            rps = max(int(args.get("requests_per_second", 50)), 1)
+            payload = {
+                "profile": prof,
+                "headers_middleware": f"linda::security::with_security_headers(router, linda::core::SecurityHeadersPolicy::{prof}())",
+                "rate_limit_middleware": f"axum::middleware::from_fn_with_state(HttpRateLimitPolicy::new(Arc::new(KeyedRateLimiter::new({rps * 2}, {rps}, 4096))), linda::security::http_rate_limit)",
+                "api_key_rotation": 'ApiKeyRing::new().with_active_key("primary", std::env::var("API_KEY")?)?',
+                "cli_audit_command": "cargo linda audit --strict",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -628,8 +653,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 12
+        assert tools_res and len(tools_res["result"]["tools"]) == 13
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (12 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (13 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

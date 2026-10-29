@@ -232,6 +232,13 @@ Opciones de origen de dependencia para proyectos externos (`--source`):
 - `--source crates-io`: fuerza `linda = { version = "0.1.0", ... }`.
 - `--source path [--linda-path <dir>]`: enlaza contra una ruta local explícita.
 
+### Auditoría estática nativa (`cargo linda audit`)
+
+Sin requerir Python ni herramientas externas en Windows 10, `cargo linda audit [--path <dir>] [--json] [--strict]` analiza estáticamente cualquier servicio Linda verificando:
+- **Fronteras Clean Architecture** (`clean-arch-boundary`): bloquea importaciones de `infrastructure`, `presentation`, `axum`, `sqlx` o `tokio` dentro de `src/domain/`, e importaciones de transporte/SQL dentro de `src/application/`.
+- **Higiene de secretos** (`weak-secret-length`, `plaintext-credential`): detecta secretos cortos (`< 32` bytes) o contraseñas literales en `application*.toml`.
+- **Seguridad en migraciones SQL** (`duplicate-migration-version`, `destructive-sql-migration`): detecta prefijos de versión duplicados y sentencias `DROP TABLE` / `TRUNCATE TABLE` sin guardia `IF EXISTS`.
+
 ### `cargo linda generate slice`, `cargo linda doctor` y `cargo linda migrate status`
 
 - `cargo linda generate slice <PascalName> [--fields campo:Tipo,...] [--path <dir>] [--force]`: genera de forma incremental un *vertical slice* completo sobre un proyecto Clean Architecture existente (`src/domain/<entidad>.rs`, `src/application/<entidad>_use_cases.rs`, `src/presentation/<entidad>_controller.rs` y la siguiente migración `migrations/<N>_create_<plural>.sql` adaptada al dialecto SQL detectado en `Cargo.toml`), enlazándolo automáticamente en los `mod.rs` correspondientes sin sobrescribir ficheros previos salvo con `--force`.

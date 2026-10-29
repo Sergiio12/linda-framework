@@ -203,6 +203,7 @@ elige compile time cuando quieras eliminar código por completo.
 
 ## Límites
 
+- El conjunto `linda_autoconfigure::standard()` aplica `CacheAutoConfiguration`, `LoggingAutoConfiguration` y `MetricsAutoConfiguration`, mientras que `linda_autoconfigure::enterprise()` añade además **`TelemetryAutoConfiguration`** (`Tracer` W3C/OTLP configurado vía `management.tracing.*` y `application.name`) y **`HardwareAutoConfiguration`** (`HardwareProfile` y `RuntimeTuningPlan` vía `runtime.workload = cpu|mixed|io|edge`).
 - El informe se llena solo: nada lo poda, y vive mientras viva el contexto.
 - No hay jerarquía de condiciones (`@ConditionalOnXxx` compuestas) ni orden
   garantizado entre auto-configuraciones más allá del orden en que las apliques.

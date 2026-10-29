@@ -205,6 +205,26 @@ Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En re
 
 `#[linda_web_test]` y `#[linda_data_test]` requieren una función async y añaden `#[tokio::test]`; eliminan un `#[test]` ordinario para evitar doble atributo. No configuran base de datos, entorno ni `TestContext` automáticamente. El atributo Tokio test preexistente se conserva. La feature `test` expone estas macros y helpers.
 
+## `#[derive(RelationalRecord)]`
+
+Genera automáticamente `linda::data::RelationalRecordContract` para persistencia mapeada por columnas en los **6 motores soportados** (`PostgreSQL`, `MySQL`, `MariaDB`, `Microsoft SQL Server`, `Oracle` y `SQLite`), infiriendo `SqlColumnKind`, anulabilidad (`Option<T>`), valores SQL y decodificación segura desde `RelationalRow`:
+
+```rust
+use linda::{RelationalRecord, Repository};
+
+#[derive(Clone, Debug, Repository, RelationalRecord)]
+#[relational(table = "customer_orders")]
+pub struct OrderRecord {
+    #[id]
+    pub id: i64,
+    #[column(name = "customer_email")]
+    pub email: String,
+    pub total_cents: i64,
+    pub notes: Option<String>,
+    pub paid: bool,
+}
+```
+
 ## Autoconfiguración condicional
 
 Las macros se ejecutan al compilar el crate consumidor:

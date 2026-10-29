@@ -39,6 +39,8 @@ mod refresh;
 /// Distributed-systems fault-tolerance (`CircuitBreaker`, `TokenBucketRateLimiter`, `Bulkhead`, `BackoffPolicy`).
 pub mod resilience;
 mod schedule;
+/// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
+pub mod security_policy;
 /// The startup timeline behind `/actuator/startup`.
 pub mod startup;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
@@ -124,6 +126,10 @@ pub use schedule::{
     JobDescription, JobFuture, JobRun, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,
     RetryPolicy, ScheduleError, ScheduleOutcome, ScheduleReport, SchedulingProperties,
     ShutdownReport,
+};
+pub use security_policy::{
+    constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
+    ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
 };
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use telemetry::{
