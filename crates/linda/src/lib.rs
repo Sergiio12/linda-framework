@@ -17,11 +17,11 @@ pub use linda_starter_web as web;
 #[cfg(feature = "web")]
 pub use linda_starter_web::{
     attachment_download_response, authenticate_bearer_jwt, execution_context_middleware,
-    extract_idempotency_key, json_with_etag, require_if_match, sse_batch_response, trace_requests,
-    verify_presigned_blob_request, verify_webhook_headers, with_otlp_traces_route, ApiError,
-    ExecutionContextPolicy, HttpResponse, OpenApiOperation, RouteDescription,
-    ValidatedIdempotencyKey, WebApplication, IDEMPOTENCY_KEY_HEADER, X_REQUEST_ID_HEADER,
-    X_TENANT_ID_HEADER,
+    extract_idempotency_key, json_with_etag, require_if_match, slo_json_response,
+    sse_batch_response, trace_requests, verify_presigned_blob_request, verify_webhook_headers,
+    verify_websocket_upgrade_headers, with_otlp_traces_route, ApiError, ExecutionContextPolicy,
+    HttpResponse, OpenApiOperation, RouteDescription, ValidatedIdempotencyKey, WebApplication,
+    IDEMPOTENCY_KEY_HEADER, X_REQUEST_ID_HEADER, X_TENANT_ID_HEADER,
 };
 
 #[cfg(feature = "data")]
@@ -30,9 +30,10 @@ pub use linda_starter_data as data;
 pub use linda_starter_data::{
     build_keyset_select, AuditChainSqlCatalog, BlobMetadataSqlCatalog, CursorError,
     EventStoreSqlCatalog, FullTextSearchCatalog, JobQueueSqlCatalog, KeysetPage, KeysetPageRequest,
-    QueryBuilder, SchemaIntrospectionCatalog, SeekCursor, SeekValue, SortDirection, Spec,
-    Specification, SqlDialect, SqlValue, TenantIsolationCatalog, TenantIsolationError,
-    ValidatedTenantId, DEFAULT_AUDIT_CHAIN_TABLE, DEFAULT_BLOB_OBJECTS_TABLE,
+    QueryBuilder, SchemaIntrospectionCatalog, SeekCursor, SeekValue, SoftDeleteCatalog,
+    SortDirection, Spec, Specification, SqlDialect, SqlValue, TemporalHistoryCatalog,
+    TenantIsolationCatalog, TenantIsolationError, ValidatedTenantId, DEFAULT_AUDIT_CHAIN_TABLE,
+    DEFAULT_BLOB_OBJECTS_TABLE, DEFAULT_DELETED_AT_COLUMN, DEFAULT_ENTITY_HISTORY_TABLE,
     DEFAULT_EVENT_STREAM_TABLE, DEFAULT_JOB_QUEUE_TABLE, DEFAULT_SNAPSHOT_TABLE,
     DEFAULT_TENANT_COLUMN,
 };

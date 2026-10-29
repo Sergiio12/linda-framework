@@ -203,7 +203,7 @@ elige compile time cuando quieras eliminar código por completo.
 
 ## Límites
 
-- El conjunto `linda_autoconfigure::standard()` aplica `CacheAutoConfiguration`, `LoggingAutoConfiguration` y `MetricsAutoConfiguration`, mientras que `linda_autoconfigure::enterprise()` añade además **`TelemetryAutoConfiguration`** (`Tracer` W3C/OTLP configurado vía `management.tracing.*` y `application.name`), **`HardwareAutoConfiguration`** (`HardwareProfile` y `RuntimeTuningPlan` vía `runtime.workload = cpu|mixed|io|edge`) y **`FeatureFlagAutoConfiguration`** (`FeatureFlagRegistry` hidratado desde `linda.features.<clave>.*`).
+- El conjunto `linda_autoconfigure::standard()` aplica `CacheAutoConfiguration`, `LoggingAutoConfiguration` y `MetricsAutoConfiguration`, mientras que `linda_autoconfigure::enterprise()` añade además **`TelemetryAutoConfiguration`** (`Tracer` W3C/OTLP vía `management.tracing.*`), **`HardwareAutoConfiguration`** (`HardwareProfile` y `RuntimeTuningPlan` vía `runtime.workload`), **`FeatureFlagAutoConfiguration`** (`FeatureFlagRegistry` vía `linda.features.*`), **`WebhookAutoConfiguration`** (`WebhookVerifier` vía `linda.webhook.*`), **`JobQueueAutoConfiguration`** (`InMemoryJobQueue` vía `linda.jobs.*`), **`AuditChainAutoConfiguration`** (`InMemoryAuditLedger` vía `linda.audit.*`), **`BlobStorageAutoConfiguration`** (`InMemoryBlobStore` + `PresignedBlobSigner` vía `linda.storage.*`) y **`SloAutoConfiguration`** (`SloTracker` vía `linda.slo.{enabled,target-bps,apdex-satisfied-ms}`).
 - El informe se llena solo: nada lo poda, y vive mientras viva el contexto.
 - No hay jerarquía de condiciones (`@ConditionalOnXxx` compuestas) ni orden
   garantizado entre auto-configuraciones más allá del orden en que las apliques.

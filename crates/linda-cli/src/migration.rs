@@ -23,6 +23,7 @@ pub(super) enum MigrationTemplate {
     EventStore,
     JobQueue,
     BlobStore,
+    SoftDeleteHistory,
 }
 
 impl MigrationTemplate {
@@ -36,8 +37,11 @@ impl MigrationTemplate {
             "event-store" | "event_store" | "events" => Ok(Self::EventStore),
             "job-queue" | "job_queue" | "jobs" => Ok(Self::JobQueue),
             "blob-store" | "blob_store" | "blobs" | "storage" => Ok(Self::BlobStore),
+            "soft-delete-history" | "soft_delete_history" | "temporal" | "history" => {
+                Ok(Self::SoftDeleteHistory)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, or `blob-store`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, or `soft-delete-history`)"
             ))),
         }
     }
@@ -476,6 +480,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Content-Addressed Blob Metadata & SHA-256 Dedup DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_blob_objects` (\n    `object_key` VARCHAR(512) PRIMARY KEY NOT NULL,\n    `sha256_hex` CHAR(64) NOT NULL,\n    `size_bytes` BIGINT NOT NULL,\n    `content_type` VARCHAR(128) NOT NULL,\n    `etag` VARCHAR(64) NOT NULL,\n    `tenant_id` VARCHAR(64) NULL,\n    `uploaded_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_blob_sha256` (`sha256_hex`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- Content-Addressed Blob Metadata & SHA-256 Dedup DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_blob_objects', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_blob_objects] (\n        [object_key] NVARCHAR(512) NOT NULL PRIMARY KEY,\n        [sha256_hex] CHAR(64) NOT NULL,\n        [size_bytes] BIGINT NOT NULL,\n        [content_type] NVARCHAR(128) NOT NULL,\n        [etag] NVARCHAR(64) NOT NULL,\n        [tenant_id] NVARCHAR(64) NULL,\n        [uploaded_at_millis] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_blob_sha256] ON [dbo].[linda_blob_objects] ([sha256_hex]);\nEND;\n".to_owned(),
             DatabaseBackend::Oracle => "-- Content-Addressed Blob Metadata & SHA-256 Dedup DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_blob_objects\" (\n    \"object_key\" VARCHAR2(512 CHAR) PRIMARY KEY NOT NULL,\n    \"sha256_hex\" CHAR(64 CHAR) NOT NULL,\n    \"size_bytes\" NUMBER(19) NOT NULL,\n    \"content_type\" VARCHAR2(128 CHAR) NOT NULL,\n    \"etag\" VARCHAR2(64 CHAR) NOT NULL,\n    \"tenant_id\" VARCHAR2(64 CHAR),\n    \"uploaded_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_blob_sha256\" ON \"linda_blob_objects\" (\"sha256_hex\");\n".to_owned(),
+        },
+        MigrationTemplate::SoftDeleteHistory => match backend {
+            DatabaseBackend::Sqlite => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_entity_history\" (\n    \"entity_type\" TEXT NOT NULL,\n    \"entity_id\" TEXT NOT NULL,\n    \"valid_from_millis\" INTEGER NOT NULL,\n    \"valid_to_millis\" INTEGER,\n    \"operation\" TEXT NOT NULL,\n    \"changed_by\" TEXT,\n    \"snapshot_json\" TEXT NOT NULL,\n    PRIMARY KEY (\"entity_type\", \"entity_id\", \"valid_from_millis\")\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_history_as_of\" ON \"linda_entity_history\" (\"entity_type\", \"entity_id\", \"valid_to_millis\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_entity_history\" (\n    \"entity_type\" VARCHAR(128) NOT NULL,\n    \"entity_id\" VARCHAR(128) NOT NULL,\n    \"valid_from_millis\" BIGINT NOT NULL,\n    \"valid_to_millis\" BIGINT,\n    \"operation\" VARCHAR(32) NOT NULL,\n    \"changed_by\" VARCHAR(128),\n    \"snapshot_json\" JSONB NOT NULL,\n    PRIMARY KEY (\"entity_type\", \"entity_id\", \"valid_from_millis\")\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_history_as_of\" ON \"linda_entity_history\" (\"entity_type\", \"entity_id\", \"valid_to_millis\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_entity_history` (\n    `entity_type` VARCHAR(128) NOT NULL,\n    `entity_id` VARCHAR(128) NOT NULL,\n    `valid_from_millis` BIGINT NOT NULL,\n    `valid_to_millis` BIGINT NULL,\n    `operation` VARCHAR(32) NOT NULL,\n    `changed_by` VARCHAR(128) NULL,\n    `snapshot_json` JSON NOT NULL,\n    PRIMARY KEY (`entity_type`, `entity_id`, `valid_from_millis`),\n    INDEX `idx_linda_history_as_of` (`entity_type`, `entity_id`, `valid_to_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_entity_history', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_entity_history] (\n        [entity_type] NVARCHAR(128) NOT NULL,\n        [entity_id] NVARCHAR(128) NOT NULL,\n        [valid_from_millis] BIGINT NOT NULL,\n        [valid_to_millis] BIGINT NULL,\n        [operation] NVARCHAR(32) NOT NULL,\n        [changed_by] NVARCHAR(128) NULL,\n        [snapshot_json] NVARCHAR(MAX) NOT NULL,\n        CONSTRAINT [PK_linda_entity_history] PRIMARY KEY ([entity_type], [entity_id], [valid_from_millis])\n    );\n    CREATE INDEX [idx_linda_history_as_of] ON [dbo].[linda_entity_history] ([entity_type], [entity_id], [valid_to_millis]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Temporal Point-in-Time (`AS OF`) Entity History DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_entity_history\" (\n    \"entity_type\" VARCHAR2(128 CHAR) NOT NULL,\n    \"entity_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"valid_from_millis\" NUMBER(19) NOT NULL,\n    \"valid_to_millis\" NUMBER(19),\n    \"operation\" VARCHAR2(32 CHAR) NOT NULL,\n    \"changed_by\" VARCHAR2(128 CHAR),\n    \"snapshot_json\" CLOB NOT NULL,\n    CONSTRAINT \"PK_linda_entity_history\" PRIMARY KEY (\"entity_type\", \"entity_id\", \"valid_from_millis\")\n);\nCREATE INDEX \"idx_linda_history_as_of\" ON \"linda_entity_history\" (\"entity_type\", \"entity_id\", \"valid_to_millis\");\n".to_owned(),
         },
     }
 }

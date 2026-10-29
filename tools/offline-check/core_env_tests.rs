@@ -45,12 +45,16 @@ pub mod resilience;
 pub mod saga;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
+#[path = "../../crates/linda-core/src/slo_budget.rs"]
+pub mod slo_budget;
 #[path = "../../crates/linda-core/src/structured_log.rs"]
 pub mod structured_log;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
+#[path = "../../crates/linda-core/src/websocket_frame.rs"]
+pub mod websocket_frame;
 #[path = "../../crates/linda-core/src/windows_ipc.rs"]
 pub mod windows_ipc;
 #[path = "../../crates/linda-core/src/configuration.rs"]

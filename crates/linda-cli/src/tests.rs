@@ -1584,3 +1584,75 @@ fn generate_grpc_cpp_winhttp_sdk_and_blob_store_migration_produce_valid_contract
         .expect("verify migrations including blob-store");
     assert_eq!(verified, 3);
 }
+
+#[test]
+fn generate_loadtest_go_sdk_and_soft_delete_history_migration_emit_ascii_valid_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("realtime-ledger");
+    super::project::create_project_command(&[
+        "realtime-ledger".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "mysql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean mysql app");
+
+    super::codegen::generate_command(&[
+        "loadtest".to_string(),
+        "--vus".to_string(),
+        "12".to_string(),
+        "--duration".to_string(),
+        "45s".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate loadtest suite");
+
+    let k6 = std::fs::read_to_string(dest.join("loadtest/k6_smoke_and_slo.js")).unwrap();
+    let ps1 = std::fs::read_to_string(dest.join("loadtest/Invoke-LindaLoadTest.ps1")).unwrap();
+    assert!(
+        k6.contains("vus: 12")
+            && k6.contains("duration: '45s'")
+            && k6.contains("http_req_failed: ['rate<0.001']"),
+        "{k6}"
+    );
+    assert!(
+        ps1.is_ascii() && ps1.contains("CreateRunspacePool"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "go".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Go SDK");
+    let go_sdk = std::fs::read_to_string(dest.join("sdk/linda_client.go")).unwrap();
+    assert!(
+        go_sdk.contains("package lindasdk")
+            && go_sdk.contains("NewRequestWithContext")
+            && go_sdk.contains("traceparent"),
+        "{go_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "temporal_audit_snapshots".to_string(),
+        "--template".to_string(),
+        "soft-delete-history".to_string(),
+        "--db".to_string(),
+        "mysql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add soft-delete-history migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including soft-delete-history");
+    assert_eq!(verified, 2);
+}

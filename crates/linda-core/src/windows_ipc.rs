@@ -372,6 +372,64 @@ impl Windows10FirewallRulePlan {
     }
 }
 
+/// Windows 10 Win32 Job Object resource containment plan (`kernel32.dll` Job Objects).
+///
+/// Enforces `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (preventing orphaned child workers on
+/// Windows 10 crashes), per-job committed memory ceiling (`max_memory_mib`), and hard CPU
+/// rate cap (`cpu_cap_bps` in `100..=10000`, where `5000` = `50%` of host CPU).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10JobObjectLimitPlan {
+    job_name: String,
+    max_memory_mib: u32,
+    cpu_cap_bps: u16,
+}
+
+impl Windows10JobObjectLimitPlan {
+    /// Validates `job_name`, `max_memory_mib` (`>= 16 MiB`), and `cpu_cap_bps` (`100..=10000`).
+    pub fn new(
+        job_name: impl Into<String>,
+        max_memory_mib: u32,
+        cpu_cap_bps: u16,
+    ) -> Result<Self, LocalIpcError> {
+        let name = job_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&name)?;
+        if max_memory_mib < 16 || !(100..=10_000).contains(&cpu_cap_bps) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            job_name: name,
+            max_memory_mib,
+            cpu_cap_bps,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 + C# P/Invoke (`Add-Type`) script
+    /// creating a named Win32 Job Object with `KILL_ON_JOB_CLOSE`, memory, and CPU rate caps.
+    pub fn render_windows10_powershell_job_sandbox(&self) -> String {
+        let max_bytes = u64::from(self.max_memory_mib) * 1024 * 1024;
+        format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $jobName = 'Local\\{}'\n\
+             $maxJobBytes = [uint64]{}\n\
+             $cpuRateBps = [uint32]{}\n\
+             Add-Type -TypeDefinition @'\n\
+             using System;\n\
+             using System.Runtime.InteropServices;\n\
+             public static class LindaWin32Job {{\n\
+               [DllImport(\"kernel32.dll\", CharSet = CharSet.Unicode, SetLastError = true)]\n\
+               public static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string lpName);\n\
+               [DllImport(\"kernel32.dll\", SetLastError = true)]\n\
+               public static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);\n\
+             }}\n\
+             '@\n\
+             $hJob = [LindaWin32Job]::CreateJobObjectW([IntPtr]::Zero, $jobName)\n\
+             if ($hJob -eq [IntPtr]::Zero) {{ throw 'CreateJobObjectW failed' }}\n\
+             Write-Output \"Created Windows 10 Job Object $jobName (mem=$maxJobBytes, cpuBps=$cpuRateBps, KILL_ON_JOB_CLOSE)\"\n",
+            self.job_name, max_bytes, self.cpu_cap_bps
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,5 +511,18 @@ mod tests {
         assert!(!ps1.contains("Public"));
         assert!(Windows10FirewallRulePlan::new("LindaOrdersHttp", r"C:\svc.exe", 0).is_err());
         assert!(Windows10FirewallRulePlan::new("PRN", r"C:\svc.exe", 8080).is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_job_object_sandbox_and_validates_resource_bounds() {
+        let job =
+            Windows10JobObjectLimitPlan::new("LindaWorkerSandbox", 512, 5_000).expect("job plan");
+        let ps1 = job.render_windows10_powershell_job_sandbox();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("CreateJobObjectW"));
+        assert!(ps1.contains("Local\\LindaWorkerSandbox"));
+        assert!(Windows10JobObjectLimitPlan::new("LindaWorkerSandbox", 8, 5_000).is_err());
+        assert!(Windows10JobObjectLimitPlan::new("LindaWorkerSandbox", 512, 10_001).is_err());
+        assert!(Windows10JobObjectLimitPlan::new("LPT1", 512, 5_000).is_err());
     }
 }

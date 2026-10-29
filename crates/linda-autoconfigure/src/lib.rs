@@ -31,7 +31,7 @@ use linda_core::{
     ConfigurationPropertiesError, Environment, FeatureFlagError, FeatureFlagRegistry,
     FileSinkOptions, HardwareProfile, InMemoryAuditLedger, InMemoryBlobStore, InMemoryJobQueue,
     JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, PresignedBlobSigner,
-    RuntimeTuningPlan, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
+    RuntimeTuningPlan, SloSpec, SloTracker, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
     DEFAULT_MAX_BLOB_OBJECT_BYTES, MIN_WEBHOOK_SECRET_BYTES,
 };
 use std::any::type_name;
@@ -1052,6 +1052,63 @@ impl AutoConfiguration for BlobStorageAutoConfiguration {
     }
 }
 
+/// Auto-configures [`SloTracker`] from `linda.slo.*` properties (`enabled`, `target-bps`,
+/// `apdex-satisfied-ms`, `min-sample-requests`, and `budget-window-requests`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SloAutoConfiguration;
+
+impl AutoConfiguration for SloAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.slo"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(PropertyCondition::equals("linda.slo.enabled", "true").match_if_missing(true)),
+            Box::new(MissingComponentCondition::<SloTracker>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let target_bps = match env.get("linda.slo.target-bps") {
+            None => 9_990,
+            Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.slo.target-bps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "1..=9999 basis points (e.g. 9990 for 99.90%)",
+                    },
+                )
+            })?,
+        };
+        let apdex_ms = match env.get("linda.slo.apdex-satisfied-ms") {
+            None => 200,
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.slo.apdex-satisfied-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "positive milliseconds >= 1",
+                    },
+                )
+            })?,
+        };
+        let spec = SloSpec::new(target_bps, apdex_ms, 20).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.slo.target-bps".to_owned(),
+                    value: target_bps.to_string(),
+                    expected: "1..=9999 basis points and apdex-satisfied-ms >= 1",
+                },
+            )
+        })?;
+        context.register_arc(Arc::new(SloTracker::new(spec)))?;
+        Ok(())
+    }
+}
+
 /// Auto-configures [`WebhookVerifier`] from `linda.webhook.*` properties (`secret`,
 /// optional `previous-secret`, and optional `max-skew-seconds`) while keeping secret
 /// values strictly redacted in `/actuator/conditions`.
@@ -1119,7 +1176,8 @@ impl AutoConfiguration for WebhookAutoConfiguration {
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
-/// [`BlobStorageAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`], and
+/// [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1128,6 +1186,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(JobQueueAutoConfiguration));
     all.push(Box::new(AuditChainAutoConfiguration));
     all.push(Box::new(BlobStorageAutoConfiguration));
+    all.push(Box::new(SloAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
 }
@@ -2044,7 +2103,7 @@ mod tests {
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
         assert_eq!(
             applied,
-            vec![true, true, true, true, true, true, true, true, true, false]
+            vec![true, true, true, true, true, true, true, true, true, true, false]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
@@ -2055,8 +2114,30 @@ mod tests {
         assert!(context.contains::<InMemoryJobQueue>());
         assert!(context.contains::<InMemoryAuditLedger>());
         assert!(context.contains::<InMemoryBlobStore>());
+        assert!(context.contains::<SloTracker>());
         assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
+    }
+
+    #[test]
+    fn slo_auto_configuration_binds_custom_bps_and_rejects_out_of_range_target() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.slo.target-bps", "9950")
+                .property("linda.slo.apdex-satisfied-ms", "150")
+                .build(),
+        );
+        assert!(apply(&SloAutoConfiguration, &ctx).expect("valid slo config"));
+        let slo = ctx.get::<SloTracker>().expect("slo bean");
+        assert_eq!(slo.spec().target_availability_bps, 9_950);
+        assert_eq!(slo.spec().apdex_satisfied_millis, 150);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.slo.target-bps", "10000")
+                .build(),
+        );
+        assert!(apply(&SloAutoConfiguration, &bad_ctx).is_err());
     }
 
     #[test]

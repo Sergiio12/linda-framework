@@ -8,10 +8,11 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
-    matches_if_none_match, satisfies_if_match, sha256, BlobObjectKey, CacheControlPolicy, Clock,
-    DomainError, EntityTag, ExecutionContext, Hs256JwtCodec, PresignedBlobSigner, SystemClock,
-    WebhookKeyMatch, WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
-    WEBHOOK_TIMESTAMP_HEADER,
+    compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
+    validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, DomainError, EntityTag,
+    ExecutionContext, Hs256JwtCodec, PresignedBlobSigner, SloTracker, SystemClock, WebhookKeyMatch,
+    WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -320,6 +321,62 @@ pub fn verify_presigned_blob_request(
         .verify_signed_query(http_method, &key, expires_at_secs, signature_hex, now_secs)
         .map_err(ApiError::new)?;
     Ok(key)
+}
+
+/// Validates RFC 6455 HTTP/1.1 WebSocket upgrade headers (`Upgrade`, `Sec-WebSocket-Version: 13`,
+/// `Sec-WebSocket-Key`) plus CSWSH `Origin` allowlist, returning the `Sec-WebSocket-Accept` value.
+pub fn verify_websocket_upgrade_headers(
+    headers: &HeaderMap,
+    allowed_origins: &[&str],
+) -> Result<String, ApiError> {
+    let upgrade = headers
+        .get(header::UPGRADE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !upgrade.trim().eq_ignore_ascii_case("websocket") {
+        return Err(ApiError::new(DomainError::validation(
+            "ws.missing_upgrade_header",
+            "Missing or invalid `Upgrade: websocket` header",
+        )));
+    }
+    let version = headers
+        .get("sec-websocket-version")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if version.trim() != WEBSOCKET_VERSION {
+        return Err(ApiError::new(DomainError::validation(
+            "ws.unsupported_version",
+            "Required `Sec-WebSocket-Version: 13` per RFC 6455",
+        )));
+    }
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    validate_websocket_origin(origin, allowed_origins).map_err(ApiError::new)?;
+
+    let ws_key = headers
+        .get("sec-websocket-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    compute_websocket_accept(ws_key).map_err(ApiError::new)
+}
+
+/// Renders the live [`SloTracker`] snapshot (`availability_bps`, `burn_rate`, `apdex_score`,
+/// `alert_state`) as an uncached JSON `Response` carrying `x-slo-alert-state`.
+pub fn slo_json_response(tracker: &SloTracker) -> Response {
+    let snap = tracker.snapshot();
+    let mut resp = Response::new(Body::from(snap.render_json()));
+    *resp.status_mut() = StatusCode::OK;
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, max-age=0"),
+    );
+    if let Ok(v) = HeaderValue::from_str(snap.alert_state.as_str()) {
+        resp.headers_mut().insert("x-slo-alert-state", v);
+    }
+    resp
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

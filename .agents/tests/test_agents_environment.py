@@ -227,6 +227,29 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"engine": "postgres", "table_name": "articles", "tcp_port": 8080},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 17,
+                "method": "tools/call",
+                "params": {
+                    "name": "websocket_and_slo_helper",
+                    "arguments": {
+                        "sec_websocket_key": "dGhlIHNhbXBsZSBub25jZQ==",
+                        "target_bps": 9990,
+                        "total_requests": 1000,
+                        "bad_requests": 8,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 18,
+                "method": "tools/call",
+                "params": {
+                    "name": "temporal_sql_and_loadtest_helper",
+                    "arguments": {"engine": "mssql", "table_name": "users", "unique_column": "email"},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -236,9 +259,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 16)  # notification yields no response
+        self.assertEqual(len(responses), 18)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 24)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 26)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -259,6 +282,14 @@ class AgentsEnvironmentTests(unittest.TestCase):
         ff_sim = json.loads(responses[7]["result"]["content"][0]["text"])
         self.assertEqual(ff_sim["rollout_bps"], 2500)
         self.assertEqual(len(ff_sim["decisions"]), 4)
+
+        ws_slo = json.loads(responses[16]["result"]["content"][0]["text"])
+        self.assertEqual(ws_slo["sec_websocket_accept"], "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+        self.assertEqual(ws_slo["alert_state"], "WARNING_SLOW_BURN")
+
+        temporal_info = json.loads(responses[17]["result"]["content"][0]["text"])
+        self.assertIn("WHERE [deleted_at_millis] IS NULL", temporal_info["active_unique_index_ddl"])
+        self.assertIn("loadtest", temporal_info["loadtest_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

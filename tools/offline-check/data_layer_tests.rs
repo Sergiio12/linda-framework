@@ -54,5 +54,9 @@ pub mod outbox;
 pub mod relational;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]
 pub mod schema_introspect;
+#[path = "../../crates/starters/linda-starter-data/src/soft_delete.rs"]
+pub mod soft_delete;
+#[path = "../../crates/starters/linda-starter-data/src/temporal_history.rs"]
+pub mod temporal_history;
 #[path = "../../crates/starters/linda-starter-data/src/tenant_isolation.rs"]
 pub mod tenant_isolation;

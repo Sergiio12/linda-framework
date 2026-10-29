@@ -23,6 +23,9 @@ mod error;
 #[path = "{root}/crates/linda-cli/src/clean_scaffold.rs"]
 #[allow(dead_code)]
 mod clean_scaffold;
+#[path = "{root}/crates/linda-cli/src/bench_gen.rs"]
+#[allow(dead_code)]
+mod bench_gen;
 #[path = "{root}/crates/linda-cli/src/ci_gen.rs"]
 #[allow(dead_code)]
 mod ci_gen;
@@ -103,6 +106,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&grpc_args).expect("generate Protobuf v3 + C++20 gRPC DTOs");
+            let loadtest_args = vec![
+                "loadtest".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&loadtest_args).expect("generate k6 + Windows 10 PowerShell loadtest");
         }}
     }}
 }}
@@ -153,10 +162,13 @@ def main() -> None:
                 "sdk/LindaApiClient.php",
                 "sdk/LindaApiClient.psm1",
                 "sdk/linda_api_client.hpp",
+                "sdk/linda_client.go",
                 "ffi/linda_bridge.h",
                 "ffi/linda_bridge.zig",
                 "ffi/LindaNativeBridge.cs",
                 "proto/buf.yaml",
+                "loadtest/k6_smoke_and_slo.js",
+                "loadtest/Invoke-LindaLoadTest.ps1",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
 

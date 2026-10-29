@@ -61,6 +61,8 @@ pub mod saga;
 mod schedule;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
+/// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
+pub mod slo_budget;
 /// The startup timeline behind `/actuator/startup`.
 pub mod startup;
 /// Structured RFC-8259 JSONL log sink and Windows 10 Event Viewer operational bridge.
@@ -69,6 +71,8 @@ pub mod structured_log;
 pub mod telemetry;
 /// FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and replay-safe Standard Webhooks signer/verifier.
 pub mod webhook;
+/// Pure-`std` RFC 6455 WebSocket handshake, CSWSH `Origin` guard, frame codec, and pub/sub hub.
+pub mod websocket_frame;
 /// Windows 10 Named Pipes (`\\.\pipe\<name>`) and POSIX socket local IPC addressing.
 pub mod windows_ipc;
 
@@ -195,6 +199,10 @@ pub use security_policy::{
     constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
 };
+pub use slo_budget::{
+    SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
+    SLOW_BURN_RATE_WARNING,
+};
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
     scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
@@ -208,7 +216,12 @@ pub use webhook::{
     WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
     WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
+pub use websocket_frame::{
+    compute_websocket_accept, validate_websocket_origin, InMemoryWebSocketHub, WebSocketHubPort,
+    WsFrame, WsOpcode, WsTopicMessage, DEFAULT_MAX_WS_FRAME_BYTES, WEBSOCKET_GUID,
+    WEBSOCKET_VERSION,
+};
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10FirewallRulePlan, Windows10ScmServicePlan,
-    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    LocalIpcEndpoint, LocalIpcError, Windows10FirewallRulePlan, Windows10JobObjectLimitPlan,
+    Windows10ScmServicePlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };

@@ -206,6 +206,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Almacenamiento de objetos/blobs NTFS-safe y enlaces prefirmados (`linda_core::blob_storage`, `linda_autoconfigure::BlobStorageAutoConfiguration` y `linda_starter_web::{attachment_download_response, verify_presigned_blob_request}`)**:
   - `BlobObjectKey` bloquea *path traversal* (`..`), flujos ADS de NTFS (`:`), puntos/espacios finales y dispositivos reservados DOS de Windows 10 (`CON`, `NUL`, `COM1..9`, `LPT1..9`).
   - `BlobStoragePort` e `InMemoryBlobStore` verifican presupuestos de tamaño y sumas `SHA-256`, mientras `PresignedBlobSigner` firma y verifica en tiempo constante URLs expirables `HMAC-SHA256` con rotación de claves.
+- **WebSockets RFC 6455 sin dependencias externas y presupuestos SRE/SLO (`linda_core::{websocket_frame, slo_budget}`, `linda_autoconfigure::SloAutoConfiguration` y `linda_starter_web::{verify_websocket_upgrade_headers, slo_json_response}`)**:
+  - `compute_websocket_accept` (SHA-1 FIPS 180-4 + Base64 puro), protección anti-CSWSH `validate_websocket_origin`, codec de tramas `WsFrame` con enmascaramiento de cliente y puerto Clean Architecture `WebSocketHubPort` / `InMemoryWebSocketHub` aislado por `tenant_id`.
+  - `SloSpec`, `SloTracker` y `SloAlertState` (`HEALTHY`, `WARNING_SLOW_BURN` `>= 6.0x`, `CRITICAL_FAST_BURN` `>= 14.4x`, `BUDGET_EXHAUSTED`) miden disponibilidad en puntos básicos, presupuesto de errores restante y satisfacción de latencia Apdex sin bloqueos (`AtomicU64`).
 
 ## Configuración y condiciones
 

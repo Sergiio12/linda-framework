@@ -90,6 +90,8 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
 - **Enmascaramiento PII (GDPR / PCI-DSS) e índices ciegos deterministas HMAC-SHA256 (`linda_core::pii_redaction`)**:
   - `BlindIndexHasher`: calcula tokens `bidx_<kid>_<32hex>` separados por dominio de columna con rotación de claves (`candidate_blind_indexes`) para indexar columnas cifradas (`email`, `nif`, `iban`, `phone`) en los 6 motores SQL sin almacenar texto plano buscable.
   - `mask_email`, `mask_payment_card`, `mask_iban`, `mask_phone` y `redact_sensitive_json_fields`: enmascaran datos sensibles preservando la estructura JSON válida.
+- **Protección anti-CSWSH en WebSockets RFC 6455 (`linda_core::websocket_frame::validate_websocket_origin` y `linda_starter_web::verify_websocket_upgrade_headers`)**:
+  - Verifica cabeceras `Upgrade: websocket`, `Sec-WebSocket-Version: 13`, lista blanca estricta de cabeceras `Origin` (evitando *Cross-Site WebSocket Hijacking*) y enmascaramiento obligatorio de tramas de cliente (`WsFrame::decode_client_frame`).
 
 ## Límites y checklist
 

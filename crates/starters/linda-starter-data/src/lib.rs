@@ -19,7 +19,9 @@ pub mod query_builder;
 pub mod relational;
 mod repository;
 pub mod schema_introspect;
+pub mod soft_delete;
 mod sqlx_relational;
+pub mod temporal_history;
 pub mod tenant_isolation;
 
 pub use any_database::{AnyDatabase, AnyDatabaseError};
@@ -60,11 +62,13 @@ pub use repository::{
     RepositoryHandle,
 };
 pub use schema_introspect::SchemaIntrospectionCatalog;
+pub use soft_delete::{SoftDeleteCatalog, DEFAULT_DELETED_AT_COLUMN};
 #[cfg(any(feature = "mysql", feature = "mariadb"))]
 pub use sqlx_relational::MySqlRelationalRepository;
 #[cfg(feature = "postgres")]
 pub use sqlx_relational::PostgresRelationalRepository;
 pub use sqlx_relational::{AsyncSqlWireDriver, WireRelationalRepository};
+pub use temporal_history::{TemporalHistoryCatalog, DEFAULT_ENTITY_HISTORY_TABLE};
 pub use tenant_isolation::{
     TenantIsolationCatalog, TenantIsolationError, ValidatedTenantId, DEFAULT_TENANT_COLUMN,
 };

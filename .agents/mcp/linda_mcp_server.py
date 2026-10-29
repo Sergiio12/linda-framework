@@ -285,7 +285,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, Go 1.22+, and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -299,6 +299,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "powershell",
                         "php",
                         "cpp",
+                        "go",
                         "all",
                     ],
                     "default": "all",
@@ -313,7 +314,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -327,6 +328,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "event-store",
                         "job-queue",
                         "blob-store",
+                        "soft-delete-history",
                     ],
                     "default": "outbox",
                 },
@@ -480,6 +482,39 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                 },
                 "table_name": {"type": "string", "default": "articles"},
                 "tcp_port": {"type": "integer", "default": 8080},
+            },
+        },
+    },
+    {
+        "name": "websocket_and_slo_helper",
+        "description": "Compute RFC 6455 `Sec-WebSocket-Accept` (`linda_core::websocket_frame`) and evaluate Google SRE error-budget burn-rate alert state (`linda_core::slo_budget`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sec_websocket_key": {
+                    "type": "string",
+                    "default": "dGhlIHNhbXBsZSBub25jZQ==",
+                },
+                "target_bps": {"type": "integer", "default": 9990},
+                "total_requests": {"type": "integer", "default": 1000},
+                "bad_requests": {"type": "integer", "default": 15},
+            },
+        },
+    },
+    {
+        "name": "temporal_sql_and_loadtest_helper",
+        "description": "Preview 6-engine Point-in-Time `AS OF` SQL (`TemporalHistoryCatalog`), active-only unique index DDL (`SoftDeleteCatalog`), `cargo linda generate loadtest`, Go SDK generation, and Windows 10 Win32 Job Object sandboxes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "table_name": {"type": "string", "default": "users"},
+                "unique_column": {"type": "string", "default": "email"},
+                "max_memory_mb": {"type": "integer", "default": 512},
             },
         },
     },
@@ -752,11 +787,14 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.psm1",
                     "sdk/LindaApiClient.php",
                     "sdk/linda_api_client.hpp",
+                    "sdk/linda_client.go",
                     "ffi/linda_ffi_bridge.rs",
                     "ffi/linda_bridge.h",
                     "ffi/linda_bridge.zig",
                     "ffi/LindaNativeBridge.cs",
                     "proto/buf.yaml",
+                    "loadtest/k6_smoke_and_slo.js",
+                    "loadtest/Invoke-LindaLoadTest.ps1",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -774,6 +812,7 @@ class LindaMcpServer:
                 "event-store": "linda_event_stream",
                 "job-queue": "linda_job_queue",
                 "blob-store": "linda_blob_objects",
+                "soft-delete-history": "linda_entity_history",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -1005,6 +1044,62 @@ class LindaMcpServer:
                     f"-Action Allow -Protocol TCP -LocalPort {port} -Profile Domain,Private"
                 ),
             }
+        elif name == "websocket_and_slo_helper":
+            ws_key = str(args.get("sec_websocket_key", "dGhlIHNhbXBsZSBub25jZQ==")).strip()
+            ws_guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+            accept = base64.b64encode(
+                hashlib.sha1((ws_key + ws_guid).encode("ascii")).digest()
+            ).decode("ascii")
+            target_bps = int(args.get("target_bps", 9990))
+            if not (9000 <= target_bps <= 9999):
+                raise ValueError("`target_bps` must be in 9000..=9999")
+            total_reqs = max(int(args.get("total_requests", 1000)), 0)
+            bad_reqs = max(int(args.get("bad_requests", 15)), 0)
+            budget_frac = (10000 - target_bps) / 10000.0
+            err_rate = (bad_reqs / total_reqs) if total_reqs > 0 else 0.0
+            burn_rate = (err_rate / budget_frac) if budget_frac > 0 else 0.0
+            period_volume = max(100000, total_reqs)
+            allowed_bad = period_volume * budget_frac
+            rem_ratio = max(0.0, (allowed_bad - bad_reqs) / allowed_bad) if allowed_bad > 0 else 1.0
+            if total_reqs < 20:
+                alert = "HEALTHY"
+            elif rem_ratio <= 0.0 and bad_reqs > 0:
+                alert = "BUDGET_EXHAUSTED"
+            elif burn_rate >= 14.4:
+                alert = "CRITICAL_FAST_BURN"
+            elif burn_rate >= 6.0:
+                alert = "WARNING_SLOW_BURN"
+            else:
+                alert = "HEALTHY"
+            payload = {
+                "sec_websocket_key": ws_key,
+                "sec_websocket_accept": accept,
+                "target_bps": target_bps,
+                "error_budget_remaining_ratio": round(rem_ratio, 4),
+                "burn_rate": round(burn_rate, 2),
+                "alert_state": alert,
+            }
+        elif name == "temporal_sql_and_loadtest_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            tbl = str(args.get("table_name", "users"))
+            col = str(args.get("unique_column", "email"))
+            mem_mb = max(int(args.get("max_memory_mb", 512)), 16)
+            active_idx_map = {
+                "sqlite": f'CREATE UNIQUE INDEX IF NOT EXISTS "uq_{tbl}_active_{col}" ON "{tbl}" ("{col}") WHERE "deleted_at_millis" IS NULL',
+                "postgres": f'CREATE UNIQUE INDEX IF NOT EXISTS "uq_{tbl}_active_{col}" ON "{tbl}" ("{col}") WHERE "deleted_at_millis" IS NULL',
+                "mysql": f"CREATE UNIQUE INDEX `uq_{tbl}_active_{col}` ON `{tbl}` (`{col}`, `deleted_at_millis`)",
+                "mariadb": f"CREATE UNIQUE INDEX `uq_{tbl}_active_{col}` ON `{tbl}` (`{col}`, `deleted_at_millis`)",
+                "mssql": f"CREATE UNIQUE NONCLUSTERED INDEX [uq_{tbl}_active_{col}] ON [dbo].[{tbl}] ([{col}]) WHERE [deleted_at_millis] IS NULL",
+                "oracle": f'CREATE UNIQUE INDEX "uq_{tbl}_active_{col}" ON "{tbl}" (CASE WHEN "deleted_at_millis" IS NULL THEN "{col}" ELSE NULL END)',
+            }
+            payload = {
+                "engine": eng,
+                "active_unique_index_ddl": active_idx_map.get(eng, active_idx_map["postgres"]),
+                "history_migration_command": f"cargo linda migrate add add_history --template soft-delete-history --db {eng}",
+                "loadtest_command": "cargo linda generate loadtest --vus 20 --duration 30s --force",
+                "go_sdk_command": "cargo linda generate sdk --target go --force",
+                "windows10_job_object_limit_mb": mem_mb,
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1125,8 +1220,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 24
+        assert tools_res and len(tools_res["result"]["tools"]) == 26
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (24 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (26 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

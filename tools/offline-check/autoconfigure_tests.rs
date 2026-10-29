@@ -197,6 +197,9 @@ pub mod job_queue;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
+#[path = "../../crates/linda-core/src/slo_budget.rs"]
+pub mod slo_budget;
+
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 
@@ -223,6 +226,10 @@ pub use hardware::{
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
+};
+pub use slo_budget::{
+    SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
+    SLOW_BURN_RATE_WARNING,
 };
 pub use webhook::{
     hmac_sha256, sha256, SignedWebhookHeaders, WebhookError, WebhookKeyMatch, WebhookSigner,
