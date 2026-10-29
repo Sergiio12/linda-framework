@@ -43,10 +43,11 @@ pub(super) enum MigrationTemplate {
     DedupChunks,
     BanditArms,
     KmsEnvelopes,
+    ThresholdShares,
 }
 
 impl MigrationTemplate {
-    fn parse(raw: &str) -> Result<Self, Box<dyn Error>> {
+    pub(super) fn parse(raw: &str) -> Result<Self, Box<dyn Error>> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "blank" | "empty" => Ok(Self::Blank),
             "outbox" => Ok(Self::Outbox),
@@ -103,8 +104,11 @@ impl MigrationTemplate {
             "kms-envelopes" | "kms_envelopes" | "envelope-kms" | "chacha20-vault" => {
                 Ok(Self::KmsEnvelopes)
             }
+            "threshold-shares" | "threshold_shares" | "shamir-quorum" | "unseal-shares" => {
+                Ok(Self::ThresholdShares)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, `projection-watermarks`, `partition-lifecycle`, `columnar-tiers`, `rebac-tuples`, `erasure-shards`, `dedup-chunks`, `bandit-arms`, or `kms-envelopes`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, `projection-watermarks`, `partition-lifecycle`, `columnar-tiers`, `rebac-tuples`, `erasure-shards`, `dedup-chunks`, `bandit-arms`, `kms-envelopes`, or `threshold-shares`)"
             ))),
         }
     }
@@ -683,6 +687,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- ChaCha20-Poly1305 Envelope KMS Wrapped DEK & Key-Rotation DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_kms_envelopes` (\n    `resource_id` VARCHAR(192) PRIMARY KEY NOT NULL,\n    `tenant_id` VARCHAR(96) NOT NULL,\n    `kek_version` BIGINT NOT NULL,\n    `wrapped_dek_hex` VARCHAR(128) NOT NULL,\n    `dek_nonce_hex` VARCHAR(48) NOT NULL,\n    `dek_tag_hex` VARCHAR(64) NOT NULL,\n    `rotated_at_secs` BIGINT NOT NULL,\n    INDEX `idx_linda_kms_envelopes_kek_ver` (`kek_version`, `rotated_at_secs`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- ChaCha20-Poly1305 Envelope KMS Wrapped DEK & Key-Rotation DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_kms_envelopes', N'U') IS NULL\nCREATE TABLE [dbo].[linda_kms_envelopes] (\n    [resource_id] NVARCHAR(192) NOT NULL PRIMARY KEY,\n    [tenant_id] NVARCHAR(96) NOT NULL,\n    [kek_version] BIGINT NOT NULL,\n    [wrapped_dek_hex] NVARCHAR(128) NOT NULL,\n    [dek_nonce_hex] NVARCHAR(48) NOT NULL,\n    [dek_tag_hex] NVARCHAR(64) NOT NULL,\n    [rotated_at_secs] BIGINT NOT NULL,\n    INDEX [idx_linda_kms_envelopes_kek_ver] NONCLUSTERED ([kek_version], [rotated_at_secs])\n);\n".to_owned(),
             DatabaseBackend::Oracle => "-- ChaCha20-Poly1305 Envelope KMS Wrapped DEK & Key-Rotation DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_kms_envelopes\" (\n    \"resource_id\" VARCHAR2(192 CHAR) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR2(96 CHAR) NOT NULL,\n    \"kek_version\" NUMBER(19) NOT NULL,\n    \"wrapped_dek_hex\" VARCHAR2(128 CHAR) NOT NULL,\n    \"dek_nonce_hex\" VARCHAR2(48 CHAR) NOT NULL,\n    \"dek_tag_hex\" VARCHAR2(64 CHAR) NOT NULL,\n    \"rotated_at_secs\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_kms_envelopes_kek_ver\" ON \"linda_kms_envelopes\" (\"kek_version\", \"rotated_at_secs\");\n".to_owned(),
+        },
+        MigrationTemplate::ThresholdShares => match backend {
+            DatabaseBackend::Sqlite => "-- Shamir (t, n) Threshold Custodian Key-Ceremony & Unseal Quorum DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_threshold_shares\" (\n    \"share_id\" TEXT PRIMARY KEY NOT NULL,\n    \"ceremony_id\" TEXT NOT NULL,\n    \"custodian_principal\" TEXT NOT NULL,\n    \"share_index\" INTEGER NOT NULL,\n    \"threshold_t\" INTEGER NOT NULL,\n    \"commitment_sha256_hex\" TEXT NOT NULL,\n    \"sealed_share_hex\" TEXT NOT NULL,\n    \"submitted_at_secs\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_threshold_shares_ceremony\" ON \"linda_threshold_shares\" (\"ceremony_id\", \"share_index\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Shamir (t, n) Threshold Custodian Key-Ceremony & Unseal Quorum DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_threshold_shares\" (\n    \"share_id\" VARCHAR(160) PRIMARY KEY NOT NULL,\n    \"ceremony_id\" VARCHAR(96) NOT NULL,\n    \"custodian_principal\" VARCHAR(192) NOT NULL,\n    \"share_index\" BIGINT NOT NULL,\n    \"threshold_t\" BIGINT NOT NULL,\n    \"commitment_sha256_hex\" VARCHAR(64) NOT NULL,\n    \"sealed_share_hex\" TEXT NOT NULL,\n    \"submitted_at_secs\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_threshold_shares_ceremony\" ON \"linda_threshold_shares\" (\"ceremony_id\", \"share_index\") INCLUDE (\"commitment_sha256_hex\", \"custodian_principal\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Shamir (t, n) Threshold Custodian Key-Ceremony & Unseal Quorum DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_threshold_shares` (\n    `share_id` VARCHAR(160) PRIMARY KEY NOT NULL,\n    `ceremony_id` VARCHAR(96) NOT NULL,\n    `custodian_principal` VARCHAR(192) NOT NULL,\n    `share_index` BIGINT NOT NULL,\n    `threshold_t` BIGINT NOT NULL,\n    `commitment_sha256_hex` VARCHAR(64) NOT NULL,\n    `sealed_share_hex` TEXT NOT NULL,\n    `submitted_at_secs` BIGINT NOT NULL,\n    INDEX `idx_linda_threshold_shares_ceremony` (`ceremony_id`, `share_index`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Shamir (t, n) Threshold Custodian Key-Ceremony & Unseal Quorum DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_threshold_shares', N'U') IS NULL\nCREATE TABLE [dbo].[linda_threshold_shares] (\n    [share_id] NVARCHAR(160) NOT NULL PRIMARY KEY,\n    [ceremony_id] NVARCHAR(96) NOT NULL,\n    [custodian_principal] NVARCHAR(192) NOT NULL,\n    [share_index] BIGINT NOT NULL,\n    [threshold_t] BIGINT NOT NULL,\n    [commitment_sha256_hex] NVARCHAR(64) NOT NULL,\n    [sealed_share_hex] NVARCHAR(MAX) NOT NULL,\n    [submitted_at_secs] BIGINT NOT NULL,\n    INDEX [idx_linda_threshold_shares_ceremony] NONCLUSTERED ([ceremony_id], [share_index])\n);\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Shamir (t, n) Threshold Custodian Key-Ceremony & Unseal Quorum DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_threshold_shares\" (\n    \"share_id\" VARCHAR2(160 CHAR) PRIMARY KEY NOT NULL,\n    \"ceremony_id\" VARCHAR2(96 CHAR) NOT NULL,\n    \"custodian_principal\" VARCHAR2(192 CHAR) NOT NULL,\n    \"share_index\" NUMBER(10) NOT NULL,\n    \"threshold_t\" NUMBER(10) NOT NULL,\n    \"commitment_sha256_hex\" VARCHAR2(64 CHAR) NOT NULL,\n    \"sealed_share_hex\" CLOB NOT NULL,\n    \"submitted_at_secs\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_threshold_shares_ceremony\" ON \"linda_threshold_shares\" (\"ceremony_id\", \"share_index\");\n".to_owned(),
         },
     }
 }

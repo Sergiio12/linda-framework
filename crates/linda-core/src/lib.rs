@@ -5,6 +5,8 @@
 pub mod abac_policy;
 /// Adaptive AIMD / Vegas concurrency control & multi-tier priority load shedding.
 pub mod adaptive_concurrency;
+/// Leis, Kemper & Neumann (ICDE 2013) Adaptive Radix Tree (`ART`) with Path Compression.
+pub mod adaptive_radix_tree;
 /// Pure-`std` RFC 8439 `ChaCha20-Poly1305` AEAD & Envelope KMS Key-Rotation Vault.
 pub mod aead_envelope_kms;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
@@ -42,6 +44,8 @@ pub mod cqrs;
 pub mod crdt_state;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
+/// Fan, Andersen, Kaminsky & Mitzenmacher (CoNEXT 2014) Deletable Cuckoo Filter.
+pub mod cuckoo_filter;
 /// Masson et al. (VLDB 2019) DDSketch bounded relative-error mergeable distributed quantiles.
 pub mod ddsketch_quantile;
 /// End-to-end distributed deadline budgets & cascading fan-out timeout propagation.
@@ -135,6 +139,8 @@ mod schedule;
 pub mod scim_provisioning;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
+/// Adi Shamir (CACM 1979) `(t, n)` Threshold Secret Sharing over `GF(2^8)` with SHA-256 Commitments.
+pub mod shamir_secret_sharing;
 /// Zero-fragmentation ABA generation-indexed contiguous slab object pool.
 pub mod slab_pool;
 /// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
@@ -184,6 +190,7 @@ pub use adaptive_concurrency::{
     AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
     AdaptivePermit, LoadShedderPort, RequestPriority,
 };
+pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
@@ -238,6 +245,7 @@ pub use cqrs::{
 };
 pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
+pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
@@ -395,6 +403,7 @@ pub use security_policy::{
     constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
 };
+pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
@@ -451,10 +460,10 @@ pub use windows_ipc::{
     Windows10DirectStorageIoRingPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
     Windows10EtwTraceSessionPlan, Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan,
     Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan,
-    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
-    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
-    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
+    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
     Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };

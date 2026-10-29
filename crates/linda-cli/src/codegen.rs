@@ -80,6 +80,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("runtime-sec" | "falco" | "seccomp" | "asr-guard") => {
             super::falco_tetragon_gen::generate_runtime_sec(&arguments[1..])
         }
+        Some("policy-as-code" | "kyverno" | "opa" | "gatekeeper") => {
+            super::kyverno_opa_gen::generate_policy_as_code(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
@@ -110,12 +113,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate otel-collector [--name <app>] [--slow-ms 200] [--sample-pct 5] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate gateway [--name <app>] [--hostname api.example.com] [--rate-limit-rps 1000] [--canary-weight 10] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate gitops [--name <app>] [--repo-url https://github.com/org/repo.git] [--branch main] [--sync-interval 2m] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate runtime-sec [--name <app>] [--port 8080] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate runtime-sec [--name <app>] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate policy-as-code [--name <app>] [--registry ghcr.io/org] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, or `runtime-sec`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, `runtime-sec`, or `policy-as-code`)"
         ))),
     }
 }

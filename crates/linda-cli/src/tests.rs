@@ -2991,3 +2991,90 @@ fn generates_runtime_sec_bundle_perl5_sdk_and_kms_envelopes_migration_across_all
         .expect("verify migrations including kms-envelopes");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generates_policy_as_code_bundle_erlang_otp27_sdk_and_threshold_shares_migration_across_all_six_engines(
+) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dest = tmp.path().join("quorum-vault-svc");
+
+    super::project::create_project_command(&[
+        "quorum-vault-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "policy-as-code".to_string(),
+        "--name".to_string(),
+        "quorum-vault-svc".to_string(),
+        "--registry".to_string(),
+        "ghcr.io/linda-enterprise".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Kyverno + OPA Gatekeeper + Win10 AppLocker bundle");
+    assert!(dest
+        .join("deploy/policy/kyverno-cluster-policy.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/policy/opa-gatekeeper-template.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/policy/Test-LindaWin10AppLockerPolicy.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "erlang".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Erlang/OTP 27 SDK");
+    let erl_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.erl")).unwrap();
+    assert!(
+        erl_sdk.contains("-module(linda_api_client).")
+            && erl_sdk.contains("new_traceparent/0")
+            && erl_sdk.contains("x-linda-revocation-jti"),
+        "{erl_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "threshold_shares".to_string(),
+        "--template".to_string(),
+        "threshold-shares".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add threshold-shares migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including threshold-shares");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("threshold-shares")
+                .expect("threshold-shares template"),
+            backend,
+        );
+        assert!(sql.contains("linda_threshold_shares"), "{backend:?}: {sql}");
+        assert!(sql.contains("commitment_sha256_hex"), "{backend:?}: {sql}");
+    }
+}

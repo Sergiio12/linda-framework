@@ -45,6 +45,7 @@ mod sqlx_relational;
 pub mod stream_offset_sql;
 pub mod temporal_history;
 pub mod tenant_isolation;
+pub mod threshold_quorum_sql;
 pub mod timeseries_rollup_sql;
 pub mod vector_similarity_sql;
 pub mod xa_two_phase_sql;
@@ -147,6 +148,9 @@ pub use stream_offset_sql::{
 pub use temporal_history::{TemporalHistoryCatalog, DEFAULT_ENTITY_HISTORY_TABLE};
 pub use tenant_isolation::{
     TenantIsolationCatalog, TenantIsolationError, ValidatedTenantId, DEFAULT_TENANT_COLUMN,
+};
+pub use threshold_quorum_sql::{
+    CustodianKeyShareRecord, ThresholdCustodianSqlCatalog, DEFAULT_THRESHOLD_SHARES_TABLE,
 };
 pub use timeseries_rollup_sql::{
     TimeSeriesPointDraft, TimeSeriesRollupSqlCatalog, DEFAULT_TIMESERIES_POINTS_TABLE,

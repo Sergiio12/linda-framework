@@ -12,15 +12,15 @@ use linda_core::{
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
     AutoscalerDecision, BbrPacingController, BbrSnapshot, BlobObjectKey, Bm25InvertedIndex,
     CacheControlPolicy, CalvinSequencer, ClientDataCeremony, Clock, CloudEventEnvelope,
-    ClusterMemberRecord, CommittedJournalEntry, CountMinSketch, DdSketchQuantile, DdSketchSummary,
-    DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims,
-    DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext,
-    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
-    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
-    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
-    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef,
-    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
+    ClusterMemberRecord, CommittedJournalEntry, ConcurrentArtIndex, CountMinSketch, CuckooFilter,
+    DdSketchQuantile, DdSketchSummary, DeadlineBudget, DeterministicTxRequest, DomainError,
+    DpQueryReceipt, DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag,
+    EnvelopeKmsVault, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
+    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
+    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
+    LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier,
+    OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision,
+    PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
     PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
     QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, ReciprocalRankFusion,
     RequestPriority, ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob,
@@ -97,6 +97,12 @@ pub const X_KMS_KEK_VERSION_HEADER: &str = "x-linda-kek-version";
 
 /// Response telemetry header exposing the PID + Little's Law recommended replica count.
 pub const X_AUTOSCALER_RECOMMENDED_REPLICAS_HEADER: &str = "x-linda-target-replicas";
+
+/// Request header carrying a token `jti` / session fingerprint checked against [`CuckooFilter`].
+pub const X_REVOCATION_FINGERPRINT_HEADER: &str = "x-linda-revocation-jti";
+
+/// Response header exposing the longest prefix matched in [`ConcurrentArtIndex`].
+pub const X_ART_ROUTE_MATCH_HEADER: &str = "x-linda-art-prefix";
 
 /// Request/response header advertising the Thomson-Abadi `Calvin` deterministic epoch slot.
 pub const X_CALVIN_EPOCH_HEADER: &str = "x-linda-calvin-epoch";
@@ -1200,6 +1206,38 @@ pub fn recommend_pid_autoscaler_replicas(
         (p95_service_latency_ms / 1_000.0).max(0.000_1),
         observed_utilization,
     )
+}
+
+/// Checks `X-Linda-Revocation-Jti` against a deletable CoNEXT 2014 [`CuckooFilter`], rejecting
+/// revoked JWT `jti` / session fingerprints in `O(1)` 2-bucket cache-line lookups (`401`).
+pub fn enforce_cuckoo_token_not_revoked(
+    headers: &HeaderMap,
+    revocation_filter: &CuckooFilter,
+) -> Result<(), ApiError> {
+    if let Some(jti) = extract_safe_header(headers, X_REVOCATION_FINGERPRINT_HEADER, 128) {
+        if revocation_filter.contains(jti.as_bytes()) {
+            return Err(ApiError::new(DomainError::unauthorized(
+                "Bearer token jti or session fingerprint has been revoked in CuckooFilter",
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Resolves `request_path` via longest-prefix match in [`ConcurrentArtIndex`], returning `(matched_prefix, target)`
+/// or `404 Not Found` (`ApiError`) when no dynamic gateway prefix matches.
+pub fn resolve_art_longest_prefix_route(
+    art_index: &ConcurrentArtIndex,
+    request_path: &str,
+) -> Result<(String, String), ApiError> {
+    let (prefix_bytes, target_bytes) = art_index
+        .longest_prefix_match(request_path.as_bytes())
+        .ok_or_else(|| {
+            ApiError::new(DomainError::not_found("art_route", request_path.to_owned()))
+        })?;
+    let prefix = String::from_utf8_lossy(&prefix_bytes).into_owned();
+    let target = String::from_utf8_lossy(&target_bytes).into_owned();
+    Ok((prefix, target))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

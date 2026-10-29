@@ -104,6 +104,8 @@ pub mod stream_offset_sql;
 pub mod temporal_history;
 #[path = "../../crates/starters/linda-starter-data/src/tenant_isolation.rs"]
 pub mod tenant_isolation;
+#[path = "../../crates/starters/linda-starter-data/src/threshold_quorum_sql.rs"]
+pub mod threshold_quorum_sql;
 #[path = "../../crates/starters/linda-starter-data/src/timeseries_rollup_sql.rs"]
 pub mod timeseries_rollup_sql;
 #[path = "../../crates/starters/linda-starter-data/src/vector_similarity_sql.rs"]

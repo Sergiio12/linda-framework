@@ -711,6 +711,36 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 56,
+                "method": "tools/call",
+                "params": {
+                    "name": "art_cuckoo_and_proc_groups_helper",
+                    "arguments": {
+                        "cuckoo_capacity": 8192,
+                        "total_logical_cores": 192,
+                        "numa_nodes": 4,
+                        "worker_threads": 64,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 57,
+                "method": "tools/call",
+                "params": {
+                    "name": "shamir_quorum_kyverno_and_erlang_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "ceremony_id": "ceremony-2026-q4",
+                        "threshold_t": 3,
+                        "total_shares_n": 5,
+                        "app_name": "quorum-vault",
+                        "registry": "ghcr.io/linda-enterprise",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -720,9 +750,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 56)  # notification yields no response
+        self.assertEqual(len(responses), 58)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 64)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 66)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -938,6 +968,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_kms_envelopes", kms_falco["stale_kek_rewrap_sql"])
         self.assertIn("generate runtime-sec", kms_falco["runtime_sec_command"])
         self.assertIn("--target perl", kms_falco["perl_sdk_command"])
+
+        art_cuckoo = json.loads(responses[56]["result"]["content"][0]["text"])
+        self.assertEqual(art_cuckoo["cuckoo_buckets_4way"], 2048)
+        self.assertEqual(art_cuckoo["processor_groups_win10"], 3)
+        self.assertEqual(art_cuckoo["revocation_jti_header"], "x-linda-revocation-jti")
+        self.assertIn("SetThreadGroupAffinity", art_cuckoo["windows10_proc_groups_ps1"])
+
+        shamir_kyv = json.loads(responses[57]["result"]["content"][0]["text"])
+        self.assertIn("linda_threshold_shares", shamir_kyv["ceremony_quorum_sql"])
+        self.assertIn("generate policy-as-code", shamir_kyv["policy_as_code_command"])
+        self.assertIn("--target erlang", shamir_kyv["erlang_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

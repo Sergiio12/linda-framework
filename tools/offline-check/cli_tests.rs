@@ -76,6 +76,9 @@ mod k8s_gen;
 #[path = "../../crates/linda-cli/src/keda_gen.rs"]
 mod keda_gen;
 
+#[path = "../../crates/linda-cli/src/kyverno_opa_gen.rs"]
+mod kyverno_opa_gen;
+
 #[path = "../../crates/linda-cli/src/mesh_gen.rs"]
 mod mesh_gen;
 

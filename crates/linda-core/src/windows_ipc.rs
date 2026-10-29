@@ -2020,6 +2020,90 @@ impl Windows10Smb3DirectRdmaStoragePlan {
     }
 }
 
+/// Windows 10 Processor Group (`>64` logical cores) & Ideal-Processor scheduler plan
+/// (`kernel32.dll` `GetActiveProcessorGroupCount`, `SetThreadGroupAffinity`, `SetThreadIdealProcessorEx`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10ProcessorGroupIdealCpuPlan {
+    worker_pool_name: String,
+    processor_group: u16,
+    ideal_processor_index: u8,
+}
+
+impl Windows10ProcessorGroupIdealCpuPlan {
+    pub fn new(
+        worker_pool_name: &str,
+        processor_group: u16,
+        ideal_processor_index: u8,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = worker_pool_name.trim();
+        if trimmed.is_empty() || trimmed.len() > 64 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if RESERVED_DOS_DEVICES.contains(&trimmed.to_ascii_uppercase().as_str()) {
+            return Err(LocalIpcError::ReservedWindowsDevice(trimmed.to_owned()));
+        }
+        if let Some(bad) = trimmed
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        if processor_group >= 16 || ideal_processor_index >= 64 {
+            return Err(LocalIpcError::InvalidCharacter('6'));
+        }
+        Ok(Self {
+            worker_pool_name: trimmed.to_owned(),
+            processor_group,
+            ideal_processor_index,
+        })
+    }
+
+    pub fn worker_pool_name(&self) -> &str {
+        &self.worker_pool_name
+    }
+
+    pub const fn processor_group(&self) -> u16 {
+        self.processor_group
+    }
+
+    pub const fn ideal_processor_index(&self) -> u8 {
+        self.ideal_processor_index
+    }
+
+    pub fn render_windows10_powershell_proc_group_script(&self) -> String {
+        let mask_hex = 1_u64 << self.ideal_processor_index;
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 >64 Logical Cores: kernel32.dll Processor Groups & Ideal CPU Scheduling\n\
+             Add-Type -TypeDefinition @'\n\
+             using System;\n\
+             using System.Runtime.InteropServices;\n\
+             public static class LindaWin10ProcGroup {{\n\
+                 [StructLayout(LayoutKind.Sequential)]\n\
+                 public struct GROUP_AFFINITY {{ public UIntPtr Mask; public ushort Group; public ushort R0, R1, R2; }}\n\
+                 [StructLayout(LayoutKind.Sequential)]\n\
+                 public struct PROCESSOR_NUMBER {{ public ushort Group; public byte Number; public byte Reserved; }}\n\
+                 [DllImport(\"kernel32.dll\")] public static extern ushort GetActiveProcessorGroupCount();\n\
+                 [DllImport(\"kernel32.dll\")] public static extern uint GetActiveProcessorCount(ushort GroupNumber);\n\
+                 [DllImport(\"kernel32.dll\")] public static extern IntPtr GetCurrentThread();\n\
+                 [DllImport(\"kernel32.dll\", SetLastError = true)]\n\
+                 public static extern bool SetThreadGroupAffinity(IntPtr hThread, ref GROUP_AFFINITY GroupAffinity, out GROUP_AFFINITY Previous);\n\
+                 [DllImport(\"kernel32.dll\", SetLastError = true)]\n\
+                 public static extern bool SetThreadIdealProcessorEx(IntPtr hThread, ref PROCESSOR_NUMBER IdealProcessor, out PROCESSOR_NUMBER Previous);\n\
+             }}\n\
+             '@\n\
+             $groups = [LindaWin10ProcGroup]::GetActiveProcessorGroupCount()\n\
+             Write-Output \"[Linda Win10 ProcGroup] Pool='{pool}' TargetGroup={grp} IdealCpu={cpu} Mask=0x{mask:016x} ActiveGroups=$groups\"\n",
+            pool = self.worker_pool_name,
+            grp = self.processor_group,
+            cpu = self.ideal_processor_index,
+            mask = mask_hex,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2451,5 +2535,23 @@ mod tests {
         assert!(Windows10Smb3DirectRdmaStoragePlan::new("C:\\not-unc", 4, true).is_err());
         assert!(Windows10Smb3DirectRdmaStoragePlan::new(r"\\srv\share;calc", 4, true).is_err());
         assert!(Windows10Smb3DirectRdmaStoragePlan::new(r"\\srv\share", 0, true).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_processor_group_and_ideal_cpu_plan_beyond_64_logical_cores() {
+        let plan = Windows10ProcessorGroupIdealCpuPlan::new("tokio-io-ring", 1, 63)
+            .expect("valid Win10 Processor Group 1 core 63 plan");
+        assert_eq!(plan.worker_pool_name(), "tokio-io-ring");
+        assert_eq!(plan.processor_group(), 1);
+        assert_eq!(plan.ideal_processor_index(), 63);
+        let ps1 = plan.render_windows10_powershell_proc_group_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("SetThreadGroupAffinity"));
+        assert!(ps1.contains("SetThreadIdealProcessorEx"));
+        assert!(ps1.contains("GetActiveProcessorGroupCount"));
+
+        assert!(Windows10ProcessorGroupIdealCpuPlan::new("CON", 0, 0).is_err());
+        assert!(Windows10ProcessorGroupIdealCpuPlan::new("pool", 16, 0).is_err());
+        assert!(Windows10ProcessorGroupIdealCpuPlan::new("pool", 0, 64).is_err());
     }
 }

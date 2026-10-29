@@ -30,26 +30,26 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
-    CalvinSequencer, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
-    ContainerBitmap, CountMinSketch, CurrencyCode, DdSketchQuantile, DeadlineBudget,
-    DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment,
-    FastCdcChunker, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter,
-    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
-    HtbClassSpec, HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
-    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MtlsTrustVerifier, MvccMemTable,
-    P2cPeakEwmaBalancer, PidAutoscalerConfig, PolicyEffect, PredictivePidAutoscaler,
-    PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
-    ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
-    ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnowflakeGenerator, SsiConflictManager, SwimGossipEngine, TailLatencyHedger,
-    TapirCoordinatorEngine, TenantTierPlan, ThompsonBetaRouter, Tracer, WTinyLfuCache,
-    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    CalvinSequencer, ConcurrentArtIndex, ConditionEntry, ConfigurationPropertiesError,
+    ConsistentHashRing, ContainerBitmap, CountMinSketch, CuckooFilter, CurrencyCode,
+    DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy,
+    DpopVerifier, EnvelopeKmsVault, Environment, FastCdcChunker, FeatureFlagError,
+    FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PidAutoscalerConfig,
+    PolicyEffect, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
+    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
+    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShamirThresholdVault, ShardNode,
+    SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SsiConflictManager,
+    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan,
+    ThompsonBetaRouter, Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy,
+    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -3446,6 +3446,134 @@ const fn decode_hex_nibble(byte: u8) -> Option<u8> {
     }
 }
 
+/// Auto-configuration for Leis-Kemper-Neumann Adaptive Radix Tree (`ConcurrentArtIndex`),
+/// CoNEXT 2014 Deletable `CuckooFilter`, and Shamir `(t, n)` Threshold Vault (`linda.scale.radix.*`).
+pub struct ArtCuckooAndThresholdQuorumAutoConfiguration;
+
+impl AutoConfiguration for ArtCuckooAndThresholdQuorumAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.radix"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.radix.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<ConcurrentArtIndex>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let cuckoo_capacity = match env.get("linda.scale.radix.cuckoo-capacity") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.radix.cuckoo-capacity".into(),
+                        value: raw.into(),
+                        expected: "usize >= 16",
+                    },
+                )
+            })?,
+            None => 4096,
+        };
+        let cuckoo = CuckooFilter::new(cuckoo_capacity).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.radix.cuckoo-capacity".into(),
+                    value: cuckoo_capacity.to_string(),
+                    expected: "valid cuckoo filter capacity (>= 16)",
+                },
+            )
+        })?;
+
+        let threshold_t = match env.get("linda.scale.radix.shamir-threshold-t") {
+            Some(raw) => raw.trim().parse::<u8>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.radix.shamir-threshold-t".into(),
+                        value: raw.into(),
+                        expected: "u8 in 2..=total_shares_n",
+                    },
+                )
+            })?,
+            None => 2,
+        };
+        let total_shares_n = match env.get("linda.scale.radix.shamir-shares-n") {
+            Some(raw) => raw.trim().parse::<u8>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.radix.shamir-shares-n".into(),
+                        value: raw.into(),
+                        expected: "u8 in threshold_t..=255",
+                    },
+                )
+            })?,
+            None => 3,
+        };
+        let shamir = ShamirThresholdVault::new(threshold_t, total_shares_n).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.radix.shamir-threshold-t".into(),
+                    value: format!("{threshold_t}/{total_shares_n}"),
+                    expected: "2 <= shamir-threshold-t <= shamir-shares-n <= 255",
+                },
+            )
+        })?;
+
+        let art = ConcurrentArtIndex::new();
+        if let Some(raw_routes) = env.get("linda.scale.radix.seed-routes") {
+            for entry in raw_routes
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let (prefix, target) = entry.split_once('=').ok_or_else(|| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.radix.seed-routes".into(),
+                            value: entry.into(),
+                            expected: "comma-separated prefix=target entries",
+                        },
+                    )
+                })?;
+                let prefix = prefix.trim();
+                let target = target.trim();
+                if prefix.is_empty() || target.is_empty() {
+                    return Err(linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.radix.seed-routes".into(),
+                            value: entry.into(),
+                            expected: "non-empty prefix and target",
+                        },
+                    ));
+                }
+                art.put(prefix.as_bytes(), target.as_bytes().to_vec())
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                            ConfigurationPropertiesError::InvalidValue {
+                                key: "linda.scale.radix.seed-routes".into(),
+                                value: entry.into(),
+                                expected: "ART prefix length in 1..=2048 bytes",
+                            },
+                        )
+                    })?;
+            }
+        }
+
+        context.register(art)?;
+        if !context.contains::<CuckooFilter>() {
+            context.register(cuckoo)?;
+        }
+        if !context.contains::<ShamirThresholdVault>() {
+            context.register(shamir)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3459,7 +3587,7 @@ const fn decode_hex_nibble(byte: u8) -> Option<u8> {
 /// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`VectorAnnBbrAndRebacAutoConfiguration`],
 /// [`HybridSearchSsiAndErasureAutoConfiguration`], [`CdcDedupCalvinAndDpAutoConfiguration`],
 /// [`TapirBanditAndXorFilterAutoConfiguration`], [`IbltEnvelopeKmsAndPidAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -3487,6 +3615,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(CdcDedupCalvinAndDpAutoConfiguration));
     all.push(Box::new(TapirBanditAndXorFilterAutoConfiguration));
     all.push(Box::new(IbltEnvelopeKmsAndPidAutoConfiguration));
+    all.push(Box::new(ArtCuckooAndThresholdQuorumAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -4407,7 +4536,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                false, false
+                true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -5184,6 +5313,50 @@ mod tests {
             err.to_string()
                 .contains("linda.scale.autonomic.master-kek-hex")
                 && !err.to_string().contains("deadbeef-bad"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn art_cuckoo_and_threshold_quorum_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.radix.cuckoo-capacity", "2048")
+                .property("linda.scale.radix.shamir-threshold-t", "3")
+                .property("linda.scale.radix.shamir-shares-n", "5")
+                .property(
+                    "linda.scale.radix.seed-routes",
+                    "/api/v1/orders=orders-svc,/api/v1/payments=pay-svc",
+                )
+                .build(),
+        );
+        assert!(
+            apply(&ArtCuckooAndThresholdQuorumAutoConfiguration, &context)
+                .expect("valid art/cuckoo/shamir autoconfig")
+        );
+        let art = context
+            .get::<ConcurrentArtIndex>()
+            .expect("concurrent art bean");
+        assert_eq!(art.len(), 2);
+        let cuckoo = context.get::<CuckooFilter>().expect("cuckoo filter bean");
+        assert_eq!(cuckoo.bucket_count(), 512);
+        let shamir = context
+            .get::<ShamirThresholdVault>()
+            .expect("shamir threshold vault bean");
+        assert_eq!(shamir.threshold_t(), 3);
+        assert_eq!(shamir.total_shares_n(), 5);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.radix.shamir-threshold-t", "5")
+                .property("linda.scale.radix.shamir-shares-n", "3")
+                .build(),
+        );
+        let err = apply(&ArtCuckooAndThresholdQuorumAutoConfiguration, &bad_ctx)
+            .expect_err("threshold > total_shares must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.radix.shamir-threshold-t"),
             "{err}"
         );
     }

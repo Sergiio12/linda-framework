@@ -286,6 +286,15 @@ pub mod ewma_pid_autoscaler;
 #[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
 pub mod iblt_set_reconciliation;
 
+#[path = "../../crates/linda-core/src/adaptive_radix_tree.rs"]
+pub mod adaptive_radix_tree;
+
+#[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
+pub mod cuckoo_filter;
+
+#[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
+pub mod shamir_secret_sharing;
+
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 
@@ -381,6 +390,7 @@ pub use adaptive_concurrency::{
     AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
     AdaptivePermit, LoadShedderPort, RequestPriority,
 };
+pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
@@ -407,6 +417,7 @@ pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
     ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
 };
+pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
@@ -471,6 +482,7 @@ pub use rabin_cdc_dedup::{
 };
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use reed_solomon_ec::ReedSolomonCodec;
+pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,

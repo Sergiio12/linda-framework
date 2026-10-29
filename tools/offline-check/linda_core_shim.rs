@@ -12,6 +12,8 @@
 pub mod abac_policy;
 #[path = "../../crates/linda-core/src/adaptive_concurrency.rs"]
 pub mod adaptive_concurrency;
+#[path = "../../crates/linda-core/src/adaptive_radix_tree.rs"]
+pub mod adaptive_radix_tree;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/architecture.rs"]
@@ -42,6 +44,8 @@ pub mod consistent_sharding;
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
+#[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
+pub mod cuckoo_filter;
 #[path = "../../crates/linda-core/src/ddsketch_quantile.rs"]
 pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
@@ -116,6 +120,8 @@ pub mod saga;
 pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
+#[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
+pub mod shamir_secret_sharing;
 #[path = "../../crates/linda-core/src/slab_pool.rs"]
 pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]
@@ -152,6 +158,7 @@ pub mod write_batcher;
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
+pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use architecture::redact_connection_url;
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
@@ -159,6 +166,7 @@ pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
+pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
@@ -168,15 +176,16 @@ pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
 pub use reed_solomon_ec::ReedSolomonCodec;
+pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use tapir_inconsistent_replication::{
     PrepareVote, TapirCoordinatorEngine, TapirQuorumOutcome, TapirReplicaNode, TapirTimestamp,
     TapirTransaction,
 };
 pub use windows_ipc::{
-    Windows10LargePagesWorkingSetPlan, Windows10RegisteredIoPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10WaitOnAddressFutexPlan,
+    Windows10LargePagesWorkingSetPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10WaitOnAddressFutexPlan,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

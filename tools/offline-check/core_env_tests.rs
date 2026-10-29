@@ -17,6 +17,8 @@
 pub mod abac_policy;
 #[path = "../../crates/linda-core/src/adaptive_concurrency.rs"]
 pub mod adaptive_concurrency;
+#[path = "../../crates/linda-core/src/adaptive_radix_tree.rs"]
+pub mod adaptive_radix_tree;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/architecture.rs"]
@@ -49,6 +51,8 @@ pub mod consistent_sharding;
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
+#[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
+pub mod cuckoo_filter;
 #[path = "../../crates/linda-core/src/ddsketch_quantile.rs"]
 pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
@@ -123,6 +127,8 @@ pub mod saga;
 pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
+#[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
+pub mod shamir_secret_sharing;
 #[path = "../../crates/linda-core/src/slab_pool.rs"]
 pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]

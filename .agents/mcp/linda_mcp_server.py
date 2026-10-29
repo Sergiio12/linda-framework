@@ -1102,6 +1102,38 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "art_cuckoo_and_proc_groups_helper",
+        "description": "Computes Leis-Kemper-Neumann `AdaptiveRadixTree` (`Node4/16/48/256`) + CoNEXT 2014 4-way 16-bit deletable `CuckooFilter` sizing (`linda.scale.radix.*` TOML) and Windows 10 `>64` logical core Processor Groups (`SetThreadGroupAffinity` + `SetThreadIdealProcessorEx`) PowerShell snippet.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "cuckoo_capacity": {"type": "integer", "default": 8192},
+                "total_logical_cores": {"type": "integer", "default": 128},
+                "numa_nodes": {"type": "integer", "default": 4},
+                "worker_threads": {"type": "integer", "default": 64},
+            },
+        },
+    },
+    {
+        "name": "shamir_quorum_kyverno_and_erlang_helper",
+        "description": "Emits 6-engine `linda_threshold_shares` Shamir `(t, n)` `GF(2^8)` unseal quorum SQL, `threshold-shares` migration command, `generate policy-as-code` CNCF Kyverno + OPA Gatekeeper + Windows 10 AppLocker/WDAC command, and Erlang/OTP 27 (`httpc` + `json`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "ceremony_id": {"type": "string", "default": "ceremony-2026"},
+                "threshold_t": {"type": "integer", "default": 3},
+                "total_shares_n": {"type": "integer", "default": 5},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "registry": {"type": "string", "default": "ghcr.io/linda-framework"},
+            },
+        },
+    },
 ]
 
 
@@ -2520,6 +2552,65 @@ class LindaMcpServer:
                 "runtime_sec_command": f"cargo linda generate runtime-sec --name {app_slug} --port {prt} --force",
                 "perl_sdk_command": "cargo linda generate sdk --target perl --force",
             }
+        elif name == "art_cuckoo_and_proc_groups_helper":
+            import math
+
+            cap = max(16, int(args.get("cuckoo_capacity", 8192)))
+            min_buckets = max(4, math.ceil(cap / 4))
+            buckets_p2 = 1 << (min_buckets - 1).bit_length()
+            cuckoo_bytes = buckets_p2 * 4 * 2
+            cores = max(1, min(2048, int(args.get("total_logical_cores", 128))))
+            numa = max(1, min(cores, int(args.get("numa_nodes", 4))))
+            workers = max(1, min(cores, int(args.get("worker_threads", 64))))
+            proc_groups = max(1, math.ceil(cores / 64))
+            payload = {
+                "cuckoo_buckets_4way": buckets_p2,
+                "cuckoo_slot_capacity": buckets_p2 * 4,
+                "cuckoo_wire_bytes": cuckoo_bytes,
+                "processor_groups_win10": proc_groups,
+                "numa_nodes": numa,
+                "worker_threads": workers,
+                "revocation_jti_header": "x-linda-revocation-jti",
+                "art_route_match_header": "x-linda-art-prefix",
+                "toml_snippet": (
+                    "[linda.scale.radix]\n"
+                    "enabled = true\n"
+                    f"cuckoo-capacity = {buckets_p2 * 4}\n"
+                    "shamir-threshold-t = 3\n"
+                    "shamir-shares-n = 5\n"
+                ),
+                "windows10_proc_groups_ps1": (
+                    f"# Windows 10 >64 Core Processor Groups ({cores} logical cores -> {proc_groups} group(s), {numa} NUMA)\n"
+                    "# SetThreadGroupAffinity + SetThreadIdealProcessorEx bypasses legacy 64-core Group 0 bottleneck\n"
+                    "Get-CimInstance -ClassName Win32_Processor | Select-Object DeviceID, NumberOfCores, NumberOfLogicalProcessors"
+                ),
+            }
+        elif name == "shamir_quorum_kyverno_and_erlang_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            ceremony = str(args.get("ceremony_id", "ceremony-2026")).strip()
+            thresh_t = max(2, min(255, int(args.get("threshold_t", 3))))
+            shares_n = max(thresh_t, min(255, int(args.get("total_shares_n", 5))))
+            app_slug = str(args.get("app_name", "linda-app")).strip()
+            reg = str(args.get("registry", "ghcr.io/linda-framework")).strip().rstrip("/")
+            payload = {
+                "engine": eng,
+                "ceremony_id": ceremony,
+                "threshold_t": thresh_t,
+                "total_shares_n": shares_n,
+                "ceremony_quorum_sql": (
+                    'SELECT "share_id", "ceremony_id", "custodian_principal", "share_index", '
+                    '"threshold_t", "commitment_sha256_hex", "sealed_share_hex", "submitted_at_secs" '
+                    f'FROM "linda_threshold_shares" WHERE "ceremony_id" = \'{ceremony}\' '
+                    f'ORDER BY "share_index" ASC LIMIT {thresh_t}'
+                ),
+                "threshold_migration_command": (
+                    f"cargo linda migrate add threshold_shares --template threshold-shares --db {eng}"
+                ),
+                "policy_as_code_command": (
+                    f"cargo linda generate policy-as-code --name {app_slug} --registry {reg} --force"
+                ),
+                "erlang_sdk_command": "cargo linda generate sdk --target erlang --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2640,8 +2731,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 64
+        assert tools_res and len(tools_res["result"]["tools"]) == 66
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (64 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (66 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())
