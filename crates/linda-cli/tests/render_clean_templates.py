@@ -41,6 +41,9 @@ mod ffi_gen;
 #[path = "{root}/crates/linda-cli/src/graphql_gen.rs"]
 #[allow(dead_code)]
 mod graphql_gen;
+#[path = "{root}/crates/linda-cli/src/helm_gen.rs"]
+#[allow(dead_code)]
+mod helm_gen;
 #[path = "{root}/crates/linda-cli/src/infra_gen.rs"]
 #[allow(dead_code)]
 mod infra_gen;
@@ -175,6 +178,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&tf_args).expect("generate Terraform scale-out IaC");
+            let helm_args = vec![
+                "helm".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&helm_args).expect("generate Helm v3 scale-out chart");
         }}
     }}
 }}
@@ -276,6 +285,12 @@ def main() -> None:
 
             asyncapi = json.loads((variant / "asyncapi/asyncapi.json").read_text(encoding="utf-8"))
             assert asyncapi["asyncapi"] == "3.0.0" and "channels" in asyncapi
+
+            assert (variant / "sdk/linda_api_client.dart").is_file()
+            chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(
+                encoding="utf-8"
+            )
+            assert "apiVersion: v2" in chart_yaml
 
             cdx = json.loads((variant / "sbom/bom.cdx.json").read_text(encoding="utf-8"))
             assert cdx["bomFormat"] == "CycloneDX" and cdx["specVersion"] == "1.5"

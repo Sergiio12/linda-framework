@@ -28,18 +28,19 @@
 
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
-    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, CacheManager,
+    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig, CacheManager,
     CacheProperties, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
-    CurrencyCode, Environment, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions,
-    HardwareProfile, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
+    CountMinSketch, CurrencyCode, Environment, FeatureFlagError, FeatureFlagRegistry,
+    FileSinkOptions, HardwareProfile, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
     InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
     InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings,
     MetricsRegistry, MtlsTrustVerifier, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec,
-    QuotaMetric, RuntimeTuningPlan, ShardNode, SloSpec, SloTracker, SnowflakeGenerator,
-    TenantTierPlan, Tracer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    QuotaMetric, RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup, SloSpec,
+    SloTracker, SnowflakeGenerator, TenantTierPlan, Tracer, WebAuthnRpPolicy, WebhookError,
+    WebhookVerifier, WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1808,6 +1809,165 @@ impl AutoConfiguration for ClusterShardingAutoConfiguration {
     }
 }
 
+/// Auto-configures sub-linear probabilistic negative-lookup & hot-key filters,
+/// stampede-proof [`SingleFlightGroup`], and bounded micro-batching [`WriteBatcher`]
+/// (`linda.scale.probabilistic`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ProbabilisticScaleAutoConfiguration;
+
+impl AutoConfiguration for ProbabilisticScaleAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.probabilistic"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.probabilistic.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<ScalableBloomFilter>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let expected_items: usize = match env.get("linda.scale.probabilistic.bloom-expected-items")
+        {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.probabilistic.bloom-expected-items".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 1",
+                    },
+                )
+            })?,
+            None => 100_000,
+        };
+        let fp_bps: u16 = match env.get("linda.scale.probabilistic.bloom-fp-bps") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.probabilistic.bloom-fp-bps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u16 in 1..=2500",
+                    },
+                )
+            })?,
+            None => 100,
+        };
+        let cms_width: usize = match env.get("linda.scale.probabilistic.cms-width") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.probabilistic.cms-width".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 16",
+                    },
+                )
+            })?,
+            None => 1_024,
+        };
+        let batch_max_items: usize = match env.get("linda.scale.probabilistic.batch-max-items") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.probabilistic.batch-max-items".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 1",
+                    },
+                )
+            })?,
+            None => 256,
+        };
+        let batch_max_bytes: usize = match env.get("linda.scale.probabilistic.batch-max-bytes") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.probabilistic.batch-max-bytes".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 1",
+                    },
+                )
+            })?,
+            None => 262_144,
+        };
+        let batch_linger_ms: u64 = match env.get("linda.scale.probabilistic.batch-linger-ms") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.probabilistic.batch-linger-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64",
+                    },
+                )
+            })?,
+            None => 10,
+        };
+        let batch_max_queued: usize = match env.get("linda.scale.probabilistic.batch-max-queued") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.probabilistic.batch-max-queued".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= batch-max-items",
+                    },
+                )
+            })?,
+            None => 8_192.max(batch_max_items),
+        };
+
+        let bloom = ScalableBloomFilter::new(expected_items, fp_bps).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.probabilistic.bloom-fp-bps".to_owned(),
+                    value: format!("items={expected_items}, fp_bps={fp_bps}"),
+                    expected: "bloom-expected-items >= 1 and bloom-fp-bps in 1..=2500",
+                },
+            )
+        })?;
+        let cms = CountMinSketch::new(cms_width).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.probabilistic.cms-width".to_owned(),
+                    value: cms_width.to_string(),
+                    expected: "usize >= 16",
+                },
+            )
+        })?;
+        let batcher = WriteBatcher::<Vec<u8>>::new(BatcherConfig {
+            max_batch_items: batch_max_items,
+            max_batch_bytes: batch_max_bytes,
+            max_linger_ms: batch_linger_ms,
+            max_queued_items: batch_max_queued,
+        })
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.probabilistic.batch-max-items".to_owned(),
+                    value: format!(
+                        "items={batch_max_items}, bytes={batch_max_bytes}, queued={batch_max_queued}"
+                    ),
+                    expected: "valid BatcherConfig (queued >= batch-max-items >= 1)",
+                },
+            )
+        })?;
+
+        context.register_arc(Arc::new(bloom))?;
+        if !context.contains::<CountMinSketch>() {
+            context.register_arc(Arc::new(cms))?;
+        }
+        if !context.contains::<SingleFlightGroup>() {
+            context.register_arc(Arc::new(SingleFlightGroup::new()))?;
+        }
+        if !context.contains::<WriteBatcher<Vec<u8>>>() {
+            context.register_arc(Arc::new(batcher))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -1815,7 +1975,8 @@ impl AutoConfiguration for ClusterShardingAutoConfiguration {
 /// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`],
 /// [`PrivacyGovernanceAutoConfiguration`], [`FinancialLedgerAutoConfiguration`],
 /// [`WebAuthnAutoConfiguration`], [`ClusterShardingAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`ProbabilisticScaleAutoConfiguration`], [`MtlsTrustAutoConfiguration`],
+/// and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1831,6 +1992,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(FinancialLedgerAutoConfiguration));
     all.push(Box::new(WebAuthnAutoConfiguration));
     all.push(Box::new(ClusterShardingAutoConfiguration));
+    all.push(Box::new(ProbabilisticScaleAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -2750,7 +2912,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, false, false
+                true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -3106,6 +3268,38 @@ mod tests {
             apply(&ClusterShardingAutoConfiguration, &bad_ctx).expect_err("node_id > 1023 invalid");
         assert!(
             err.to_string().contains("linda.cluster.sharding.node-id"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn probabilistic_scale_auto_configuration_registers_bloom_cms_singleflight_and_batcher() {
+        let _ = BatcherConfig::default();
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.probabilistic.bloom-expected-items", "50000")
+                .property("linda.scale.probabilistic.bloom-fp-bps", "50")
+                .property("linda.scale.probabilistic.cms-width", "512")
+                .property("linda.scale.probabilistic.batch-max-items", "128")
+                .build(),
+        );
+        assert!(apply(&ProbabilisticScaleAutoConfiguration, &context).expect("valid scale cfg"));
+        let bloom = context.get::<ScalableBloomFilter>().expect("bloom bean");
+        assert!(bloom.bit_capacity() >= 50_000);
+        assert!(context.contains::<CountMinSketch>());
+        assert!(context.contains::<SingleFlightGroup>());
+        assert!(context.contains::<WriteBatcher<Vec<u8>>>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.probabilistic.bloom-fp-bps", "9999")
+                .build(),
+        );
+        let err = apply(&ProbabilisticScaleAutoConfiguration, &bad_ctx)
+            .expect_err("fp-bps > 2500 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.probabilistic.bloom-fp-bps"),
             "{err}"
         );
     }

@@ -42,10 +42,7 @@ impl BlindIndexHasher {
         if bytes.len() < MIN_BLIND_INDEX_KEY_BYTES {
             return Err(DomainError::validation(
                 "pii.blind_index_key_too_short",
-                format!(
-                    "blind-index HMAC key must be at least {} bytes",
-                    MIN_BLIND_INDEX_KEY_BYTES
-                ),
+                format!("blind-index HMAC key must be at least {MIN_BLIND_INDEX_KEY_BYTES} bytes"),
             ));
         }
         Ok(Self {
@@ -68,8 +65,7 @@ impl BlindIndexHasher {
             return Err(DomainError::validation(
                 "pii.blind_index_key_too_short",
                 format!(
-                    "retiring blind-index HMAC key must be at least {} bytes",
-                    MIN_BLIND_INDEX_KEY_BYTES
+                    "retiring blind-index HMAC key must be at least {MIN_BLIND_INDEX_KEY_BYTES} bytes"
                 ),
             ));
         }

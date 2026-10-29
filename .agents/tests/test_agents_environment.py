@@ -384,6 +384,24 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"provider": "gcp", "shards": 12, "max_replicas": 48},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 33,
+                "method": "tools/call",
+                "params": {
+                    "name": "probabilistic_and_crdt_helper",
+                    "arguments": {"expected_items": 100000, "false_positive_bps": 100, "crdt_kind": "orset"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 34,
+                "method": "tools/call",
+                "params": {
+                    "name": "timeseries_and_helm_helper",
+                    "arguments": {"engine": "postgres", "min_replicas": 4, "max_replicas": 48},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -393,9 +411,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 32)  # notification yields no response
+        self.assertEqual(len(responses), 34)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 40)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 42)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -489,6 +507,15 @@ class AgentsEnvironmentTests(unittest.TestCase):
         adapt_tf = json.loads(responses[31]["result"]["content"][0]["text"])
         self.assertIn("generate terraform", adapt_tf["terraform_command"])
         self.assertIn("dynamicport tcp", adapt_tf["windows10_tcp_ephemeral_command"])
+
+        prob_crdt = json.loads(responses[32]["result"]["content"][0]["text"])
+        self.assertGreater(prob_crdt["optimal_bloom_bits"], 900000)
+        self.assertIn("idempotence", prob_crdt["semilattice_laws"])
+
+        ts_helm = json.loads(responses[33]["result"]["content"][0]["text"])
+        self.assertIn("USING BRIN", ts_helm["timeseries_index_strategy"])
+        self.assertIn("generate helm", ts_helm["helm_command"])
+        self.assertIn("ProcessorAffinity", ts_helm["windows10_numa_affinity_ps1"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

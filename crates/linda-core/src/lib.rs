@@ -11,6 +11,8 @@ pub mod architecture;
 pub mod audit_chain;
 /// Clean Architecture object/blob storage port, NTFS-safe keys, and presigned URLs.
 pub mod blob_storage;
+/// Sub-linear Bloom filter, Count-Min Sketch, HyperLogLog & SingleFlight coalescer.
+pub mod bloom_hyperloglog;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
 /// CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes & schema compatibility registry.
@@ -22,6 +24,8 @@ pub mod consistent_sharding;
 mod context;
 /// Clean Architecture CQRS `Mediator` (`Command`/`Query` bus) and WHATWG Server-Sent Events (`SseEvent`).
 pub mod cqrs;
+/// Active-Active multi-region Conflict-Free Replicated Data Types (`GCounter`, `PnCounter`, `LwwRegister`, `OrSet`).
+pub mod crdt_state;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
 mod dependency;
@@ -105,6 +109,8 @@ pub mod webhook;
 pub mod websocket_frame;
 /// Windows 10 Named Pipes (`\\.\pipe\<name>`) and POSIX socket local IPC addressing.
 pub mod windows_ipc;
+/// High-throughput micro-batching & bounded-memory write coalescer.
+pub mod write_batcher;
 
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
@@ -127,6 +133,10 @@ pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     MAX_BLOB_KEY_BYTES, MIN_BLOB_SIGNING_SECRET_BYTES,
+};
+pub use bloom_hyperloglog::{
+    CountMinSketch, FlightClaim, HyperLogLog, ProbabilisticFilterPort, ScalableBloomFilter,
+    SingleFlightGroup,
 };
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
@@ -153,6 +163,7 @@ pub use cqrs::{
     Command, CommandHandler, Mediator, MediatorMetrics, Query, QueryHandler, SseEvent,
     SseRingBuffer,
 };
+pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use dependency::{DependencyError, DependencyGraph};
 pub use distributed::{
@@ -316,7 +327,11 @@ pub use websocket_frame::{
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
-    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10PerfCounterPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10TaskSchedulerPlan,
-    Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10NumaAffinityPlan,
+    Windows10PerfCounterPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig,
+    MAX_WIN32_NAMED_PIPE_CHARS,
+};
+pub use write_batcher::{
+    BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
 };

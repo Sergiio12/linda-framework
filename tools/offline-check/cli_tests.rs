@@ -43,6 +43,9 @@ mod ffi_gen;
 #[path = "../../crates/linda-cli/src/graphql_gen.rs"]
 mod graphql_gen;
 
+#[path = "../../crates/linda-cli/src/helm_gen.rs"]
+mod helm_gen;
+
 #[path = "../../crates/linda-cli/src/infra_gen.rs"]
 mod infra_gen;
 

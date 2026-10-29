@@ -46,11 +46,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("terraform" | "tf" | "opentofu" | "iac") => {
             super::terraform_gen::generate_terraform(&arguments[1..])
         }
+        Some("helm" | "chart" | "helm-chart") => super::helm_gen::generate_helm(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
                  \x20 cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate sdk [--target typescript|javascript|csharp|python|java|kotlin|swift|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate sdk [--target typescript|javascript|csharp|python|java|kotlin|swift|dart|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -64,12 +65,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate winget [--publisher <PascalName>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate graphql [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate asyncapi [--service <slug>] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate terraform [--provider aws|azure|gcp] [--min-replicas 2] [--max-replicas 16] [--shards 4] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate terraform [--provider aws|azure|gcp] [--min-replicas 2] [--max-replicas 16] [--shards 4] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate helm [--name <app>] [--namespace default] [--min-replicas 3] [--max-replicas 32] [--port 8080] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, or `asyncapi`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, or `helm`)"
         ))),
     }
 }

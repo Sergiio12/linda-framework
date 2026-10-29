@@ -210,10 +210,7 @@ impl WsFrame {
         if payload_len > max_payload_bytes {
             return Err(DomainError::validation(
                 "ws.frame_too_large",
-                format!(
-                    "WebSocket frame payload {} exceeds maximum {} bytes",
-                    payload_len, max_payload_bytes
-                ),
+                format!("WebSocket frame payload {payload_len} exceeds maximum {max_payload_bytes} bytes"),
             ));
         }
 

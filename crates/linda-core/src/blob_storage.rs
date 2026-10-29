@@ -347,8 +347,7 @@ impl PresignedBlobSigner {
             return Err(DomainError::validation(
                 "blob.signing_secret_too_short",
                 format!(
-                    "blob signing secret must be at least {} bytes",
-                    MIN_BLOB_SIGNING_SECRET_BYTES
+                    "blob signing secret must be at least {MIN_BLOB_SIGNING_SECRET_BYTES} bytes"
                 ),
             ));
         }
@@ -365,8 +364,7 @@ impl PresignedBlobSigner {
             return Err(DomainError::validation(
                 "blob.signing_secret_too_short",
                 format!(
-                    "retiring blob signing secret must be at least {} bytes",
-                    MIN_BLOB_SIGNING_SECRET_BYTES
+                    "retiring blob signing secret must be at least {MIN_BLOB_SIGNING_SECRET_BYTES} bytes"
                 ),
             ));
         }

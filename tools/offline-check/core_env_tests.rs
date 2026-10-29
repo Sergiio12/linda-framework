@@ -23,12 +23,16 @@ pub mod architecture;
 pub mod audit_chain;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
 pub mod blob_storage;
+#[path = "../../crates/linda-core/src/bloom_hyperloglog.rs"]
+pub mod bloom_hyperloglog;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/consistent_sharding.rs"]
 pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
+#[path = "../../crates/linda-core/src/crdt_state.rs"]
+pub mod crdt_state;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
@@ -87,6 +91,8 @@ pub mod webhook;
 pub mod websocket_frame;
 #[path = "../../crates/linda-core/src/windows_ipc.rs"]
 pub mod windows_ipc;
+#[path = "../../crates/linda-core/src/write_batcher.rs"]
+pub mod write_batcher;
 #[path = "../../crates/linda-core/src/configuration.rs"]
 mod configuration;
 // The reload engine reads the same files `Environment` does, so its tests run

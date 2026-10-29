@@ -261,6 +261,12 @@ pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
 pub mod hlc_snowflake;
 
+#[path = "../../crates/linda-core/src/bloom_hyperloglog.rs"]
+pub mod bloom_hyperloglog;
+
+#[path = "../../crates/linda-core/src/write_batcher.rs"]
+pub mod write_batcher;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -280,6 +286,10 @@ pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     MAX_BLOB_KEY_BYTES, MIN_BLOB_SIGNING_SECRET_BYTES,
+};
+pub use bloom_hyperloglog::{
+    CountMinSketch, FlightClaim, HyperLogLog, ProbabilisticFilterPort, ScalableBloomFilter,
+    SingleFlightGroup,
 };
 pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
@@ -337,6 +347,9 @@ pub use webauthn_passkey::{
     AuthenticatorDataSummary, AuthenticatorFlags, ClientDataCeremony, InMemoryPasskeyRegistry,
     PasskeyCeremonyPort, PasskeyCredentialRecord, WebAuthnRpPolicy,
     DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_AUTHENTICATOR_DATA_BYTES,
+};
+pub use write_batcher::{
+    BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
 };
 
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the

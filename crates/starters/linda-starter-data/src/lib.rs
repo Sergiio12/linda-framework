@@ -35,6 +35,7 @@ pub mod soft_delete;
 mod sqlx_relational;
 pub mod temporal_history;
 pub mod tenant_isolation;
+pub mod timeseries_rollup_sql;
 pub mod vector_similarity_sql;
 
 pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
@@ -103,6 +104,10 @@ pub use sqlx_relational::{AsyncSqlWireDriver, WireRelationalRepository};
 pub use temporal_history::{TemporalHistoryCatalog, DEFAULT_ENTITY_HISTORY_TABLE};
 pub use tenant_isolation::{
     TenantIsolationCatalog, TenantIsolationError, ValidatedTenantId, DEFAULT_TENANT_COLUMN,
+};
+pub use timeseries_rollup_sql::{
+    TimeSeriesPointDraft, TimeSeriesRollupSqlCatalog, DEFAULT_TIMESERIES_POINTS_TABLE,
+    DEFAULT_TIMESERIES_ROLLUP_TABLE, MAX_BULK_INSERT_POINTS,
 };
 pub use vector_similarity_sql::{
     EmbeddingVector, VectorSimilaritySqlCatalog, MAX_EMBEDDING_DIMENSIONS,

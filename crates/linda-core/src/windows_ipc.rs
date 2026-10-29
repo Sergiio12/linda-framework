@@ -1004,6 +1004,62 @@ impl Windows10TcpScalabilityPlan {
     }
 }
 
+/// Windows 10 multi-socket NUMA node & CPU `ProcessorAffinity` pinning plan for low-jitter p99 latency.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10NumaAffinityPlan {
+    pub process_name: String,
+    pub numa_node_id: u8,
+    pub affinity_mask: u64,
+    pub high_priority: bool,
+}
+
+impl Windows10NumaAffinityPlan {
+    /// Validates `process_name` (safe Win32 identifier), `numa_node_id <= 63`, and non-zero `affinity_mask`.
+    pub fn new(
+        process_name: impl Into<String>,
+        numa_node_id: u8,
+        affinity_mask: u64,
+        high_priority: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let name = process_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&name)?;
+        if numa_node_id > 63 || affinity_mask == 0 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            process_name: name,
+            numa_node_id,
+            affinity_mask,
+            high_priority,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script inspecting `Win32_NumaNode` and
+    /// pinning the target service process `ProcessorAffinity` and `PriorityClass`.
+    #[must_use]
+    pub fn render_windows10_powershell_numa_script(&self) -> String {
+        let prio = if self.high_priority {
+            "High"
+        } else {
+            "AboveNormal"
+        };
+        format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $numaNodes = Get-CimInstance -ClassName Win32_NumaNode -ErrorAction SilentlyContinue\n\
+             $procList = Get-Process -Name '{proc}' -ErrorAction Stop\n\
+             foreach ($proc in $procList) {{\n\
+             \x20   $proc.ProcessorAffinity = [IntPtr]0x{mask:016x}\n\
+             \x20   $proc.PriorityClass = '{prio}'\n\
+             }}\n\
+             Write-Output 'Pinned Windows 10 process {proc} to NUMA node {node} (mask=0x{mask:016x}, priority={prio})'\n",
+            proc = self.process_name,
+            node = self.numa_node_id,
+            mask = self.affinity_mask,
+            prio = prio,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1230,5 +1286,19 @@ mod tests {
         assert!(Windows10TcpScalabilityPlan::new(1024, 50_000, 30, true).is_err());
         assert!(Windows10TcpScalabilityPlan::new(20_000, 50_000, 30, true).is_err());
         assert!(Windows10TcpScalabilityPlan::new(10_000, 50_000, 5, true).is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_numa_processor_affinity_and_priority_script() {
+        let plan = Windows10NumaAffinityPlan::new("linda-orders", 0, 0x00FF, true)
+            .expect("valid NUMA affinity plan");
+        let ps1 = plan.render_windows10_powershell_numa_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("Win32_NumaNode"));
+        assert!(ps1.contains("ProcessorAffinity = [IntPtr]0x00000000000000ff"));
+        assert!(ps1.contains("PriorityClass = 'High'"));
+        assert!(Windows10NumaAffinityPlan::new("NUL", 0, 0x0F, false).is_err());
+        assert!(Windows10NumaAffinityPlan::new("linda-orders", 0, 0, false).is_err());
+        assert!(Windows10NumaAffinityPlan::new("linda-orders", 99, 0x0F, false).is_err());
     }
 }

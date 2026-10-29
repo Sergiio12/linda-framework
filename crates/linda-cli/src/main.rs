@@ -10,6 +10,7 @@ mod doctor;
 mod error;
 mod ffi_gen;
 mod graphql_gen;
+mod helm_gen;
 mod infra_gen;
 mod k8s_gen;
 mod migration;
@@ -50,6 +51,7 @@ USAGE:\n\
   cargo linda generate graphql [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate asyncapi [--service <slug>] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate terraform [--provider aws|azure|gcp] [--min-replicas 2] [--max-replicas 16] [--shards 4] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate helm [--name <app>] [--namespace default] [--min-replicas 3] [--max-replicas 32] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

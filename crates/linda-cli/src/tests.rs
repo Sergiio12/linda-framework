@@ -2135,3 +2135,81 @@ fn generate_terraform_swift_sdk_and_shard_topology_migration_emit_scalable_artif
         .expect("verify migrations including shard-topology");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_helm_dart_sdk_and_timeseries_rollup_migration_emit_planet_scale_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("edge-metrics-hub");
+    super::project::create_project_command(&[
+        "edge-metrics-hub".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres app");
+
+    super::codegen::generate_command(&[
+        "helm".to_string(),
+        "--min-replicas".to_string(),
+        "4".to_string(),
+        "--max-replicas".to_string(),
+        "48".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Helm v3 scale-out chart");
+
+    let chart_yaml =
+        std::fs::read_to_string(dest.join("charts/edge-metrics-hub/Chart.yaml")).unwrap();
+    let values_yaml =
+        std::fs::read_to_string(dest.join("charts/edge-metrics-hub/values.yaml")).unwrap();
+    let hpa_yaml =
+        std::fs::read_to_string(dest.join("charts/edge-metrics-hub/templates/hpa.yaml")).unwrap();
+    let pdb_yaml =
+        std::fs::read_to_string(dest.join("charts/edge-metrics-hub/templates/pdb.yaml")).unwrap();
+    assert!(
+        chart_yaml.contains("apiVersion: v2") && chart_yaml.contains("name: edge-metrics-hub"),
+        "{chart_yaml}"
+    );
+    assert!(
+        values_yaml.contains("minReplicas: 4") && values_yaml.contains("maxReplicas: 48"),
+        "{values_yaml}"
+    );
+    assert!(hpa_yaml.contains("HorizontalPodAutoscaler"), "{hpa_yaml}");
+    assert!(pdb_yaml.contains("PodDisruptionBudget"), "{pdb_yaml}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "dart".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Dart 3 / Flutter SDK");
+    let dart_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.dart")).unwrap();
+    assert!(
+        dart_sdk.contains("class LindaApiClient")
+            && dart_sdk.contains("class LindaProblemException implements Exception")
+            && dart_sdk.contains("newTraceparent()"),
+        "{dart_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "timeseries_rollup".to_string(),
+        "--template".to_string(),
+        "timeseries-rollup".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add timeseries-rollup migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including timeseries-rollup");
+    assert_eq!(verified, 2);
+}

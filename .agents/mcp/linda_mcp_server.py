@@ -735,6 +735,38 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "probabilistic_and_crdt_helper",
+        "description": "Compute optimal Kirsch-Mitzenmacher Bloom filter sizing (bits + hashes) and inspect Active-Active CRDT lattice strategies (GCounter, PnCounter, LwwRegister, OrSet) + SingleFlight coalescing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "expected_items": {"type": "integer", "default": 250000},
+                "false_positive_bps": {"type": "integer", "default": 100},
+                "crdt_kind": {
+                    "type": "string",
+                    "enum": ["gcounter", "pncounter", "lww-register", "orset"],
+                    "default": "orset",
+                },
+            },
+        },
+    },
+    {
+        "name": "timeseries_and_helm_helper",
+        "description": "Generate 6-engine append-only time-series & hourly rollup DDL advice, Helm v3 scale-out chart commands, Dart 3 / Flutter SDK commands, and Windows 10 NUMA ProcessorAffinity guidance.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "min_replicas": {"type": "integer", "default": 3},
+                "max_replicas": {"type": "integer", "default": 32},
+            },
+        },
+    },
 ]
 
 
@@ -1002,6 +1034,9 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.cs",
                     "sdk/linda_client.py",
                     "sdk/LindaApiClient.java",
+                    "sdk/LindaApiClient.kt",
+                    "sdk/LindaApiClient.swift",
+                    "sdk/linda_api_client.dart",
                     "sdk/LindaApiClient.psm1",
                     "sdk/LindaApiClient.php",
                     "sdk/linda_api_client.hpp",
@@ -1009,6 +1044,7 @@ class LindaMcpServer:
                     "sdk/linda_client.zig",
                     "sdk/linda_client.rs",
                     "sdk/linda_client.c",
+                    "sdk/linda-client.sh",
                     "ffi/linda_ffi_bridge.rs",
                     "ffi/linda_bridge.h",
                     "ffi/linda_bridge.zig",
@@ -1605,6 +1641,50 @@ class LindaMcpServer:
                 "swift_sdk_command": "cargo linda generate sdk --target swift --force",
                 "windows10_tcp_ephemeral_command": "netsh int ipv4 set dynamicport tcp start=10000 num=55000",
             }
+        elif name == "probabilistic_and_crdt_helper":
+            import math
+
+            n_items = max(1, int(args.get("expected_items", 250000)))
+            fp_bps = min(2500, max(1, int(args.get("false_positive_bps", 100))))
+            p = fp_bps / 10000.0
+            ln2 = math.log(2.0)
+            optimal_bits = max(64, int(math.ceil(-(n_items * math.log(p)) / (ln2 * ln2))))
+            optimal_hashes = min(16, max(2, int(round((optimal_bits / n_items) * ln2))))
+            crdt_kind = str(args.get("crdt_kind", "orset")).lower()
+            payload = {
+                "expected_items": n_items,
+                "false_positive_bps": fp_bps,
+                "optimal_bloom_bits": optimal_bits,
+                "optimal_bloom_bytes": (optimal_bits + 7) // 8,
+                "optimal_hash_functions": optimal_hashes,
+                "crdt_kind": crdt_kind,
+                "semilattice_laws": ["commutativity", "associativity", "idempotence"],
+                "probabilistic_toml_snippet": (
+                    f"[linda.scale.probabilistic]\nenabled = true\n"
+                    f"bloom-expected-items = {n_items}\nbloom-fp-bps = {fp_bps}\n"
+                    f"cms-width = 1024\nbatch-max-items = 256"
+                ),
+            }
+        elif name == "timeseries_and_helm_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            min_r = max(1, int(args.get("min_replicas", 3)))
+            max_r = max(min_r, int(args.get("max_replicas", 32)))
+            ts_index_map = {
+                "postgres": 'CREATE INDEX IF NOT EXISTS "idx_linda_timeseries_points_ts" ON "linda_timeseries_points" USING BRIN ("recorded_at_secs")',
+                "sqlite": 'CREATE TABLE IF NOT EXISTS "linda_timeseries_hourly_rollup" (...) WITHOUT ROWID',
+                "mysql": "PRIMARY KEY (`tenant_id`, `metric_name`, `recorded_at_secs`, `point_id`) ENGINE=InnoDB",
+                "mariadb": "PRIMARY KEY (`tenant_id`, `metric_name`, `recorded_at_secs`, `point_id`) ENGINE=InnoDB",
+                "mssql": "CONSTRAINT [PK_linda_timeseries_points] PRIMARY KEY CLUSTERED ([tenant_id], [metric_name], [recorded_at_secs], [point_id])",
+                "oracle": 'TRUNC("recorded_at_secs" / 3600) * 3600 AS "bucket_hour_secs"',
+            }
+            payload = {
+                "engine": eng,
+                "timeseries_index_strategy": ts_index_map.get(eng, ts_index_map["postgres"]),
+                "timeseries_migration_command": f"cargo linda migrate add timeseries_rollup --template timeseries-rollup --db {eng}",
+                "helm_command": f"cargo linda generate helm --min-replicas {min_r} --max-replicas {max_r} --force",
+                "dart_sdk_command": "cargo linda generate sdk --target dart --force",
+                "windows10_numa_affinity_ps1": "$proc.ProcessorAffinity = [IntPtr]0x00000000000000ff; $proc.PriorityClass = 'High'",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1725,8 +1805,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 40
+        assert tools_res and len(tools_res["result"]["tools"]) == 42
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (40 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (42 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

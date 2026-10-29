@@ -11,15 +11,15 @@ use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, BlobObjectKey,
     CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope, CommittedJournalEntry,
-    DomainError, EntityTag, ExecutionContext, HlcTimestamp, Hs256JwtCodec, HttpMessageSigner,
-    HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
-    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort, PasskeyCredentialRecord,
-    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner,
-    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
-    RequestPriority, ResourceDescriptor, ScimUserResource, SloTracker, SystemClock,
-    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
-    APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER,
-    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    CountMinSketch, DomainError, EntityTag, ExecutionContext, HlcTimestamp, Hs256JwtCodec,
+    HttpMessageSigner, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
+    LegalBasis, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort,
+    PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
+    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
+    QuotaGovernancePort, QuotaMetric, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
+    ScimUserResource, SloTracker, SystemClock, TotpAuthenticator, VerifiedMtlsPeer,
+    WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE,
+    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -694,6 +694,38 @@ pub fn propagate_hlc_header(
     } else {
         hlc.now_at(physical_unix_ms).map_err(ApiError::new)
     }
+}
+
+/// Shields downstream caches and SQL databases against cache-penetration attacks by rejecting
+/// keys guaranteed absent from `filter` (`0%` false negatives) with an immediate RFC 9457 `404`.
+pub fn guard_negative_lookup_bloom(
+    filter: &ScalableBloomFilter,
+    resource_key: &str,
+) -> Result<(), ApiError> {
+    if !filter.might_contain(resource_key) {
+        return Err(ApiError::new(DomainError::not_found(
+            "bloom.definitely_absent",
+            format!("Resource `{resource_key}` is not present in probabilistic index"),
+        )));
+    }
+    Ok(())
+}
+
+/// Updates the `CountMinSketch` frequency estimator for the authenticated `tenant` in `ctx`,
+/// returning `(estimated_hits, is_heavy_hitter)` so handlers can route celebrity tenants to
+/// dedicated L1 caches or isolated shards.
+pub fn record_heavy_hitter_tenant(
+    sketch: &CountMinSketch,
+    ctx: &ExecutionContext,
+    hot_threshold: u64,
+) -> Result<(u64, bool), ApiError> {
+    let tenant_id = ctx.tenant().ok_or_else(|| {
+        ApiError::new(DomainError::unauthorized(
+            "Missing authenticated `tenant` context required for heavy-hitter telemetry",
+        ))
+    })?;
+    let est = sketch.add_and_estimate(tenant_id, 1);
+    Ok((est, est >= hot_threshold.max(1)))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {
