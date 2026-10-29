@@ -28,6 +28,7 @@ pub(super) enum MigrationTemplate {
     TenantQuotas,
     GdprPrivacy,
     DistributedLeases,
+    FinancialLedger,
 }
 
 impl MigrationTemplate {
@@ -50,8 +51,10 @@ impl MigrationTemplate {
             "distributed-leases" | "distributed_leases" | "leases" | "leader-election" => {
                 Ok(Self::DistributedLeases)
             }
+            "financial-ledger" | "financial_ledger" | "double-entry" | "double_entry"
+            | "accounting" => Ok(Self::FinancialLedger),
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, or `distributed-leases`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, or `financial-ledger`)"
             ))),
         }
     }
@@ -525,6 +528,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_distributed_leases` (\n    `lease_key` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `owner_id` VARCHAR(128) NOT NULL,\n    `fencing_token` BIGINT NOT NULL DEFAULT 1,\n    `acquired_at_millis` BIGINT NOT NULL,\n    `expires_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_leases_expiry` (`expires_at_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_distributed_leases', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_distributed_leases] (\n        [lease_key] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [owner_id] NVARCHAR(128) NOT NULL,\n        [fencing_token] BIGINT NOT NULL DEFAULT 1,\n        [acquired_at_millis] BIGINT NOT NULL,\n        [expires_at_millis] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_leases_expiry] ON [dbo].[linda_distributed_leases] ([expires_at_millis]);\nEND;\n".to_owned(),
             DatabaseBackend::Oracle => "-- Cluster Distributed Leases & Monotonic Fencing Tokens DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_distributed_leases\" (\n    \"lease_key\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"owner_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"fencing_token\" NUMBER(19) DEFAULT 1 NOT NULL,\n    \"acquired_at_millis\" NUMBER(19) NOT NULL,\n    \"expires_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_leases_expiry\" ON \"linda_distributed_leases\" (\"expires_at_millis\");\n".to_owned(),
+        },
+        MigrationTemplate::FinancialLedger => match backend {
+            DatabaseBackend::Sqlite => "-- Pacioli Double-Entry Financial Ledger Postings DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_ledger_postings\" (\n    \"posting_id\" TEXT PRIMARY KEY NOT NULL,\n    \"tenant_id\" TEXT NOT NULL,\n    \"journal_id\" TEXT NOT NULL,\n    \"account_code\" TEXT NOT NULL,\n    \"side\" TEXT NOT NULL CHECK (\"side\" IN ('DEBIT', 'CREDIT')),\n    \"amount_minor\" INTEGER NOT NULL CHECK (\"amount_minor\" > 0),\n    \"currency\" TEXT NOT NULL,\n    \"posted_at_millis\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_ledger_balance\" ON \"linda_ledger_postings\" (\"tenant_id\", \"account_code\", \"currency\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Pacioli Double-Entry Financial Ledger Postings DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_ledger_postings\" (\n    \"posting_id\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR(64) NOT NULL,\n    \"journal_id\" VARCHAR(128) NOT NULL,\n    \"account_code\" VARCHAR(64) NOT NULL,\n    \"side\" VARCHAR(8) NOT NULL CHECK (\"side\" IN ('DEBIT', 'CREDIT')),\n    \"amount_minor\" BIGINT NOT NULL CHECK (\"amount_minor\" > 0),\n    \"currency\" CHAR(3) NOT NULL,\n    \"posted_at_millis\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_ledger_balance\" ON \"linda_ledger_postings\" (\"tenant_id\", \"account_code\", \"currency\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Pacioli Double-Entry Financial Ledger Postings DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_ledger_postings` (\n    `posting_id` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `tenant_id` VARCHAR(64) NOT NULL,\n    `journal_id` VARCHAR(128) NOT NULL,\n    `account_code` VARCHAR(64) NOT NULL,\n    `side` VARCHAR(8) NOT NULL,\n    `amount_minor` BIGINT NOT NULL,\n    `currency` CHAR(3) NOT NULL,\n    `posted_at_millis` BIGINT NOT NULL,\n    CONSTRAINT `chk_linda_ledger_side` CHECK (`side` IN ('DEBIT', 'CREDIT')),\n    CONSTRAINT `chk_linda_ledger_amt` CHECK (`amount_minor` > 0),\n    INDEX `idx_linda_ledger_balance` (`tenant_id`, `account_code`, `currency`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Pacioli Double-Entry Financial Ledger Postings DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_ledger_postings', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_ledger_postings] (\n        [posting_id] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [tenant_id] NVARCHAR(64) NOT NULL,\n        [journal_id] NVARCHAR(128) NOT NULL,\n        [account_code] NVARCHAR(64) NOT NULL,\n        [side] NVARCHAR(8) NOT NULL CHECK ([side] IN (N'DEBIT', N'CREDIT')),\n        [amount_minor] BIGINT NOT NULL CHECK ([amount_minor] > 0),\n        [currency] NCHAR(3) NOT NULL,\n        [posted_at_millis] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_ledger_balance] ON [dbo].[linda_ledger_postings] ([tenant_id], [account_code], [currency]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Pacioli Double-Entry Financial Ledger Postings DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_ledger_postings\" (\n    \"posting_id\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR2(64 CHAR) NOT NULL,\n    \"journal_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"account_code\" VARCHAR2(64 CHAR) NOT NULL,\n    \"side\" VARCHAR2(8 CHAR) NOT NULL CHECK (\"side\" IN ('DEBIT', 'CREDIT')),\n    \"amount_minor\" NUMBER(19) NOT NULL CHECK (\"amount_minor\" > 0),\n    \"currency\" CHAR(3 CHAR) NOT NULL,\n    \"posted_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_ledger_balance\" ON \"linda_ledger_postings\" (\"tenant_id\", \"account_code\", \"currency\");\n".to_owned(),
         },
     }
 }

@@ -649,6 +649,33 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "ledger_and_vector_sql_helper",
+        "description": "Preview Pacioli ISO 4217 double-entry financial ledger config & DDL (`linda_core::double_entry_ledger`, `DoubleEntryLedgerSqlCatalog`), 6-engine RAG embedding vector column + k-NN cosine SQL (`VectorSimilaritySqlCatalog`), and Windows 10 PerfMon `typeperf.exe` script (`Windows10PerfCounterPlan`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "currency": {"type": "string", "default": "EUR"},
+                "dimensions": {"type": "integer", "default": 1536},
+            },
+        },
+    },
+    {
+        "name": "scim_and_graphql_helper",
+        "description": "Build RFC 7643 / RFC 7644 SCIM 2.0 `application/scim+json` user envelopes & filter queries (`linda_core::scim_provisioning`), GraphQL SDL + Clean Architecture resolver stubs (`cargo linda generate graphql`), and POSIX/Bash `curl` SDK (`--target shell`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "user_name": {"type": "string", "default": "alice@acme.io"},
+                "external_id": {"type": "string", "default": "okta-001"},
+            },
+        },
+    },
 ]
 
 
@@ -1407,6 +1434,40 @@ class LindaMcpServer:
                 "winget_command": f"cargo linda generate winget --publisher {pub_name} --force",
                 "javascript_esm_sdk_command": "cargo linda generate sdk --target javascript --force",
             }
+        elif name == "ledger_and_vector_sql_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            cur = str(args.get("currency", "EUR")).strip().upper()
+            dims = int(args.get("dimensions", 1536))
+            vec_col_map = {
+                "postgres": f"VECTOR({dims}) NOT NULL",
+                "oracle": f"VECTOR({dims}, FLOAT32) NOT NULL",
+                "mssql": f"VECTOR({dims}) NOT NULL",
+                "mariadb": f"VECTOR({dims}) NOT NULL",
+                "mysql": "JSON NOT NULL",
+                "sqlite": "TEXT NOT NULL",
+            }
+            payload = {
+                "engine": eng,
+                "default_currency": cur,
+                "vector_column_ddl": vec_col_map.get(eng, f"VECTOR({dims}) NOT NULL"),
+                "ledger_toml_snippet": f'[linda.ledger]\nenabled = true\ndefault-currency = "{cur}"\nstrict-idempotency = true',
+                "ledger_migration_command": f"cargo linda migrate add financial_ledger --template financial-ledger --db {eng}",
+                "windows10_perfmon_sampler": 'typeperf.exe "\\LindaService(prod)\\RequestsPerSec" -si 5 -sc 12',
+            }
+        elif name == "scim_and_graphql_helper":
+            uname = str(args.get("user_name", "alice@acme.io")).strip()
+            extid = str(args.get("external_id", "okta-001")).strip()
+            payload = {
+                "scim_user_resource": {
+                    "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+                    "externalId": extid,
+                    "userName": uname,
+                    "active": True,
+                },
+                "scim_filter_example": f'userName eq "{uname}" and active eq true',
+                "graphql_command": "cargo linda generate graphql --force",
+                "posix_shell_sdk_command": "cargo linda generate sdk --target shell --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1527,8 +1588,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 34
+        assert tools_res and len(tools_res["result"]["tools"]) == 36
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (34 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (36 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

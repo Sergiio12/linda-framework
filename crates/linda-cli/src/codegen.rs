@@ -37,11 +37,14 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("winget" | "msix" | "installer") => {
             super::winget_gen::generate_winget(&arguments[1..])
         }
+        Some("graphql" | "gql" | "async-graphql") => {
+            super::graphql_gen::generate_graphql(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
                  \x20 cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate sdk [--target typescript|javascript|csharp|python|java|powershell|php|cpp|go|zig|rust|c|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate sdk [--target typescript|javascript|csharp|python|java|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -52,12 +55,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate k8s [--name <app>] [--namespace default] [--image <img:tag>] [--port 8080] [--replicas 2] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate observability [--name <app>] [--port 8080] [--slo-bps 9990] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate sbom [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate winget [--publisher <PascalName>] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate winget [--publisher <PascalName>] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate graphql [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, or `winget`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, or `graphql`)"
         ))),
     }
 }

@@ -103,6 +103,8 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
   - `InMemoryPrivacyRegistry` exige base legal vigente por `(tenant_id, subject_id, purpose)` y bloquea automáticamente sujetos con solicitud de borrado Art. 17 activa (`403 Forbidden` RFC 9457).
 - **Identidad Mutua TLS SPIFFE SVID (`spiffe://`) y Tokens Vinculados a Certificado RFC 8705 (`linda_core::mtls_spiffe` y `linda_starter_web::verify_mtls_spiffe_headers`)**:
   - `SpiffeId` bloquea *path traversal* (`..`), dominios con mayúsculas o inyección de *query/fragment*, mientras `MtlsTrustVerifier` comprueba el dominio de confianza, prefijos de *workloads* autorizados y la huella SHA-256 Base64URL (`x5t#S256`) en tiempo constante.
+- **Aprovisionamiento Empresarial de Identidades SCIM 2.0 RFC 7643 / RFC 7644 (`linda_core::scim_provisioning` y `linda_starter_web::scim_json_response`)**:
+  - `ScimUserResource`, `ScimFilterExpr` e `InMemoryScimDirectory`: modelan recursos `urn:ietf:params:scim:schemas:core:2.0:User`, concurrencia optimista mediante etiquetas débiles `ETag: W/"v<versión>"` (`If-Match`), parser determinista de filtros SCIM (`eq`, `co`, `sw`, `pr` combinados con `and`) y respuestas `Content-Type: application/scim+json` para sincronización corporativa con Microsoft Entra ID, Okta y Keycloak.
 
 ## Límites y checklist
 

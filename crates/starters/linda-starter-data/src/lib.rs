@@ -17,6 +17,7 @@ pub mod graph_cte;
 pub mod job_queue_sql;
 pub mod json_doc_sql;
 pub mod lease_sql;
+pub mod ledger_sql;
 pub mod mfa_sql;
 pub mod migration_engine;
 pub mod outbox;
@@ -31,6 +32,7 @@ pub mod soft_delete;
 mod sqlx_relational;
 pub mod temporal_history;
 pub mod tenant_isolation;
+pub mod vector_similarity_sql;
 
 pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
 pub use any_database::{AnyDatabase, AnyDatabaseError};
@@ -56,6 +58,7 @@ pub use graph_cte::{
 pub use job_queue_sql::{JobQueueSqlCatalog, DEFAULT_JOB_QUEUE_TABLE};
 pub use json_doc_sql::{JsonDocumentSqlCatalog, MAX_JSON_PATH_SEGMENTS};
 pub use lease_sql::{DistributedLeaseSqlCatalog, DEFAULT_DISTRIBUTED_LEASES_TABLE};
+pub use ledger_sql::{DoubleEntryLedgerSqlCatalog, DEFAULT_LEDGER_POSTINGS_TABLE};
 pub use mfa_sql::{MfaEnrollmentSqlCatalog, DEFAULT_MFA_CREDENTIALS_TABLE};
 pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
@@ -91,6 +94,9 @@ pub use sqlx_relational::{AsyncSqlWireDriver, WireRelationalRepository};
 pub use temporal_history::{TemporalHistoryCatalog, DEFAULT_ENTITY_HISTORY_TABLE};
 pub use tenant_isolation::{
     TenantIsolationCatalog, TenantIsolationError, ValidatedTenantId, DEFAULT_TENANT_COLUMN,
+};
+pub use vector_similarity_sql::{
+    EmbeddingVector, VectorSimilaritySqlCatalog, MAX_EMBEDDING_DIMENSIONS,
 };
 
 #[cfg(any(

@@ -28,14 +28,15 @@
 
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, ApplicationContext, AttributeCondition,
-    CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, Environment,
-    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryJobQueue, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry,
-    MtlsTrustVerifier, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric,
-    RuntimeTuningPlan, SloSpec, SloTracker, TenantTierPlan, Tracer, WebhookError, WebhookVerifier,
-    WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_SOFT_WARN_BPS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, CurrencyCode,
+    Environment, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile,
+    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry,
+    LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier, PolicyEffect,
+    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec, SloTracker,
+    TenantTierPlan, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1493,12 +1494,68 @@ impl AutoConfiguration for MtlsTrustAutoConfiguration {
     }
 }
 
+/// Auto-configures [`InMemoryDoubleEntryLedger`] from `linda.ledger.*` properties:
+/// - `linda.ledger.enabled` (`bool`, default `true`)
+/// - `linda.ledger.default-currency` (`3`-letter ISO 4217 code, default `"EUR"`)
+/// - `linda.ledger.strict-idempotency` (`bool`, default `true`)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FinancialLedgerAutoConfiguration;
+
+impl AutoConfiguration for FinancialLedgerAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.ledger"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.ledger.enabled", "true").match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<InMemoryDoubleEntryLedger>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("linda.ledger.enabled") {
+            let _ = parse_boolean("linda.ledger.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+
+        let currency = match env.get("linda.ledger.default-currency") {
+            Some(raw) => CurrencyCode::parse(raw).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.ledger.default-currency".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "3-letter ISO 4217 currency code (e.g. EUR, USD, JPY)",
+                    },
+                )
+            })?,
+            None => CurrencyCode::parse("EUR").expect("EUR is valid"),
+        };
+
+        let strict_idem = match env.get("linda.ledger.strict-idempotency") {
+            Some(raw) => parse_boolean("linda.ledger.strict-idempotency", raw)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+            None => true,
+        };
+
+        context.register_arc(Arc::new(InMemoryDoubleEntryLedger::new(
+            currency,
+            strict_idem,
+        )))?;
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
 /// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`],
 /// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`],
-/// [`PrivacyGovernanceAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`PrivacyGovernanceAutoConfiguration`], [`FinancialLedgerAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1511,6 +1568,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(AbacAutoConfiguration));
     all.push(Box::new(TenantQuotaAutoConfiguration));
     all.push(Box::new(PrivacyGovernanceAutoConfiguration));
+    all.push(Box::new(FinancialLedgerAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -2429,7 +2487,7 @@ mod tests {
         assert_eq!(
             applied,
             vec![
-                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 false, false
             ]
         );
@@ -2446,6 +2504,7 @@ mod tests {
         assert!(context.contains::<AbacPolicyEngine>());
         assert!(context.contains::<InMemoryTenantQuotaEngine>());
         assert!(context.contains::<InMemoryPrivacyRegistry>());
+        assert!(context.contains::<InMemoryDoubleEntryLedger>());
         assert!(!context.contains::<MtlsTrustVerifier>());
         assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
@@ -2699,6 +2758,32 @@ mod tests {
         let err = apply(&MtlsTrustAutoConfiguration, &bad_ctx).expect_err("uppercase domain");
         assert!(
             err.to_string().contains("linda.security.mtls.trust-domain"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn financial_ledger_auto_configuration_binds_iso4217_currency_and_rejects_bad_code() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.ledger.default-currency", "jpy")
+                .property("linda.ledger.strict-idempotency", "true")
+                .build(),
+        );
+        assert!(apply(&FinancialLedgerAutoConfiguration, &context).expect("valid ledger cfg"));
+        let ledger = context
+            .get::<InMemoryDoubleEntryLedger>()
+            .expect("ledger bean");
+        assert_eq!(ledger.default_currency().as_str(), "JPY");
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.ledger.default-currency", "EURO")
+                .build(),
+        );
+        let err = apply(&FinancialLedgerAutoConfiguration, &bad_ctx).expect_err("4-letter code");
+        assert!(
+            err.to_string().contains("linda.ledger.default-currency"),
             "{err}"
         );
     }

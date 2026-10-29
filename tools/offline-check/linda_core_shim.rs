@@ -22,6 +22,8 @@ pub mod cloud_events;
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
+#[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
+pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
@@ -50,6 +52,8 @@ pub mod pii_redaction;
 pub mod resilience;
 #[path = "../../crates/linda-core/src/saga.rs"]
 pub mod saga;
+#[path = "../../crates/linda-core/src/scim_provisioning.rs"]
+pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]

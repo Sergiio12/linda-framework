@@ -54,6 +54,8 @@ pub mod job_queue_sql;
 pub mod json_doc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/lease_sql.rs"]
 pub mod lease_sql;
+#[path = "../../crates/starters/linda-starter-data/src/ledger_sql.rs"]
+pub mod ledger_sql;
 #[path = "../../crates/starters/linda-starter-data/src/mfa_sql.rs"]
 pub mod mfa_sql;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
@@ -76,3 +78,5 @@ pub mod soft_delete;
 pub mod temporal_history;
 #[path = "../../crates/starters/linda-starter-data/src/tenant_isolation.rs"]
 pub mod tenant_isolation;
+#[path = "../../crates/starters/linda-starter-data/src/vector_similarity_sql.rs"]
+pub mod vector_similarity_sql;

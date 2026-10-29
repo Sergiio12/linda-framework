@@ -35,6 +35,9 @@ mod codegen;
 #[path = "{root}/crates/linda-cli/src/ffi_gen.rs"]
 #[allow(dead_code)]
 mod ffi_gen;
+#[path = "{root}/crates/linda-cli/src/graphql_gen.rs"]
+#[allow(dead_code)]
+mod graphql_gen;
 #[path = "{root}/crates/linda-cli/src/infra_gen.rs"]
 #[allow(dead_code)]
 mod infra_gen;

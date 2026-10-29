@@ -10,12 +10,14 @@ use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, CloudEventEnvelope,
-    DomainError, EntityTag, ExecutionContext, Hs256JwtCodec, HttpMessageSigner, LegalBasis,
-    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
-    QuotaDecision, QuotaGovernancePort, QuotaMetric, ResourceDescriptor, SloTracker, SystemClock,
-    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, WEBHOOK_ID_HEADER,
-    WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    CommittedJournalEntry, DomainError, EntityTag, ExecutionContext, Hs256JwtCodec,
+    HttpMessageSigner, JournalEntryDraft, LedgerPort, LegalBasis, MfaReplayGuard,
+    MtlsTrustVerifier, OAuthScopeSet, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
+    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
+    QuotaGovernancePort, QuotaMetric, ResourceDescriptor, ScimUserResource, SloTracker,
+    SystemClock, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -571,6 +573,34 @@ pub fn cloudevent_structured_response(status: StatusCode, event: &CloudEventEnve
     builder
         .body(Body::from(body))
         .unwrap_or_else(|_| Response::new(Body::empty()))
+}
+
+/// Renders an RFC 7643 / RFC 7644 [`ScimUserResource`] as an Axum HTTP response with
+/// `Content-Type: application/scim+json` and weak entity tag `ETag: W/"v<version>"`.
+pub fn scim_json_response(status: StatusCode, user: &ScimUserResource) -> Response {
+    let body = user.to_scim_json();
+    let etag = user.etag();
+    let mut builder = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE);
+    if let Ok(hv) = HeaderValue::from_str(&etag) {
+        builder = builder.header(header::ETAG, hv);
+    }
+    builder
+        .body(Body::from(body))
+        .unwrap_or_else(|_| Response::new(Body::empty()))
+}
+
+/// Executes a balanced Pacioli double-entry [`JournalEntryDraft`] against `ledger`
+/// using the current [`ExecutionContext`] Clock timestamp, mapping imbalanced/currency/idempotency
+/// violations to RFC 9457 [`ApiError`].
+pub fn post_balanced_journal_entry(
+    ledger: &dyn LedgerPort,
+    _ctx: &ExecutionContext,
+    draft: JournalEntryDraft,
+    now_millis: u64,
+) -> Result<CommittedJournalEntry, ApiError> {
+    ledger.post_entry(draft, now_millis).map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

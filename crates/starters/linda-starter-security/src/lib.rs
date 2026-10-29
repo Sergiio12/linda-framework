@@ -21,12 +21,14 @@ pub use linda_core::{
     compute_content_digest_sha256, verify_content_digest_sha256, verify_pkce_s256,
     AbacPolicyEngine, AbacRule, ApiKeyRing, ApiKeyStatus, AttributeCondition, ConsentGrant,
     ErasureRequest, ErasureState, HttpMessageSigner, InMemoryMfaReplayGuard,
-    InMemoryOAuthPendingStore, InMemoryPrivacyRegistry, Ipv4Cidr, LegalBasis, MfaReplayGuard,
-    MtlsTrustVerifier, OAuthPendingSession, OAuthPendingStorePort, OAuthScopeSet, PkceCodeVerifier,
-    PolicyDecision, PolicyEffect, PolicyEnginePort, PolicyEnvironment, PrivacyGovernancePort,
-    ProcessingPurpose, RecoveryCodeSet, ResourceDescriptor, ResourceSensitivity,
-    SecurityHeadersPolicy, SignedHttpMessageHeaders, SpiffeId, TotpAlgorithm, TotpAuthenticator,
-    TotpConfig, VerifiedApiKey, VerifiedMtlsPeer,
+    InMemoryOAuthPendingStore, InMemoryPrivacyRegistry, InMemoryScimDirectory, Ipv4Cidr,
+    LegalBasis, MfaReplayGuard, MtlsTrustVerifier, OAuthPendingSession, OAuthPendingStorePort,
+    OAuthScopeSet, PkceCodeVerifier, PolicyDecision, PolicyEffect, PolicyEnginePort,
+    PolicyEnvironment, PrivacyGovernancePort, ProcessingPurpose, RecoveryCodeSet,
+    ResourceDescriptor, ResourceSensitivity, ScimFilterExpr, ScimFilterOp, ScimListResponse,
+    ScimProvisioningPort, ScimUserResource, SecurityHeadersPolicy, SignedHttpMessageHeaders,
+    SpiffeId, TotpAlgorithm, TotpAuthenticator, TotpConfig, VerifiedApiKey, VerifiedMtlsPeer,
+    SCIM_CORE_USER_SCHEMA, SCIM_JSON_CONTENT_TYPE, SCIM_LIST_RESPONSE_SCHEMA,
 };
 pub use oauth::{OAuth2Error, OAuth2Flow, OAuth2Tokens, PendingAuthorization};
 pub use password::{PasswordError, PasswordService};

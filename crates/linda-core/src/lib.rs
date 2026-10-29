@@ -25,6 +25,8 @@ mod dependency;
 pub mod distributed;
 /// `.env` files read as variables that are not exported.
 pub mod dotenv;
+/// Immutable Pacioli double-entry financial ledger (`ISO 4217` minor units & reversals).
+pub mod double_entry_ledger;
 mod duration;
 pub mod endpoints;
 mod environment;
@@ -71,6 +73,8 @@ pub mod resilience;
 /// Clean Architecture Saga orchestrator with reverse-order compensating actions.
 pub mod saga;
 mod schedule;
+/// Enterprise RFC 7643 / RFC 7644 SCIM 2.0 user provisioning & filter parser.
+pub mod scim_provisioning;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
 /// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
@@ -138,6 +142,10 @@ pub use distributed::{
     InMemoryDistributedLock, LockLease, RespCommand, RespError, RespFrame, SqlAdvisoryLockCatalog,
 };
 pub use dotenv::DotEnvError;
+pub use double_entry_ledger::{
+    AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
+    LedgerPort, LedgerPosting,
+};
 pub use duration::{format_duration, parse_duration};
 pub use endpoints::{
     normalize_base_path, EndpointError, EndpointExposure, EndpointInfo, EndpointRoute,
@@ -234,6 +242,10 @@ pub use schedule::{
     RetryPolicy, ScheduleError, ScheduleOutcome, ScheduleReport, SchedulingProperties,
     ShutdownReport,
 };
+pub use scim_provisioning::{
+    InMemoryScimDirectory, ScimFilterExpr, ScimFilterOp, ScimProvisioningPort, ScimUserResource,
+    SCIM_CORE_USER_SCHEMA, SCIM_LIST_RESPONSE_SCHEMA,
+};
 pub use security_policy::{
     constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
@@ -271,6 +283,7 @@ pub use websocket_frame::{
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
-    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10ScmServicePlan,
-    Windows10TaskSchedulerPlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10PerfCounterPlan,
+    Windows10ScmServicePlan, Windows10TaskSchedulerPlan, Windows10WerLocalDumpConfig,
+    MAX_WIN32_NAMED_PIPE_CHARS,
 };

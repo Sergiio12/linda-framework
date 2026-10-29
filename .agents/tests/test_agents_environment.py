@@ -330,6 +330,24 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"engine": "mssql", "publisher": "AcmeCorp"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 27,
+                "method": "tools/call",
+                "params": {
+                    "name": "ledger_and_vector_sql_helper",
+                    "arguments": {"engine": "oracle", "currency": "EUR", "dimensions": 1536},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 28,
+                "method": "tools/call",
+                "params": {
+                    "name": "scim_and_graphql_helper",
+                    "arguments": {"user_name": "alice@acme.io", "external_id": "okta-42"},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -339,9 +357,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 26)  # notification yields no response
+        self.assertEqual(len(responses), 28)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 34)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 36)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -408,6 +426,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         geo_winget = json.loads(responses[25]["result"]["content"][0]["text"])
         self.assertGreater(geo_winget["haversine_distance_meters"], 61000)
         self.assertIn("generate winget", geo_winget["winget_command"])
+
+        ledger_vec = json.loads(responses[26]["result"]["content"][0]["text"])
+        self.assertEqual(ledger_vec["vector_column_ddl"], "VECTOR(1536, FLOAT32) NOT NULL")
+        self.assertIn("financial-ledger", ledger_vec["ledger_migration_command"])
+
+        scim_gql = json.loads(responses[27]["result"]["content"][0]["text"])
+        self.assertEqual(
+            scim_gql["scim_user_resource"]["schemas"],
+            ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        )
+        self.assertIn("generate graphql", scim_gql["graphql_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

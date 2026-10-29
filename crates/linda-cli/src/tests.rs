@@ -1936,3 +1936,69 @@ fn generate_winget_js_esm_sdk_and_distributed_leases_migration_emit_win10_and_we
         .expect("verify migrations including distributed-leases");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_graphql_posix_shell_sdk_and_financial_ledger_migration_emit_enterprise_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("treasury-api");
+    super::project::create_project_command(&[
+        "treasury-api".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres app");
+
+    super::codegen::generate_command(&[
+        "graphql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate GraphQL SDL + Clean Architecture resolver stubs");
+
+    let sdl = std::fs::read_to_string(dest.join("graphql/schema.graphql")).unwrap();
+    let stubs = std::fs::read_to_string(dest.join("graphql/resolvers_stub.rs")).unwrap();
+    assert!(
+        sdl.contains("type Item {") && sdl.contains("type ItemConnection {"),
+        "{sdl}"
+    );
+    assert!(
+        stubs.contains("pub trait ItemGraphqlPort: Send + Sync"),
+        "{stubs}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "shell".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate POSIX Shell SDK");
+    let sh_sdk = std::fs::read_to_string(dest.join("sdk/linda-client.sh")).unwrap();
+    assert!(
+        sh_sdk.starts_with("#!/bin/sh\n")
+            && sh_sdk.contains("linda_new_traceparent")
+            && sh_sdk.contains("linda_request"),
+        "{sh_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "financial_ledger".to_string(),
+        "--template".to_string(),
+        "financial-ledger".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add financial-ledger migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including financial-ledger");
+    assert_eq!(verified, 2);
+}

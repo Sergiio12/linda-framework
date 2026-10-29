@@ -789,6 +789,62 @@ impl Windows10TaskSchedulerPlan {
     }
 }
 
+/// Windows 10 **Performance Counters (`PerformanceCounterCategory` / `perfmon.exe` / `typeperf.exe`)**
+/// registration & live sampling PowerShell 5.1 plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10PerfCounterPlan {
+    category_name: String,
+    instance_name: String,
+}
+
+impl Windows10PerfCounterPlan {
+    /// Validates DOS-safe `category_name` (`"LindaPetclinic"`) and `instance_name` (`"default"`).
+    pub fn new(
+        category_name: impl Into<String>,
+        instance_name: impl Into<String>,
+    ) -> Result<Self, LocalIpcError> {
+        let cat = category_name.into().trim().to_owned();
+        let inst = instance_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&cat)?;
+        let _ = LocalIpcEndpoint::new(&inst)?;
+        Ok(Self {
+            category_name: cat,
+            instance_name: inst,
+        })
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script installing or sampling the PerfMon counters.
+    #[must_use]
+    pub fn render_windows10_powershell_perfcounter_script(&self) -> String {
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Install', 'Sample', 'Uninstall')][string]$Action = 'Install'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $cat = '{cat}'\n\
+             if ($Action -eq 'Uninstall') {{\n\
+             \x20   if ([System.Diagnostics.PerformanceCounterCategory]::Exists($cat)) {{\n\
+             \x20       [System.Diagnostics.PerformanceCounterCategory]::Delete($cat)\n\
+             \x20   }}\n\
+             \x20   Write-Output \"Deleted Windows 10 PerfMon category $cat\"\n\
+             }} elseif ($Action -eq 'Sample') {{\n\
+             \x20   & typeperf.exe \"\\$cat({inst})\\RequestsPerSec\" \"\\$cat({inst})\\P99LatencyMicros\" -sc 5\n\
+             }} else {{\n\
+             \x20   if (-not [System.Diagnostics.PerformanceCounterCategory]::Exists($cat)) {{\n\
+             \x20       $cols = New-Object System.Diagnostics.CounterCreationDataCollection\n\
+             \x20       $cols.Add((New-Object System.Diagnostics.CounterCreationData('RequestsPerSec', 'HTTP requests/sec', [System.Diagnostics.PerformanceCounterType]::RateOfCountsPerSecond64)))\n\
+             \x20       $cols.Add((New-Object System.Diagnostics.CounterCreationData('ActiveTransactions', 'In-flight requests', [System.Diagnostics.PerformanceCounterType]::NumberOfItems64)))\n\
+             \x20       $cols.Add((New-Object System.Diagnostics.CounterCreationData('P99LatencyMicros', 'Tail latency us', [System.Diagnostics.PerformanceCounterType]::NumberOfItems64)))\n\
+             \x20       [void][System.Diagnostics.PerformanceCounterCategory]::Create($cat, 'Linda Framework Telemetry', [System.Diagnostics.PerformanceCounterCategoryType]::MultiInstance, $cols)\n\
+             \x20   }}\n\
+             \x20   Write-Output \"Installed Windows 10 PerfMon category $cat ({inst})\"\n\
+             }}\n",
+            cat = self.category_name,
+            inst = self.instance_name,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -968,5 +1024,16 @@ mod tests {
         assert!(
             Windows10TaskSchedulerPlan::new("LindaTask", r"C:\svc.exe", "$inject", 15).is_err()
         );
+    }
+
+    #[test]
+    fn renders_ascii_windows10_perfmon_counter_category_and_typeperf_sampler() {
+        let plan =
+            Windows10PerfCounterPlan::new("LindaOrdersHttp", "prod-01").expect("valid perf plan");
+        let ps1 = plan.render_windows10_powershell_perfcounter_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("PerformanceCounterCategory]::Create"));
+        assert!(ps1.contains("typeperf.exe"));
+        assert!(Windows10PerfCounterPlan::new("COM1", "prod-01").is_err());
     }
 }

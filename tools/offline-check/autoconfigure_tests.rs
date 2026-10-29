@@ -205,6 +205,9 @@ pub mod audit_chain;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
 pub mod blob_storage;
 
+#[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
+pub mod double_entry_ledger;
+
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
 
@@ -253,6 +256,10 @@ pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     MAX_BLOB_KEY_BYTES, MIN_BLOB_SIGNING_SECRET_BYTES,
+};
+pub use double_entry_ledger::{
+    AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
+    LedgerPort, LedgerPosting,
 };
 pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
