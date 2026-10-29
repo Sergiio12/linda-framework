@@ -19,14 +19,15 @@ use linda_core::{
     HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
     LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier,
     OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision,
-    PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner, PrivacyBudgetAccountant,
+    PolicyEnginePort, PolicyEnvironment, PrepareVote, PresignedBlobSigner, PrivacyBudgetAccountant,
     PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
     RaftQuorumPort, RaftRole, ReciprocalRankFusion, RequestPriority, ResourceDescriptor,
     ScalableBloomFilter, ScimUserResource, SelectedBackend, SloTracker, SsiConflictManager,
-    SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort,
-    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
-    APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
-    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine,
+    TapirQuorumOutcome, ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer,
+    WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
+    DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
+    WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -82,6 +83,12 @@ pub const X_SSI_SNAPSHOT_TS_HEADER: &str = "x-linda-ssi-snapshot";
 
 /// Optional request header overriding the Reciprocal Rank Fusion (`RRF`) smoothing constant `k`.
 pub const X_HYBRID_RRF_K_HEADER: &str = "x-linda-rrf-k";
+
+/// Request/response header advertising the Multi-Armed Bandit (`MAB`) arm selected for this call.
+pub const X_BANDIT_ARM_HEADER: &str = "x-linda-bandit-arm";
+
+/// Response header advertising whether `TAPIR` committed on `1rtt-fast` or `2rtt-slow` quorum.
+pub const X_TAPIR_QUORUM_PATH_HEADER: &str = "x-linda-tapir-quorum";
 
 /// Request/response header advertising the Thomson-Abadi `Calvin` deterministic epoch slot.
 pub const X_CALVIN_EPOCH_HEADER: &str = "x-linda-calvin-epoch";
@@ -1116,6 +1123,44 @@ pub fn consume_differential_privacy_budget(
     accountant
         .apply_laplace_mechanism(tenant_id, true_value, l1_sensitivity, epsilon, nonce_seed)
         .map_err(ApiError::new)
+}
+
+/// Selects a candidate route or canary arm via [`ThompsonBetaRouter`] (honoring an optional
+/// safe `x-linda-bandit-arm` sticky override header when present).
+pub fn select_thompson_bandit_route(headers: &HeaderMap, router: &ThompsonBetaRouter) -> String {
+    if let Some(pinned) = extract_safe_header(headers, X_BANDIT_ARM_HEADER, 64) {
+        if router.snapshot().iter().any(|s| s.arm_id == pinned) {
+            return pinned;
+        }
+    }
+    router.sample_thompson_arm()
+}
+
+/// Evaluates `TAPIR` replica votes via [`TapirCoordinatorEngine`], returning `"1rtt-fast"` or
+/// `"2rtt-slow"` on commit and `409 Conflict` (`ApiError`) when OCC quorum aborts.
+pub fn decide_tapir_consensus_quorum(
+    coordinator: &TapirCoordinatorEngine,
+    votes: &[PrepareVote],
+) -> Result<&'static str, ApiError> {
+    match coordinator.evaluate_prepare_quorum(votes) {
+        TapirQuorumOutcome::FastPathCommit => Ok("1rtt-fast"),
+        TapirQuorumOutcome::SlowPathCommit => Ok("2rtt-slow"),
+        TapirQuorumOutcome::RetryWithTimestamp { suggested_ts } => {
+            Err(ApiError::new(DomainError::conflict(
+                "tapir_retry_timestamp",
+                format!(
+                    "TAPIR quorum requested retry at logical timestamp ({}, {})",
+                    suggested_ts.time, suggested_ts.client_id
+                ),
+            )))
+        }
+        TapirQuorumOutcome::InsufficientResponses | TapirQuorumOutcome::Abort => {
+            Err(ApiError::new(DomainError::conflict(
+                "tapir_quorum_aborted",
+                "TAPIR inconsistent-replication OCC quorum aborted conflicting transaction",
+            )))
+        }
+    }
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

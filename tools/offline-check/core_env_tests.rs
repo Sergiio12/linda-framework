@@ -21,6 +21,8 @@ pub mod adaptive_concurrency;
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
 pub mod audit_chain;
+#[path = "../../crates/linda-core/src/bandit_thompson_router.rs"]
+pub mod bandit_thompson_router;
 #[path = "../../crates/linda-core/src/bbr_pacing.rs"]
 pub mod bbr_pacing;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
@@ -125,6 +127,8 @@ pub mod ssi_serializable;
 pub mod structured_log;
 #[path = "../../crates/linda-core/src/swim_gossip.rs"]
 pub mod swim_gossip;
+#[path = "../../crates/linda-core/src/tapir_inconsistent_replication.rs"]
+pub mod tapir_inconsistent_replication;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]
@@ -149,6 +153,8 @@ pub mod windows_ipc;
 pub mod write_batcher;
 #[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
 pub mod wtinylfu_cache;
+#[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
+pub mod xor_ribbon_filter;
 // The reload engine reads the same files `Environment` does, so its tests run
 // against the real thing: it needs nothing but `std` and the crate root.
 #[path = "../../crates/linda-core/src/cron.rs"]

@@ -1870,6 +1870,79 @@ impl Windows10ThreadPoolIoCompletionPlan {
     }
 }
 
+/// Windows 10 User-Mode Address-Based Futex Plan (`WaitOnAddress` / `WakeByAddressSingle` / `WakeByAddressAll`).
+///
+/// Uses the zero-handle kernel address-hash wait table in `API-MS-Win-Core-Synch-l1-2-0.dll`
+/// (`Synchronization.lib`) for `1`, `2`, `4`, or `8`-byte atomic parking without Win32 `Event` handles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WaitOnAddressFutexPlan {
+    channel_name: String,
+    word_bytes: usize,
+    spin_cycles_before_park: u32,
+    default_timeout_ms: u32,
+}
+
+impl Windows10WaitOnAddressFutexPlan {
+    pub fn new(
+        channel_name: &str,
+        word_bytes: usize,
+        spin_cycles_before_park: u32,
+        default_timeout_ms: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let endpoint = LocalIpcEndpoint::new(channel_name)?;
+        if !matches!(word_bytes, 1 | 2 | 4 | 8) {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        if default_timeout_ms == 0 || spin_cycles_before_park > 1_000_000 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            channel_name: endpoint.name().to_owned(),
+            word_bytes,
+            spin_cycles_before_park,
+            default_timeout_ms,
+        })
+    }
+
+    pub fn channel_name(&self) -> &str {
+        &self.channel_name
+    }
+
+    pub const fn word_bytes(&self) -> usize {
+        self.word_bytes
+    }
+
+    pub const fn spin_cycles_before_park(&self) -> u32 {
+        self.spin_cycles_before_park
+    }
+
+    pub fn render_windows10_powershell_futex_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 User-Mode Address-Based Futex (API-MS-Win-Core-Synch-l1-2-0.dll)\n\
+             Add-Type -TypeDefinition @'\n\
+             using System;\n\
+             using System.Runtime.InteropServices;\n\
+             public static class LindaWin10Futex {{\n\
+                 [DllImport(\"API-MS-Win-Core-Synch-l1-2-0.dll\", SetLastError = true)]\n\
+                 public static extern bool WaitOnAddress(IntPtr Address, IntPtr CompareAddress, UIntPtr AddressSize, uint dwMilliseconds);\n\
+                 [DllImport(\"API-MS-Win-Core-Synch-l1-2-0.dll\")]\n\
+                 public static extern void WakeByAddressSingle(IntPtr Address);\n\
+                 [DllImport(\"API-MS-Win-Core-Synch-l1-2-0.dll\")]\n\
+                 public static extern void WakeByAddressAll(IntPtr Address);\n\
+             }}\n\
+             '@ -ErrorAction SilentlyContinue\n\
+             Write-Output \"[Linda Win10 Futex] Channel={ch} WordBytes={wb} SpinCycles={spin} TimeoutMs={to}\"\n",
+            ch = self.channel_name,
+            wb = self.word_bytes,
+            spin = self.spin_cycles_before_park,
+            to = self.default_timeout_ms,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2265,5 +2338,23 @@ mod tests {
         assert!(Windows10ThreadPoolIoCompletionPlan::new("", 8, 64, true).is_err());
         assert!(Windows10ThreadPoolIoCompletionPlan::new("tp", 0, 64, true).is_err());
         assert!(Windows10ThreadPoolIoCompletionPlan::new("tp", 64, 8, true).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_wait_on_address_futex_plan_and_validates_atomic_word_size() {
+        let futex = Windows10WaitOnAddressFutexPlan::new("linda-calvin-epoch", 8, 4000, 50)
+            .expect("valid Win10 8-byte WaitOnAddress futex plan");
+        assert_eq!(futex.channel_name(), "linda-calvin-epoch");
+        assert_eq!(futex.word_bytes(), 8);
+        assert_eq!(futex.spin_cycles_before_park(), 4000);
+        let ps1 = futex.render_windows10_powershell_futex_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("WaitOnAddress"));
+        assert!(ps1.contains("WakeByAddressSingle"));
+        assert!(ps1.contains("API-MS-Win-Core-Synch-l1-2-0.dll"));
+
+        assert!(Windows10WaitOnAddressFutexPlan::new("CON", 8, 1000, 50).is_err());
+        assert!(Windows10WaitOnAddressFutexPlan::new("futex", 3, 1000, 50).is_err()); // must be 1, 2, 4, or 8
+        assert!(Windows10WaitOnAddressFutexPlan::new("futex", 8, 1000, 0).is_err());
     }
 }

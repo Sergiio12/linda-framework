@@ -19,6 +19,9 @@
 #[path = "../../crates/linda-cli/src/error.rs"]
 mod error;
 
+#[path = "../../crates/linda-cli/src/argocd_gitops_gen.rs"]
+mod argocd_gitops_gen;
+
 #[path = "../../crates/linda-cli/src/asyncapi_gen.rs"]
 mod asyncapi_gen;
 

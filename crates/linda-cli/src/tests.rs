@@ -2851,3 +2851,74 @@ fn generates_k8s_gateway_api_kong_clojure_sdk_and_dedup_chunks_migration() {
         .expect("verify migrations including dedup-chunks");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generates_gitops_argocd_flux_haskell_sdk_and_bandit_arms_migration() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let dest = temp.path().join("gitops-bandit-svc");
+
+    super::project::create_project_command(&[
+        "gitops-bandit-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "gitops".to_string(),
+        "--name".to_string(),
+        "gitops-bandit-svc".to_string(),
+        "--repo-url".to_string(),
+        "https://github.com/linda-org/gitops-bandit-svc.git".to_string(),
+        "--branch".to_string(),
+        "main".to_string(),
+        "--sync-interval".to_string(),
+        "1m".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Argo CD + Flux CD v2 + Win10 PS1");
+    assert!(dest
+        .join("deploy/gitops/argocd-applicationset.yaml")
+        .is_file());
+    assert!(dest.join("deploy/gitops/flux-kustomization.yaml").is_file());
+    assert!(dest
+        .join("deploy/gitops/Test-LindaGitOpsSync.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "haskell".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Haskell GHC 9.8 SDK");
+    let hs_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.hs")).unwrap();
+    assert!(
+        hs_sdk.contains("module LindaApiClient")
+            && hs_sdk.contains("newTraceparent")
+            && hs_sdk.contains("x-linda-bandit-arm"),
+        "{hs_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "bandit_arms".to_string(),
+        "--template".to_string(),
+        "bandit-arms".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add bandit-arms migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including bandit-arms");
+    assert_eq!(verified, 2);
+}

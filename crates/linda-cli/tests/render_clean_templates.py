@@ -20,6 +20,9 @@ PARSER = Parser(LANG)
 DRIVER_RS = r"""
 #[path = "{root}/crates/linda-cli/src/error.rs"]
 mod error;
+#[path = "{root}/crates/linda-cli/src/argocd_gitops_gen.rs"]
+#[allow(dead_code)]
+mod argocd_gitops_gen;
 #[path = "{root}/crates/linda-cli/src/asyncapi_gen.rs"]
 #[allow(dead_code)]
 mod asyncapi_gen;

@@ -656,6 +656,32 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 52,
+                "method": "tools/call",
+                "params": {
+                    "name": "xor_filter_tapir_and_futex_helper",
+                    "arguments": {
+                        "fault_tolerance_f": 2,
+                        "expected_keys": 10000,
+                        "word_bytes": 8,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 53,
+                "method": "tools/call",
+                "params": {
+                    "name": "bandit_gitops_and_haskell_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "experiment_id": "checkout-canary",
+                        "repo_url": "https://github.com/acme/orders.git",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -665,9 +691,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 52)  # notification yields no response
+        self.assertEqual(len(responses), 54)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 60)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 62)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -863,6 +889,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("ref_count", dp_gw["orphan_chunk_gc_sql"])
         self.assertIn("generate gateway", dp_gw["gateway_command"])
         self.assertIn("--target clojure", dp_gw["clojure_sdk_command"])
+
+        xor_tapir = json.loads(responses[52]["result"]["content"][0]["text"])
+        self.assertEqual(xor_tapir["fast_superquorum_size"], 4)
+        self.assertEqual(xor_tapir["tapir_quorum_header"], "x-linda-tapir-quorum")
+        self.assertIn("WaitOnAddress", xor_tapir["windows10_futex_ps1"])
+
+        mab_gitops = json.loads(responses[53]["result"]["content"][0]["text"])
+        self.assertIn("linda_bandit_arms", mab_gitops["active_arms_sql"])
+        self.assertIn("generate gitops", mab_gitops["gitops_command"])
+        self.assertIn("--target haskell", mab_gitops["haskell_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

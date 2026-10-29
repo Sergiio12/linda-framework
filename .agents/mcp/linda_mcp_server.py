@@ -1040,6 +1040,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "xor_filter_tapir_and_futex_helper",
+        "description": "Computes Graf-Lemire `XorFilter8` ~9.84 bits/key sizing, Zhang SOSP 2015 `TAPIR` 1-RTT Fast Superquorum `ceil(3*f/2)+1` + `linda.scale.tapir.*` TOML, and Windows 10 `WaitOnAddress` user-mode futex PowerShell P/Invoke snippet.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fault_tolerance_f": {"type": "integer", "default": 2},
+                "expected_keys": {"type": "integer", "default": 10000},
+                "word_bytes": {"type": "integer", "default": 8},
+            },
+        },
+    },
+    {
+        "name": "bandit_gitops_and_haskell_helper",
+        "description": "Emits 6-engine `linda_bandit_arms` Thompson Sampling / UCB1 posterior SQL, `bandit-arms` migration, `generate gitops` Argo CD ApplicationSet + Flux CD v2 Cosign command, and GHC 9.8 Haskell SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "experiment_id": {"type": "string", "default": "checkout-canary"},
+                "repo_url": {
+                    "type": "string",
+                    "default": "https://github.com/linda-enterprise/linda-service.git",
+                },
+            },
+        },
+    },
 ]
 
 
@@ -2363,6 +2394,51 @@ class LindaMcpServer:
                 "gateway_command": f"cargo linda generate gateway --hostname {host} --rate-limit-rps 1000 --canary-weight 10 --force",
                 "clojure_sdk_command": "cargo linda generate sdk --target clojure --force",
             }
+        elif name == "xor_filter_tapir_and_futex_helper":
+            f_val = max(1, min(64, int(args.get("fault_tolerance_f", 2))))
+            keys_n = max(1, int(args.get("expected_keys", 10000)))
+            wb = int(args.get("word_bytes", 8))
+            if wb not in (1, 2, 4, 8):
+                wb = 8
+            cluster_n = 2 * f_val + 1
+            slow_q = f_val + 1
+            fast_sq = ((3 * f_val + 1) // 2) + 1
+            xor_bytes = max(1, (32 + (123 * keys_n + 99) // 100) // 3) * 3
+            payload = {
+                "cluster_size": cluster_n,
+                "slow_quorum_size": slow_q,
+                "fast_superquorum_size": fast_sq,
+                "xor8_footprint_bytes": xor_bytes,
+                "tapir_quorum_header": "x-linda-tapir-quorum",
+                "bandit_arm_header": "x-linda-bandit-arm",
+                "toml_snippet": (
+                    "[linda.scale.tapir]\n"
+                    "enabled = true\n"
+                    f"fault-tolerance-f = {f_val}\n"
+                    "bandit-arms = \"primary-v1,canary-v2\"\n"
+                    "bandit-decay-bps = 9950\n"
+                    "latency-sla-ms = 100.0\n"
+                ),
+                "windows10_futex_ps1": (
+                    f"# Windows 10 User-Mode Futex ({wb}-byte atomic word): API-MS-Win-Core-Synch-l1-2-0.dll\n"
+                    "# WaitOnAddress + WakeByAddressSingle + WakeByAddressAll (zero Win32 kernel Event handles)"
+                ),
+            }
+        elif name == "bandit_gitops_and_haskell_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            exp_id = str(args.get("experiment_id", "checkout-canary")).strip()
+            repo = str(args.get("repo_url", "https://github.com/linda-enterprise/linda-service.git")).strip()
+            payload = {
+                "engine": eng,
+                "experiment_id": exp_id,
+                "active_arms_sql": (
+                    'SELECT "arm_key", "route_target", "alpha_milli", "beta_milli", "total_pulls", "ewma_latency_us" '
+                    f'FROM "linda_bandit_arms" WHERE "experiment_id" = \'{exp_id}\' ORDER BY "arm_key" ASC'
+                ),
+                "bandit_migration_command": f"cargo linda migrate add bandit_arms --template bandit-arms --db {eng}",
+                "gitops_command": f"cargo linda generate gitops --repo-url {repo} --branch main --sync-interval 2m --force",
+                "haskell_sdk_command": "cargo linda generate sdk --target haskell --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2483,8 +2559,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 60
+        assert tools_res and len(tools_res["result"]["tools"]) == 62
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (60 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (62 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

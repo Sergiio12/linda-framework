@@ -42,9 +42,10 @@ use linda_core::{
     PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
     ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
     ScalableBloomFilter, ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnowflakeGenerator, SsiConflictManager, SwimGossipEngine, TailLatencyHedger, TenantTierPlan,
-    Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, WriteBatcher, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    SnowflakeGenerator, SsiConflictManager, SwimGossipEngine, TailLatencyHedger,
+    TapirCoordinatorEngine, TenantTierPlan, ThompsonBetaRouter, Tracer, WTinyLfuCache,
+    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
     DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
     MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
@@ -3132,6 +3133,136 @@ impl AutoConfiguration for CdcDedupCalvinAndDpAutoConfiguration {
     }
 }
 
+/// Auto-configuration for Zhang et al. (SOSP 2015) `TAPIR` 1-RTT inconsistent replication,
+/// Multi-Armed Bandit Thompson Sampling / UCB1 adaptive routing, and Graf-Lemire `XorFilter8`
+/// (`linda.scale.tapir.*`).
+pub struct TapirBanditAndXorFilterAutoConfiguration;
+
+impl AutoConfiguration for TapirBanditAndXorFilterAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.tapir"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.tapir.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<TapirCoordinatorEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let fault_f: usize = match env.get("linda.scale.tapir.fault-tolerance-f") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.tapir.fault-tolerance-f".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 1..=64",
+                    },
+                )
+            })?,
+            None => 1,
+        };
+        let decay_bps: u16 = match env.get("linda.scale.tapir.bandit-decay-bps") {
+            Some(raw) => raw.trim().parse::<u16>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.tapir.bandit-decay-bps".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u16 in 5000..=10000",
+                    },
+                )
+            })?,
+            None => 9_950,
+        };
+        if !(5_000..=10_000).contains(&decay_bps) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.tapir.bandit-decay-bps".to_owned(),
+                    value: decay_bps.to_string(),
+                    expected: "u16 in 5000..=10000",
+                },
+            ));
+        }
+        let sla_ms: f64 = match env.get("linda.scale.tapir.latency-sla-ms") {
+            Some(raw) => raw.trim().parse::<f64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.tapir.latency-sla-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "positive f64",
+                    },
+                )
+            })?,
+            None => 100.0,
+        };
+        let arms: Vec<String> = match env.get("linda.scale.tapir.bandit-arms") {
+            Some(raw) => raw
+                .split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect(),
+            None => vec!["primary".to_owned(), "canary".to_owned()],
+        };
+        let seed_keys: Vec<String> = match env.get("linda.scale.tapir.xor-seed-keys") {
+            Some(raw) => raw
+                .split(',')
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .collect(),
+            None => Vec::new(),
+        };
+
+        let tapir = TapirCoordinatorEngine::new(fault_f).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.tapir.fault-tolerance-f".to_owned(),
+                    value: fault_f.to_string(),
+                    expected: "usize in 1..=64",
+                },
+            )
+        })?;
+        let bandit = ThompsonBetaRouter::new(
+            &arms,
+            f64::from(decay_bps) / 10_000.0,
+            std::f64::consts::SQRT_2,
+            sla_ms,
+            0x517C_C1B7_2722_0A95,
+        )
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.tapir.bandit-arms".to_owned(),
+                    value: format!("arms={}, sla_ms={sla_ms}", arms.len()),
+                    expected: "non-empty arms and positive latency-sla-ms",
+                },
+            )
+        })?;
+        let xor_filter = XorFilter8::build(&seed_keys).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.tapir.xor-seed-keys".to_owned(),
+                    value: format!("{} keys", seed_keys.len()),
+                    expected: "peelable 3-hypergraph key set",
+                },
+            )
+        })?;
+
+        context.register(tapir)?;
+        if !context.contains::<ThompsonBetaRouter>() {
+            context.register(bandit)?;
+        }
+        if !context.contains::<XorFilter8>() {
+            context.register(xor_filter)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3144,7 +3275,7 @@ impl AutoConfiguration for CdcDedupCalvinAndDpAutoConfiguration {
 /// [`WalAndTrafficShapingAutoConfiguration`], [`StorageEngineAndAntiEntropyAutoConfiguration`],
 /// [`ColumnarTelemetryAndDpopAutoConfiguration`], [`VectorAnnBbrAndRebacAutoConfiguration`],
 /// [`HybridSearchSsiAndErasureAutoConfiguration`], [`CdcDedupCalvinAndDpAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`TapirBanditAndXorFilterAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -3170,6 +3301,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(VectorAnnBbrAndRebacAutoConfiguration));
     all.push(Box::new(HybridSearchSsiAndErasureAutoConfiguration));
     all.push(Box::new(CdcDedupCalvinAndDpAutoConfiguration));
+    all.push(Box::new(TapirBanditAndXorFilterAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -4089,8 +4221,8 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, true, false,
-                false
+                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -4787,6 +4919,45 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.deterministic.cdc-avg-bytes"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn tapir_bandit_and_xor_filter_auto_configuration_registers_beans_and_validates_properties() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.tapir.fault-tolerance-f", "2")
+                .property("linda.scale.tapir.bandit-arms", "primary-v1,canary-v2")
+                .property("linda.scale.tapir.bandit-decay-bps", "9900")
+                .property("linda.scale.tapir.latency-sla-ms", "120")
+                .property("linda.scale.tapir.xor-seed-keys", "admin:root,system:probe")
+                .build(),
+        );
+        assert!(apply(&TapirBanditAndXorFilterAutoConfiguration, &context)
+            .expect("valid tapir/bandit/xor autoconfig"));
+        let tapir = context
+            .get::<TapirCoordinatorEngine>()
+            .expect("tapir coordinator bean");
+        assert_eq!(tapir.fast_superquorum_size(), 4);
+        let bandit = context
+            .get::<ThompsonBetaRouter>()
+            .expect("thompson bandit bean");
+        assert_eq!(bandit.snapshot().len(), 2);
+        let xor_filter = context.get::<XorFilter8>().expect("xor filter bean");
+        assert_eq!(xor_filter.key_count(), 2);
+        assert!(xor_filter.may_contain(b"admin:root"));
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.tapir.fault-tolerance-f", "0")
+                .build(),
+        );
+        let err = apply(&TapirBanditAndXorFilterAutoConfiguration, &bad_ctx)
+            .expect_err("fault-tolerance-f=0 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.tapir.fault-tolerance-f"),
             "{err}"
         );
     }

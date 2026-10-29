@@ -9,6 +9,8 @@ pub mod adaptive_concurrency;
 pub mod architecture;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
 pub mod audit_chain;
+/// Multi-Armed Bandit (`MAB`) Thompson Sampling + UCB1 adaptive endpoint router.
+pub mod bandit_thompson_router;
 /// Cardwell et al. (ACM Queue 2016) BBR bottleneck-bandwidth & RTT pacing controller.
 pub mod bbr_pacing;
 /// Clean Architecture object/blob storage port, NTFS-safe keys, and presigned URLs.
@@ -139,6 +141,8 @@ pub mod startup;
 pub mod structured_log;
 /// Planet-scale SWIM Gossip cluster membership & Hayashibara Phi-Accrual failure detector.
 pub mod swim_gossip;
+/// Zhang et al. (SOSP 2015) `TAPIR` 1-RTT inconsistent replication & OCC superquorum engine.
+pub mod tapir_inconsistent_replication;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
 /// Multi-tenant resource quota governance, usage metering, and soft/hard spend thresholds.
@@ -163,6 +167,8 @@ pub mod windows_ipc;
 pub mod write_batcher;
 /// Scan-resistant W-TinyLFU multi-tier L1 cache with decaying Count-Min admission sketch.
 pub mod wtinylfu_cache;
+/// Graf & Lemire (ACM JEA 2020) static 8-bit/16-bit Xor Filter (`XorFilter8`, `XorFilter16`).
+pub mod xor_ribbon_filter;
 
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
@@ -181,6 +187,7 @@ pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
 };
+pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
 pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
@@ -196,7 +203,6 @@ pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
 };
-pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use cloud_events::{
@@ -394,6 +400,10 @@ pub use swim_gossip::{
     ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
     SwimGossipEngine,
 };
+pub use tapir_inconsistent_replication::{
+    PrepareVote, TapirCoordinatorEngine, TapirQuorumOutcome, TapirReplicaNode, TapirTimestamp,
+    TapirTransaction,
+};
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
@@ -435,10 +445,11 @@ pub use windows_ipc::{
     Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
     Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
     Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10WerLocalDumpConfig,
-    Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10ThreadPoolIoCompletionPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
+pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};

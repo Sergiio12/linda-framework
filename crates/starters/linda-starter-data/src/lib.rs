@@ -6,6 +6,7 @@
 pub mod analytics_window_sql;
 mod any_database;
 pub mod audit_sql;
+pub mod bandit_experiment_sql;
 pub mod blob_sql;
 pub mod cdc_replication_sql;
 pub mod columnar_compression_sql;
@@ -50,6 +51,9 @@ pub mod xa_two_phase_sql;
 pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
+pub use bandit_experiment_sql::{
+    BanditArmPosteriorRecord, BanditArmSqlCatalog, DEFAULT_BANDIT_ARMS_TABLE,
+};
 pub use blob_sql::{BlobMetadataSqlCatalog, DEFAULT_BLOB_OBJECTS_TABLE};
 pub use cdc_replication_sql::{CdcReplicationSqlCatalog, DEFAULT_CDC_WATERMARKS_TABLE};
 pub use columnar_compression_sql::{

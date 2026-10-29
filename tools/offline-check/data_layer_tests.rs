@@ -30,6 +30,8 @@ pub use hardware::{
 pub mod analytics_window_sql;
 #[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
 pub mod audit_sql;
+#[path = "../../crates/starters/linda-starter-data/src/bandit_experiment_sql.rs"]
+pub mod bandit_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/blob_sql.rs"]
 pub mod blob_sql;
 #[path = "../../crates/starters/linda-starter-data/src/cdc_replication_sql.rs"]
