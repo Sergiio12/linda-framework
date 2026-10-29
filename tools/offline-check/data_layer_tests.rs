@@ -66,6 +66,8 @@ pub mod migration_engine;
 pub mod online_migration_sql;
 #[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]
 pub mod outbox;
+#[path = "../../crates/starters/linda-starter-data/src/partition_retention_sql.rs"]
+pub mod partition_retention_sql;
 #[path = "../../crates/starters/linda-starter-data/src/passkey_sql.rs"]
 pub mod passkey_sql;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]

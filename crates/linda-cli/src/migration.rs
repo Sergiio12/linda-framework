@@ -36,6 +36,7 @@ pub(super) enum MigrationTemplate {
     XaTwoPhase,
     OnlineBackfill,
     ProjectionWatermarks,
+    PartitionLifecycle,
 }
 
 impl MigrationTemplate {
@@ -79,8 +80,11 @@ impl MigrationTemplate {
             | "projection_watermarks"
             | "materialized-views"
             | "cqrs-projections" => Ok(Self::ProjectionWatermarks),
+            "partition-lifecycle" | "partition_lifecycle" | "time-partitions" | "retention" => {
+                Ok(Self::PartitionLifecycle)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, or `projection-watermarks`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, `online-backfill`, `projection-watermarks`, or `partition-lifecycle`)"
             ))),
         }
     }
@@ -610,6 +614,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- CQRS Materialized Read-Model Projection Watermarks DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_projection_watermarks` (\n    `projection_name` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `source_stream` VARCHAR(128) NOT NULL,\n    `last_event_seq` BIGINT NOT NULL DEFAULT 0,\n    `lag_events` BIGINT NOT NULL DEFAULT 0,\n    `updated_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_projection_lag` (`lag_events`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- CQRS Materialized Read-Model Projection Watermarks DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_projection_watermarks', N'U') IS NULL\nCREATE TABLE [dbo].[linda_projection_watermarks] (\n    [projection_name] NVARCHAR(128) NOT NULL PRIMARY KEY,\n    [source_stream] NVARCHAR(128) NOT NULL,\n    [last_event_seq] BIGINT NOT NULL DEFAULT 0,\n    [lag_events] BIGINT NOT NULL DEFAULT 0,\n    [updated_at_millis] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_projection_lag] ON [dbo].[linda_projection_watermarks] ([lag_events] DESC);\n".to_owned(),
             DatabaseBackend::Oracle => "-- CQRS Materialized Read-Model Projection Watermarks DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_projection_watermarks\" (\n    \"projection_name\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"source_stream\" VARCHAR2(128 CHAR) NOT NULL,\n    \"last_event_seq\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"lag_events\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_projection_lag\" ON \"linda_projection_watermarks\" (\"lag_events\");\n".to_owned(),
+        },
+        MigrationTemplate::PartitionLifecycle => match backend {
+            DatabaseBackend::Sqlite => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_partition_ledger\" (\n    \"table_name\" TEXT NOT NULL,\n    \"partition_name\" TEXT NOT NULL,\n    \"lower_bound_millis\" INTEGER NOT NULL,\n    \"upper_bound_millis\" INTEGER NOT NULL,\n    \"lifecycle_state\" TEXT NOT NULL,\n    \"updated_at_millis\" INTEGER NOT NULL,\n    PRIMARY KEY (\"table_name\", \"partition_name\")\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_partition_expiry\" ON \"linda_partition_ledger\" (\"lifecycle_state\", \"upper_bound_millis\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_partition_ledger\" (\n    \"table_name\" VARCHAR(128) NOT NULL,\n    \"partition_name\" VARCHAR(128) NOT NULL,\n    \"lower_bound_millis\" BIGINT NOT NULL,\n    \"upper_bound_millis\" BIGINT NOT NULL,\n    \"lifecycle_state\" VARCHAR(32) NOT NULL,\n    \"updated_at_millis\" BIGINT NOT NULL,\n    PRIMARY KEY (\"table_name\", \"partition_name\")\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_partition_expiry\" ON \"linda_partition_ledger\" (\"lifecycle_state\", \"upper_bound_millis\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_partition_ledger` (\n    `table_name` VARCHAR(128) NOT NULL,\n    `partition_name` VARCHAR(128) NOT NULL,\n    `lower_bound_millis` BIGINT NOT NULL,\n    `upper_bound_millis` BIGINT NOT NULL,\n    `lifecycle_state` VARCHAR(32) NOT NULL,\n    `updated_at_millis` BIGINT NOT NULL,\n    PRIMARY KEY (`table_name`, `partition_name`),\n    INDEX `idx_linda_partition_expiry` (`lifecycle_state`, `upper_bound_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_partition_ledger', N'U') IS NULL\nCREATE TABLE [dbo].[linda_partition_ledger] (\n    [table_name] NVARCHAR(128) NOT NULL,\n    [partition_name] NVARCHAR(128) NOT NULL,\n    [lower_bound_millis] BIGINT NOT NULL,\n    [upper_bound_millis] BIGINT NOT NULL,\n    [lifecycle_state] NVARCHAR(32) NOT NULL,\n    [updated_at_millis] BIGINT NOT NULL,\n    CONSTRAINT [pk_linda_partition_ledger] PRIMARY KEY ([table_name], [partition_name])\n);\nCREATE INDEX [idx_linda_partition_expiry] ON [dbo].[linda_partition_ledger] ([lifecycle_state], [upper_bound_millis]);\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Time-Range Partition Lifecycle & Archival Retention Ledger DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_partition_ledger\" (\n    \"table_name\" VARCHAR2(128 CHAR) NOT NULL,\n    \"partition_name\" VARCHAR2(128 CHAR) NOT NULL,\n    \"lower_bound_millis\" NUMBER(19) NOT NULL,\n    \"upper_bound_millis\" NUMBER(19) NOT NULL,\n    \"lifecycle_state\" VARCHAR2(32 CHAR) NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL,\n    CONSTRAINT \"pk_linda_partition_ledger\" PRIMARY KEY (\"table_name\", \"partition_name\")\n);\nCREATE INDEX \"idx_linda_partition_expiry\" ON \"linda_partition_ledger\" (\"lifecycle_state\", \"upper_bound_millis\");\n".to_owned(),
         },
     }
 }

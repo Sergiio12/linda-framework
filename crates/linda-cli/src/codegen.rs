@@ -59,6 +59,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("cilium" | "ebpf" | "tetragon") => {
             super::cilium_gen::generate_cilium(&arguments[1..])
         }
+        Some("backup" | "pitr" | "litestream" | "wal-g") => {
+            super::pitr_gen::generate_pitr(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

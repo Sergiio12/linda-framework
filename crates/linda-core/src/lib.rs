@@ -28,6 +28,8 @@ pub mod cqrs;
 pub mod crdt_state;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
+/// End-to-end distributed deadline budgets & cascading fan-out timeout propagation.
+pub mod deadline_budget;
 mod dependency;
 /// LMAX Disruptor-style bounded power-of-two MPMC sequence ring buffer.
 pub mod disruptor_ring;
@@ -72,8 +74,12 @@ pub mod job_queue;
 /// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
 pub mod jwt_compact;
 mod logging;
+/// LSM-Tree MVCC MemTable & SSTable sparse fence-pointer block index.
+pub mod lsm_memtable;
 /// The route mappings table behind `/actuator/mappings`.
 pub mod mappings;
+/// RFC 6962 domain-separated SHA-256 Merkle anti-entropy & inclusion proof engine.
+pub mod merkle_antientropy;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
 pub mod metrics;
 /// Zero-Trust mTLS SPIFFE SVID (`spiffe://`) & RFC 8705 certificate-bound token verifier.
@@ -189,6 +195,9 @@ pub use cqrs::{
 };
 pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
+pub use deadline_budget::{
+    ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
+};
 pub use dependency::{DependencyError, DependencyGraph};
 pub use disruptor_ring::{
     BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
@@ -270,7 +279,13 @@ pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
     StdoutSink, TeeSink,
 };
+pub use lsm_memtable::{
+    LsmStoragePort, MvccEntry, MvccMemTable, SsTableBlockMeta, SsTableSparseIndex,
+};
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
+pub use merkle_antientropy::{
+    AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
+};
 pub use metrics::{
     parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
@@ -380,7 +395,7 @@ pub use windows_ipc::{
     Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerfCounterPlan,
     Windows10QosTrafficPolicyPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
     Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan, MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

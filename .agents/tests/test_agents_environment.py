@@ -517,6 +517,34 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 42,
+                "method": "tools/call",
+                "params": {
+                    "name": "lsm_merkle_and_deadline_helper",
+                    "arguments": {
+                        "memtable_bytes": 16777216,
+                        "merkle_buckets": 256,
+                        "deadline_ms": 2500,
+                        "loopback_port": 8080,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 43,
+                "method": "tools/call",
+                "params": {
+                    "name": "partition_retention_and_pitr_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "parent_table": "audit_events",
+                        "partition_name": "audit_events_2026_10",
+                        "bucket": "s3://linda-pitr-eu-south-2/wal",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -526,9 +554,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 42)  # notification yields no response
+        self.assertEqual(len(responses), 44)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 50)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 52)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -672,6 +700,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         )
         self.assertIn("generate cilium", mv_cilium["cilium_command"])
         self.assertIn("--target lua", mv_cilium["lua_sdk_command"])
+
+        lsm_merkle = json.loads(responses[42]["result"]["content"][0]["text"])
+        self.assertIn("memtable_flush_threshold_bytes = 16777216", lsm_merkle["toml_snippet"])
+        self.assertIn("SIO_LOOPBACK_FAST_PATH", lsm_merkle["windows10_loopback_fast_path_ps1"])
+        self.assertEqual(lsm_merkle["deadline_header"], "x-linda-deadline-ms")
+
+        part_pitr = json.loads(responses[43]["result"]["content"][0]["text"])
+        self.assertIn("DETACH PARTITION", part_pitr["detach_partition_sql"])
+        self.assertIn("generate backup", part_pitr["pitr_backup_command"])
+        self.assertIn("--target r", part_pitr["r_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

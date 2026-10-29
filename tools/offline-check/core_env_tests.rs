@@ -35,6 +35,8 @@ pub mod consistent_sharding;
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
+#[path = "../../crates/linda-core/src/deadline_budget.rs"]
+pub mod deadline_budget;
 #[path = "../../crates/linda-core/src/disruptor_ring.rs"]
 pub mod disruptor_ring;
 #[path = "../../crates/linda-core/src/distributed.rs"]
@@ -67,6 +69,10 @@ pub mod http_signature;
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
 pub mod jwt_compact;
+#[path = "../../crates/linda-core/src/lsm_memtable.rs"]
+pub mod lsm_memtable;
+#[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
+pub mod merkle_antientropy;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]

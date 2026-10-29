@@ -24,6 +24,7 @@ pub mod mfa_sql;
 pub mod migration_engine;
 pub mod online_migration_sql;
 pub mod outbox;
+pub mod partition_retention_sql;
 pub mod passkey_sql;
 pub mod pool_config;
 pub mod privacy_sql;
@@ -84,6 +85,9 @@ pub use online_migration_sql::{
 pub use outbox::{
     IdempotencyOutcome, InMemoryIdempotencyStore, InMemoryOutboxStore, OutboxMessage,
     OutboxSqlCatalog, OutboxStatus,
+};
+pub use partition_retention_sql::{
+    PartitionBoundsSpec, RangePartitionRetentionSqlCatalog, DEFAULT_PARTITION_LEDGER_TABLE,
 };
 pub use passkey_sql::{PasskeySqlCatalog, DEFAULT_PASSKEY_CREDENTIALS_TABLE};
 pub use pool_config::{DatabasePoolConfig, PoolLeaseGuard, PoolMetricsSnapshot, PoolTelemetry};

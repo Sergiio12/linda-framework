@@ -67,6 +67,9 @@ mod obs_gen;
 #[path = "../../crates/linda-cli/src/openapi_gen.rs"]
 mod openapi_gen;
 
+#[path = "../../crates/linda-cli/src/pitr_gen.rs"]
+mod pitr_gen;
+
 #[path = "../../crates/linda-cli/src/proto_gen.rs"]
 mod proto_gen;
 

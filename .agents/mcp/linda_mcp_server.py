@@ -890,6 +890,36 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "lsm_merkle_and_deadline_helper",
+        "description": "Generate LSM-Tree MVCC MemTable + RFC 6962 SHA-256 Merkle Anti-Entropy + Distributed Deadline Budget TOML configuration and Windows 10 WinSock2 SIO_LOOPBACK_FAST_PATH PowerShell diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "memtable_bytes": {"type": "integer", "default": 16777216},
+                "merkle_buckets": {"type": "integer", "default": 256},
+                "deadline_ms": {"type": "integer", "default": 2500},
+                "loopback_port": {"type": "integer", "default": 8080},
+            },
+        },
+    },
+    {
+        "name": "partition_retention_and_pitr_helper",
+        "description": "Generate 6-engine Time-Range Partition Retention & Detach SQL, Continuous PITR Backup (`cargo linda generate backup`) commands, and R 4.3+ Data Science SDK commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "parent_table": {"type": "string", "default": "audit_events"},
+                "partition_name": {"type": "string", "default": "audit_events_2026_10"},
+                "bucket": {"type": "string", "default": "s3://linda-pitr-eu-south-2/wal"},
+            },
+        },
+    },
 ]
 
 
@@ -1998,6 +2028,47 @@ class LindaMcpServer:
                 "cilium_command": f"cargo linda generate cilium --namespace {ns} --egress-fqdn {fqdn} --force",
                 "lua_sdk_command": "cargo linda generate sdk --target lua --force",
             }
+        elif name == "lsm_merkle_and_deadline_helper":
+            mem_bytes = max(4096, int(args.get("memtable_bytes", 16777216)))
+            buckets = max(2, int(args.get("merkle_buckets", 256)))
+            dl_ms = max(20, int(args.get("deadline_ms", 2500)))
+            port = max(1, min(65535, int(args.get("loopback_port", 8080))))
+            payload = {
+                "deadline_header": "x-linda-deadline-ms",
+                "merkle_root_header": "x-linda-merkle-root",
+                "toml_snippet": (
+                    "[linda.scale.storage]\n"
+                    "enabled = true\n"
+                    f"memtable_flush_threshold_bytes = {mem_bytes}\n"
+                    f"merkle_bucket_count = {buckets}\n"
+                    f"default_deadline_ms = {dl_ms}\n"
+                    "min_hop_safety_margin_ms = 5\n"
+                ),
+                "windows10_loopback_fast_path_ps1": (
+                    f"# SIO_LOOPBACK_FAST_PATH = 0x98000010 on 127.0.0.1:{port}\n"
+                    f"Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort {port} -ErrorAction SilentlyContinue"
+                ),
+            }
+        elif name == "partition_retention_and_pitr_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            parent = str(args.get("parent_table", "audit_events")).strip()
+            part = str(args.get("partition_name", "audit_events_2026_10")).strip()
+            bkt = str(args.get("bucket", "s3://linda-pitr-eu-south-2/wal")).strip()
+            detach_map = {
+                "postgres": f'ALTER TABLE "{parent}" DETACH PARTITION "{part}" CONCURRENTLY',
+                "mysql": f"ALTER TABLE `{parent}` DROP PARTITION `{part}`",
+                "mariadb": f"ALTER TABLE `{parent}` DROP PARTITION `{part}`",
+                "mssql": f"ALTER TABLE [{parent}] SWITCH PARTITION 1 TO [{part}_archive]",
+                "oracle": f'ALTER TABLE "{parent}" DROP PARTITION "{part}" UPDATE GLOBAL INDEXES',
+                "sqlite": f'DROP TABLE IF EXISTS "{part}"',
+            }
+            payload = {
+                "engine": eng,
+                "detach_partition_sql": detach_map.get(eng, detach_map["postgres"]),
+                "partition_migration_command": f"cargo linda migrate add partition_lifecycle --template partition-lifecycle --db {eng}",
+                "pitr_backup_command": f"cargo linda generate backup --bucket {bkt} --retention-days 14 --force",
+                "r_sdk_command": "cargo linda generate sdk --target r --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2118,8 +2189,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 50
+        assert tools_res and len(tools_res["result"]["tools"]) == 52
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (50 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (52 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

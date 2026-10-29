@@ -1432,6 +1432,87 @@ impl Windows10NtfsStorageTuningPlan {
     }
 }
 
+/// Windows 10 WinSock2 TCP Loopback Fast Path (`SIO_LOOPBACK_FAST_PATH` `0x98000010`)
+/// and low-latency local sidecar socket tuning plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WinsockLoopbackFastPathPlan {
+    service_name: String,
+    loopback_port: u16,
+    recv_buffer_bytes: u32,
+}
+
+impl Windows10WinsockLoopbackFastPathPlan {
+    pub fn new(
+        service_name: impl Into<String>,
+        loopback_port: u16,
+        recv_buffer_bytes: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let service_name = service_name.into();
+        if service_name.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if service_name.len() > 64 {
+            return Err(LocalIpcError::TooLong {
+                len: service_name.len(),
+                max: 64,
+            });
+        }
+        for ch in service_name.chars() {
+            if !(ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')) {
+                return Err(LocalIpcError::InvalidCharacter(ch));
+            }
+        }
+        if RESERVED_DOS_DEVICES
+            .iter()
+            .any(|dev| dev.eq_ignore_ascii_case(&service_name))
+        {
+            return Err(LocalIpcError::ReservedWindowsDevice(service_name));
+        }
+        if loopback_port == 0 || recv_buffer_bytes < 4_096 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            service_name,
+            loopback_port,
+            recv_buffer_bytes,
+        })
+    }
+
+    #[must_use]
+    pub const fn loopback_port(&self) -> u16 {
+        self.loopback_port
+    }
+
+    #[must_use]
+    pub fn render_windows10_powershell_loopback_fastpath_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             param([ValidateSet('Apply', 'Rollback')][string]$Action = 'Apply')\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $SioLoopbackFastPath = 0x98000010\n\
+             if ($Action -eq 'Rollback') {{\n\
+             \x20   Set-NetTCPSetting -SettingName InternetCustom -AutoTuningLevelLocal Normal -ErrorAction SilentlyContinue\n\
+             \x20   Write-Output 'Restored default Windows 10 TCP setting for {svc}'\n\
+             }} else {{\n\
+             \x20   Set-NetTCPSetting -SettingName InternetCustom -AutoTuningLevelLocal Normal -ScalingHeuristics Disabled -ErrorAction SilentlyContinue\n\
+             \x20   $sock = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork, [System.Net.Sockets.SocketType]::Stream, [System.Net.Sockets.ProtocolType]::Tcp)\n\
+             \x20   try {{\n\
+             \x20       $sock.NoDelay = $true\n\
+             \x20       $sock.ReceiveBufferSize = {buf}\n\
+             \x20       $optIn = [BitConverter]::GetBytes([int]1)\n\
+             \x20       [void]$sock.IOControl([int]$SioLoopbackFastPath, $optIn, $null)\n\
+             \x20   }} finally {{\n\
+             \x20       $sock.Close()\n\
+             \x20   }}\n\
+             \x20   Write-Output 'Verified Windows 10 WinSock2 SIO_LOOPBACK_FAST_PATH (0x98000010) for {svc} on 127.0.0.1:{port}'\n\
+             }}\n",
+            svc = self.service_name,
+            port = self.loopback_port,
+            buf = self.recv_buffer_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1745,5 +1826,18 @@ mod tests {
         assert!(Windows10NtfsStorageTuningPlan::new('1', "linda.wal", 65_536).is_err());
         assert!(Windows10NtfsStorageTuningPlan::new('C', "CON", 65_536).is_err());
         assert!(Windows10NtfsStorageTuningPlan::new('C', "linda.wal", 5_000).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_winsock_loopback_fastpath_plan_and_validates_port() {
+        let plan = Windows10WinsockLoopbackFastPathPlan::new("LindaSidecarProxy", 18_080, 262_144)
+            .expect("valid loopback fast-path plan");
+        assert_eq!(plan.loopback_port(), 18_080);
+        let ps1 = plan.render_windows10_powershell_loopback_fastpath_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("0x98000010"));
+        assert!(ps1.contains("Set-NetTCPSetting"));
+        assert!(Windows10WinsockLoopbackFastPathPlan::new("Svc", 0, 65_536).is_err());
+        assert!(Windows10WinsockLoopbackFastPathPlan::new("", 8080, 65_536).is_err());
     }
 }

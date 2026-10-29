@@ -303,6 +303,15 @@ pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/htb_shaper.rs"]
 pub mod htb_shaper;
 
+#[path = "../../crates/linda-core/src/lsm_memtable.rs"]
+pub mod lsm_memtable;
+
+#[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
+pub mod merkle_antientropy;
+
+#[path = "../../crates/linda-core/src/deadline_budget.rs"]
+pub mod deadline_budget;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -330,6 +339,9 @@ pub use bloom_hyperloglog::{
 pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
     ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
+};
+pub use deadline_budget::{
+    ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
 };
 pub use disruptor_ring::{
     BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
@@ -368,6 +380,12 @@ pub use htb_shaper::{
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
+};
+pub use lsm_memtable::{
+    LsmStoragePort, MvccEntry, MvccMemTable, SsTableBlockMeta, SsTableSparseIndex,
+};
+pub use merkle_antientropy::{
+    AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
 };
 pub use metrics::{
     parse_metric_tags, MetricAvailableTag, MetricBucket, MetricError, MetricKind,

@@ -30,21 +30,21 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError,
-    ConsistentHashRing, CountMinSketch, CurrencyCode, DeficitRoundRobinScheduler, Environment,
-    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HtbClassSpec,
-    HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry,
-    MtlsTrustVerifier, P2cPeakEwmaBalancer, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec,
-    QuotaMetric, RaftNodeEngine, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
-    ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator,
-    SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache,
-    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    ConsistentHashRing, CountMinSketch, CurrencyCode, DeadlineBudget, DeficitRoundRobinScheduler,
+    Environment, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter,
+    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
+    HtbClassSpec, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError,
+    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MtlsTrustVerifier, MvccMemTable,
+    P2cPeakEwmaBalancer, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric,
+    RaftNodeEngine, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShardNode,
+    SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator, SwimGossipEngine,
+    TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache, WalGroupCommitBuffer,
+    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -2501,6 +2501,120 @@ impl AutoConfiguration for WalAndTrafficShapingAutoConfiguration {
     }
 }
 
+/// Auto-configures [`MvccMemTable`], [`MerkleAntiEntropyTree`], and default
+/// [`DeadlineBudget`] policy (`linda.scale.storage.*`).
+pub struct StorageEngineAndAntiEntropyAutoConfiguration;
+
+impl AutoConfiguration for StorageEngineAndAntiEntropyAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.storage"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.storage.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<MvccMemTable>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let memtable_max_bytes: usize = match env.get("linda.scale.storage.memtable-max-bytes") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.storage.memtable-max-bytes".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize >= 256",
+                    },
+                )
+            })?,
+            None => 524_288,
+        };
+        let merkle_buckets: usize = match env.get("linda.scale.storage.merkle-buckets") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.storage.merkle-buckets".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "power-of-two usize in 2..=65536",
+                    },
+                )
+            })?,
+            None => 64,
+        };
+        let default_deadline_ms: u64 = match env.get("linda.scale.storage.default-deadline-ms") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.storage.default-deadline-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 > reserve-overhead-ms",
+                    },
+                )
+            })?,
+            None => 3_000,
+        };
+        let reserve_overhead_ms: u64 = match env.get("linda.scale.storage.reserve-overhead-ms") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.storage.reserve-overhead-ms".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 >= 0",
+                    },
+                )
+            })?,
+            None => 25,
+        };
+
+        let mem = MvccMemTable::new(memtable_max_bytes).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.storage.memtable-max-bytes".to_owned(),
+                    value: memtable_max_bytes.to_string(),
+                    expected: "usize >= 256",
+                },
+            )
+        })?;
+        let merkle = MerkleAntiEntropyTree::new(merkle_buckets).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.storage.merkle-buckets".to_owned(),
+                    value: merkle_buckets.to_string(),
+                    expected: "power-of-two usize in 2..=65536",
+                },
+            )
+        })?;
+        let deadline_template = DeadlineBudget::from_timeout(
+            0,
+            default_deadline_ms,
+            reserve_overhead_ms,
+        )
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.scale.storage.default-deadline-ms".to_owned(),
+                    value: format!("deadline={default_deadline_ms}, reserve={reserve_overhead_ms}"),
+                    expected: "default-deadline-ms > reserve-overhead-ms",
+                },
+            )
+        })?;
+
+        context.register_arc(Arc::new(mem))?;
+        if !context.contains::<MerkleAntiEntropyTree>() {
+            context.register_arc(Arc::new(merkle))?;
+        }
+        if !context.contains::<DeadlineBudget>() {
+            context.register(deadline_template)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -2510,7 +2624,7 @@ impl AutoConfiguration for WalAndTrafficShapingAutoConfiguration {
 /// [`WebAuthnAutoConfiguration`], [`ClusterShardingAutoConfiguration`],
 /// [`ProbabilisticScaleAutoConfiguration`], [`ClusterGossipAutoConfiguration`],
 /// [`ConsensusAndTailScaleAutoConfiguration`], [`MultiRegionAndFairnessAutoConfiguration`],
-/// [`WalAndTrafficShapingAutoConfiguration`],
+/// [`WalAndTrafficShapingAutoConfiguration`], [`StorageEngineAndAntiEntropyAutoConfiguration`],
 /// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
@@ -2532,6 +2646,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(ConsensusAndTailScaleAutoConfiguration));
     all.push(Box::new(MultiRegionAndFairnessAutoConfiguration));
     all.push(Box::new(WalAndTrafficShapingAutoConfiguration));
+    all.push(Box::new(StorageEngineAndAntiEntropyAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3451,7 +3566,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -3973,6 +4088,38 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.io.p2c-decay-alpha-bps"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn storage_engine_and_antientropy_auto_configuration_registers_lsm_merkle_and_validates_buckets(
+    ) {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.storage.memtable-max-bytes", "262144")
+                .property("linda.scale.storage.merkle-buckets", "32")
+                .property("linda.scale.storage.default-deadline-ms", "2000")
+                .build(),
+        );
+        assert!(
+            apply(&StorageEngineAndAntiEntropyAutoConfiguration, &context)
+                .expect("valid lsm/merkle")
+        );
+        let mem = context.get::<MvccMemTable>().expect("memtable bean");
+        assert_eq!(mem.max_bytes(), 262_144);
+        assert!(context.contains::<MerkleAntiEntropyTree>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.storage.merkle-buckets", "12")
+                .build(),
+        );
+        let err = apply(&StorageEngineAndAntiEntropyAutoConfiguration, &bad_ctx)
+            .expect_err("non-power-of-two merkle-buckets must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.storage.merkle-buckets"),
             "{err}"
         );
     }

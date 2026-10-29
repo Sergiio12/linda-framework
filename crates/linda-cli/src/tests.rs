@@ -2508,3 +2508,69 @@ fn generate_cilium_ebpf_lua_sdk_and_projection_watermarks_migration_succeed() {
         .expect("verify migrations including projection-watermarks");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_pitr_backup_r_sdk_and_partition_lifecycle_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("pitr-app");
+    super::project::create_project_command(&[
+        "pitr-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "backup".to_string(),
+        "--bucket".to_string(),
+        "s3://linda-archive-eu/pitr".to_string(),
+        "--retention-days".to_string(),
+        "30".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate PITR Litestream + WAL-G + PowerShell runbook");
+
+    let ls = std::fs::read_to_string(dest.join("deploy/backup/litestream.yml")).unwrap();
+    assert!(ls.contains("s3://linda-archive-eu/pitr"), "{ls}");
+    let cj = std::fs::read_to_string(dest.join("deploy/backup/walg-pitr-cronjob.yaml")).unwrap();
+    assert!(cj.contains("wal-g backup-push"), "{cj}");
+    let ps1 = std::fs::read_to_string(dest.join("deploy/backup/Restore-LindaPitr.ps1")).unwrap();
+    assert!(ps1.is_ascii() && ps1.contains("Get-FileHash"), "{ps1}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "r".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate R 4.3+ Data Science SDK");
+    let r_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.R")).unwrap();
+    assert!(
+        r_sdk.contains("linda_new_client <- function")
+            && r_sdk.contains("linda_new_traceparent")
+            && r_sdk.contains("x-linda-deadline-ms"),
+        "{r_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "partition_lifecycle".to_string(),
+        "--template".to_string(),
+        "partition-lifecycle".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add partition-lifecycle migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including partition-lifecycle");
+    assert_eq!(verified, 2);
+}

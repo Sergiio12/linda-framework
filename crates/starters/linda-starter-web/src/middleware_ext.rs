@@ -9,19 +9,20 @@ use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
-    validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, BlobObjectKey,
-    CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord,
-    CommittedJournalEntry, CountMinSketch, DomainError, EntityTag, ExecutionContext, FairQueuePort,
-    GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec,
-    HtbAdmissionVerdict, HttpMessageSigner, HybridLogicalClock, JournalEntryDraft,
-    JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort, MemberLifecycleState,
-    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort, PasskeyCredentialRecord,
-    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner,
-    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
-    RaftQuorumPort, RaftRole, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
-    ScimUserResource, SelectedBackend, SloTracker, SwimGossipEngine, SystemClock,
-    TailHedgeDecision, TailLatencyHedgePort, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer,
-    WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE, SCIM_JSON_CONTENT_TYPE,
+    validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, AntiEntropyPort,
+    BlobObjectKey, CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope,
+    ClusterMemberRecord, CommittedJournalEntry, CountMinSketch, DeadlineBudget, DomainError,
+    EntityTag, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
+    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
+    HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
+    LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
+    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
+    ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SelectedBackend, SloTracker,
+    SwimGossipEngine, SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort,
+    TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
     WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -66,6 +67,12 @@ pub const X_TRAFFIC_CLASS_HEADER: &str = "x-linda-traffic-class";
 
 /// Response header advertising the upstream node chosen by `P2cPeakEwmaBalancer`.
 pub const X_UPSTREAM_BACKEND_HEADER: &str = "x-linda-upstream-backend";
+
+/// Request/response header carrying remaining distributed deadline budget in milliseconds.
+pub const X_DEADLINE_BUDGET_HEADER: &str = DEADLINE_BUDGET_HEADER;
+
+/// Inter-replica anti-entropy header carrying the 64-char SHA-256 Merkle root hex digest.
+pub const X_MERKLE_ROOT_HEADER: &str = "x-linda-merkle-root";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
@@ -902,6 +909,40 @@ pub fn select_p2c_upstream_backend(
     balancer: &dyn LoadBalancerPort,
 ) -> Result<SelectedBackend, ApiError> {
     balancer.pick_backend().map_err(ApiError::new)
+}
+
+/// Parses `x-linda-deadline-ms` (or applies `default_timeout_ms`) into a [`DeadlineBudget`],
+/// rejecting malformed or insufficient budgets before hitting downstream pools.
+pub fn enforce_request_deadline_budget(
+    headers: &HeaderMap,
+    now_ms: u64,
+    default_timeout_ms: u64,
+    reserve_overhead_ms: u64,
+) -> Result<DeadlineBudget, ApiError> {
+    match headers.get(X_DEADLINE_BUDGET_HEADER) {
+        Some(raw) => {
+            let s = raw.to_str().map_err(|_| {
+                ApiError::new(DomainError::validation(
+                    "deadline.invalid_ascii",
+                    "x-linda-deadline-ms must be valid ASCII",
+                ))
+            })?;
+            DeadlineBudget::from_wire_header(s, now_ms, default_timeout_ms, reserve_overhead_ms)
+                .map_err(ApiError::new)
+        }
+        None => DeadlineBudget::from_timeout(now_ms, default_timeout_ms, reserve_overhead_ms)
+            .map_err(ApiError::new),
+    }
+}
+
+/// Compares a peer replica's `x-linda-merkle-root` header against local [`AntiEntropyPort`] root,
+/// returning `true` if synchronized or `false` if anti-entropy bucket repair is needed.
+pub fn verify_replica_merkle_root_header(
+    headers: &HeaderMap,
+    tree: &dyn AntiEntropyPort,
+) -> Result<bool, ApiError> {
+    let peer_hex = header_str(headers, X_MERKLE_ROOT_HEADER)?;
+    Ok(peer_hex.eq_ignore_ascii_case(&tree.root_hash_hex()))
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {
