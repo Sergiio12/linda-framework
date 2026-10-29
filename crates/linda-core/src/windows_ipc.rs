@@ -1243,6 +1243,102 @@ impl Windows10HttpSysUrlAclPlan {
     }
 }
 
+/// Windows 10 Kernel Packet Scheduler QoS DSCP & Bandwidth Shaping plan (`New-NetQosPolicy`).
+///
+/// Prioritizes Raft consensus / control-plane packets (e.g., Expedited Forwarding `DSCP 46`)
+/// and optionally caps bulk replication egress (`ThrottleRateActionBitsPerSecond`) on Windows 10.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10QosTrafficPolicyPlan {
+    policy_name: String,
+    executable_name: String,
+    dscp_value: u8,
+    throttle_bits_per_sec: Option<u64>,
+}
+
+impl Windows10QosTrafficPolicyPlan {
+    pub fn new(
+        policy_name: impl Into<String>,
+        executable_name: impl Into<String>,
+        dscp_value: u8,
+        throttle_bits_per_sec: Option<u64>,
+    ) -> Result<Self, LocalIpcError> {
+        let name = policy_name.into().trim().to_owned();
+        if name.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if name.len() > 64
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(LocalIpcError::InvalidCharacter(';'));
+        }
+
+        let exe = executable_name.into().trim().to_owned();
+        if exe.is_empty() || !exe.to_ascii_lowercase().ends_with(".exe") {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if exe.len() > 128
+            || !exe
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        {
+            return Err(LocalIpcError::InvalidCharacter('\\'));
+        }
+
+        // RFC 2474 Differentiated Services Code Point occupies 6 bits (0..=63).
+        if dscp_value > 63 {
+            return Err(LocalIpcError::InvalidCharacter('?'));
+        }
+        if throttle_bits_per_sec.is_some_and(|bps| bps < 64_000) {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+
+        Ok(Self {
+            policy_name: name,
+            executable_name: exe,
+            dscp_value,
+            throttle_bits_per_sec,
+        })
+    }
+
+    #[must_use]
+    pub fn policy_name(&self) -> &str {
+        &self.policy_name
+    }
+
+    #[must_use]
+    pub const fn dscp_value(&self) -> u8 {
+        self.dscp_value
+    }
+
+    #[must_use]
+    pub fn render_windows10_powershell_qos_script(&self) -> String {
+        let throttle_flag = match self.throttle_bits_per_sec {
+            Some(bps) => format!(" -ThrottleRateActionBitsPerSecond {bps}"),
+            None => String::new(),
+        };
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Apply', 'Rollback')][string]$Action = 'Apply'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             if ($Action -eq 'Rollback') {{\n\
+             \x20   Remove-NetQosPolicy -Name '{name}' -Confirm:$false -ErrorAction SilentlyContinue\n\
+             \x20   Write-Output 'Removed Windows 10 QoS policy {name}'\n\
+             }} else {{\n\
+             \x20   Remove-NetQosPolicy -Name '{name}' -Confirm:$false -ErrorAction SilentlyContinue\n\
+             \x20   New-NetQosPolicy -Name '{name}' -AppPathNameMatchCondition '{exe}' -IPProtocolMatchCondition TCP -DSCPAction {dscp}{throttle} -PolicyStore ActiveStore | Out-Null\n\
+             \x20   Write-Output 'Configured Windows 10 QoS DSCP {dscp} policy {name}'\n\
+             }}\n",
+            name = self.policy_name,
+            exe = self.executable_name,
+            dscp = self.dscp_value,
+            throttle = throttle_flag,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1521,5 +1617,25 @@ mod tests {
             "11111111-2222-3333-4444-555555555555",
         )
         .is_err());
+    }
+
+    #[test]
+    fn builds_windows10_netqos_dscp_traffic_shaping_plan_and_rejects_invalid_dscp() {
+        let plan = Windows10QosTrafficPolicyPlan::new(
+            "Linda-Raft-ControlPlane",
+            "linda-service.exe",
+            46,
+            Some(1_000_000_000),
+        )
+        .expect("valid qos plan");
+        assert_eq!(plan.dscp_value(), 46);
+        let ps1 = plan.render_windows10_powershell_qos_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("New-NetQosPolicy -Name 'Linda-Raft-ControlPlane'"));
+        assert!(ps1.contains("-DSCPAction 46"));
+        assert!(ps1.contains("-ThrottleRateActionBitsPerSecond 1000000000"));
+        assert!(ps1.contains("Remove-NetQosPolicy"));
+
+        assert!(Windows10QosTrafficPolicyPlan::new("BadDscp", "app.exe", 64, None).is_err());
     }
 }

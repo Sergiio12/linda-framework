@@ -829,6 +829,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "wfq_slab_and_geo_federation_helper",
+        "description": "Configure Deficit Round-Robin (WFQ/DRR) multi-tenant fair scheduling, ABA generation-indexed SlabObjectPool sizing, Sovereign Multi-Region Geo-Federation, and Windows 10 NetQos DSCP traffic shaping.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "local_region": {"type": "string", "default": "eu-south-madrid"},
+                "residency_zone": {"type": "string", "default": "EU"},
+                "default_quantum": {"type": "integer", "default": 200},
+                "slab_capacity": {"type": "integer", "default": 1024},
+                "dscp_value": {"type": "integer", "default": 46},
+            },
+        },
+    },
+    {
+        "name": "online_backfill_and_mesh_helper",
+        "description": "Generate 6-engine Zero-Downtime Expand/Contract lock-timeout & keyset backfill SQL, Istio STRICT mTLS Multi-Region Service Mesh commands, and Scala 3.4+ JVM SDK commands.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "timeout_ms": {"type": "integer", "default": 2000},
+                "primary_region": {"type": "string", "default": "eu-south-2"},
+                "failover_region": {"type": "string", "default": "eu-central-1"},
+            },
+        },
+    },
 ]
 
 
@@ -1855,6 +1886,48 @@ class LindaMcpServer:
                 "canary_rollout_command": f"cargo linda generate rollout --replicas {reps} --max-p99-ms {p99} --force",
                 "elixir_sdk_command": "cargo linda generate sdk --target elixir --force",
             }
+        elif name == "wfq_slab_and_geo_federation_helper":
+            reg = str(args.get("local_region", "eu-south-madrid")).strip()
+            zone = str(args.get("residency_zone", "EU")).strip().upper()
+            quantum = max(1, min(10_000, int(args.get("default_quantum", 200))))
+            slab_cap = max(1, min(65_536, int(args.get("slab_capacity", 1024))))
+            dscp = max(0, min(63, int(args.get("dscp_value", 46))))
+            payload = {
+                "local_region": reg,
+                "residency_zone": zone,
+                "default_quantum": quantum,
+                "slab_capacity": slab_cap,
+                "federation_toml_snippet": (
+                    f"[linda.cluster.federation]\nenabled = true\n"
+                    f'local-region = "{reg}"\nresidency-zone = "{zone}"\n'
+                    f"default-quantum = {quantum}\nslab-capacity = {slab_cap}"
+                ),
+                "windows10_qos_dscp_ps1": (
+                    f"New-NetQosPolicy -Name 'Linda-ControlPlane' -AppPathNameMatchCondition 'linda-service.exe' "
+                    f"-IPProtocolMatchCondition TCP -DSCPAction {dscp} -PolicyStore ActiveStore"
+                ),
+            }
+        elif name == "online_backfill_and_mesh_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            t_ms = max(50, min(60_000, int(args.get("timeout_ms", 2000))))
+            secs = (t_ms + 999) // 1000
+            prim = str(args.get("primary_region", "eu-south-2")).strip()
+            fail = str(args.get("failover_region", "eu-central-1")).strip()
+            lock_map = {
+                "postgres": f"SET LOCAL lock_timeout = '{t_ms}ms'",
+                "mysql": f"SET SESSION innodb_lock_wait_timeout = {secs}",
+                "mariadb": f"SET SESSION innodb_lock_wait_timeout = {secs}",
+                "mssql": f"SET LOCK_TIMEOUT {t_ms}",
+                "oracle": f"ALTER SESSION SET ddl_lock_timeout = {secs}",
+                "sqlite": f"PRAGMA busy_timeout = {t_ms}",
+            }
+            payload = {
+                "engine": eng,
+                "session_lock_timeout_sql": lock_map.get(eng, lock_map["postgres"]),
+                "online_backfill_migration_command": f"cargo linda migrate add online_backfill --template online-backfill --db {eng}",
+                "service_mesh_command": f"cargo linda generate mesh --primary-region {prim} --failover-region {fail} --force",
+                "scala3_sdk_command": "cargo linda generate sdk --target scala --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1975,8 +2048,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 46
+        assert tools_res and len(tools_res["result"]["tools"]) == 48
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (46 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (48 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

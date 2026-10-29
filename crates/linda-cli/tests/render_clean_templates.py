@@ -47,6 +47,9 @@ mod helm_gen;
 #[path = "{root}/crates/linda-cli/src/keda_gen.rs"]
 #[allow(dead_code)]
 mod keda_gen;
+#[path = "{root}/crates/linda-cli/src/mesh_gen.rs"]
+#[allow(dead_code)]
+mod mesh_gen;
 #[path = "{root}/crates/linda-cli/src/infra_gen.rs"]
 #[allow(dead_code)]
 mod infra_gen;

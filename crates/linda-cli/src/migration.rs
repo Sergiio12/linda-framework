@@ -34,6 +34,7 @@ pub(super) enum MigrationTemplate {
     TimeSeriesRollup,
     StreamOffsets,
     XaTwoPhase,
+    OnlineBackfill,
 }
 
 impl MigrationTemplate {
@@ -70,8 +71,11 @@ impl MigrationTemplate {
             "stream-offsets" | "stream_offsets" | "consumer-offsets" | "consumer_offsets"
             | "kafka-offsets" => Ok(Self::StreamOffsets),
             "xa-2pc" | "xa_2pc" | "xa" | "two-phase-commit" | "2pc" => Ok(Self::XaTwoPhase),
+            "online-backfill" | "online_backfill" | "expand-contract" | "backfill" => {
+                Ok(Self::OnlineBackfill)
+            }
             other => Err(input_error(format!(
-                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, or `xa-2pc`)"
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`, `gdpr-privacy`, `distributed-leases`, `financial-ledger`, `webauthn-passkeys`, `shard-topology`, `timeseries-rollup`, `stream-offsets`, `xa-2pc`, or `online-backfill`)"
             ))),
         }
     }
@@ -587,6 +591,13 @@ pub(super) fn render_migration_template(
             DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Cross-Shard 2PC / XA Global Transaction Coordinator DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_xa_transactions` (\n    `global_xid` VARCHAR(64) PRIMARY KEY NOT NULL,\n    `tenant_id` VARCHAR(64) NOT NULL,\n    `participant_shards` VARCHAR(512) NOT NULL,\n    `xa_state` VARCHAR(16) NOT NULL,\n    `coordinator_node` VARCHAR(128) NOT NULL,\n    `deadline_millis` BIGINT NOT NULL,\n    `updated_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_xa_indoubt` (`xa_state`, `deadline_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
             DatabaseBackend::Mssql => "-- Cross-Shard 2PC / XA Global Transaction Coordinator DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_xa_transactions', N'U') IS NULL\nCREATE TABLE [dbo].[linda_xa_transactions] (\n    [global_xid] NVARCHAR(64) NOT NULL PRIMARY KEY,\n    [tenant_id] NVARCHAR(64) NOT NULL,\n    [participant_shards] NVARCHAR(512) NOT NULL,\n    [xa_state] NVARCHAR(16) NOT NULL,\n    [coordinator_node] NVARCHAR(128) NOT NULL,\n    [deadline_millis] BIGINT NOT NULL,\n    [updated_at_millis] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_xa_indoubt] ON [dbo].[linda_xa_transactions] ([xa_state], [deadline_millis]);\n".to_owned(),
             DatabaseBackend::Oracle => "-- Cross-Shard 2PC / XA Global Transaction Coordinator DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_xa_transactions\" (\n    \"global_xid\" VARCHAR2(64 CHAR) PRIMARY KEY NOT NULL,\n    \"tenant_id\" VARCHAR2(64 CHAR) NOT NULL,\n    \"participant_shards\" VARCHAR2(512 CHAR) NOT NULL,\n    \"xa_state\" VARCHAR2(16 CHAR) NOT NULL,\n    \"coordinator_node\" VARCHAR2(128 CHAR) NOT NULL,\n    \"deadline_millis\" NUMBER(19) NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_xa_indoubt\" ON \"linda_xa_transactions\" (\"xa_state\", \"deadline_millis\");\n".to_owned(),
+        },
+        MigrationTemplate::OnlineBackfill => match backend {
+            DatabaseBackend::Sqlite => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_schema_backfills\" (\n    \"migration_key\" TEXT PRIMARY KEY NOT NULL,\n    \"target_table\" TEXT NOT NULL,\n    \"last_cursor_pk\" INTEGER NOT NULL DEFAULT 0,\n    \"rows_migrated\" INTEGER NOT NULL DEFAULT 0,\n    \"status\" TEXT NOT NULL,\n    \"updated_at_millis\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_backfills_status\" ON \"linda_schema_backfills\" (\"status\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_schema_backfills\" (\n    \"migration_key\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"target_table\" VARCHAR(128) NOT NULL,\n    \"last_cursor_pk\" BIGINT NOT NULL DEFAULT 0,\n    \"rows_migrated\" BIGINT NOT NULL DEFAULT 0,\n    \"status\" VARCHAR(32) NOT NULL,\n    \"updated_at_millis\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_backfills_status\" ON \"linda_schema_backfills\" (\"status\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_schema_backfills` (\n    `migration_key` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `target_table` VARCHAR(128) NOT NULL,\n    `last_cursor_pk` BIGINT NOT NULL DEFAULT 0,\n    `rows_migrated` BIGINT NOT NULL DEFAULT 0,\n    `status` VARCHAR(32) NOT NULL,\n    `updated_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_backfills_status` (`status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (SQL Server)\nIF OBJECT_ID(N'dbo.linda_schema_backfills', N'U') IS NULL\nCREATE TABLE [dbo].[linda_schema_backfills] (\n    [migration_key] NVARCHAR(128) NOT NULL PRIMARY KEY,\n    [target_table] NVARCHAR(128) NOT NULL,\n    [last_cursor_pk] BIGINT NOT NULL DEFAULT 0,\n    [rows_migrated] BIGINT NOT NULL DEFAULT 0,\n    [status] NVARCHAR(32) NOT NULL,\n    [updated_at_millis] BIGINT NOT NULL\n);\nCREATE INDEX [idx_linda_backfills_status] ON [dbo].[linda_schema_backfills] ([status]);\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Zero-Downtime Expand/Contract Online Schema Backfill Checkpoints DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_schema_backfills\" (\n    \"migration_key\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"target_table\" VARCHAR2(128 CHAR) NOT NULL,\n    \"last_cursor_pk\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"rows_migrated\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"status\" VARCHAR2(32 CHAR) NOT NULL,\n    \"updated_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_backfills_status\" ON \"linda_schema_backfills\" (\"status\");\n".to_owned(),
         },
     }
 }

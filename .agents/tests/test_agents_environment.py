@@ -460,6 +460,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 39,
+                "method": "tools/call",
+                "params": {
+                    "name": "wfq_slab_and_geo_federation_helper",
+                    "arguments": {
+                        "local_region": "eu-south-madrid",
+                        "residency_zone": "EU",
+                        "default_quantum": 200,
+                        "slab_capacity": 1024,
+                        "dscp_value": 46,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 40,
+                "method": "tools/call",
+                "params": {
+                    "name": "online_backfill_and_mesh_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "timeout_ms": 2000,
+                        "primary_region": "eu-south-2",
+                        "failover_region": "eu-central-1",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -469,9 +498,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 38)  # notification yields no response
+        self.assertEqual(len(responses), 40)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 46)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 48)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -594,6 +623,15 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertEqual(xa_rollout["native_prepare_sql"], "PREPARE TRANSACTION 'tx_9001'")
         self.assertIn("generate rollout", xa_rollout["canary_rollout_command"])
         self.assertIn("--target elixir", xa_rollout["elixir_sdk_command"])
+
+        wfq_geo = json.loads(responses[38]["result"]["content"][0]["text"])
+        self.assertEqual(wfq_geo["residency_zone"], "EU")
+        self.assertIn("New-NetQosPolicy", wfq_geo["windows10_qos_dscp_ps1"])
+
+        backfill_mesh = json.loads(responses[39]["result"]["content"][0]["text"])
+        self.assertEqual(backfill_mesh["session_lock_timeout_sql"], "SET LOCAL lock_timeout = '2000ms'")
+        self.assertIn("generate mesh", backfill_mesh["service_mesh_command"])
+        self.assertIn("--target scala", backfill_mesh["scala3_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

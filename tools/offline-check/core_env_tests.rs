@@ -43,10 +43,14 @@ pub mod distributed;
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
+#[path = "../../crates/linda-core/src/fair_scheduler.rs"]
+pub mod fair_scheduler;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
 #[path = "../../crates/linda-core/src/gdpr_privacy.rs"]
 pub mod gdpr_privacy;
+#[path = "../../crates/linda-core/src/geo_federation.rs"]
+pub mod geo_federation;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/hedged_request.rs"]
@@ -81,6 +85,8 @@ pub mod saga;
 pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
+#[path = "../../crates/linda-core/src/slab_pool.rs"]
+pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]
 pub mod slo_budget;
 #[path = "../../crates/linda-core/src/structured_log.rs"]

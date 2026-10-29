@@ -2371,3 +2371,73 @@ fn generate_canary_rollout_elixir_sdk_and_xa_two_phase_migration_succeed() {
         .expect("verify migrations including xa-2pc");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_service_mesh_scala3_sdk_and_online_backfill_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("mesh-app");
+    super::project::create_project_command(&[
+        "mesh-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "mesh".to_string(),
+        "--namespace".to_string(),
+        "prod-eu".to_string(),
+        "--primary-region".to_string(),
+        "eu-south-2".to_string(),
+        "--failover-region".to_string(),
+        "eu-central-1".to_string(),
+        "--per-try-timeout-ms".to_string(),
+        "250".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Istio multi-region service mesh manifests");
+
+    let pa = std::fs::read_to_string(dest.join("deploy/mesh/peer-authentication.yaml")).unwrap();
+    assert!(pa.contains("mode: STRICT"), "{pa}");
+    let dr = std::fs::read_to_string(dest.join("deploy/mesh/destination-rule.yaml")).unwrap();
+    assert!(dr.contains("localityLbSetting"), "{dr}");
+    let vs = std::fs::read_to_string(dest.join("deploy/mesh/virtual-service.yaml")).unwrap();
+    assert!(vs.contains("perTryTimeout: 250ms"), "{vs}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "scala".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Scala 3.4+ JVM SDK");
+    let scala_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.scala")).unwrap();
+    assert!(
+        scala_sdk.contains("final class LindaApiClient")
+            && scala_sdk.contains("final case class LindaProblemException")
+            && scala_sdk.contains("newTraceparent"),
+        "{scala_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "online_backfill".to_string(),
+        "--template".to_string(),
+        "online-backfill".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add online-backfill migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including online-backfill");
+    assert_eq!(verified, 2);
+}

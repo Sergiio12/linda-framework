@@ -53,6 +53,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("rollout" | "canary" | "argo-rollouts") => {
             super::rollout_gen::generate_rollout(&arguments[1..])
         }
+        Some("mesh" | "istio" | "service-mesh") => {
+            super::mesh_gen::generate_mesh(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
@@ -74,12 +77,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate terraform [--provider aws|azure|gcp] [--min-replicas 2] [--max-replicas 16] [--shards 4] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate helm [--name <app>] [--namespace default] [--min-replicas 3] [--max-replicas 32] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate keda [--name <app>] [--namespace default] [--min-replicas 2] [--max-replicas 64] [--lag-threshold 500] [--topic <stream>] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate rollout [--name <app>] [--namespace default] [--replicas 4] [--port 8080] [--max-p99-ms 150] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate rollout [--name <app>] [--namespace default] [--replicas 4] [--port 8080] [--max-p99-ms 150] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate mesh [--name <app>] [--namespace default] [--primary-region eu-west-1] [--failover-region eu-central-1] [--port 8080] [--per-try-timeout-ms 500] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, or `rollout`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, or `mesh`)"
         ))),
     }
 }

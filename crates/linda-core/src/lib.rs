@@ -45,10 +45,14 @@ mod event;
 pub mod event_sourcing;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
+/// Deficit Round-Robin (`DRR`) / Weighted Fair Queuing (`WFQ`) multi-tenant scheduler.
+pub mod fair_scheduler;
 /// Deterministic feature flags, progressive canary rollouts, and time-windowed toggles.
 pub mod feature_flags;
 /// Enterprise GDPR / ISO 27701 privacy consent, legal basis, and Art. 17 Right-to-Erasure governance.
 pub mod gdpr_privacy;
+/// Multi-region geo-locality, sovereign data-residency & EWMA latency failover router.
+pub mod geo_federation;
 /// Software-firmware-hardware topology, `CachePadded<T>`, and runtime pool sizing.
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
@@ -95,6 +99,8 @@ mod schedule;
 pub mod scim_provisioning;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
+/// Zero-fragmentation ABA generation-indexed contiguous slab object pool.
+pub mod slab_pool;
 /// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
 pub mod slo_budget;
 /// The startup timeline behind `/actuator/startup`.
@@ -209,6 +215,9 @@ pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
     masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
 };
+pub use fair_scheduler::{
+    DeficitRoundRobinScheduler, FairDispatchTicket, FairQueuePort, FairSchedulerSnapshot,
+};
 pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
     FeatureFlagMetricsSnapshot, FeatureFlagRegistry, RolloutRule, FEATURE_FLAGS_PREFIX,
@@ -217,6 +226,9 @@ pub use feature_flags::{
 pub use gdpr_privacy::{
     ConsentGrant, ErasureRequest, ErasureState, InMemoryPrivacyRegistry, LegalBasis,
     PrivacyGovernancePort, ProcessingPurpose, DEFAULT_PRIVACY_RETENTION_DAYS,
+};
+pub use geo_federation::{
+    GeoFederationPort, GeoFederationRouter, GeoRoutePlan, RegionEndpoint, RegionHealthState,
 };
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
@@ -306,6 +318,7 @@ pub use security_policy::{
     constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
 };
+pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
     SLOW_BURN_RATE_WARNING,
@@ -350,9 +363,10 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10RegistryConfigPlan,
-    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10TaskSchedulerPlan,
-    Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10QosTrafficPolicyPlan,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10WerLocalDumpConfig,
+    MAX_WIN32_NAMED_PIPE_CHARS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

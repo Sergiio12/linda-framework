@@ -60,6 +60,8 @@ pub mod ledger_sql;
 pub mod mfa_sql;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]
 pub mod migration_engine;
+#[path = "../../crates/starters/linda-starter-data/src/online_migration_sql.rs"]
+pub mod online_migration_sql;
 #[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]
 pub mod outbox;
 #[path = "../../crates/starters/linda-starter-data/src/passkey_sql.rs"]

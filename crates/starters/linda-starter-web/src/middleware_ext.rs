@@ -11,12 +11,13 @@ use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
     validate_websocket_origin, AdaptiveConcurrencyLimiter, AdaptivePermit, BlobObjectKey,
     CacheControlPolicy, ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord,
-    CommittedJournalEntry, CountMinSketch, DomainError, EntityTag, ExecutionContext, HlcTimestamp,
-    Hs256JwtCodec, HttpMessageSigner, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument,
-    LedgerPort, LegalBasis, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet,
-    PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose,
-    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
+    CommittedJournalEntry, CountMinSketch, DomainError, EntityTag, ExecutionContext, FairQueuePort,
+    GeoFederationPort, GeoRoutePlan, HlcTimestamp, Hs256JwtCodec, HttpMessageSigner,
+    HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
+    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort,
+    PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
+    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
+    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RequestPriority,
     ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SloTracker, SwimGossipEngine,
     SystemClock, TailHedgeDecision, TailLatencyHedgePort, TieredCachePort, TotpAuthenticator,
     VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE,
@@ -53,6 +54,12 @@ pub const X_HEDGED_REQUEST_HEADER: &str = "x-linda-hedged-attempt";
 
 /// Response header advertising the authoritative Raft leader node ID on follower rejections.
 pub const X_RAFT_LEADER_HEADER: &str = "x-linda-raft-leader";
+
+/// Request header pinning sovereign data-residency zone (`EU`, `US`, `APAC`) for multi-region routing.
+pub const X_RESIDENCY_ZONE_HEADER: &str = "x-linda-residency-zone";
+
+/// Response header advertising which federated region served the HTTP request.
+pub const X_SERVED_REGION_HEADER: &str = "x-linda-served-region";
 
 /// Response header exposing the tenant quota governance state (`ALLOWED` / `SOFT_WARNING`).
 pub const X_QUOTA_STATUS_HEADER: &str = "x-quota-status";
@@ -836,6 +843,29 @@ pub fn require_raft_leader_for_write(quorum: &dyn RaftQuorumPort) -> Result<u64,
         "raft.follower_redirect",
         format!("Node is not the active Raft leader (leader hint: {hint})"),
     )))
+}
+
+/// Evaluates [`GeoFederationPort`] (`GeoFederationRouter`) honoring any sovereign
+/// `x-linda-residency-zone` pin header (`EU`, `US`, etc.).
+pub fn route_geo_federated_request(
+    headers: &HeaderMap,
+    router: &dyn GeoFederationPort,
+) -> Result<GeoRoutePlan, ApiError> {
+    let zone = extract_safe_header(headers, X_RESIDENCY_ZONE_HEADER, 16);
+    router.plan_route(zone.as_deref()).map_err(ApiError::new)
+}
+
+/// Enqueues a tenant workload into [`FairQueuePort`] (`DeficitRoundRobinScheduler`),
+/// isolating noisy-neighbor bursts into RFC 9457 `429 Too Many Requests` without impacting peers.
+pub fn enqueue_fair_tenant_work<T>(
+    scheduler: &dyn FairQueuePort<T>,
+    tenant_id: &str,
+    payload: T,
+    cost_units: u32,
+) -> Result<(), ApiError> {
+    scheduler
+        .enqueue(tenant_id, payload, cost_units)
+        .map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

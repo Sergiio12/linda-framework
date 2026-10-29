@@ -30,19 +30,19 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BoundedMpmcRing, CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError,
-    ConsistentHashRing, CountMinSketch, CurrencyCode, Environment, FeatureFlagError,
-    FeatureFlagRegistry, FileSinkOptions, HardwareProfile, HashedTimingWheel, HybridLogicalClock,
-    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
-    JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier,
-    PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
-    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, ShardNode, SingleFlightGroup,
-    SloSpec, SloTracker, SnowflakeGenerator, SwimGossipEngine, TailLatencyHedger, TenantTierPlan,
-    Tracer, WTinyLfuCache, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    ConsistentHashRing, CountMinSketch, CurrencyCode, DeficitRoundRobinScheduler, Environment,
+    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
+    HashedTimingWheel, HybridLogicalClock, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry, LoggingError, MetricSettings,
+    MetricsRegistry, MtlsTrustVerifier, PolicyEffect, PresignedBlobSigner, QuotaLimitSpec,
+    QuotaMetric, RaftNodeEngine, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
+    ShardNode, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnowflakeGenerator,
+    SwimGossipEngine, TailLatencyHedger, TenantTierPlan, Tracer, WTinyLfuCache, WebAuthnRpPolicy,
+    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -2245,6 +2245,127 @@ impl AutoConfiguration for ConsensusAndTailScaleAutoConfiguration {
     }
 }
 
+/// Registers Multi-Region Geo-Federation (`GeoFederationRouter`), Deficit Round-Robin
+/// Noisy-Neighbor Fair Scheduler (`DeficitRoundRobinScheduler<Vec<u8>>`), and
+/// ABA Generation-Indexed Slab Object Pool (`SlabObjectPool<Vec<u8>>`) (`linda.cluster.federation`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MultiRegionAndFairnessAutoConfiguration;
+
+impl AutoConfiguration for MultiRegionAndFairnessAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.cluster.federation"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.cluster.federation.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<GeoFederationRouter>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let local_region = env
+            .get("linda.cluster.federation.local-region")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("eu-west-primary")
+            .to_owned();
+        let residency_zone = env
+            .get("linda.cluster.federation.residency-zone")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("EU")
+            .to_owned();
+        let local_url = env
+            .get("linda.cluster.federation.local-url")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("http://127.0.0.1:8080")
+            .to_owned();
+        let default_quantum: u32 = match env.get("linda.cluster.federation.default-quantum") {
+            Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.federation.default-quantum".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u32 in 1..=10000",
+                    },
+                )
+            })?,
+            None => 100,
+        };
+        let max_depth: usize = match env.get("linda.cluster.federation.max-per-tenant-depth") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.federation.max-per-tenant-depth".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 1..=65536",
+                    },
+                )
+            })?,
+            None => 256,
+        };
+        let slab_cap: usize = match env.get("linda.cluster.federation.slab-capacity") {
+            Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.federation.slab-capacity".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "usize in 1..=65536",
+                    },
+                )
+            })?,
+            None => 1_024,
+        };
+
+        let router = GeoFederationRouter::new(local_region.clone(), residency_zone, local_url)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.federation.local-region".to_owned(),
+                        value: local_region,
+                        expected: "valid ASCII region-id, residency-zone, and http(s):// local-url",
+                    },
+                )
+            })?;
+        let drr = DeficitRoundRobinScheduler::<Vec<u8>>::new(default_quantum, max_depth).map_err(
+            |_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.cluster.federation.default-quantum".to_owned(),
+                        value: format!("quantum={default_quantum}, depth={max_depth}"),
+                        expected:
+                            "default-quantum in 1..=10000 and max-per-tenant-depth in 1..=65536",
+                    },
+                )
+            },
+        )?;
+        let slab = SlabObjectPool::<Vec<u8>>::new(slab_cap).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.cluster.federation.slab-capacity".to_owned(),
+                    value: slab_cap.to_string(),
+                    expected: "usize in 1..=65536",
+                },
+            )
+        })?;
+
+        context.register_arc(Arc::new(router))?;
+        if !context.contains::<DeficitRoundRobinScheduler<Vec<u8>>>() {
+            context.register_arc(Arc::new(drr))?;
+        }
+        if !context.contains::<SlabObjectPool<Vec<u8>>>() {
+            context.register_arc(Arc::new(slab))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -2253,8 +2374,8 @@ impl AutoConfiguration for ConsensusAndTailScaleAutoConfiguration {
 /// [`PrivacyGovernanceAutoConfiguration`], [`FinancialLedgerAutoConfiguration`],
 /// [`WebAuthnAutoConfiguration`], [`ClusterShardingAutoConfiguration`],
 /// [`ProbabilisticScaleAutoConfiguration`], [`ClusterGossipAutoConfiguration`],
-/// [`ConsensusAndTailScaleAutoConfiguration`], [`MtlsTrustAutoConfiguration`],
-/// and [`WebhookAutoConfiguration`].
+/// [`ConsensusAndTailScaleAutoConfiguration`], [`MultiRegionAndFairnessAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -2273,6 +2394,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(ProbabilisticScaleAutoConfiguration));
     all.push(Box::new(ClusterGossipAutoConfiguration));
     all.push(Box::new(ConsensusAndTailScaleAutoConfiguration));
+    all.push(Box::new(MultiRegionAndFairnessAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -3192,7 +3314,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, false, false
+                true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -3646,6 +3768,44 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.cluster.consensus.hedge-max-ratio-bps"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn multi_region_and_fairness_auto_configuration_registers_router_drr_slab_and_rejects_zero_quantum(
+    ) {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.federation.local-region", "eu-south-madrid")
+                .property("linda.cluster.federation.residency-zone", "EU")
+                .property(
+                    "linda.cluster.federation.local-url",
+                    "https://mad.api.linda.internal",
+                )
+                .property("linda.cluster.federation.default-quantum", "200")
+                .property("linda.cluster.federation.slab-capacity", "512")
+                .build(),
+        );
+        assert!(apply(&MultiRegionAndFairnessAutoConfiguration, &context)
+            .expect("valid federation cfg"));
+        let router = context
+            .get::<GeoFederationRouter>()
+            .expect("geo router bean");
+        assert_eq!(router.local_region(), "eu-south-madrid");
+        assert!(context.contains::<DeficitRoundRobinScheduler<Vec<u8>>>());
+        assert!(context.contains::<SlabObjectPool<Vec<u8>>>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.cluster.federation.default-quantum", "0")
+                .build(),
+        );
+        let err = apply(&MultiRegionAndFairnessAutoConfiguration, &bad_ctx)
+            .expect_err("default-quantum=0 must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.cluster.federation.default-quantum"),
             "{err}"
         );
     }

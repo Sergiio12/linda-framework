@@ -14,11 +14,12 @@ pub use http::StatusCode;
 pub use middleware_ext::{
     attachment_download_response, authenticate_bearer_jwt, cloudevent_structured_response,
     enforce_abac_policy, enforce_adaptive_load_shedding, enforce_oauth_scopes,
-    enforce_privacy_purpose, enforce_tenant_quota, evaluate_tail_hedge_budget,
-    execution_context_middleware, extract_idempotency_key, guard_negative_lookup_bloom,
-    ingest_swim_gossip_header, json_with_etag, lookup_or_store_wtinylfu_l1,
-    post_balanced_journal_entry, propagate_hlc_header, record_heavy_hitter_tenant,
-    require_if_match, require_raft_leader_for_write, scim_json_response, slo_json_response,
+    enforce_privacy_purpose, enforce_tenant_quota, enqueue_fair_tenant_work,
+    evaluate_tail_hedge_budget, execution_context_middleware, extract_idempotency_key,
+    guard_negative_lookup_bloom, ingest_swim_gossip_header, json_with_etag,
+    lookup_or_store_wtinylfu_l1, post_balanced_journal_entry, propagate_hlc_header,
+    record_heavy_hitter_tenant, require_if_match, require_raft_leader_for_write,
+    route_geo_federated_request, scim_json_response, slo_json_response,
     validate_rfc6902_patch_request, verify_mtls_spiffe_headers, verify_presigned_blob_request,
     verify_rfc9421_request_signature, verify_totp_header, verify_webauthn_assertion_request,
     verify_webhook_headers, verify_websocket_upgrade_headers, ExecutionContextPolicy,
@@ -26,8 +27,8 @@ pub use middleware_ext::{
     IDEMPOTENCY_KEY_HEADER, SIGNATURE_HEADER, SIGNATURE_INPUT_HEADER,
     X_FORWARDED_CLIENT_CERT_HEADER, X_HEDGED_REQUEST_HEADER, X_LINDA_HLC_HEADER,
     X_LINDA_TOTP_HEADER, X_LOAD_PRIORITY_HEADER, X_OAUTH_SCOPE_HEADER, X_QUOTA_REMAINING_HEADER,
-    X_QUOTA_STATUS_HEADER, X_RAFT_LEADER_HEADER, X_REQUEST_ID_HEADER, X_SWIM_GOSSIP_HEADER,
-    X_TENANT_ID_HEADER,
+    X_QUOTA_STATUS_HEADER, X_RAFT_LEADER_HEADER, X_REQUEST_ID_HEADER, X_RESIDENCY_ZONE_HEADER,
+    X_SERVED_REGION_HEADER, X_SWIM_GOSSIP_HEADER, X_TENANT_ID_HEADER,
 };
 pub use problem::ApiError;
 pub use sse::sse_batch_response;

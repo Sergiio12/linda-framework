@@ -21,6 +21,7 @@ pub mod lease_sql;
 pub mod ledger_sql;
 pub mod mfa_sql;
 pub mod migration_engine;
+pub mod online_migration_sql;
 pub mod outbox;
 pub mod passkey_sql;
 pub mod pool_config;
@@ -71,6 +72,9 @@ pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
     MigrationEngineError, MigrationPlan, MigrationScript, MigrationStatusReport,
     DEFAULT_MIGRATION_TABLE,
+};
+pub use online_migration_sql::{
+    BackfillProgressRecord, OnlineMigrationSqlCatalog, DEFAULT_BACKFILL_PROGRESS_TABLE,
 };
 pub use outbox::{
     IdempotencyOutcome, InMemoryIdempotencyStore, InMemoryOutboxStore, OutboxMessage,
