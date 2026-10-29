@@ -32,6 +32,8 @@ pub mod analytics_window_sql;
 pub mod audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/blob_sql.rs"]
 pub mod blob_sql;
+#[path = "../../crates/starters/linda-starter-data/src/cdc_replication_sql.rs"]
+pub mod cdc_replication_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
 pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
@@ -68,6 +70,8 @@ pub mod migration_engine;
 pub mod dbeaver;
 #[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]
 pub mod outbox;
+#[path = "../../crates/starters/linda-starter-data/src/passkey_sql.rs"]
+pub mod passkey_sql;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]

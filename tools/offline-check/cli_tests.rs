@@ -19,6 +19,9 @@
 #[path = "../../crates/linda-cli/src/error.rs"]
 mod error;
 
+#[path = "../../crates/linda-cli/src/asyncapi_gen.rs"]
+mod asyncapi_gen;
+
 #[path = "../../crates/linda-cli/src/audit.rs"]
 mod audit;
 

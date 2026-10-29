@@ -7,6 +7,7 @@ pub mod analytics_window_sql;
 mod any_database;
 pub mod audit_sql;
 pub mod blob_sql;
+pub mod cdc_replication_sql;
 pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
@@ -21,6 +22,7 @@ pub mod ledger_sql;
 pub mod mfa_sql;
 pub mod migration_engine;
 pub mod outbox;
+pub mod passkey_sql;
 pub mod pool_config;
 pub mod privacy_sql;
 pub mod query_builder;
@@ -38,6 +40,7 @@ pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_P
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
 pub use blob_sql::{BlobMetadataSqlCatalog, DEFAULT_BLOB_OBJECTS_TABLE};
+pub use cdc_replication_sql::{CdcReplicationSqlCatalog, DEFAULT_CDC_WATERMARKS_TABLE};
 pub use cursor::{
     build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, SeekCursor, SeekValue, Spec,
     Specification, MAX_KEYSET_LIMIT,
@@ -69,6 +72,7 @@ pub use outbox::{
     IdempotencyOutcome, InMemoryIdempotencyStore, InMemoryOutboxStore, OutboxMessage,
     OutboxSqlCatalog, OutboxStatus,
 };
+pub use passkey_sql::{PasskeySqlCatalog, DEFAULT_PASSKEY_CREDENTIALS_TABLE};
 pub use pool_config::{DatabasePoolConfig, PoolLeaseGuard, PoolMetricsSnapshot, PoolTelemetry};
 pub use privacy_sql::{PrivacyConsentSqlCatalog, DEFAULT_PRIVACY_CONSENTS_TABLE};
 pub use query_builder::{

@@ -181,6 +181,14 @@ pub mod architecture {
         }
     }
 
+    impl std::fmt::Display for DomainError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "[{}] {}", self.code, self.message)
+        }
+    }
+
+    impl std::error::Error for DomainError {}
+
     pub fn redact_connection_url(raw: &str) -> String {
         let trimmed = raw.trim();
         if let Some((scheme, remainder)) = trimmed.split_once("://") {
@@ -241,6 +249,9 @@ pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]
 pub mod tenant_quota;
 
+#[path = "../../crates/linda-core/src/webauthn_passkey.rs"]
+pub mod webauthn_passkey;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -299,6 +310,11 @@ pub use telemetry::{
 pub use tenant_quota::{
     InMemoryTenantQuotaEngine, QuotaDecision, QuotaGovernancePort, QuotaLimitSpec, QuotaMetric,
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
+};
+pub use webauthn_passkey::{
+    AuthenticatorDataSummary, AuthenticatorFlags, ClientDataCeremony, InMemoryPasskeyRegistry,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, WebAuthnRpPolicy,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_AUTHENTICATOR_DATA_BYTES,
 };
 
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the

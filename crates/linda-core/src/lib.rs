@@ -70,6 +70,8 @@ pub mod qr;
 mod refresh;
 /// Distributed-systems fault-tolerance (`CircuitBreaker`, `TokenBucketRateLimiter`, `Bulkhead`, `BackoffPolicy`).
 pub mod resilience;
+/// Pure-`std` RFC 6901 JSON Pointer, RFC 6902 JSON Patch, and RFC 7396 JSON Merge Patch.
+pub mod rfc6902_json_patch;
 /// Clean Architecture Saga orchestrator with reverse-order compensating actions.
 pub mod saga;
 mod schedule;
@@ -89,6 +91,8 @@ pub mod telemetry;
 pub mod tenant_quota;
 /// Pure-`std` RFC 6238 TOTP & RFC 4226 HOTP Multi-Factor Authentication, Base32, and recovery codes.
 pub mod totp_mfa;
+/// Pure-`std` W3C WebAuthn Level 3 / FIDO2 Passkey ceremony & clone-detection verifier.
+pub mod webauthn_passkey;
 /// FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and replay-safe Standard Webhooks signer/verifier.
 pub mod webhook;
 /// Pure-`std` RFC 6455 WebSocket handshake, CSWSH `Origin` guard, frame codec, and pub/sub hub.
@@ -234,6 +238,11 @@ pub use resilience::{
     CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerSnapshot, CircuitState,
     KeyedRateLimiter, RateLimitDecision, TokenBucketRateLimiter,
 };
+pub use rfc6902_json_patch::{
+    apply_rfc7396_merge_patch_map, JsonPatchDocument, JsonPatchOp, JsonPointer,
+    APPLICATION_JSON_PATCH_CONTENT_TYPE, APPLICATION_MERGE_PATCH_CONTENT_TYPE,
+    MAX_JSON_POINTER_DEPTH,
+};
 pub use saga::{
     FnSagaStep, SagaExecutionReport, SagaOrchestrator, SagaOutcome, SagaStep, SagaStepFailure,
 };
@@ -270,6 +279,11 @@ pub use totp_mfa::{
     base32_decode, base32_encode_unpadded, InMemoryMfaReplayGuard, MfaReplayGuard, RecoveryCodeSet,
     TotpAlgorithm, TotpAuthenticator, TotpConfig, DEFAULT_TOTP_PERIOD_SECS,
 };
+pub use webauthn_passkey::{
+    AuthenticatorDataSummary, AuthenticatorFlags, ClientDataCeremony, InMemoryPasskeyRegistry,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, WebAuthnRpPolicy,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_AUTHENTICATOR_DATA_BYTES,
+};
 pub use webhook::{
     hmac_sha256, sha256, SignedWebhookHeaders, WebhookError, WebhookKeyMatch, WebhookSigner,
     WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
@@ -284,6 +298,6 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10CredentialManagerPlan, Windows10CredentialPersist,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FirewallRulePlan, Windows10JobObjectLimitPlan, Windows10PerfCounterPlan,
-    Windows10ScmServicePlan, Windows10TaskSchedulerPlan, Windows10WerLocalDumpConfig,
-    MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10TaskSchedulerPlan,
+    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };

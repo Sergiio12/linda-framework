@@ -2002,3 +2002,70 @@ fn generate_graphql_posix_shell_sdk_and_financial_ledger_migration_emit_enterpri
         .expect("verify migrations including financial-ledger");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_asyncapi_kotlin_sdk_and_webauthn_passkeys_migration_emit_enterprise_artifacts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("identity-hub");
+    super::project::create_project_command(&[
+        "identity-hub".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "mariadb".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean mariadb app");
+
+    super::codegen::generate_command(&[
+        "asyncapi".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate AsyncAPI 3.0.0 spec + Clean Architecture event ports");
+
+    let spec = std::fs::read_to_string(dest.join("asyncapi/asyncapi.json")).unwrap();
+    let stubs = std::fs::read_to_string(dest.join("asyncapi/event_handlers_stub.rs")).unwrap();
+    assert!(
+        spec.contains("\"asyncapi\": \"3.0.0\"")
+            && spec.contains("dev.linda.identity.hub.item.created.v1"),
+        "{spec}"
+    );
+    assert!(
+        stubs.contains("pub trait ItemEventStreamPort: Send + Sync"),
+        "{stubs}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "kotlin".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Kotlin JVM SDK");
+    let kt_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.kt")).unwrap();
+    assert!(
+        kt_sdk.contains("class LindaApiClient(")
+            && kt_sdk.contains("class LindaProblemException")
+            && kt_sdk.contains("fun newTraceparent(): String"),
+        "{kt_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "webauthn_passkeys".to_string(),
+        "--template".to_string(),
+        "webauthn-passkeys".to_string(),
+        "--db".to_string(),
+        "mariadb".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add webauthn-passkeys migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including webauthn-passkeys");
+    assert_eq!(verified, 2);
+}

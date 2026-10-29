@@ -676,6 +676,33 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "webauthn_and_cdc_sql_helper",
+        "description": "Preview W3C WebAuthn / FIDO2 Passkey Relying Party config & `rpIdHash` (`linda_core::webauthn_passkey`, `PasskeySqlCatalog`), 6-engine CDC LSN/GTID/SCN watermark SQL (`CdcReplicationSqlCatalog`), and Windows 10 `HKLM:\\SOFTWARE` hardened Registry ACL script (`Windows10RegistryConfigPlan`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "rp_id": {"type": "string", "default": "login.acme.io"},
+                "origin": {"type": "string", "default": "https://login.acme.io"},
+            },
+        },
+    },
+    {
+        "name": "json_patch_and_asyncapi_helper",
+        "description": "Preview atomic RFC 6902 JSON Patch + RFC 6901 JSON Pointer guard (`linda_core::rfc6902_json_patch`), AsyncAPI 3.0.0 + CloudEvents v1.0.2 catalog (`cargo linda generate asyncapi`), and Kotlin 2.0+ JVM SDK (`--target kotlin`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pointer": {"type": "string", "default": "/status"},
+                "expected_version": {"type": "string", "default": "3"},
+            },
+        },
+    },
 ]
 
 
@@ -1468,6 +1495,41 @@ class LindaMcpServer:
                 "graphql_command": "cargo linda generate graphql --force",
                 "posix_shell_sdk_command": "cargo linda generate sdk --target shell --force",
             }
+        elif name == "webauthn_and_cdc_sql_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            rp_id = str(args.get("rp_id", "login.acme.io")).strip().lower()
+            origin = str(args.get("origin", "https://login.acme.io")).strip()
+            rp_hash = hashlib.sha256(rp_id.encode("utf-8")).hexdigest()
+            cdc_pos_map = {
+                "sqlite": "PRAGMA data_version",
+                "postgres": "SELECT CAST(pg_current_wal_lsn() AS TEXT) AS current_position",
+                "mysql": "SELECT @@GLOBAL.gtid_executed AS current_position",
+                "mariadb": "SELECT @@GLOBAL.gtid_current_pos AS current_position",
+                "mssql": "SELECT CONVERT(NVARCHAR(64), COALESCE(CHANGE_TRACKING_CURRENT_VERSION(), 0)) AS current_position",
+                "oracle": "SELECT TO_CHAR(CURRENT_SCN) AS current_position FROM V$DATABASE",
+            }
+            payload = {
+                "engine": eng,
+                "rp_id": rp_id,
+                "rp_id_sha256_hex": rp_hash,
+                "webauthn_toml_snippet": f'[linda.security.webauthn]\nenabled = true\nrp-id = "{rp_id}"\norigin = "{origin}"\nrequire-user-verification = true',
+                "passkeys_migration_command": f"cargo linda migrate add webauthn_passkeys --template webauthn-passkeys --db {eng}",
+                "cdc_current_position_sql": cdc_pos_map.get(eng, cdc_pos_map["postgres"]),
+                "windows10_registry_key": r"HKLM:\SOFTWARE\LindaEnterprise\Service",
+            }
+        elif name == "json_patch_and_asyncapi_helper":
+            ptr = str(args.get("pointer", "/status")).strip()
+            ver = str(args.get("expected_version", "3")).strip()
+            payload = {
+                "content_type": "application/json-patch+json",
+                "atomic_rfc6902_patch": [
+                    {"op": "test", "path": "/version", "value": ver},
+                    {"op": "replace", "path": ptr, "value": "APPROVED"},
+                ],
+                "protected_pointers": ["/id", "/tenant_id", "/version", "/created_at"],
+                "asyncapi_command": "cargo linda generate asyncapi --force",
+                "kotlin_sdk_command": "cargo linda generate sdk --target kotlin --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1588,8 +1650,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 36
+        assert tools_res and len(tools_res["result"]["tools"]) == 38
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (36 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (38 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

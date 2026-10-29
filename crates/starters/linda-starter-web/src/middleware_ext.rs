@@ -9,13 +9,14 @@ use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
     compute_websocket_accept, matches_if_none_match, satisfies_if_match, sha256,
-    validate_websocket_origin, BlobObjectKey, CacheControlPolicy, Clock, CloudEventEnvelope,
-    CommittedJournalEntry, DomainError, EntityTag, ExecutionContext, Hs256JwtCodec,
-    HttpMessageSigner, JournalEntryDraft, LedgerPort, LegalBasis, MfaReplayGuard,
-    MtlsTrustVerifier, OAuthScopeSet, PolicyDecision, PolicyEnginePort, PolicyEnvironment,
-    PresignedBlobSigner, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
-    QuotaGovernancePort, QuotaMetric, ResourceDescriptor, ScimUserResource, SloTracker,
-    SystemClock, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
+    validate_websocket_origin, BlobObjectKey, CacheControlPolicy, ClientDataCeremony, Clock,
+    CloudEventEnvelope, CommittedJournalEntry, DomainError, EntityTag, ExecutionContext,
+    Hs256JwtCodec, HttpMessageSigner, JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis,
+    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, PasskeyCeremonyPort, PasskeyCredentialRecord,
+    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PresignedBlobSigner,
+    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
+    ResourceDescriptor, ScimUserResource, SloTracker, SystemClock, TotpAuthenticator,
+    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, APPLICATION_JSON_PATCH_CONTENT_TYPE,
     SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
     WEBSOCKET_VERSION,
 };
@@ -601,6 +602,56 @@ pub fn post_balanced_journal_entry(
     now_millis: u64,
 ) -> Result<CommittedJournalEntry, ApiError> {
     ledger.post_entry(draft, now_millis).map_err(ApiError::new)
+}
+
+/// Validates `Content-Type: application/json-patch+json` and protected-pointer immutability
+/// before applying an atomic RFC 6902 [`JsonPatchDocument`].
+pub fn validate_rfc6902_patch_request(
+    headers: &HeaderMap,
+    patch: &JsonPatchDocument,
+    protected_prefixes: &[&str],
+) -> Result<(), ApiError> {
+    let ct = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let media_type = ct.split(';').next().unwrap_or("").trim();
+    if !media_type.eq_ignore_ascii_case(APPLICATION_JSON_PATCH_CONTENT_TYPE) {
+        return Err(ApiError::new(DomainError::validation(
+            "http.unsupported_patch_media_type",
+            format!("Expected Content-Type `{APPLICATION_JSON_PATCH_CONTENT_TYPE}`"),
+        )));
+    }
+    patch
+        .ensure_protected_paths_untouched(protected_prefixes)
+        .map_err(ApiError::new)
+}
+
+/// Verifies a W3C WebAuthn / FIDO2 Passkey `Get` assertion against `registry` and
+/// returns the updated [`PasskeyCredentialRecord`] (advancing `signCount`).
+#[allow(clippy::too_many_arguments)]
+pub fn verify_webauthn_assertion_request(
+    registry: &dyn PasskeyCeremonyPort,
+    tenant_id: &str,
+    subject_id: &str,
+    credential_id: &str,
+    challenge_b64url: &str,
+    origin: &str,
+    auth_data: &[u8],
+    now_secs: u64,
+) -> Result<PasskeyCredentialRecord, ApiError> {
+    registry
+        .verify_assertion(
+            tenant_id,
+            subject_id,
+            credential_id,
+            ClientDataCeremony::Get,
+            challenge_b64url,
+            origin,
+            auth_data,
+            now_secs,
+        )
+        .map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

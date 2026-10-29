@@ -55,6 +55,8 @@ pub mod openapi;
 pub mod pii_redaction;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
+#[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
+pub mod rfc6902_json_patch;
 #[path = "../../crates/linda-core/src/saga.rs"]
 pub mod saga;
 #[path = "../../crates/linda-core/src/scim_provisioning.rs"]
@@ -71,6 +73,8 @@ pub mod telemetry;
 pub mod tenant_quota;
 #[path = "../../crates/linda-core/src/totp_mfa.rs"]
 pub mod totp_mfa;
+#[path = "../../crates/linda-core/src/webauthn_passkey.rs"]
+pub mod webauthn_passkey;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 #[path = "../../crates/linda-core/src/websocket_frame.rs"]

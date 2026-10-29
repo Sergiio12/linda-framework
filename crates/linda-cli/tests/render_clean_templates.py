@@ -20,6 +20,9 @@ PARSER = Parser(LANG)
 DRIVER_RS = r"""
 #[path = "{root}/crates/linda-cli/src/error.rs"]
 mod error;
+#[path = "{root}/crates/linda-cli/src/asyncapi_gen.rs"]
+#[allow(dead_code)]
+mod asyncapi_gen;
 #[path = "{root}/crates/linda-cli/src/clean_scaffold.rs"]
 #[allow(dead_code)]
 mod clean_scaffold;
@@ -151,6 +154,18 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&winget_args).expect("generate Windows 10 WinGet manifests");
+            let graphql_args = vec![
+                "graphql".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&graphql_args).expect("generate GraphQL SDL + resolvers stub");
+            let asyncapi_args = vec![
+                "asyncapi".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&asyncapi_args).expect("generate AsyncAPI 3.0.0 + event handlers stub");
         }}
     }}
 }}
@@ -191,12 +206,27 @@ def main() -> None:
                 "src/main.rs",
                 "ffi/linda_ffi_bridge.rs",
                 "sdk/linda_client.rs",
+                "graphql/resolvers_stub.rs",
+                "asyncapi/event_handlers_stub.rs",
             ]:
                 rs_path = variant / rel
                 assert rs_path.is_file(), f"missing {rs_path}"
                 tree = PARSER.parse(rs_path.read_bytes())
                 assert not tree.root_node.has_error, f"AST syntax error in {rs_path}"
                 checked_rs += 1
+
+            if checked_variants == 1:
+                subprocess.run(
+                    [
+                        "rustc",
+                        "--edition=2021",
+                        "--crate-type=lib",
+                        str(variant / "asyncapi/event_handlers_stub.rs"),
+                        "-o",
+                        str(tmp_path / "libasyncapi_stub.rlib"),
+                    ],
+                    check=True,
+                )
 
             for aux in [
                 "sdk/linda-client.mjs",
@@ -206,6 +236,8 @@ def main() -> None:
                 "sdk/linda_client.go",
                 "sdk/linda_client.zig",
                 "sdk/linda_client.c",
+                "sdk/linda-client.sh",
+                "sdk/LindaApiClient.kt",
                 "ffi/linda_bridge.h",
                 "ffi/linda_bridge.zig",
                 "ffi/LindaNativeBridge.cs",
@@ -223,8 +255,13 @@ def main() -> None:
                 "sbom/bom.cdx.json",
                 "sbom/slsa-provenance.json",
                 "packaging/windows10/Build-LindaInstaller.ps1",
+                "graphql/schema.graphql",
+                "asyncapi/asyncapi.json",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
+
+            asyncapi = json.loads((variant / "asyncapi/asyncapi.json").read_text(encoding="utf-8"))
+            assert asyncapi["asyncapi"] == "3.0.0" and "channels" in asyncapi
 
             cdx = json.loads((variant / "sbom/bom.cdx.json").read_text(encoding="utf-8"))
             assert cdx["bomFormat"] == "CycloneDX" and cdx["specVersion"] == "1.5"

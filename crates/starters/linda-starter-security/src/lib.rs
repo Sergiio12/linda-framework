@@ -19,15 +19,17 @@ pub use headers::{security_headers, with_security_headers};
 pub use jwt::{Claims, TokenError, TokenService};
 pub use linda_core::{
     compute_content_digest_sha256, verify_content_digest_sha256, verify_pkce_s256,
-    AbacPolicyEngine, AbacRule, ApiKeyRing, ApiKeyStatus, AttributeCondition, ConsentGrant,
-    ErasureRequest, ErasureState, HttpMessageSigner, InMemoryMfaReplayGuard,
-    InMemoryOAuthPendingStore, InMemoryPrivacyRegistry, InMemoryScimDirectory, Ipv4Cidr,
-    LegalBasis, MfaReplayGuard, MtlsTrustVerifier, OAuthPendingSession, OAuthPendingStorePort,
-    OAuthScopeSet, PkceCodeVerifier, PolicyDecision, PolicyEffect, PolicyEnginePort,
-    PolicyEnvironment, PrivacyGovernancePort, ProcessingPurpose, RecoveryCodeSet,
+    AbacPolicyEngine, AbacRule, ApiKeyRing, ApiKeyStatus, AttributeCondition,
+    AuthenticatorDataSummary, AuthenticatorFlags, ClientDataCeremony, ConsentGrant, ErasureRequest,
+    ErasureState, HttpMessageSigner, InMemoryMfaReplayGuard, InMemoryOAuthPendingStore,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryScimDirectory, Ipv4Cidr, LegalBasis,
+    MfaReplayGuard, MtlsTrustVerifier, OAuthPendingSession, OAuthPendingStorePort, OAuthScopeSet,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, PkceCodeVerifier, PolicyDecision, PolicyEffect,
+    PolicyEnginePort, PolicyEnvironment, PrivacyGovernancePort, ProcessingPurpose, RecoveryCodeSet,
     ResourceDescriptor, ResourceSensitivity, ScimFilterExpr, ScimFilterOp, ScimListResponse,
     ScimProvisioningPort, ScimUserResource, SecurityHeadersPolicy, SignedHttpMessageHeaders,
     SpiffeId, TotpAlgorithm, TotpAuthenticator, TotpConfig, VerifiedApiKey, VerifiedMtlsPeer,
+    WebAuthnRpPolicy, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_AUTHENTICATOR_DATA_BYTES,
     SCIM_CORE_USER_SCHEMA, SCIM_JSON_CONTENT_TYPE, SCIM_LIST_RESPONSE_SCHEMA,
 };
 pub use oauth::{OAuth2Error, OAuth2Flow, OAuth2Tokens, PendingAuthorization};

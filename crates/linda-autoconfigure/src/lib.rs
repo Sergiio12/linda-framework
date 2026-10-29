@@ -31,12 +31,13 @@ use linda_core::{
     CacheManager, CacheProperties, ConditionEntry, ConfigurationPropertiesError, CurrencyCode,
     Environment, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, HardwareProfile,
     InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, LogRegistry,
-    LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier, PolicyEffect,
-    PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec, SloTracker,
-    TenantTierPlan, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
+    JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, MtlsTrustVerifier,
+    PolicyEffect, PresignedBlobSigner, QuotaLimitSpec, QuotaMetric, RuntimeTuningPlan, SloSpec,
+    SloTracker, TenantTierPlan, Tracer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
+    WorkloadKind, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_SOFT_WARN_BPS, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1549,13 +1550,85 @@ impl AutoConfiguration for FinancialLedgerAutoConfiguration {
     }
 }
 
+/// Auto-configures [`InMemoryPasskeyRegistry`] (W3C WebAuthn / FIDO2 Passkeys) from `linda.security.webauthn.*`:
+/// - `linda.security.webauthn.enabled` (`bool`, default `true`)
+/// - `linda.security.webauthn.rp-id` (lowercase DNS domain, default `"localhost"`)
+/// - `linda.security.webauthn.origin` (`https://...` or `http://localhost...`, default `"http://localhost:8080"`)
+/// - `linda.security.webauthn.require-user-verification` (`bool`, default `true`)
+/// - `linda.security.webauthn.challenge-ttl-secs` (`u64` in `30..=900`, default `300`)
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WebAuthnAutoConfiguration;
+
+impl AutoConfiguration for WebAuthnAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.security.webauthn"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.security.webauthn.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<InMemoryPasskeyRegistry>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if let Some(raw_enabled) = env.get("linda.security.webauthn.enabled") {
+            let _ = parse_boolean("linda.security.webauthn.enabled", raw_enabled)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?;
+        }
+
+        let rp_id = env
+            .get("linda.security.webauthn.rp-id")
+            .unwrap_or("localhost")
+            .to_owned();
+        let origin = env
+            .get("linda.security.webauthn.origin")
+            .unwrap_or("http://localhost:8080")
+            .to_owned();
+        let require_uv = match env.get("linda.security.webauthn.require-user-verification") {
+            Some(raw) => parse_boolean("linda.security.webauthn.require-user-verification", raw)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+            None => true,
+        };
+        let ttl_secs = match env.get("linda.security.webauthn.challenge-ttl-secs") {
+            Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.security.webauthn.challenge-ttl-secs".to_owned(),
+                        value: raw.to_owned(),
+                        expected: "u64 in 30..=900",
+                    },
+                )
+            })?,
+            None => DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+        };
+
+        let policy = WebAuthnRpPolicy::new(&rp_id, &origin, require_uv, ttl_secs).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.security.webauthn".to_owned(),
+                    value: format!("rp_id={rp_id}, origin={origin}, ttl={ttl_secs}"),
+                    expected: "lowercase rp-id, https:// (or http://localhost) origin, and ttl in 30..=900",
+                },
+            )
+        })?;
+
+        context.register_arc(Arc::new(InMemoryPasskeyRegistry::new(policy)))?;
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
 /// [`BlobStorageAutoConfiguration`], [`SloAutoConfiguration`],
 /// [`AbacAutoConfiguration`], [`TenantQuotaAutoConfiguration`],
 /// [`PrivacyGovernanceAutoConfiguration`], [`FinancialLedgerAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`WebAuthnAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1569,6 +1642,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(TenantQuotaAutoConfiguration));
     all.push(Box::new(PrivacyGovernanceAutoConfiguration));
     all.push(Box::new(FinancialLedgerAutoConfiguration));
+    all.push(Box::new(WebAuthnAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -2488,7 +2562,7 @@ mod tests {
             applied,
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                false, false
+                true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -2505,6 +2579,7 @@ mod tests {
         assert!(context.contains::<InMemoryTenantQuotaEngine>());
         assert!(context.contains::<InMemoryPrivacyRegistry>());
         assert!(context.contains::<InMemoryDoubleEntryLedger>());
+        assert!(context.contains::<InMemoryPasskeyRegistry>());
         assert!(!context.contains::<MtlsTrustVerifier>());
         assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
@@ -2786,5 +2861,31 @@ mod tests {
             err.to_string().contains("linda.ledger.default-currency"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn webauthn_auto_configuration_binds_rp_id_and_rejects_insecure_non_localhost_http_origin() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.security.webauthn.rp-id", "login.acme.io")
+                .property("linda.security.webauthn.origin", "https://login.acme.io")
+                .property("linda.security.webauthn.challenge-ttl-secs", "180")
+                .build(),
+        );
+        assert!(apply(&WebAuthnAutoConfiguration, &context).expect("valid webauthn cfg"));
+        let reg = context
+            .get::<InMemoryPasskeyRegistry>()
+            .expect("passkey registry bean");
+        assert_eq!(reg.policy().rp_id(), "login.acme.io");
+        assert_eq!(reg.policy().challenge_ttl_secs(), 180);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.security.webauthn.rp-id", "login.acme.io")
+                .property("linda.security.webauthn.origin", "http://login.acme.io")
+                .build(),
+        );
+        let err = apply(&WebAuthnAutoConfiguration, &bad_ctx).expect_err("http remote origin");
+        assert!(err.to_string().contains("linda.security.webauthn"), "{err}");
     }
 }

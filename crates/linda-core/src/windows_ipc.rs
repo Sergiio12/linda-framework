@@ -845,6 +845,91 @@ impl Windows10PerfCounterPlan {
     }
 }
 
+/// Windows 10 **Registry Configuration & ACL Hardening (`HKLM:\SOFTWARE\<Vendor>\<App>`)**
+/// PowerShell 5.1 provisioner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10RegistryConfigPlan {
+    vendor_key: String,
+    app_key: String,
+    listen_port: u16,
+    install_dir: String,
+}
+
+impl Windows10RegistryConfigPlan {
+    /// Validates DOS-safe `vendor_key` and `app_key`, non-zero `listen_port`, and safe `install_dir`.
+    pub fn new(
+        vendor_key: impl Into<String>,
+        app_key: impl Into<String>,
+        listen_port: u16,
+        install_dir: impl Into<String>,
+    ) -> Result<Self, LocalIpcError> {
+        let vendor = vendor_key.into().trim().to_owned();
+        let app = app_key.into().trim().to_owned();
+        let dir = install_dir.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&vendor)?;
+        let _ = LocalIpcEndpoint::new(&app)?;
+        if listen_port == 0 {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        if dir.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if let Some(bad) = dir.chars().find(|ch| {
+            !ch.is_ascii() || ch.is_control() || matches!(ch, '\'' | '"' | '`' | '$' | ';' | '|')
+        }) {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        Ok(Self {
+            vendor_key: vendor,
+            app_key: app,
+            listen_port,
+            install_dir: dir,
+        })
+    }
+
+    /// Canonical Windows 10 PowerShell registry drive path (`HKLM:\SOFTWARE\<Vendor>\<App>`).
+    #[must_use]
+    pub fn hklm_ps_path(&self) -> String {
+        format!(r"HKLM:\SOFTWARE\{}\{}", self.vendor_key, self.app_key)
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script provisioning `HKLM:\SOFTWARE\...`
+    /// with `DWord` / `String` properties and hardened `RegistryAccessRule` ACLs.
+    #[must_use]
+    pub fn render_windows10_powershell_registry_script(&self) -> String {
+        let reg_path = self.hklm_ps_path();
+        format!(
+            "param(\n\
+             \x20   [ValidateSet('Apply', 'Remove')][string]$Action = 'Apply'\n\
+             )\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $regPath = '{reg_path}'\n\
+             if ($Action -eq 'Remove') {{\n\
+             \x20   if (Test-Path -LiteralPath $regPath) {{\n\
+             \x20       Remove-Item -LiteralPath $regPath -Recurse -Force\n\
+             \x20   }}\n\
+             \x20   Write-Output \"Removed Windows 10 Registry key $regPath\"\n\
+             }} else {{\n\
+             \x20   if (-not (Test-Path -LiteralPath $regPath)) {{\n\
+             \x20       New-Item -Path $regPath -Force | Out-Null\n\
+             \x20   }}\n\
+             \x20   Set-ItemProperty -LiteralPath $regPath -Name 'ListenPort' -Value {port} -Type DWord\n\
+             \x20   Set-ItemProperty -LiteralPath $regPath -Name 'InstallDir' -Value '{dir}' -Type String\n\
+             \x20   $acl = Get-Acl -LiteralPath $regPath\n\
+             \x20   $acl.SetAccessRuleProtection($true, $false)\n\
+             \x20   $sysRule = New-Object System.Security.AccessControl.RegistryAccessRule('NT AUTHORITY\\SYSTEM', 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')\n\
+             \x20   $admRule = New-Object System.Security.AccessControl.RegistryAccessRule('BUILTIN\\Administrators', 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')\n\
+             \x20   $acl.SetAccessRule($sysRule)\n\
+             \x20   $acl.SetAccessRule($admRule)\n\
+             \x20   Set-Acl -LiteralPath $regPath -AclObject $acl\n\
+             \x20   Write-Output \"Configured hardened Windows 10 Registry key $regPath\"\n\
+             }}\n",
+            port = self.listen_port,
+            dir = self.install_dir,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1035,5 +1120,26 @@ mod tests {
         assert!(ps1.contains("PerformanceCounterCategory]::Create"));
         assert!(ps1.contains("typeperf.exe"));
         assert!(Windows10PerfCounterPlan::new("COM1", "prod-01").is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_registry_config_and_hardened_acl_script() {
+        let plan = Windows10RegistryConfigPlan::new(
+            "LindaEnterprise",
+            "OrdersApi",
+            8080,
+            r"C:\Program Files\Linda\OrdersApi",
+        )
+        .expect("valid registry plan");
+        assert_eq!(
+            plan.hklm_ps_path(),
+            r"HKLM:\SOFTWARE\LindaEnterprise\OrdersApi"
+        );
+        let ps1 = plan.render_windows10_powershell_registry_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("Set-ItemProperty -LiteralPath $regPath -Name 'ListenPort'"));
+        assert!(ps1.contains("RegistryAccessRule('NT AUTHORITY\\SYSTEM'"));
+        assert!(Windows10RegistryConfigPlan::new("PRN", "OrdersApi", 8080, r"C:\App").is_err());
+        assert!(Windows10RegistryConfigPlan::new("Linda", "App", 0, r"C:\App").is_err());
     }
 }

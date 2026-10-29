@@ -105,6 +105,8 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
   - `SpiffeId` bloquea *path traversal* (`..`), dominios con mayúsculas o inyección de *query/fragment*, mientras `MtlsTrustVerifier` comprueba el dominio de confianza, prefijos de *workloads* autorizados y la huella SHA-256 Base64URL (`x5t#S256`) en tiempo constante.
 - **Aprovisionamiento Empresarial de Identidades SCIM 2.0 RFC 7643 / RFC 7644 (`linda_core::scim_provisioning` y `linda_starter_web::scim_json_response`)**:
   - `ScimUserResource`, `ScimFilterExpr` e `InMemoryScimDirectory`: modelan recursos `urn:ietf:params:scim:schemas:core:2.0:User`, concurrencia optimista mediante etiquetas débiles `ETag: W/"v<versión>"` (`If-Match`), parser determinista de filtros SCIM (`eq`, `co`, `sw`, `pr` combinados con `and`) y respuestas `Content-Type: application/scim+json` para sincronización corporativa con Microsoft Entra ID, Okta y Keycloak.
+- **Autenticación Passwordless W3C WebAuthn Level 3 / FIDO2 Passkeys y Guardias RFC 6902 JSON Patch (`linda_core::{webauthn_passkey, rfc6902_json_patch}` y `linda_starter_web::{verify_webauthn_assertion_request, validate_rfc6902_patch_request}`)**:
+  - `WebAuthnRpPolicy` e `InMemoryPasskeyRegistry` exigen orígenes `https://` (o `http://localhost` en desarrollo), comprueban `SHA-256(rpId)` y el desafío Base64URL de un solo uso en tiempo constante, validan los *flags* FIDO2 (`UP`, `UV`, `BE`, `BS`, `AT`) y bloquean autenticadores clonados ante contadores `signCount` no monotónicos; `JsonPatchDocument` aplica parches `Test`/`Add`/`Remove`/`Replace`/`Move`/`Copy` de forma atómica protegiendo punteros inmutables (`/id`, `/tenant_id`, `/version`, `/created_at`).
 
 ## Límites y checklist
 

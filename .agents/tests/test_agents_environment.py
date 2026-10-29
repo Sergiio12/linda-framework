@@ -348,6 +348,24 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"user_name": "alice@acme.io", "external_id": "okta-42"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 29,
+                "method": "tools/call",
+                "params": {
+                    "name": "webauthn_and_cdc_sql_helper",
+                    "arguments": {"engine": "oracle", "rp_id": "login.acme.io", "origin": "https://login.acme.io"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 30,
+                "method": "tools/call",
+                "params": {
+                    "name": "json_patch_and_asyncapi_helper",
+                    "arguments": {"pointer": "/status", "expected_version": "7"},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -357,9 +375,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 28)  # notification yields no response
+        self.assertEqual(len(responses), 30)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 36)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 38)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -437,6 +455,14 @@ class AgentsEnvironmentTests(unittest.TestCase):
             ["urn:ietf:params:scim:schemas:core:2.0:User"],
         )
         self.assertIn("generate graphql", scim_gql["graphql_command"])
+
+        wa_cdc = json.loads(responses[28]["result"]["content"][0]["text"])
+        self.assertIn("CURRENT_SCN", wa_cdc["cdc_current_position_sql"])
+        self.assertIn("webauthn-passkeys", wa_cdc["passkeys_migration_command"])
+
+        jp_async = json.loads(responses[29]["result"]["content"][0]["text"])
+        self.assertEqual(jp_async["content_type"], "application/json-patch+json")
+        self.assertIn("generate asyncapi", jp_async["asyncapi_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
