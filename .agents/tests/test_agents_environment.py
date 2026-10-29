@@ -204,6 +204,29 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"engine": "oracle", "lib_name": "petclinic_ffi"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 15,
+                "method": "tools/call",
+                "params": {
+                    "name": "blob_and_pii_helper",
+                    "arguments": {
+                        "object_key": "tenants/acme/invoices/2026-10.pdf",
+                        "column_domain": "customers.email",
+                        "pii_value": "Ada@Linda.DEV",
+                        "secret": "blind_index_master_key_0123456789",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 16,
+                "method": "tools/call",
+                "params": {
+                    "name": "fts_and_grpc_helper",
+                    "arguments": {"engine": "postgres", "table_name": "articles", "tcp_port": 8080},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -213,9 +236,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 14)  # notification yields no response
+        self.assertEqual(len(responses), 16)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 22)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 24)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

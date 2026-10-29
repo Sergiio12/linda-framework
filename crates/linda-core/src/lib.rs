@@ -5,6 +5,8 @@
 pub mod architecture;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
 pub mod audit_chain;
+/// Clean Architecture object/blob storage port, NTFS-safe keys, and presigned URLs.
+pub mod blob_storage;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
 mod conditions;
@@ -46,6 +48,8 @@ pub mod mappings;
 pub mod metrics;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
 pub mod openapi;
+/// GDPR / PCI-DSS PII masking and deterministic HMAC-SHA256 blind indexing.
+pub mod pii_redaction;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
@@ -76,6 +80,11 @@ pub use architecture::{
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
+};
+pub use blob_storage::{
+    BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
+    PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    MAX_BLOB_KEY_BYTES, MIN_BLOB_SIGNING_SECRET_BYTES,
 };
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
@@ -155,6 +164,10 @@ pub use openapi::{
     render_openapi_explorer_html, OpenApi31Spec, OpenApiEndpointSpec, OpenApiParamSpec,
     ParameterLocation, OPENAPI_31_DIALECT,
 };
+pub use pii_redaction::{
+    mask_email, mask_iban, mask_payment_card, mask_phone, redact_sensitive_json_fields,
+    BlindIndexHasher, MIN_BLIND_INDEX_KEY_BYTES,
+};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE,
@@ -196,6 +209,6 @@ pub use webhook::{
     WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10ScmServicePlan, Windows10WerLocalDumpConfig,
-    MAX_WIN32_NAMED_PIPE_CHARS,
+    LocalIpcEndpoint, LocalIpcError, Windows10FirewallRulePlan, Windows10ScmServicePlan,
+    Windows10WerLocalDumpConfig, MAX_WIN32_NAMED_PIPE_CHARS,
 };

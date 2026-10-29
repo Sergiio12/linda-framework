@@ -87,6 +87,9 @@ Además de JWT, RBAC, Argon2id y OAuth2 PKCE, `linda-starter-security` y `linda_
   - `extract_idempotency_key`: valida cabeceras `Idempotency-Key` (`1..=128` ASCII imprimible) calculando la huella SHA-256 del cuerpo HTTP para deduplicación segura de mutaciones.
 - **Auditoría inmutable con cadena criptográfica SHA-256 (`linda_core::audit_chain` y `linda_starter_data::audit_sql`)**:
   - `compute_audit_entry_hash` codifica cada campo con prefijo de longitud para impedir colisiones de delimitadores y encadena `prev_hash_hex -> entry_hash_hex`; `verify_audit_chain` comprueba en tiempo constante integridad y continuidad monotónica desde `GENESIS_AUDIT_HASH`.
+- **Enmascaramiento PII (GDPR / PCI-DSS) e índices ciegos deterministas HMAC-SHA256 (`linda_core::pii_redaction`)**:
+  - `BlindIndexHasher`: calcula tokens `bidx_<kid>_<32hex>` separados por dominio de columna con rotación de claves (`candidate_blind_indexes`) para indexar columnas cifradas (`email`, `nif`, `iban`, `phone`) en los 6 motores SQL sin almacenar texto plano buscable.
+  - `mask_email`, `mask_payment_card`, `mask_iban`, `mask_phone` y `redact_sensitive_json_fields`: enmascaran datos sensibles preservando la estructura JSON válida.
 
 ## Límites y checklist
 

@@ -1503,3 +1503,84 @@ fn generate_ffi_php_sdk_and_audit_chain_migration_emit_c_zig_csharp_and_php_arti
         .expect("verify migrations including audit-chain");
     assert_eq!(verified, 2);
 }
+
+#[test]
+fn generate_grpc_cpp_winhttp_sdk_and_blob_store_migration_produce_valid_contracts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("telemetry-hub");
+    super::project::create_project_command(&[
+        "telemetry-hub".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres app");
+
+    super::codegen::generate_command(&[
+        "slice".to_string(),
+        "SensorReading".to_string(),
+        "--fields".to_string(),
+        "device_id:String,value_celsius:f64,alert:bool".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate SensorReading slice");
+
+    super::codegen::generate_command(&[
+        "grpc".to_string(),
+        "--package".to_string(),
+        "telemetry.v1".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate proto3 + C++20 DTOs");
+
+    let proto = std::fs::read_to_string(dest.join("proto/telemetry_hub.proto")).unwrap();
+    let dto_hpp = std::fs::read_to_string(dest.join("proto/telemetry_hub_dto.hpp")).unwrap();
+    assert!(
+        proto.contains("syntax = \"proto3\";")
+            && proto.contains("package telemetry.v1;")
+            && proto.contains("message SensorReading"),
+        "{proto}"
+    );
+    assert!(
+        dto_hpp.contains("namespace linda::rpc::telemetry_hub")
+            && dto_hpp.contains("struct SensorReadingDto"),
+        "{dto_hpp}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "cpp".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate C++20 WinHTTP SDK");
+    let cpp_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.hpp")).unwrap();
+    assert!(
+        cpp_sdk.contains("#include <winhttp.h>")
+            && cpp_sdk.contains("namespace linda::sdk")
+            && cpp_sdk.contains("traceparent"),
+        "{cpp_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "content_addressed_blobs".to_string(),
+        "--template".to_string(),
+        "blob-store".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add blob-store migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including blob-store");
+    assert_eq!(verified, 3);
+}

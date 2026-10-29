@@ -38,6 +38,9 @@ mod infra_gen;
 #[path = "{root}/crates/linda-cli/src/openapi_gen.rs"]
 #[allow(dead_code)]
 mod openapi_gen;
+#[path = "{root}/crates/linda-cli/src/proto_gen.rs"]
+#[allow(dead_code)]
+mod proto_gen;
 #[path = "{root}/crates/linda-cli/src/sdk_gen.rs"]
 #[allow(dead_code)]
 mod sdk_gen;
@@ -94,6 +97,12 @@ fn main() {{
                 dest.to_string_lossy().into_owned(),
             ];
             codegen::generate_command(&ffi_args).expect("generate native C/Zig/C# FFI bridge");
+            let grpc_args = vec![
+                "grpc".to_string(),
+                "--path".to_string(),
+                dest.to_string_lossy().into_owned(),
+            ];
+            codegen::generate_command(&grpc_args).expect("generate Protobuf v3 + C++20 gRPC DTOs");
         }}
     }}
 }}
@@ -143,9 +152,11 @@ def main() -> None:
             for aux in [
                 "sdk/LindaApiClient.php",
                 "sdk/LindaApiClient.psm1",
+                "sdk/linda_api_client.hpp",
                 "ffi/linda_bridge.h",
                 "ffi/linda_bridge.zig",
                 "ffi/LindaNativeBridge.cs",
+                "proto/buf.yaml",
             ]:
                 assert (variant / aux).is_file(), f"missing {variant / aux}"
 

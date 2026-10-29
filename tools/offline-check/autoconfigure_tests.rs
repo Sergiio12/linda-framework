@@ -143,6 +143,13 @@ pub mod architecture {
             }
         }
 
+        pub fn forbidden(message: impl Into<String>) -> Self {
+            Self {
+                code: "forbidden",
+                message: message.into(),
+            }
+        }
+
         pub fn infrastructure(code: &'static str, message: impl Into<String>) -> Self {
             Self {
                 code,
@@ -172,11 +179,17 @@ pub mod architecture {
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
 pub mod audit_chain;
 
+#[path = "../../crates/linda-core/src/blob_storage.rs"]
+pub mod blob_storage;
+
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
 
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
+
+#[path = "../../crates/linda-core/src/http_cache.rs"]
+pub mod http_cache;
 
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
@@ -193,6 +206,11 @@ pub mod webhook;
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
+};
+pub use blob_storage::{
+    BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
+    PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    MAX_BLOB_KEY_BYTES, MIN_BLOB_SIGNING_SECRET_BYTES,
 };
 pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,

@@ -203,6 +203,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Libro mayor de auditoría encadenado SHA-256 y caché condicional HTTP RFC 9110 (`linda_core::{audit_chain, http_cache}` y `linda_starter_web::{json_with_etag, require_if_match}`)**:
   - `AuditLogPort`, `InMemoryAuditLedger` y `verify_audit_chain`: enlazan cada evento con el hash `SHA-256` del registro anterior desde `GENESIS_AUDIT_HASH` redactando credenciales embebidas y detectando cualquier alteración o borrado fuera de banda.
   - `EntityTag`, `CacheControlPolicy`, `json_with_etag` (`304 Not Modified` por `If-None-Match`) y `require_if_match` (concurrencia optimista por `If-Match`).
+- **Almacenamiento de objetos/blobs NTFS-safe y enlaces prefirmados (`linda_core::blob_storage`, `linda_autoconfigure::BlobStorageAutoConfiguration` y `linda_starter_web::{attachment_download_response, verify_presigned_blob_request}`)**:
+  - `BlobObjectKey` bloquea *path traversal* (`..`), flujos ADS de NTFS (`:`), puntos/espacios finales y dispositivos reservados DOS de Windows 10 (`CON`, `NUL`, `COM1..9`, `LPT1..9`).
+  - `BlobStoragePort` e `InMemoryBlobStore` verifican presupuestos de tamaño y sumas `SHA-256`, mientras `PresignedBlobSigner` firma y verifica en tiempo constante URLs expirables `HMAC-SHA256` con rotación de claves.
 
 ## Configuración y condiciones
 

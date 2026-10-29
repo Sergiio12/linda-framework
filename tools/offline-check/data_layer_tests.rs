@@ -28,6 +28,8 @@ pub use event::*;
 
 #[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
 pub mod audit_sql;
+#[path = "../../crates/starters/linda-starter-data/src/blob_sql.rs"]
+pub mod blob_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
 pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
@@ -36,6 +38,8 @@ pub mod query_builder;
 pub mod cursor;
 #[path = "../../crates/starters/linda-starter-data/src/event_store.rs"]
 pub mod event_store;
+#[path = "../../crates/starters/linda-starter-data/src/fts_catalog.rs"]
+pub mod fts_catalog;
 #[path = "../../crates/starters/linda-starter-data/src/job_queue_sql.rs"]
 pub mod job_queue_sql;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]

@@ -285,13 +285,22 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "target": {
                     "type": "string",
-                    "enum": ["typescript", "csharp", "python", "java", "powershell", "php", "all"],
+                    "enum": [
+                        "typescript",
+                        "csharp",
+                        "python",
+                        "java",
+                        "powershell",
+                        "php",
+                        "cpp",
+                        "all",
+                    ],
                     "default": "all",
                 },
                 "engine": {
@@ -304,7 +313,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -317,6 +326,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "audit-chain",
                         "event-store",
                         "job-queue",
+                        "blob-store",
                     ],
                     "default": "outbox",
                 },
@@ -439,6 +449,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                     "default": "oracle",
                 },
                 "lib_name": {"type": "string", "default": "linda_bridge"},
+            },
+        },
+    },
+    {
+        "name": "blob_and_pii_helper",
+        "description": "Validate Windows 10 NTFS-safe `BlobObjectKey` paths, compute `BlindIndexHasher` HMAC-SHA256 tokens (`bidx_<kid>_<32hex>`) matching `linda_core::pii_redaction`, and preview `blob-store` migrations.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["object_key", "column_domain", "pii_value", "secret"],
+            "properties": {
+                "object_key": {"type": "string"},
+                "column_domain": {"type": "string", "default": "customers.email"},
+                "pii_value": {"type": "string"},
+                "key_id": {"type": "string", "default": "v1"},
+                "secret": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "fts_and_grpc_helper",
+        "description": "Preview 6-engine Full-Text Search DDL (`FullTextSearchCatalog`), `cargo linda generate grpc` Protobuf v3 + C++20 DTO generation, and Windows 10 Defender Firewall `New-NetFirewallRule` scripts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "table_name": {"type": "string", "default": "articles"},
+                "tcp_port": {"type": "integer", "default": 8080},
             },
         },
     },
@@ -710,10 +751,12 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.java",
                     "sdk/LindaApiClient.psm1",
                     "sdk/LindaApiClient.php",
+                    "sdk/linda_api_client.hpp",
                     "ffi/linda_ffi_bridge.rs",
                     "ffi/linda_bridge.h",
                     "ffi/linda_bridge.zig",
                     "ffi/LindaNativeBridge.cs",
+                    "proto/buf.yaml",
                     "openapi.json",
                     ".dbeaver/data-sources.json",
                     "docker-compose.yml",
@@ -730,6 +773,7 @@ class LindaMcpServer:
                 "audit-chain": "linda_audit_chain",
                 "event-store": "linda_event_stream",
                 "job-queue": "linda_job_queue",
+                "blob-store": "linda_blob_objects",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -907,6 +951,60 @@ class LindaMcpServer:
                     "ffi/LindaNativeBridge.cs",
                 ],
             }
+        elif name == "blob_and_pii_helper":
+            obj_key = str(args.get("object_key", "")).strip()
+            reserved = {
+                "CON", "PRN", "AUX", "NUL",
+                *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10)),
+            }
+            if (
+                not obj_key
+                or obj_key.startswith("/")
+                or obj_key.endswith("/")
+                or any(c in obj_key for c in "\\:*?\"<>|")
+                or any(
+                    not seg or seg in (".", "..") or seg.endswith((".", " ")) or seg.split(".")[0].upper() in reserved
+                    for seg in obj_key.split("/")
+                )
+            ):
+                raise ValueError(f"Unsafe or NTFS-reserved BlobObjectKey `{obj_key}`")
+            secret_bytes = str(args.get("secret", "")).encode("utf-8")
+            if len(secret_bytes) < 16:
+                raise ValueError("Blind-index secret must be at least 16 bytes")
+            kid = str(args.get("key_id", "v1")).strip()
+            dom = str(args.get("column_domain", "customers.email")).strip().lower()
+            norm = str(args.get("pii_value", "")).strip().lower()
+            msg = f"linda-bidx:{len(dom)}:{dom}:{len(norm)}:{norm}".encode("utf-8")
+            bidx = f"bidx_{kid}_{hmac.new(secret_bytes, msg, hashlib.sha256).hexdigest()[:32]}"
+            payload = {
+                "object_key": obj_key,
+                "ntfs_safe": True,
+                "blind_index_token": bidx,
+                "migration_command": "cargo linda migrate add add_blobs --template blob-store",
+            }
+        elif name == "fts_and_grpc_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            tbl = str(args.get("table_name", "articles"))
+            port = int(args.get("tcp_port", 8080))
+            fts_map = {
+                "sqlite": f"CREATE VIRTUAL TABLE IF NOT EXISTS \"idx_{tbl}_fts\" USING fts5(\"title\", content='{tbl}')",
+                "postgres": f"CREATE INDEX IF NOT EXISTS \"idx_{tbl}_fts\" ON \"{tbl}\" USING GIN (to_tsvector('simple', coalesce(\"title\", '')))",
+                "mysql": f"CREATE FULLTEXT INDEX `idx_{tbl}_fts` ON `{tbl}` (`title`)",
+                "mariadb": f"CREATE FULLTEXT INDEX `idx_{tbl}_fts` ON `{tbl}` (`title`)",
+                "mssql": f"CREATE FULLTEXT INDEX ON [dbo].[{tbl}] ([title]) KEY INDEX [PK_{tbl}]",
+                "oracle": f"CREATE INDEX \"idx_{tbl}_fts\" ON \"{tbl}\" (\"title\") INDEXTYPE IS CTXSYS.CONTEXT",
+            }
+            payload = {
+                "engine": eng,
+                "fts_ddl": fts_map.get(eng, fts_map["postgres"]),
+                "grpc_command": "cargo linda generate grpc --force",
+                "cpp_sdk_command": "cargo linda generate sdk --target cpp --force",
+                "windows10_firewall_ps1": (
+                    f"New-NetFirewallRule -Name 'LindaHttp{port}' -Direction Inbound "
+                    f"-Action Allow -Protocol TCP -LocalPort {port} -Profile Domain,Private"
+                ),
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -1027,8 +1125,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 22
+        assert tools_res and len(tools_res["result"]["tools"]) == 24
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (22 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (24 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

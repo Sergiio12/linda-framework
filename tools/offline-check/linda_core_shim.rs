@@ -12,6 +12,8 @@
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
 pub mod audit_chain;
+#[path = "../../crates/linda-core/src/blob_storage.rs"]
+pub mod blob_storage;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/distributed.rs"]
@@ -30,6 +32,8 @@ pub mod job_queue;
 pub mod jwt_compact;
 #[path = "../../crates/linda-core/src/openapi.rs"]
 pub mod openapi;
+#[path = "../../crates/linda-core/src/pii_redaction.rs"]
+pub mod pii_redaction;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
 #[path = "../../crates/linda-core/src/saga.rs"]

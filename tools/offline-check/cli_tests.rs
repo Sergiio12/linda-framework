@@ -40,6 +40,9 @@ mod infra_gen;
 #[path = "../../crates/linda-cli/src/openapi_gen.rs"]
 mod openapi_gen;
 
+#[path = "../../crates/linda-cli/src/proto_gen.rs"]
+mod proto_gen;
+
 #[path = "../../crates/linda-cli/src/sdk_gen.rs"]
 mod sdk_gen;
 

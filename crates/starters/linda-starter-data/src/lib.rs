@@ -5,10 +5,12 @@
 
 mod any_database;
 pub mod audit_sql;
+pub mod blob_sql;
 pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
 pub mod event_store;
+pub mod fts_catalog;
 pub mod job_queue_sql;
 pub mod migration_engine;
 pub mod outbox;
@@ -22,6 +24,7 @@ pub mod tenant_isolation;
 
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
+pub use blob_sql::{BlobMetadataSqlCatalog, DEFAULT_BLOB_OBJECTS_TABLE};
 pub use cursor::{
     build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, SeekCursor, SeekValue, Spec,
     Specification, MAX_KEYSET_LIMIT,
@@ -32,6 +35,7 @@ pub use dbeaver::{
 };
 pub use dialect::{DialectError, SqlDialect};
 pub use event_store::{EventStoreSqlCatalog, DEFAULT_EVENT_STREAM_TABLE, DEFAULT_SNAPSHOT_TABLE};
+pub use fts_catalog::FullTextSearchCatalog;
 pub use job_queue_sql::{JobQueueSqlCatalog, DEFAULT_JOB_QUEUE_TABLE};
 pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,

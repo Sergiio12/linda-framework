@@ -299,6 +299,79 @@ impl Windows10ScmServicePlan {
     }
 }
 
+/// Windows 10 Defender Firewall least-privilege inbound TCP rule plan (`New-NetFirewallRule`).
+///
+/// Binds inbound TCP access strictly to `-Program <binary_path>` and the trusted
+/// `Domain,Private` network profiles by default so `Public` Wi-Fi networks on
+/// Windows 10 laptops/workstations remain blocked unless explicitly enabled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10FirewallRulePlan {
+    rule_name: String,
+    binary_path: String,
+    tcp_port: u16,
+    allow_public_profile: bool,
+}
+
+impl Windows10FirewallRulePlan {
+    /// Validates `rule_name`, `binary_path`, and non-zero `tcp_port`.
+    pub fn new(
+        rule_name: impl Into<String>,
+        binary_path: impl Into<String>,
+        tcp_port: u16,
+    ) -> Result<Self, LocalIpcError> {
+        let name = rule_name.into().trim().to_owned();
+        let _ = LocalIpcEndpoint::new(&name)?;
+        let bin = binary_path.into().trim().to_owned();
+        if bin.is_empty() || tcp_port == 0 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        for ch in bin.chars() {
+            if !ch.is_ascii()
+                || ch.is_ascii_control()
+                || matches!(ch, '\'' | '"' | ';' | '|' | '&' | '`')
+            {
+                return Err(LocalIpcError::InvalidCharacter(ch));
+            }
+        }
+        Ok(Self {
+            rule_name: name,
+            binary_path: bin,
+            tcp_port,
+            allow_public_profile: false,
+        })
+    }
+
+    /// Explicitly opts in (`true`) or out (`false`) of the untrusted `Public` firewall profile.
+    pub const fn with_public_profile(mut self, allow_public: bool) -> Self {
+        self.allow_public_profile = allow_public;
+        self
+    }
+
+    /// Configured TCP port.
+    pub const fn tcp_port(&self) -> u16 {
+        self.tcp_port
+    }
+
+    /// Renders an idempotent 100% ASCII Windows 10 PowerShell 5.1 `NetSecurity` script.
+    pub fn render_windows10_powershell_rule(&self) -> String {
+        let profiles = if self.allow_public_profile {
+            "Domain,Private,Public"
+        } else {
+            "Domain,Private"
+        };
+        format!(
+            "$ErrorActionPreference = 'Stop'\n\
+             $ruleName = '{}'\n\
+             $binPath = '{}'\n\
+             Remove-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue\n\
+             New-NetFirewallRule -Name $ruleName -DisplayName $ruleName `\n\
+             \x20 -Direction Inbound -Action Allow -Protocol TCP -LocalPort {} `\n\
+             \x20 -Program $binPath -Profile {}\n",
+            self.rule_name, self.binary_path, self.tcp_port, profiles
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -362,5 +435,23 @@ mod tests {
         assert!(ps1.contains("actions= restart/5000/restart/10000/restart/30000"));
         assert!(Windows10ScmServicePlan::new("AUX", "Bad", r"C:\svc.exe").is_err());
         assert!(Windows10ScmServicePlan::new("OkSvc", "Bad;rm", r"C:\svc.exe").is_err());
+    }
+
+    #[test]
+    fn renders_ascii_windows10_defender_firewall_rule_and_excludes_public_by_default() {
+        let rule = Windows10FirewallRulePlan::new(
+            "LindaOrdersHttp",
+            r"C:\Program Files\Linda\orders-service.exe",
+            8080,
+        )
+        .expect("valid firewall plan");
+        assert_eq!(rule.tcp_port(), 8080);
+        let ps1 = rule.render_windows10_powershell_rule();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("-LocalPort 8080"));
+        assert!(ps1.contains("-Profile Domain,Private\n"));
+        assert!(!ps1.contains("Public"));
+        assert!(Windows10FirewallRulePlan::new("LindaOrdersHttp", r"C:\svc.exe", 0).is_err());
+        assert!(Windows10FirewallRulePlan::new("PRN", r"C:\svc.exe", 8080).is_err());
     }
 }

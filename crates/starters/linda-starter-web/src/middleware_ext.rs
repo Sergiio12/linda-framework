@@ -8,9 +8,10 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use linda_core::{
-    matches_if_none_match, satisfies_if_match, sha256, CacheControlPolicy, Clock, DomainError,
-    EntityTag, ExecutionContext, Hs256JwtCodec, SystemClock, WebhookKeyMatch, WebhookVerifier,
-    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    matches_if_none_match, satisfies_if_match, sha256, BlobObjectKey, CacheControlPolicy, Clock,
+    DomainError, EntityTag, ExecutionContext, Hs256JwtCodec, PresignedBlobSigner, SystemClock,
+    WebhookKeyMatch, WebhookVerifier, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
+    WEBHOOK_TIMESTAMP_HEADER,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -246,6 +247,79 @@ pub fn require_if_match(headers: &HeaderMap, current: &EntityTag) -> Result<(), 
         )));
     }
     Ok(())
+}
+
+/// Builds a hardened RFC 6266 file download `Response` with sanitized ASCII `Content-Disposition`,
+/// `X-Content-Type-Options: nosniff`, strong `ETag`, and `X-Content-SHA256` integrity digest.
+pub fn attachment_download_response(
+    filename: &str,
+    content_type: &str,
+    bytes: Vec<u8>,
+) -> Response {
+    let safe_name: String = filename
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .take(128)
+        .collect();
+    let final_name = if safe_name.is_empty() || safe_name.trim_matches('.').is_empty() {
+        "download.bin".to_owned()
+    } else {
+        safe_name
+    };
+    let ct = if content_type.trim().is_empty() {
+        "application/octet-stream"
+    } else {
+        content_type.trim()
+    };
+    let etag = EntityTag::from_payload_sha256(&bytes);
+    let digest = sha256(&bytes);
+    let mut sha_hex = String::with_capacity(64);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &b in &digest {
+        sha_hex.push(HEX[(b >> 4) as usize] as char);
+        sha_hex.push(HEX[(b & 0x0f) as usize] as char);
+    }
+
+    let mut resp = Response::new(Body::from(bytes));
+    *resp.status_mut() = StatusCode::OK;
+    if let Ok(v) = HeaderValue::from_str(ct) {
+        resp.headers_mut().insert(header::CONTENT_TYPE, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{final_name}\"")) {
+        resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    resp.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
+    if let Ok(v) = HeaderValue::from_str(&etag.to_header_value()) {
+        resp.headers_mut().insert(header::ETAG, v);
+    }
+    if let Ok(v) = HeaderValue::from_str(&sha_hex) {
+        resp.headers_mut().insert("x-content-sha256", v);
+    }
+    resp
+}
+
+/// Validates a presigned blob download/upload request (`method`, NTFS-safe `raw_object_key`,
+/// `expires_at_secs`, and `signature_hex`), mapping failures to RFC 9457 [`ApiError`].
+pub fn verify_presigned_blob_request(
+    signer: &PresignedBlobSigner,
+    http_method: &str,
+    raw_object_key: &str,
+    expires_at_secs: u64,
+    signature_hex: &str,
+    now_secs: u64,
+) -> Result<BlobObjectKey, ApiError> {
+    let key = BlobObjectKey::parse(raw_object_key).map_err(ApiError::new)?;
+    signer
+        .verify_signed_query(http_method, &key, expires_at_secs, signature_hex, now_secs)
+        .map_err(ApiError::new)?;
+    Ok(key)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

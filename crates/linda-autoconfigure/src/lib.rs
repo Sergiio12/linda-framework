@@ -29,9 +29,10 @@
 use linda_core::{
     parse_boolean, parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry,
     ConfigurationPropertiesError, Environment, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, HardwareProfile, InMemoryAuditLedger, InMemoryJobQueue, JobTiming,
-    LogRegistry, LoggingError, MetricSettings, MetricsRegistry, RuntimeTuningPlan, Tracer,
-    WebhookError, WebhookVerifier, WorkloadKind, MIN_WEBHOOK_SECRET_BYTES,
+    FileSinkOptions, HardwareProfile, InMemoryAuditLedger, InMemoryBlobStore, InMemoryJobQueue,
+    JobTiming, LogRegistry, LoggingError, MetricSettings, MetricsRegistry, PresignedBlobSigner,
+    RuntimeTuningPlan, Tracer, WebhookError, WebhookVerifier, WorkloadKind,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, MIN_WEBHOOK_SECRET_BYTES,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -974,6 +975,83 @@ impl AutoConfiguration for AuditChainAutoConfiguration {
     }
 }
 
+/// Auto-configures [`InMemoryBlobStore`] (and optional [`PresignedBlobSigner`] when
+/// `linda.storage.signing-secret` is set) while redacting signing secrets in `/actuator/conditions`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BlobStorageAutoConfiguration;
+
+impl AutoConfiguration for BlobStorageAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.blob-storage"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.storage.enabled", "true").match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<InMemoryBlobStore>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let max_bytes = match env.get("linda.storage.max-object-bytes") {
+            None => DEFAULT_MAX_BLOB_OBJECT_BYTES,
+            Some(raw) => {
+                let parsed = parse_size(raw).ok_or_else(|| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.storage.max-object-bytes".to_owned(),
+                            value: raw.to_owned(),
+                            expected: "positive byte size (e.g. 16MiB or 1048576)",
+                        },
+                    )
+                })?;
+                usize::try_from(parsed).unwrap_or(usize::MAX)
+            }
+        };
+        context.register_arc(Arc::new(InMemoryBlobStore::new(max_bytes)))?;
+
+        configure_if_named(
+            "linda.blob-storage.signer",
+            &SecretPresentCondition::new("linda.storage.signing-secret"),
+            context,
+            |ctx| {
+                if ctx.contains::<PresignedBlobSigner>() {
+                    return Ok(());
+                }
+                let raw = env.get("linda.storage.signing-secret").unwrap_or_default();
+                let mut signer = PresignedBlobSigner::new(raw.as_bytes()).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.storage.signing-secret".to_owned(),
+                            value: "[REDACTED]".to_owned(),
+                            expected: "at least 16 secret bytes",
+                        },
+                    )
+                })?;
+                if let Some(prev) = env.get("linda.storage.previous-signing-secret") {
+                    if !prev.trim().is_empty() {
+                        signer = signer.with_retiring_secret(prev.as_bytes()).map_err(|_| {
+                            linda_core::ContextError::ConfigurationProperties(
+                                ConfigurationPropertiesError::InvalidValue {
+                                    key: "linda.storage.previous-signing-secret".to_owned(),
+                                    value: "[REDACTED]".to_owned(),
+                                    expected: "at least 16 secret bytes",
+                                },
+                            )
+                        })?;
+                    }
+                }
+                ctx.register_arc(Arc::new(signer))?;
+                Ok(())
+            },
+        )?;
+        Ok(())
+    }
+}
+
 /// Auto-configures [`WebhookVerifier`] from `linda.webhook.*` properties (`secret`,
 /// optional `previous-secret`, and optional `max-skew-seconds`) while keeping secret
 /// values strictly redacted in `/actuator/conditions`.
@@ -1040,8 +1118,8 @@ impl AutoConfiguration for WebhookAutoConfiguration {
 
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
-/// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`], and
-/// [`WebhookAutoConfiguration`].
+/// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
+/// [`BlobStorageAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -1049,6 +1127,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(FeatureFlagAutoConfiguration));
     all.push(Box::new(JobQueueAutoConfiguration));
     all.push(Box::new(AuditChainAutoConfiguration));
+    all.push(Box::new(BlobStorageAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
 }
@@ -1965,7 +2044,7 @@ mod tests {
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
         assert_eq!(
             applied,
-            vec![true, true, true, true, true, true, true, true, false]
+            vec![true, true, true, true, true, true, true, true, true, false]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
@@ -1975,7 +2054,31 @@ mod tests {
         assert!(context.contains::<FeatureFlagRegistry>());
         assert!(context.contains::<InMemoryJobQueue>());
         assert!(context.contains::<InMemoryAuditLedger>());
+        assert!(context.contains::<InMemoryBlobStore>());
+        assert!(!context.contains::<PresignedBlobSigner>());
         assert!(!context.contains::<WebhookVerifier>());
+    }
+
+    #[test]
+    fn blob_storage_auto_configuration_parses_size_registers_signer_and_redacts_secret() {
+        let secret = "blob_presign_super_sensitive_secret_key_0001";
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.storage.max-object-bytes", "8MiB")
+                .property("linda.storage.signing-secret", secret)
+                .build(),
+        );
+        assert!(apply(&BlobStorageAutoConfiguration, &ctx).expect("valid blob storage"));
+        let store = ctx.get::<InMemoryBlobStore>().expect("blob store bean");
+        assert_eq!(store.max_object_bytes(), 8 * 1024 * 1024);
+        assert!(ctx.contains::<PresignedBlobSigner>());
+        for entry in ctx.conditions().entries() {
+            assert!(
+                !entry.message.contains(secret),
+                "leaked blob signing secret: {}",
+                entry.message
+            );
+        }
     }
 
     #[test]
