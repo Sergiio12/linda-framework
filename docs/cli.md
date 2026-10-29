@@ -254,10 +254,17 @@ Sin requerir Python ni herramientas externas en Windows 10, `cargo linda audit [
   cargo linda generate infra --db mssql --port 8080 --force
   ```
   Genera `docker-compose.yml` con *healthchecks* para el motor elegido (`postgres`, `mysql`, `mariadb`, `mssql`, `oracle` o `valkey`) + coleccionador **Jaeger OTLP** (`:16686` / `:4318`) y el script ASCII limpio **`scripts/windows10-service.ps1`** para registrar tareas de arranque y reglas de Firewall en **Windows 10**.
+- **Exportador estático OpenAPI 3.1.0 y espacio DBeaver (`generate openapi` y `generate dbeaver`)**:
+  ```powershell
+  cargo linda generate openapi --server https://api.midominio.es --force
+  cargo linda generate dbeaver --db oracle --force
+  ```
+  `generate openapi` escanea estáticamente los controladores `#[rest_controller]` y escribe `openapi.json` (**OpenAPI 3.1.0** + `ProblemDetails` RFC 9457) sin arrancar el servidor; `generate dbeaver` genera `.dbeaver/data-sources.json` y `.dbeaver/project-description.xml` con `save-password: false` para cualquiera de los 6 motores SQL en **Windows 10**, Linux y macOS.
 
-### `cargo linda generate slice`, `cargo linda doctor` y `cargo linda migrate status`
+### `cargo linda generate slice`, `cargo linda doctor` y `cargo linda migrate`
 
 - `cargo linda generate slice <PascalName> [--fields campo:Tipo,...] [--path <dir>] [--force]`: genera de forma incremental un *vertical slice* completo sobre un proyecto Clean Architecture existente (`src/domain/<entidad>.rs`, `src/application/<entidad>_use_cases.rs`, `src/presentation/<entidad>_controller.rs` y la siguiente migración `migrations/<N>_create_<plural>.sql` adaptada al dialecto SQL detectado en `Cargo.toml`), enlazándolo automáticamente en los `mod.rs` correspondientes sin sobrescribir ficheros previos salvo con `--force`.
 - `cargo linda doctor [--path <dir>] [--json]`: inspecciona la topología de CPU y línea de caché del host (`hardware.cpu`), versión estable de `rustc` (`>= 1.88.0`), compilador nativo (`cl.exe` MSVC en Windows 10 o `cc` POSIX), presencia de las 4 capas Clean Architecture, exclusión de `.env` en `.gitignore`, integridad y orden de `migrations/*.sql`, descriptor `.dbeaver/data-sources.json` y espacio `.agents/`.
-- `cargo linda migrate status [--path <dir>]`: enumera las migraciones SQL ordenadas por versión junto con su suma de verificación `FNV-1a` normalizando finales de línea `CRLF`/`LF` entre Windows 10 y Linux.
+- `cargo linda migrate add <nombre> [--template blank|outbox|idempotency|audit] [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--path <dir>]`: crea migraciones en blanco o con DDL empresarial listo para producción (`linda_outbox_messages`, `linda_idempotency_keys`, `linda_audit_events`) adaptado al dialecto SQL elegido.
+- `cargo linda migrate status [--path <dir>]` y `cargo linda migrate verify [--path <dir>]`: enumeran y verifican en CI/CD versiones monotónicas, ausencia de marcadores de conflicto Git, comillas simples y comentarios `/* ... */` balanceados y sumas `FNV-1a` normalizando `CRLF`/`LF` entre **Windows 10** y Linux.
 

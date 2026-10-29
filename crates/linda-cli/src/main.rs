@@ -7,6 +7,7 @@ mod doctor;
 mod error;
 mod infra_gen;
 mod migration;
+mod openapi_gen;
 mod project;
 mod qr;
 mod sdk_gen;
@@ -25,6 +26,8 @@ USAGE:\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
   cargo linda generate sdk [--target typescript|csharp|python|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
   cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
+  cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
+  cargo linda generate dbeaver [--db <engine>] [--db-url <url>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\
@@ -34,8 +37,9 @@ USAGE:\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
   cargo linda config <show|get|set|unset|diff> [options]\n\
              Sources, one value, an edit, or what differs from another project\n\
-  cargo linda migrate add <name>\n\
+  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit] [--db <engine>] [--path <dir>]\n\
   cargo linda migrate status [--path <dir>]\n\
+  cargo linda migrate verify [--path <dir>]\n\
   cargo linda migrate run\n\
   cargo linda --version\n";
 

@@ -53,12 +53,83 @@ pub use cache::{
 #[path = "../../crates/linda-core/src/metrics.rs"]
 pub mod metrics;
 
+pub mod architecture {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    pub trait Clock: Send + Sync {
+        fn now_millis(&self) -> u64;
+    }
+
+    pub struct SystemClock;
+
+    impl Clock for SystemClock {
+        fn now_millis(&self) -> u64 {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64)
+        }
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct ExecutionContext {
+        correlation_id: String,
+        actor: Option<String>,
+        roles: Vec<String>,
+        tenant: Option<String>,
+    }
+
+    impl ExecutionContext {
+        pub fn new(correlation_id: impl Into<String>) -> Self {
+            Self {
+                correlation_id: correlation_id.into(),
+                actor: None,
+                roles: Vec::new(),
+                tenant: None,
+            }
+        }
+
+        pub fn with_actor(mut self, actor: impl Into<String>) -> Self {
+            self.actor = Some(actor.into());
+            self
+        }
+
+        pub fn with_tenant(mut self, tenant: impl Into<String>) -> Self {
+            self.tenant = Some(tenant.into());
+            self
+        }
+
+        pub fn correlation_id(&self) -> &str {
+            &self.correlation_id
+        }
+
+        pub fn actor(&self) -> Option<&str> {
+            self.actor.as_deref()
+        }
+
+        pub fn roles(&self) -> &[String] {
+            &self.roles
+        }
+
+        pub fn tenant(&self) -> Option<&str> {
+            self.tenant.as_deref()
+        }
+    }
+}
+
+#[path = "../../crates/linda-core/src/feature_flags.rs"]
+pub mod feature_flags;
+
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 
+pub use feature_flags::{
+    rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
+    FeatureFlagMetricsSnapshot, FeatureFlagRegistry, RolloutRule, FEATURE_FLAGS_PREFIX,
+    MAX_ROLLOUT_BPS,
+};
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };

@@ -1,4 +1,6 @@
 use crate::error::input_error;
+use crate::infra_gen::detect_db_from_cargo_toml;
+use crate::project::DatabaseBackend;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
@@ -7,10 +9,37 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const DEFAULT_MIGRATION_BODY: &str =
+    "-- Add your migration SQL below.\n-- SQLx runs this file in a transaction by default.\n\n";
+
+/// Built-in enterprise SQL DDL templates selectable via `cargo linda migrate add <name> --template ...`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MigrationTemplate {
+    Blank,
+    Outbox,
+    Idempotency,
+    Audit,
+}
+
+impl MigrationTemplate {
+    fn parse(raw: &str) -> Result<Self, Box<dyn Error>> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "blank" | "empty" => Ok(Self::Blank),
+            "outbox" => Ok(Self::Outbox),
+            "idempotency" => Ok(Self::Idempotency),
+            "audit" | "audit-log" | "audit_log" => Ok(Self::Audit),
+            other => Err(input_error(format!(
+                "unknown migration template `{other}` (expected `blank`, `outbox`, `idempotency`, or `audit`)"
+            ))),
+        }
+    }
+}
+
 pub(super) fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     match arguments {
-        [action, name] if action == "add" => create_migration(name),
+        [action, rest @ ..] if action == "add" => add_migration_cli(rest),
         [action, rest @ ..] if action == "status" => migration_status(rest),
+        [action, rest @ ..] if action == "verify" => verify_migrations_cli(rest),
         [action] if action == "run" => {
             let status = Command::new("sqlx")
                 .args(["migrate", "run"])
@@ -25,28 +54,80 @@ pub(super) fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>
             }
         }
         _ => Err(input_error(
-            "use `cargo linda migrate add <name>`, `cargo linda migrate status`, or `cargo linda migrate run`",
+            "use `cargo linda migrate add <name> [--template blank|outbox|idempotency|audit] [--db <engine>] [--path <dir>]`, `cargo linda migrate status [--path <dir>]`, `cargo linda migrate verify [--path <dir>]`, or `cargo linda migrate run`",
         )),
     }
 }
 
-pub(super) fn migration_status(arguments: &[String]) -> Result<(), Box<dyn Error>> {
+fn add_migration_cli(arguments: &[String]) -> Result<(), Box<dyn Error>> {
+    let Some(name) = arguments.first() else {
+        return Err(input_error(
+            "`cargo linda migrate add` requires a migration name",
+        ));
+    };
+    if name.starts_with('-') {
+        return Err(input_error(format!(
+            "migration name must precede flags, got `{name}`"
+        )));
+    }
+
     let mut root = PathBuf::from(".");
-    let mut idx = 0;
+    let mut template = MigrationTemplate::Blank;
+    let mut explicit_db: Option<DatabaseBackend> = None;
+
+    let mut idx = 1;
     while idx < arguments.len() {
         match arguments[idx].as_str() {
+            "--template" | "-t" => {
+                idx += 1;
+                let raw = arguments.get(idx).ok_or_else(|| {
+                    input_error(
+                        "`--template` requires `blank`, `outbox`, `idempotency`, or `audit`",
+                    )
+                })?;
+                template = MigrationTemplate::parse(raw)?;
+            }
+            "--db" => {
+                idx += 1;
+                let raw = arguments
+                    .get(idx)
+                    .ok_or_else(|| input_error("`--db` requires an engine name"))?;
+                explicit_db = Some(DatabaseBackend::from_name(raw).ok_or_else(|| {
+                    input_error(format!(
+                        "unknown database `{raw}` (expected sqlite, postgres, mysql, mariadb, mssql, or oracle)"
+                    ))
+                })?);
+            }
             "--path" => {
                 idx += 1;
-                let dir = arguments
+                let raw = arguments
                     .get(idx)
                     .ok_or_else(|| input_error("`--path` requires a directory"))?;
-                root = PathBuf::from(dir);
+                root = PathBuf::from(raw);
             }
-            option => return Err(input_error(format!("unexpected option `{option}`"))),
+            other => {
+                return Err(input_error(format!(
+                    "unexpected `migrate add` option `{other}`"
+                )));
+            }
         }
         idx += 1;
     }
 
+    let safe_name = sanitize_migration_name(name)?;
+    let backend = explicit_db
+        .or_else(|| detect_db_from_cargo_toml(&root))
+        .unwrap_or(DatabaseBackend::Sqlite);
+    let body = render_migration_template(template, backend);
+    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let migrations_dir = root.join("migrations");
+    let path = create_migration_file_with_body(&migrations_dir, &safe_name, timestamp, &body)?;
+    println!("Created migration {}", path.display());
+    Ok(())
+}
+
+pub(super) fn migration_status(arguments: &[String]) -> Result<(), Box<dyn Error>> {
+    let root = parse_optional_path_flag(arguments, "migrate status")?;
     let entries = collect_migration_statuses(&root.join("migrations"))?;
     if entries.is_empty() {
         println!(
@@ -60,6 +141,133 @@ pub(super) fn migration_status(arguments: &[String]) -> Result<(), Box<dyn Error
         println!("{version:<16} {checksum:016x}   {filename}");
     }
     Ok(())
+}
+
+pub(super) fn verify_migrations_cli(arguments: &[String]) -> Result<(), Box<dyn Error>> {
+    let root = parse_optional_path_flag(arguments, "migrate verify")?;
+    let migrations_dir = root.join("migrations");
+    let count = verify_migrations_dir(&migrations_dir)?;
+    println!(
+        "Verified {count} SQL migration(s) in {} (versions monotonic, syntax balanced, CRLF-normalized FNV-1a valid)",
+        migrations_dir.display()
+    );
+    Ok(())
+}
+
+pub(super) fn verify_migrations_dir(migrations_dir: &Path) -> Result<usize, Box<dyn Error>> {
+    let entries = collect_migration_statuses(migrations_dir)?;
+    for (_version, _checksum, filename) in &entries {
+        let full_path = migrations_dir.join(filename);
+        let sql = fs::read_to_string(&full_path)?;
+        validate_sql_content(filename, &sql)?;
+    }
+    Ok(entries.len())
+}
+
+fn validate_sql_content(filename: &str, sql: &str) -> Result<(), Box<dyn Error>> {
+    for line in sql.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("<<<<<<<")
+            || trimmed.starts_with("=======")
+            || trimmed.starts_with(">>>>>>>")
+        {
+            return Err(input_error(format!(
+                "migration `{filename}` contains unresolved Git merge conflict markers"
+            )));
+        }
+    }
+
+    let stripped = strip_sql_comments_and_verify_quotes(filename, sql)?;
+    if stripped.trim().is_empty() {
+        return Err(input_error(format!(
+            "migration `{filename}` contains no executable SQL statements (comments/whitespace only)"
+        )));
+    }
+    Ok(())
+}
+
+fn strip_sql_comments_and_verify_quotes(
+    filename: &str,
+    sql: &str,
+) -> Result<String, Box<dyn Error>> {
+    let mut out = String::with_capacity(sql.len());
+    let chars: Vec<char> = sql.chars().collect();
+    let mut i = 0;
+    let mut in_single = false;
+
+    while i < chars.len() {
+        if in_single {
+            out.push(chars[i]);
+            if chars[i] == '\'' {
+                if chars.get(i + 1) == Some(&'\'') {
+                    out.push('\'');
+                    i += 2;
+                    continue;
+                }
+                in_single = false;
+            }
+            i += 1;
+            continue;
+        }
+
+        if chars[i] == '-' && chars.get(i + 1) == Some(&'-') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if chars[i] == '/' && chars.get(i + 1) == Some(&'*') {
+            i += 2;
+            let mut closed = false;
+            while i + 1 < chars.len() {
+                if chars[i] == '*' && chars[i + 1] == '/' {
+                    i += 2;
+                    closed = true;
+                    break;
+                }
+                i += 1;
+            }
+            if !closed {
+                return Err(input_error(format!(
+                    "migration `{filename}` has an unclosed `/* ... */` block comment"
+                )));
+            }
+            continue;
+        }
+        if chars[i] == '\'' {
+            in_single = true;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+
+    if in_single {
+        return Err(input_error(format!(
+            "migration `{filename}` has an unclosed single-quoted SQL string literal"
+        )));
+    }
+    Ok(out)
+}
+
+fn parse_optional_path_flag(arguments: &[String], cmd: &str) -> Result<PathBuf, Box<dyn Error>> {
+    let mut root = PathBuf::from(".");
+    let mut idx = 0;
+    while idx < arguments.len() {
+        match arguments[idx].as_str() {
+            "--path" => {
+                idx += 1;
+                let dir = arguments
+                    .get(idx)
+                    .ok_or_else(|| input_error("`--path` requires a directory"))?;
+                root = PathBuf::from(dir);
+            }
+            option => {
+                return Err(input_error(format!("unexpected `{cmd}` option `{option}`")));
+            }
+        }
+        idx += 1;
+    }
+    Ok(root)
 }
 
 pub(super) type MigrationStatusRow = (u128, u64, String);
@@ -141,7 +349,7 @@ pub(super) fn sqlx_cli_spawn_error(error: io::Error) -> Box<dyn Error> {
     }
 }
 
-fn create_migration(name: &str) -> Result<(), Box<dyn Error>> {
+fn sanitize_migration_name(name: &str) -> Result<String, Box<dyn Error>> {
     let safe_name = name
         .chars()
         .map(|character| {
@@ -159,16 +367,22 @@ fn create_migration(name: &str) -> Result<(), Box<dyn Error>> {
             "migration name must contain an ASCII letter or digit",
         ));
     }
-    let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let path = create_migration_file(Path::new("migrations"), &safe_name, timestamp)?;
-    println!("Created migration {}", path.display());
-    Ok(())
+    Ok(safe_name)
 }
 
 pub(super) fn create_migration_file(
     directory: &Path,
     safe_name: &str,
     timestamp: u128,
+) -> io::Result<PathBuf> {
+    create_migration_file_with_body(directory, safe_name, timestamp, DEFAULT_MIGRATION_BODY)
+}
+
+pub(super) fn create_migration_file_with_body(
+    directory: &Path,
+    safe_name: &str,
+    timestamp: u128,
+    body: &str,
 ) -> io::Result<PathBuf> {
     fs::create_dir_all(directory)?;
     let mut version = next_migration_version(directory, timestamp)?;
@@ -191,14 +405,42 @@ pub(super) fn create_migration_file(
             }
             Err(error) => return Err(error),
         };
-        if let Err(error) = file.write_all(
-            b"-- Add your migration SQL below.\n-- SQLx runs this file in a transaction by default.\n\n",
-        ) {
+        if let Err(error) = file.write_all(body.as_bytes()) {
             drop(file);
             let _ = fs::remove_file(&path);
             return Err(error);
         }
         return Ok(path);
+    }
+}
+
+pub(super) fn render_migration_template(
+    template: MigrationTemplate,
+    backend: DatabaseBackend,
+) -> String {
+    match template {
+        MigrationTemplate::Blank => DEFAULT_MIGRATION_BODY.to_owned(),
+        MigrationTemplate::Outbox => match backend {
+            DatabaseBackend::Sqlite => "-- Transactional Outbox DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_outbox_messages\" (\n    \"id\" TEXT PRIMARY KEY NOT NULL,\n    \"aggregate_type\" TEXT NOT NULL,\n    \"aggregate_id\" TEXT NOT NULL,\n    \"event_type\" TEXT NOT NULL,\n    \"payload_json\" TEXT NOT NULL,\n    \"status\" TEXT NOT NULL DEFAULT 'PENDING',\n    \"attempts\" INTEGER NOT NULL DEFAULT 0,\n    \"next_attempt_millis\" INTEGER NOT NULL DEFAULT 0,\n    \"created_at_millis\" INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_outbox_pending\" ON \"linda_outbox_messages\" (\"status\", \"next_attempt_millis\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Transactional Outbox DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_outbox_messages\" (\n    \"id\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"aggregate_type\" VARCHAR(128) NOT NULL,\n    \"aggregate_id\" VARCHAR(128) NOT NULL,\n    \"event_type\" VARCHAR(128) NOT NULL,\n    \"payload_json\" JSONB NOT NULL,\n    \"status\" VARCHAR(32) NOT NULL DEFAULT 'PENDING',\n    \"attempts\" INTEGER NOT NULL DEFAULT 0,\n    \"next_attempt_millis\" BIGINT NOT NULL DEFAULT 0,\n    \"created_at_millis\" BIGINT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_outbox_pending\" ON \"linda_outbox_messages\" (\"status\", \"next_attempt_millis\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Transactional Outbox DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_outbox_messages` (\n    `id` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `aggregate_type` VARCHAR(128) NOT NULL,\n    `aggregate_id` VARCHAR(128) NOT NULL,\n    `event_type` VARCHAR(128) NOT NULL,\n    `payload_json` JSON NOT NULL,\n    `status` VARCHAR(32) NOT NULL DEFAULT 'PENDING',\n    `attempts` INT NOT NULL DEFAULT 0,\n    `next_attempt_millis` BIGINT NOT NULL DEFAULT 0,\n    `created_at_millis` BIGINT NOT NULL,\n    INDEX `idx_linda_outbox_pending` (`status`, `next_attempt_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Transactional Outbox DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_outbox_messages', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_outbox_messages] (\n        [id] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [aggregate_type] NVARCHAR(128) NOT NULL,\n        [aggregate_id] NVARCHAR(128) NOT NULL,\n        [event_type] NVARCHAR(128) NOT NULL,\n        [payload_json] NVARCHAR(MAX) NOT NULL,\n        [status] NVARCHAR(32) NOT NULL DEFAULT N'PENDING',\n        [attempts] INT NOT NULL DEFAULT 0,\n        [next_attempt_millis] BIGINT NOT NULL DEFAULT 0,\n        [created_at_millis] BIGINT NOT NULL\n    );\n    CREATE INDEX [idx_linda_outbox_pending] ON [dbo].[linda_outbox_messages] ([status], [next_attempt_millis]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Transactional Outbox DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_outbox_messages\" (\n    \"id\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"aggregate_type\" VARCHAR2(128 CHAR) NOT NULL,\n    \"aggregate_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"event_type\" VARCHAR2(128 CHAR) NOT NULL,\n    \"payload_json\" CLOB NOT NULL,\n    \"status\" VARCHAR2(32 CHAR) DEFAULT 'PENDING' NOT NULL,\n    \"attempts\" NUMBER(10) DEFAULT 0 NOT NULL,\n    \"next_attempt_millis\" NUMBER(19) DEFAULT 0 NOT NULL,\n    \"created_at_millis\" NUMBER(19) NOT NULL\n);\nCREATE INDEX \"idx_linda_outbox_pending\" ON \"linda_outbox_messages\" (\"status\", \"next_attempt_millis\");\n".to_owned(),
+        },
+        MigrationTemplate::Idempotency => match backend {
+            DatabaseBackend::Sqlite => "-- Idempotency Key Store DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_idempotency_keys\" (\n    \"idempotency_key\" TEXT PRIMARY KEY NOT NULL,\n    \"request_hash\" TEXT NOT NULL,\n    \"response_status\" INTEGER NOT NULL,\n    \"response_body\" TEXT NOT NULL,\n    \"expires_at_millis\" INTEGER NOT NULL\n);\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Idempotency Key Store DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_idempotency_keys\" (\n    \"idempotency_key\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"request_hash\" VARCHAR(128) NOT NULL,\n    \"response_status\" INTEGER NOT NULL,\n    \"response_body\" TEXT NOT NULL,\n    \"expires_at_millis\" BIGINT NOT NULL\n);\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Idempotency Key Store DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_idempotency_keys` (\n    `idempotency_key` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `request_hash` VARCHAR(128) NOT NULL,\n    `response_status` INT NOT NULL,\n    `response_body` LONGTEXT NOT NULL,\n    `expires_at_millis` BIGINT NOT NULL\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Idempotency Key Store DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_idempotency_keys', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_idempotency_keys] (\n        [idempotency_key] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [request_hash] NVARCHAR(128) NOT NULL,\n        [response_status] INT NOT NULL,\n        [response_body] NVARCHAR(MAX) NOT NULL,\n        [expires_at_millis] BIGINT NOT NULL\n    );\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Idempotency Key Store DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_idempotency_keys\" (\n    \"idempotency_key\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"request_hash\" VARCHAR2(128 CHAR) NOT NULL,\n    \"response_status\" NUMBER(10) NOT NULL,\n    \"response_body\" CLOB NOT NULL,\n    \"expires_at_millis\" NUMBER(19) NOT NULL\n);\n".to_owned(),
+        },
+        MigrationTemplate::Audit => match backend {
+            DatabaseBackend::Sqlite => "-- Immutable Security & Domain Audit Trail DDL (SQLite)\nCREATE TABLE IF NOT EXISTS \"linda_audit_events\" (\n    \"event_id\" TEXT PRIMARY KEY NOT NULL,\n    \"occurred_at_millis\" INTEGER NOT NULL,\n    \"actor\" TEXT,\n    \"tenant\" TEXT,\n    \"action\" TEXT NOT NULL,\n    \"resource_id\" TEXT NOT NULL,\n    \"correlation_id\" TEXT NOT NULL,\n    \"metadata_json\" TEXT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_audit_time\" ON \"linda_audit_events\" (\"occurred_at_millis\");\n".to_owned(),
+            DatabaseBackend::Postgres => "-- Immutable Security & Domain Audit Trail DDL (PostgreSQL)\nCREATE TABLE IF NOT EXISTS \"linda_audit_events\" (\n    \"event_id\" VARCHAR(128) PRIMARY KEY NOT NULL,\n    \"occurred_at_millis\" BIGINT NOT NULL,\n    \"actor\" VARCHAR(128),\n    \"tenant\" VARCHAR(128),\n    \"action\" VARCHAR(128) NOT NULL,\n    \"resource_id\" VARCHAR(128) NOT NULL,\n    \"correlation_id\" VARCHAR(128) NOT NULL,\n    \"metadata_json\" JSONB NOT NULL\n);\nCREATE INDEX IF NOT EXISTS \"idx_linda_audit_time\" ON \"linda_audit_events\" (\"occurred_at_millis\");\n".to_owned(),
+            DatabaseBackend::MySql | DatabaseBackend::MariaDb => "-- Immutable Security & Domain Audit Trail DDL (MySQL / MariaDB)\nCREATE TABLE IF NOT EXISTS `linda_audit_events` (\n    `event_id` VARCHAR(128) PRIMARY KEY NOT NULL,\n    `occurred_at_millis` BIGINT NOT NULL,\n    `actor` VARCHAR(128),\n    `tenant` VARCHAR(128),\n    `action` VARCHAR(128) NOT NULL,\n    `resource_id` VARCHAR(128) NOT NULL,\n    `correlation_id` VARCHAR(128) NOT NULL,\n    `metadata_json` JSON NOT NULL,\n    INDEX `idx_linda_audit_time` (`occurred_at_millis`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n".to_owned(),
+            DatabaseBackend::Mssql => "-- Immutable Security & Domain Audit Trail DDL (Microsoft SQL Server)\nIF OBJECT_ID(N'dbo.linda_audit_events', N'U') IS NULL\nBEGIN\n    CREATE TABLE [dbo].[linda_audit_events] (\n        [event_id] NVARCHAR(128) NOT NULL PRIMARY KEY,\n        [occurred_at_millis] BIGINT NOT NULL,\n        [actor] NVARCHAR(128) NULL,\n        [tenant] NVARCHAR(128) NULL,\n        [action] NVARCHAR(128) NOT NULL,\n        [resource_id] NVARCHAR(128) NOT NULL,\n        [correlation_id] NVARCHAR(128) NOT NULL,\n        [metadata_json] NVARCHAR(MAX) NOT NULL\n    );\n    CREATE INDEX [idx_linda_audit_time] ON [dbo].[linda_audit_events] ([occurred_at_millis]);\nEND;\n".to_owned(),
+            DatabaseBackend::Oracle => "-- Immutable Security & Domain Audit Trail DDL (Oracle Database 19c / 23ai)\nCREATE TABLE \"linda_audit_events\" (\n    \"event_id\" VARCHAR2(128 CHAR) PRIMARY KEY NOT NULL,\n    \"occurred_at_millis\" NUMBER(19) NOT NULL,\n    \"actor\" VARCHAR2(128 CHAR),\n    \"tenant\" VARCHAR2(128 CHAR),\n    \"action\" VARCHAR2(128 CHAR) NOT NULL,\n    \"resource_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"correlation_id\" VARCHAR2(128 CHAR) NOT NULL,\n    \"metadata_json\" CLOB NOT NULL\n);\nCREATE INDEX \"idx_linda_audit_time\" ON \"linda_audit_events\" (\"occurred_at_millis\");\n".to_owned(),
+        },
     }
 }
 

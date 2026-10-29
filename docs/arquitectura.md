@@ -191,6 +191,9 @@ Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter
 - **Bus CQRS (`linda_core::cqrs`) y Server-Sent Events (`linda_starter_web::sse_batch_response`)**:
   - `Mediator` en proceso desacoplando controladores de `CommandHandler<C>` y `QueryHandler<Q>` con verificación automática de *deadlines* de `ExecutionContext` y métricas atómicas (`MediatorMetrics`).
   - `SseEvent` y `SseRingBuffer` conformes con WHATWG Server-Sent Events (protegidos contra inyección CR/LF y con *replay* por `Last-Event-ID`), más apagado elegante nativo en **Windows 10** escuchando `CTRL_C`, `CTRL_BREAK`, `CTRL_CLOSE` y `CTRL_SHUTDOWN`.
+- **Feature Flags deterministas y Sagas con compensación LIFO (`linda_core::feature_flags` y `linda_core::saga`)**:
+  - `FeatureFlagRegistry` y `FeatureFlag` con reglas `Disabled` (kill-switch prioritario), `Enabled` y `Percentage { basis_points }` (`0..=10_000`) mediante *bucketing* pegajoso **FNV-1a + avalancha Murmur3** de 64 bits sobre `(flag_key, subject)`, listas blancas de `tenant`, `actor` y `roles`, ventanas temporales (`not_before_millis`/`not_after_millis`) y recarga en caliente desde `linda.features.<clave>.*`.
+  - `SagaOrchestrator<S>` y `SagaStep<S>` / `FnSagaStep`: ejecuta pasos distribuidos secuencialmente verificando *deadlines* de `ExecutionContext` y, ante cualquier fallo, ejecuta las compensaciones en estricto orden inverso (`LIFO`) devolviendo un `SagaExecutionReport` auditable.
 
 ## Configuración y condiciones
 

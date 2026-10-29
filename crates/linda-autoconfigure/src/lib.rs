@@ -28,9 +28,9 @@
 
 use linda_core::{
     parse_boolean, parse_size, ApplicationContext, CacheManager, CacheProperties, ConditionEntry,
-    ConfigurationPropertiesError, Environment, FileSinkOptions, HardwareProfile, JobTiming,
-    LogRegistry, LoggingError, MetricSettings, MetricsRegistry, RuntimeTuningPlan, Tracer,
-    WorkloadKind,
+    ConfigurationPropertiesError, Environment, FeatureFlagError, FeatureFlagRegistry,
+    FileSinkOptions, HardwareProfile, JobTiming, LogRegistry, LoggingError, MetricSettings,
+    MetricsRegistry, RuntimeTuningPlan, Tracer, WorkloadKind,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -828,12 +828,66 @@ impl AutoConfiguration for HardwareAutoConfiguration {
     }
 }
 
-/// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`]
-/// and [`HardwareAutoConfiguration`].
+/// Auto-configures [`FeatureFlagRegistry`] from `linda.features.<key>.*` properties.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FeatureFlagAutoConfiguration;
+
+impl AutoConfiguration for FeatureFlagAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.feature-flags"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(
+            MissingComponentCondition::<FeatureFlagRegistry>::new(),
+        )]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        let registry = FeatureFlagRegistry::from_environment(&env).map_err(|err| {
+            let prop_err = match err {
+                FeatureFlagError::InvalidKey(k) => ConfigurationPropertiesError::InvalidValue {
+                    key: format!("linda.features.{k}"),
+                    value: k,
+                    expected: "ASCII flag identifier",
+                },
+                FeatureFlagError::InvalidRolloutBps { key, value } => {
+                    ConfigurationPropertiesError::InvalidValue {
+                        key,
+                        value,
+                        expected: "0..=10000",
+                    }
+                }
+                FeatureFlagError::InvalidBoolean { key, value } => {
+                    ConfigurationPropertiesError::InvalidValue {
+                        key,
+                        value,
+                        expected: "boolean",
+                    }
+                }
+                FeatureFlagError::InvalidTimestamp { key, value } => {
+                    ConfigurationPropertiesError::InvalidValue {
+                        key,
+                        value,
+                        expected: "u64 milliseconds",
+                    }
+                }
+            };
+            linda_core::ContextError::ConfigurationProperties(prop_err)
+        })?;
+        context.register_arc(Arc::new(registry))?;
+        Ok(())
+    }
+}
+
+/// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
+/// [`HardwareAutoConfiguration`], and [`FeatureFlagAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
     all.push(Box::new(HardwareAutoConfiguration));
+    all.push(Box::new(FeatureFlagAutoConfiguration));
     all
 }
 
@@ -1747,12 +1801,37 @@ mod tests {
         );
 
         let applied = apply_all(&enterprise(), &context).expect("enterprise set");
-        assert_eq!(applied, vec![true, true, true, true, true]);
+        assert_eq!(applied, vec![true, true, true, true, true, true]);
         let tracer = context.get::<Tracer>().expect("tracer bean");
         assert_eq!(tracer.service_name(), "orders-api");
         let plan = context.get::<RuntimeTuningPlan>().expect("tuning plan");
         assert!(plan.tokio_worker_threads >= 1);
         assert!(context.contains::<HardwareProfile>());
+        assert!(context.contains::<FeatureFlagRegistry>());
+    }
+
+    #[test]
+    fn feature_flag_auto_configuration_hydrates_flags_and_rejects_invalid_bps() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.features.fast-search.rollout-bps", "5000")
+                .build(),
+        );
+        assert!(apply(&FeatureFlagAutoConfiguration, &context).expect("valid feature flags"));
+        let flags = context.get::<FeatureFlagRegistry>().expect("registry bean");
+        assert_eq!(flags.len(), 1);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.features.fast-search.rollout-bps", "99999")
+                .build(),
+        );
+        let err = apply(&FeatureFlagAutoConfiguration, &bad_ctx).expect_err("out of range bps");
+        assert!(
+            err.to_string()
+                .contains("linda.features.fast-search.rollout-bps"),
+            "{err}"
+        );
     }
 
     #[test]

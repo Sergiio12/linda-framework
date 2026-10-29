@@ -414,3 +414,9 @@ reportar esa versión. El instalador exige un único `cargo-linda.exe` y prueba
 su identidad con `--version` antes de sustituir una instalación existente.
 El SHA-256 comprueba integridad, no autenticidad: usa archivos y checksums de
 una fuente de confianza. No ejecutes archivos de terceros desconocidos.
+
+### Integración con Servicios, Firewall y Visor de Eventos de Windows 10
+
+- **Señales nativas de apagado elegante (`WebApplication`)**: en Windows 10 el servidor web escucha simultáneamente `ctrl_c`, `ctrl_break`, `ctrl_close` y `ctrl_shutdown` (`tokio::signal::windows`), drenando conexiones activas y cerrando limpiamente archivos SQLite WAL al cerrar la ventana de consola o detener una Tarea Programada / Servicio de Windows.
+- **Script operativo `scripts/windows10-service.ps1`**: generado con `cargo linda generate infra`, registra tareas de arranque (`Register-ScheduledTask` bajo `NT AUTHORITY\SYSTEM`) y reglas entrantes en Windows Defender Firewall (`New-NetFirewallRule`) conservando codificación 100 % ASCII para Windows PowerShell 5.1.
+- **Visor de Eventos (`WindowsEventLogEntry`)**: `linda_core::structured_log::WindowsEventLogEntry` integra los eventos de aplicación con `eventcreate.exe` y `Write-EventLog` (`Event Viewer -> Windows Logs -> Application`) redactando credenciales SQL/ADO.NET antes de persistirlas.

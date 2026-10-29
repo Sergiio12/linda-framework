@@ -299,6 +299,42 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "migration_ddl_preview",
+        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "template": {
+                    "type": "string",
+                    "enum": ["outbox", "idempotency", "audit"],
+                    "default": "outbox",
+                },
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+            },
+        },
+    },
+    {
+        "name": "feature_flag_simulate",
+        "description": "Simulate `linda_core::FeatureFlagRegistry` deterministic FNV-1a + Murmur3 rollout bucketing (0..9999 bps) across subjects using the exact Rust algorithm.",
+        "inputSchema": {
+            "type": "object",
+            "required": ["flag_key"],
+            "properties": {
+                "flag_key": {"type": "string"},
+                "rollout_bps": {"type": "integer", "default": 2500},
+                "subjects": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "default": ["user-1", "user-2", "user-3", "user-4"],
+                },
+            },
+        },
+    },
 ]
 
 
@@ -558,13 +594,61 @@ class LindaMcpServer:
             payload = {
                 "sdk_command": f"cargo linda generate sdk --target {tgt} --force",
                 "infra_command": f"cargo linda generate infra --db {eng} --force",
+                "openapi_command": "cargo linda generate openapi --force",
+                "dbeaver_command": f"cargo linda generate dbeaver --db {eng} --force",
                 "generated_artifacts": [
                     "sdk/linda-client.ts",
                     "sdk/LindaApiClient.cs",
                     "sdk/linda_client.py",
+                    "openapi.json",
+                    ".dbeaver/data-sources.json",
                     "docker-compose.yml",
                     "scripts/windows10-service.ps1",
                 ],
+            }
+        elif name == "migration_ddl_preview":
+            tmpl = str(args.get("template", "outbox")).lower()
+            eng = str(args.get("engine", "postgres")).lower()
+            table_map = {
+                "outbox": "linda_outbox_messages",
+                "idempotency": "linda_idempotency_keys",
+                "audit": "linda_audit_events",
+            }
+            tbl = table_map.get(tmpl, "linda_outbox_messages")
+            payload = {
+                "template": tmpl,
+                "engine": eng,
+                "table": tbl,
+                "add_command": f"cargo linda migrate add add_{tmpl} --template {tmpl} --db {eng}",
+                "verify_command": "cargo linda migrate verify",
+            }
+        elif name == "feature_flag_simulate":
+            flag_key = str(args.get("flag_key", "canary-feature"))
+            bps = max(0, min(10_000, int(args.get("rollout_bps", 2500))))
+            subjects = list(args.get("subjects") or ["user-1", "user-2", "user-3", "user-4"])
+            mask64 = 0xFFFF_FFFF_FFFF_FFFF
+            decisions = []
+            for subj in subjects:
+                h = 0xCBF2_9CE4_8422_2325
+                for b in flag_key.encode("utf-8"):
+                    h = ((h ^ b) * 0x0100_0000_01B3) & mask64
+                h = ((h ^ 0x1F) * 0x0100_0000_01B3) & mask64
+                for b in str(subj).encode("utf-8"):
+                    h = ((h ^ b) * 0x0100_0000_01B3) & mask64
+                h ^= h >> 33
+                h = (h * 0xFF51_AFD7_ED55_8CCD) & mask64
+                h ^= h >> 33
+                h = (h * 0xC4CE_B9FE_1A85_EC53) & mask64
+                h ^= h >> 33
+                bucket = h % 10_000
+                decisions.append(
+                    {"subject": str(subj), "bucket_bps": bucket, "enabled": bucket < bps}
+                )
+            payload = {
+                "flag_key": flag_key,
+                "rollout_bps": bps,
+                "config_property": f"linda.features.{flag_key}.rollout-bps = \"{bps}\"",
+                "decisions": decisions,
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")

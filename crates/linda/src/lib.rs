@@ -15,10 +15,18 @@ pub use tokio;
 #[cfg(feature = "web")]
 pub use linda_starter_web as web;
 #[cfg(feature = "web")]
-pub use linda_starter_web::{ApiError, HttpResponse, WebApplication};
+pub use linda_starter_web::{
+    sse_batch_response, trace_requests, with_otlp_traces_route, ApiError, HttpResponse,
+    OpenApiOperation, RouteDescription, WebApplication,
+};
 
 #[cfg(feature = "data")]
 pub use linda_starter_data as data;
+#[cfg(feature = "data")]
+pub use linda_starter_data::{
+    build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, QueryBuilder, SeekCursor,
+    SeekValue, SortDirection, Spec, Specification, SqlDialect, SqlValue,
+};
 
 #[cfg(feature = "security")]
 pub use linda_starter_security as security;

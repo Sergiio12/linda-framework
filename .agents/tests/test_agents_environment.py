@@ -122,6 +122,24 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {"entity": "Invoice", "engine": "mssql"},
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "migration_ddl_preview",
+                    "arguments": {"template": "audit", "engine": "mssql"},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": {
+                    "name": "feature_flag_simulate",
+                    "arguments": {"flag_key": "canary-billing", "rollout_bps": 2500},
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -131,9 +149,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 6)  # notification yields no response
+        self.assertEqual(len(responses), 8)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 14)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 16)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -147,6 +165,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
 
         prompt_msg = responses[5]["result"]["messages"][0]["content"]["text"]
         self.assertIn("Invoice", prompt_msg)
+
+        mig_preview = json.loads(responses[6]["result"]["content"][0]["text"])
+        self.assertEqual(mig_preview["table"], "linda_audit_events")
+
+        ff_sim = json.loads(responses[7]["result"]["content"][0]["text"])
+        self.assertEqual(ff_sim["rollout_bps"], 2500)
+        self.assertEqual(len(ff_sim["decisions"]), 4)
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

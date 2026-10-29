@@ -1198,3 +1198,118 @@ fn generate_sdk_and_infra_produce_polyglot_clients_compose_and_windows10_ps1() {
         "{ps1}"
     );
 }
+
+#[test]
+fn generate_openapi_and_dbeaver_export_valid_oas31_and_password_safe_workspace() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("oas-app");
+    super::project::create_project_command(&[
+        "oas-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean oracle app");
+
+    super::codegen::generate_command(&[
+        "openapi".to_string(),
+        "--server".to_string(),
+        "https://api.example.internal".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate openapi.json");
+
+    let oas = std::fs::read_to_string(dest.join("openapi.json")).unwrap();
+    assert!(oas.contains("\"openapi\": \"3.1.0\""), "{oas}");
+    assert!(
+        oas.contains("https://spec.openapis.org/oas/3.1/dialect/base"),
+        "{oas}"
+    );
+    assert!(oas.contains("\"/api/v1/items/{id}\""), "{oas}");
+    assert!(oas.contains("\"ProblemDetails\""), "{oas}");
+
+    // Overwrite `.dbeaver/data-sources.json` cleanly when `--force` is passed
+    super::codegen::generate_command(&[
+        "dbeaver".to_string(),
+        "--db".to_string(),
+        "mssql".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+        "--force".to_string(),
+    ])
+    .expect("regenerate dbeaver for mssql");
+
+    let dbeaver = std::fs::read_to_string(dest.join(".dbeaver/data-sources.json")).unwrap();
+    assert!(
+        dbeaver.contains("\"driver\": \"mssql_jdbc_ms\""),
+        "{dbeaver}"
+    );
+    assert!(dbeaver.contains("\"save-password\": false"), "{dbeaver}");
+}
+
+#[test]
+fn migrate_templates_and_verify_linter_validate_six_dialects_and_reject_corrupt_sql() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("mig-app");
+    std::fs::create_dir_all(&dest).unwrap();
+
+    for (idx, (engine, tmpl, expected_fragment)) in [
+        (
+            "mssql",
+            "outbox",
+            "IF OBJECT_ID(N'dbo.linda_outbox_messages'",
+        ),
+        ("oracle", "idempotency", "VARCHAR2(128 CHAR)"),
+        ("postgres", "audit", "JSONB NOT NULL"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("step_{idx}_{tmpl}"),
+            "--template".to_string(),
+            (*tmpl).to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("migrate add template");
+
+        let all_sql: String = std::fs::read_dir(dest.join("migrations"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
+            .collect();
+        assert!(all_sql.contains(expected_fragment), "{all_sql}");
+    }
+
+    let verified =
+        super::migration::verify_migrations_dir(&dest.join("migrations")).expect("verify valid");
+    assert_eq!(verified, 3);
+
+    // Inject an unclosed single-quoted literal -> verify must fail
+    let broken_path = dest.join("migrations/999999999999999999999_broken_quote.sql");
+    std::fs::write(&broken_path, "INSERT INTO t VALUES ('unterminated;\n").unwrap();
+    let err = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect_err("unterminated quote must fail");
+    assert!(err.to_string().contains("unclosed single-quoted"), "{err}");
+
+    // Inject Git conflict marker -> verify must fail
+    std::fs::write(
+        &broken_path,
+        "<<<<<<< HEAD\nSELECT 1;\n=======\nSELECT 2;\n>>>>>>> main\n",
+    )
+    .unwrap();
+    let conflict_err = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect_err("merge conflict marker must fail");
+    assert!(
+        conflict_err.to_string().contains("conflict"),
+        "{conflict_err}"
+    );
+}

@@ -4,6 +4,7 @@
 //! Microsoft SQL Server (MSSQL), and Oracle Database.
 
 mod any_database;
+pub mod cursor;
 pub mod dbeaver;
 pub mod dialect;
 pub mod migration_engine;
@@ -15,6 +16,10 @@ mod repository;
 mod sqlx_relational;
 
 pub use any_database::{AnyDatabase, AnyDatabaseError};
+pub use cursor::{
+    build_keyset_select, CursorError, KeysetPage, KeysetPageRequest, SeekCursor, SeekValue, Spec,
+    Specification, MAX_KEYSET_LIMIT,
+};
 pub use dbeaver::{
     render_data_sources_json, render_dbeaver_project_xml, write_dbeaver_workspace,
     DbeaverDataSource, DbeaverError,

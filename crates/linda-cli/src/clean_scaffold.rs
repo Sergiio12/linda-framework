@@ -686,7 +686,7 @@ fn render_dotenv_template(db_url: Option<&str>, server_port: u16, commented: boo
     out
 }
 
-fn write_dbeaver_files(
+pub(super) fn write_dbeaver_files(
     root: &Path,
     project_name: &str,
     backend: DatabaseBackend,

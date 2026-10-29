@@ -23,6 +23,8 @@ mod environment;
 mod event;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
 pub mod exchange;
+/// Deterministic feature flags, progressive canary rollouts, and time-windowed toggles.
+pub mod feature_flags;
 /// Software-firmware-hardware topology, `CachePadded<T>`, and runtime pool sizing.
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
@@ -40,11 +42,15 @@ pub mod qr;
 mod refresh;
 /// Distributed-systems fault-tolerance (`CircuitBreaker`, `TokenBucketRateLimiter`, `Bulkhead`, `BackoffPolicy`).
 pub mod resilience;
+/// Clean Architecture Saga orchestrator with reverse-order compensating actions.
+pub mod saga;
 mod schedule;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
 /// The startup timeline behind `/actuator/startup`.
 pub mod startup;
+/// Structured RFC-8259 JSONL log sink and Windows 10 Event Viewer operational bridge.
+pub mod structured_log;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
 
@@ -92,6 +98,11 @@ pub use exchange::{
     duration_iso8601, duration_micros, format_timestamp, format_timestamp_of, is_sensitive_header,
     masked_header_value, millis_of_system_time, now_millis, ExchangeRecorder, HttpExchange,
 };
+pub use feature_flags::{
+    rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
+    FeatureFlagMetricsSnapshot, FeatureFlagRegistry, RolloutRule, FEATURE_FLAGS_PREFIX,
+    MAX_ROLLOUT_BPS,
+};
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
@@ -128,6 +139,9 @@ pub use resilience::{
     CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerSnapshot, CircuitState,
     KeyedRateLimiter, RateLimitDecision, TokenBucketRateLimiter,
 };
+pub use saga::{
+    FnSagaStep, SagaExecutionReport, SagaOrchestrator, SagaOutcome, SagaStep, SagaStepFailure,
+};
 pub use schedule::{
     JobDescription, JobFuture, JobRun, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,
     RetryPolicy, ScheduleError, ScheduleOutcome, ScheduleReport, SchedulingProperties,
@@ -138,6 +152,9 @@ pub use security_policy::{
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
 };
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
+pub use structured_log::{
+    scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
+};
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,

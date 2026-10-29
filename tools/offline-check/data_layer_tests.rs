@@ -30,6 +30,8 @@ pub use event::*;
 pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
 pub mod query_builder;
+#[path = "../../crates/starters/linda-starter-data/src/cursor.rs"]
+pub mod cursor;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
 pub mod pool_config;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]

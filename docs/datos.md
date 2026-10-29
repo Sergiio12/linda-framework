@@ -226,6 +226,14 @@ Más allá de `SqliteRecord` y de los repositorios JSON, `linda-starter-data` in
 - **`PostgresRelationalRepository<R, Id>`** y **`MySqlRelationalRepository<R, Id>`** (también para MariaDB mediante `from_mariadb`): implementan `Repository<R, Id>` directamente sobre pools `sqlx` reales decodificando cada columna con su tipo binario exacto.
 - **`AsyncSqlWireDriver` y `WireRelationalRepository<R, Id, D>`** (junto con `SyncSqlWireDriver` y `RecordingWireDriver`): puerto de ejecución por cable para conectar clientes TDS de **Microsoft SQL Server** (`tiberius`) o clientes Net8/ODPI-C de **Oracle Database** (`oracle`/`sibyl`) bajo el mismo contrato `Repository<R, Id>`.
 
+### Paginación Keyset / Cursor $O(1)$ y Patrón `Specification` (`linda_starter_data::cursor`)
+
+Para tablas de millones de filas donde `OFFSET` degrada linealmente, `linda_starter_data::cursor` añade:
+
+- **`SeekCursor`, `KeysetPageRequest` y `KeysetPage<T>`**: token opaco URL-safe Base64 protegido por checksum FNV-1a de 32 bits (`IntegrityCheckFailed` ante cursores manipulados) y partición *lookahead* `limit + 1` (`KeysetPage::from_plus_one`) que calcula `has_more` y `next_cursor` sin ejecutar `SELECT COUNT(*)`.
+- **`build_keyset_select`**: construye consultas lexicográficas parametrizadas `(sort_col > ? OR (sort_col = ? AND id > ?))` adaptadas a los **6 motores SQL** (`LIMIT n+1` en SQLite/PostgreSQL/MySQL/MariaDB y `OFFSET 0 ROWS FETCH NEXT n+1 ROWS ONLY` en Microsoft SQL Server y Oracle).
+- **`Specification<T>` y `Spec<T>`**: álgebra booleana composable (`and`, `or`, `not`, `filter`) para reglas de dominio reutilizables en casos de uso y repositorios de prueba.
+
 ## Errores y límites
 
 - Un fallo SQL se convierte a `RepositoryError::Storage` y se agrega contexto genérico de adapter/transacción. `RepositoryError` implementa `From<SqlxError>` (envoltorio de los adapters) y `From<sqlx::Error>` (error crudo de SQLx), de modo que sirve tanto para `?` sobre operaciones de repositorio como sobre `begin`/`commit`/`rollback`; `SqlxError::into_inner()` devuelve el error SQLx envuelto.

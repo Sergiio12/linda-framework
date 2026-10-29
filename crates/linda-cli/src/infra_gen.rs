@@ -108,7 +108,7 @@ fn write_infra_file(path: &Path, content: &str, force: bool) -> Result<(), Box<d
     Ok(())
 }
 
-fn detect_db_from_cargo_toml(root: &Path) -> Option<DatabaseBackend> {
+pub(super) fn detect_db_from_cargo_toml(root: &Path) -> Option<DatabaseBackend> {
     let content = fs::read_to_string(root.join("Cargo.toml")).ok()?;
     for (needle, backend) in [
         ("data-postgres", DatabaseBackend::Postgres),
@@ -125,7 +125,7 @@ fn detect_db_from_cargo_toml(root: &Path) -> Option<DatabaseBackend> {
     None
 }
 
-fn detect_package_name(root: &Path) -> Option<String> {
+pub(super) fn detect_package_name(root: &Path) -> Option<String> {
     let content = fs::read_to_string(root.join("Cargo.toml")).ok()?;
     for line in content.lines() {
         let trimmed = line.trim();

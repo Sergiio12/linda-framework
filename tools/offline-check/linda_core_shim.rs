@@ -14,12 +14,16 @@ pub mod architecture;
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
+#[path = "../../crates/linda-core/src/feature_flags.rs"]
+pub mod feature_flags;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/openapi.rs"]
 pub mod openapi;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
+#[path = "../../crates/linda-core/src/saga.rs"]
+pub mod saga;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 #[path = "../../crates/linda-core/src/telemetry.rs"]

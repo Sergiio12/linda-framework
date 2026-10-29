@@ -182,6 +182,13 @@ Si la aplicación no usa el registry global, `Actuator::with_log_registry(regist
 permite exponer otro. Sin argumentos, el endpoint lee y escribe el global, que es
 el que usan los macros.
 
+## Logging Estructurado JSONL y Visor de Eventos de Windows 10 (`linda_core::structured_log`)
+
+Siguiendo el principio Abierto/Cerrado sobre `LogSink`, `linda_core::structured_log` añade dos adaptadores listos para producción sin dependencias externas:
+
+- **`JsonLineSink`**: emite una línea RFC-8259 JSON por registro (`timestampMillis`, `level`, `service`, `environment`, `target`, `message`) aplicando automáticamente `scrub_embedded_secrets` para redactar credenciales embebidas en URIs (`postgres://`, `mysql://`, `mariadb://`, `mssql://`, `oracle://`, `redis://`) y cadenas ADO.NET (`Password=...;`, `Pwd=...;`).
+- **`WindowsEventLogEntry`**: traduce cualquier `LogRecord` a una entrada válida para el registro `Application` del **Visor de Eventos de Windows 10** respetando el rango `1..=1000` de `eventcreate.exe` (`100` Information, `200` Warning, `500` Error) y generando tanto argumentos `to_eventcreate_args()` / `emit_native()` (`#[cfg(windows)]`) como scripts PowerShell 5.1 100 % ASCII (`to_powershell_script()`).
+
 ## Límites
 
 - El sink por defecto escribe en stdout sin marcas de tiempo —y el archivo copia esa

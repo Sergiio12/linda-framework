@@ -29,6 +29,9 @@ mod codegen;
 #[path = "{root}/crates/linda-cli/src/infra_gen.rs"]
 #[allow(dead_code)]
 mod infra_gen;
+#[path = "{root}/crates/linda-cli/src/openapi_gen.rs"]
+#[allow(dead_code)]
+mod openapi_gen;
 #[path = "{root}/crates/linda-cli/src/sdk_gen.rs"]
 #[allow(dead_code)]
 mod sdk_gen;

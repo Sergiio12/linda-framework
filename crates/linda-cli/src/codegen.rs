@@ -19,17 +19,21 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("slice" | "entity") => generate_vertical_slice(&arguments[1..]),
         Some("sdk" | "client") => super::sdk_gen::generate_sdk(&arguments[1..]),
         Some("infra" | "compose") => super::infra_gen::generate_infra(&arguments[1..]),
+        Some("openapi" | "oas") => super::openapi_gen::generate_openapi(&arguments[1..]),
+        Some("dbeaver") => super::openapi_gen::generate_dbeaver(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
                  \x20 cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate sdk [--target typescript|csharp|python|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]"
+                 \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, or `infra`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, or `dbeaver`)"
         ))),
     }
 }
