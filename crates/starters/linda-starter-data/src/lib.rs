@@ -48,6 +48,7 @@ pub mod sharding_routing_sql;
 pub mod snapshot_cut_sql;
 pub mod soft_delete;
 mod sqlx_relational;
+pub mod state_machine_saga_sql;
 pub mod stream_offset_sql;
 pub mod temporal_history;
 pub mod tenant_isolation;
@@ -166,6 +167,10 @@ pub use sqlx_relational::MySqlRelationalRepository;
 #[cfg(feature = "postgres")]
 pub use sqlx_relational::PostgresRelationalRepository;
 pub use sqlx_relational::{AsyncSqlWireDriver, WireRelationalRepository};
+pub use state_machine_saga_sql::{
+    StateMachineInstanceRecord, StateMachineInstanceSqlCatalog,
+    DEFAULT_STATE_MACHINE_INSTANCES_TABLE,
+};
 pub use stream_offset_sql::{
     StreamConsumerOffsetSqlCatalog, StreamPartitionCheckpoint, DEFAULT_STREAM_OFFSETS_TABLE,
 };

@@ -54,6 +54,8 @@ pub mod cqrs;
 pub mod cr_chain_replication;
 /// Active-Active multi-region Conflict-Free Replicated Data Types (`GCounter`, `PnCounter`, `LwwRegister`, `OrSet`).
 pub mod crdt_state;
+/// Deterministic Credit-Based Reactive Backpressure Controller with hysteresis watermarks.
+pub mod credit_backpressure_stream;
 /// Cron expressions for calendar-driven jobs (`@Scheduled(cron = "…")`).
 pub mod cron;
 /// Fan, Andersen, Kaminsky & Mitzenmacher (CoNEXT 2014) Deletable Cuckoo Filter.
@@ -76,6 +78,8 @@ pub mod dotenv;
 /// Immutable Pacioli double-entry financial ledger (`ISO 4217` minor units & reversals).
 pub mod double_entry_ledger;
 mod duration;
+/// Zero-reflection Enterprise Integration Patterns (`EipContentRouter` & `BoundedCorrelationAggregator`).
+pub mod eip_message_router;
 pub mod endpoints;
 mod environment;
 /// Moraru, Andersen & Kaminsky (SOSP 2013) `EPaxos` leaderless 1-RTT consensus & Tarjan SCC.
@@ -201,6 +205,8 @@ pub mod timing_wheel;
 pub mod token_dpop;
 /// Pure-`std` RFC 6238 TOTP & RFC 4226 HOTP Multi-Factor Authentication, Base32, and recovery codes.
 pub mod totp_mfa;
+/// Zero-reflection Guarded Finite State Machine (`GuardedStateMachine`) with static reachability proofs.
+pub mod typed_state_machine;
 /// Castagnoli CRC32C Write-Ahead Log (`WAL`) framing & group-commit coalescer.
 pub mod wal_group_commit;
 /// Pure-`std` W3C WebAuthn Level 3 / FIDO2 Passkey ceremony & clone-detection verifier.
@@ -292,6 +298,10 @@ pub use cqrs::{
 };
 pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
 pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
+pub use credit_backpressure_stream::{
+    BackpressureOverflowStrategy, CreditFlowController, CreditStreamError, OfferOutcome,
+    StreamSubscriberSnapshot, WatermarkSignal, MAX_CREDIT_STREAM_BUFFER_CAPACITY,
+};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
@@ -314,6 +324,12 @@ pub use double_entry_ledger::{
     LedgerPort, LedgerPosting,
 };
 pub use duration::{format_duration, parse_duration};
+pub use eip_message_router::{
+    AggregationStepOutcome, BoundedCorrelationAggregator, CompletedCorrelationBatch,
+    ContentBasedRouteRule, CorrelationEvictionReason, EipContentRouter, EipRouterError,
+    EvictedCorrelationGroup, HeaderMatchCriterion, IntegrationEnvelope, RoutedChannelDecision,
+    MAX_EIP_GROUP_FRAGMENTS, MAX_EIP_INFLIGHT_GROUPS,
+};
 pub use endpoints::{
     normalize_base_path, EndpointError, EndpointExposure, EndpointInfo, EndpointRoute,
     EndpointSettings, ACTUATOR_ENDPOINTS, BASE_PATH_PROPERTY, DEFAULT_BASE_PATH,
@@ -506,6 +522,10 @@ pub use totp_mfa::{
     base32_decode, base32_encode_unpadded, InMemoryMfaReplayGuard, MfaReplayGuard, RecoveryCodeSet,
     TotpAlgorithm, TotpAuthenticator, TotpConfig, DEFAULT_TOTP_PERIOD_SECS,
 };
+pub use typed_state_machine::{
+    FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
+    FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
+};
 pub use wal_group_commit::{
     crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,
     WAL_FRAME_HEADER_BYTES, WAL_FRAME_MAGIC,
@@ -529,12 +549,12 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CredentialManagerPlan,
     Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiScope,
     Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan,
-    Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
-    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
-    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
-    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10FirewallRulePlan, Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
+    Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan,
+    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
+    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,

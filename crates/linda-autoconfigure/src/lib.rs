@@ -28,21 +28,22 @@
 
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
-    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
-    BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, BwTreeMappingEngine, CacheManager,
+    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition,
+    BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, Bm25InvertedIndex,
+    BoundedCorrelationAggregator, BoundedMpmcRing, BwTreeMappingEngine, CacheManager,
     CacheProperties, CalvinSequencer, ChainReplicationTopology, ChunkBatchEngine,
     ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
     ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
-    ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CuckooFilter, CurrencyCode,
-    DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy,
-    DpopVerifier, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
-    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError, LsmMergePolicy,
-    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MonkeyLsmBudgetPlanner,
+    ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter,
+    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
+    DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
+    FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError,
+    FeatureFlagRegistry, FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
+    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError,
+    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MonkeyLsmBudgetPlanner,
     MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PhasedParallelStartupPlanner,
     PidAutoscalerConfig, PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler,
     PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
@@ -4325,6 +4326,120 @@ impl AutoConfiguration for BatchAopAndPredicateAutoConfiguration {
     }
 }
 
+/// Auto-configuration for zero-reflection Guarded Finite State Machines (`FsmRuntimeLimits`),
+/// bounded Enterprise Integration Pattern correlation aggregators (`BoundedCorrelationAggregator`),
+/// and credit-based reactive backpressure buffers (`CreditFlowController`) (`linda.enterprise.integration.*`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StateMachineEipAndBackpressureAutoConfiguration;
+
+impl AutoConfiguration for StateMachineEipAndBackpressureAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.integration"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.integration.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<FsmRuntimeLimits>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if !context.contains::<FsmRuntimeLimits>() {
+            let max_history = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.integration.fsm-max-history-entries",
+                FsmRuntimeLimits::DEFAULT_MAX_HISTORY_ENTRIES,
+                "usize in 1..=65536",
+            )?;
+            let limits = FsmRuntimeLimits::new(max_history).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.integration.fsm-max-history-entries".into(),
+                        value: max_history.to_string(),
+                        expected: "usize in 1..=65536",
+                    },
+                )
+            })?;
+            context.register(limits)?;
+        }
+
+        if !context.contains::<std::sync::Mutex<BoundedCorrelationAggregator>>() {
+            let max_groups = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.integration.eip-max-inflight-groups",
+                4_096,
+                "usize in 1..=1048576",
+            )?;
+            let max_group_size = parse_runtime_u32_prop(
+                &env,
+                "linda.enterprise.integration.eip-max-group-size",
+                256,
+                "u32 in 1..=10000",
+            )?;
+            let aggregator = BoundedCorrelationAggregator::new(max_groups, max_group_size)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.integration.eip-max-inflight-groups".into(),
+                            value: format!(
+                                "inflight_groups={max_groups},group_size={max_group_size}"
+                            ),
+                            expected: "inflight_groups in 1..=1048576 and group_size in 1..=10000",
+                        },
+                    )
+                })?;
+            context.register(std::sync::Mutex::new(aggregator))?;
+        }
+
+        if !context.contains::<std::sync::Mutex<CreditFlowController<Vec<u8>>>>() {
+            let capacity = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.integration.stream-buffer-capacity",
+                1_024,
+                "usize in 2..=1048576",
+            )?;
+            let default_low = (capacity / 4).max(1);
+            let default_high = ((capacity * 3) / 4).max(default_low + 1).min(capacity);
+            let low_watermark = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.integration.stream-low-watermark",
+                default_low,
+                "usize in 1..high-watermark",
+            )?;
+            let high_watermark = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.integration.stream-high-watermark",
+                default_high,
+                "usize in (low-watermark + 1)..=stream-buffer-capacity",
+            )?;
+            let controller = CreditFlowController::<Vec<u8>>::new(
+                capacity,
+                low_watermark,
+                high_watermark,
+                BackpressureOverflowStrategy::RejectFast,
+            )
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.integration.stream-high-watermark".into(),
+                        value: format!(
+                            "capacity={capacity},low={low_watermark},high={high_watermark}"
+                        ),
+                        expected: "0 < low_watermark < high_watermark <= capacity (2..=1048576)",
+                    },
+                )
+            })?;
+            context.register(std::sync::Mutex::new(controller))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -4341,7 +4456,8 @@ impl AutoConfiguration for BatchAopAndPredicateAutoConfiguration {
 /// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`EpaxosTDigestAndSieveCacheAutoConfiguration`],
 /// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`CraqMonkeyAndS3FifoAutoConfiguration`],
 /// [`CorfuMasstreeAndCuckooTableAutoConfiguration`], [`FasterBwTreeAndThetaKllAutoConfiguration`],
-/// [`BatchAopAndPredicateAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`BatchAopAndPredicateAutoConfiguration`], [`StateMachineEipAndBackpressureAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -4376,6 +4492,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(CorfuMasstreeAndCuckooTableAutoConfiguration));
     all.push(Box::new(FasterBwTreeAndThetaKllAutoConfiguration));
     all.push(Box::new(BatchAopAndPredicateAutoConfiguration));
+    all.push(Box::new(StateMachineEipAndBackpressureAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -5296,7 +5413,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -6388,6 +6505,59 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.enterprise.runtime.batch-chunk-size"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn state_machine_eip_and_backpressure_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.integration.eip-max-inflight-groups",
+                    "2048",
+                )
+                .property("linda.enterprise.integration.eip-max-group-size", "128")
+                .property("linda.enterprise.integration.stream-buffer-capacity", "512")
+                .property("linda.enterprise.integration.stream-low-watermark", "128")
+                .property("linda.enterprise.integration.stream-high-watermark", "384")
+                .property(
+                    "linda.enterprise.integration.fsm-max-history-entries",
+                    "256",
+                )
+                .build(),
+        );
+        assert!(
+            apply(&StateMachineEipAndBackpressureAutoConfiguration, &context)
+                .expect("valid FSM/EIP/Backpressure autoconfig")
+        );
+        let fsm_limits = context
+            .get::<FsmRuntimeLimits>()
+            .expect("FSM runtime limits bean");
+        assert_eq!(fsm_limits.max_history_entries(), 256);
+
+        let eip_agg = context
+            .get::<std::sync::Mutex<BoundedCorrelationAggregator>>()
+            .expect("EIP bounded correlation aggregator bean");
+        assert_eq!(eip_agg.lock().unwrap().max_inflight_groups(), 2048);
+
+        let stream_ctrl = context
+            .get::<std::sync::Mutex<CreditFlowController<Vec<u8>>>>()
+            .expect("CreditFlowController bean");
+        assert_eq!(stream_ctrl.lock().unwrap().capacity(), 512);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.integration.stream-buffer-capacity", "100")
+                .property("linda.enterprise.integration.stream-low-watermark", "80")
+                .property("linda.enterprise.integration.stream-high-watermark", "50")
+                .build(),
+        );
+        let err = apply(&StateMachineEipAndBackpressureAutoConfiguration, &bad_ctx)
+            .expect_err("inverted watermarks must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.enterprise.integration.stream-high-watermark"),
             "{err}"
         );
     }

@@ -925,6 +925,38 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 70,
+                "method": "tools/call",
+                "params": {
+                    "name": "fsm_eip_backpressure_and_hires_timer_helper",
+                    "arguments": {
+                        "fsm_max_history": 256,
+                        "eip_max_inflight_groups": 2048,
+                        "stream_buffer_capacity": 1024,
+                        "stream_low_watermark": 256,
+                        "stream_high_watermark": 768,
+                        "timer_resolution_us": 500,
+                        "mmcss_task": "Pro Audio",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 71,
+                "method": "tools/call",
+                "params": {
+                    "name": "fsm_sql_contract_tests_and_ada_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "machine_def": "order_fulfillment_v1",
+                        "app_name": "orders-platform",
+                        "consumers": "checkout-spa,mobile-bff",
+                        "max_p99_ms": 45,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -934,9 +966,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 70)  # notification yields no response
+        self.assertEqual(len(responses), 72)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 78)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 80)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1231,6 +1263,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_batch_step_executions", spring_groovy["batch_resumable_steps_sql"])
         self.assertIn("generate spring-migrator", spring_groovy["spring_migrator_command"])
         self.assertIn("--target groovy", spring_groovy["groovy_sdk_command"])
+
+        fsm_eip = json.loads(responses[70]["result"]["content"][0]["text"])
+        self.assertEqual(fsm_eip["relative_due_time_100ns"], -5000)
+        self.assertEqual(fsm_eip["backpressure_credits_header"], "x-linda-backpressure-credits")
+        self.assertEqual(fsm_eip["fsm_state_version_header"], "x-linda-fsm-state-version")
+        self.assertIn("CREATE_WAITABLE_TIMER_HIGH_RESOLUTION", fsm_eip["windows10_hires_timer_ps1"])
+
+        fsm_cdc_ada = json.loads(responses[71]["result"]["content"][0]["text"])
+        self.assertIn("linda_state_machine_instances", fsm_cdc_ada["fsm_stalled_sweep_sql"])
+        self.assertIn("generate contract-tests", fsm_cdc_ada["contract_tests_command"])
+        self.assertIn("--target ada", fsm_cdc_ada["ada_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

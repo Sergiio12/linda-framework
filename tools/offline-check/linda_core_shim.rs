@@ -56,6 +56,8 @@ pub mod cqrs;
 pub mod cr_chain_replication;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
+#[path = "../../crates/linda-core/src/credit_backpressure_stream.rs"]
+pub mod credit_backpressure_stream;
 #[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
 pub mod cuckoo_filter;
 #[path = "../../crates/linda-core/src/cuckoo_hash_table.rs"]
@@ -72,6 +74,8 @@ pub mod disruptor_ring;
 pub mod distributed;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
+#[path = "../../crates/linda-core/src/eip_message_router.rs"]
+pub mod eip_message_router;
 #[path = "../../crates/linda-core/src/epaxos_leaderless.rs"]
 pub mod epaxos_leaderless;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
@@ -178,6 +182,8 @@ pub mod timing_wheel;
 pub mod token_dpop;
 #[path = "../../crates/linda-core/src/totp_mfa.rs"]
 pub mod totp_mfa;
+#[path = "../../crates/linda-core/src/typed_state_machine.rs"]
+pub mod typed_state_machine;
 #[path = "../../crates/linda-core/src/wal_group_commit.rs"]
 pub mod wal_group_commit;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]
@@ -217,9 +223,19 @@ pub use chunk_batch_engine::{
 };
 pub use corfu_shared_log::{CorfuSharedLogEngine, LogSlotStatus, ReplicaProjectionTarget};
 pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
+pub use credit_backpressure_stream::{
+    BackpressureOverflowStrategy, CreditFlowController, CreditStreamError, OfferOutcome,
+    StreamSubscriberSnapshot, WatermarkSignal, MAX_CREDIT_STREAM_BUFFER_CAPACITY,
+};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
+pub use eip_message_router::{
+    AggregationStepOutcome, BoundedCorrelationAggregator, CompletedCorrelationBatch,
+    ContentBasedRouteRule, CorrelationEvictionReason, EipContentRouter, EipRouterError,
+    EvictedCorrelationGroup, HeaderMatchCriterion, IntegrationEnvelope, RoutedChannelDecision,
+    MAX_EIP_GROUP_FRAGMENTS, MAX_EIP_INFLIGHT_GROUPS,
+};
 pub use epaxos_leaderless::{
     CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
     EpaxosReplicaEngine,
@@ -232,6 +248,10 @@ pub use faster_hybrid_log::{
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
+pub use typed_state_machine::{
+    FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
+    FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
+};
 pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };

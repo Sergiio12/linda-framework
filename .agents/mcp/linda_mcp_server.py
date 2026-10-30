@@ -1334,6 +1334,40 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "fsm_eip_backpressure_and_hires_timer_helper",
+        "description": "Plans zero-reflection Guarded Finite State Machines (`GuardedStateMachine`), bounded EIP correlation aggregators (`BoundedCorrelationAggregator`), credit-based reactive backpressure (`CreditFlowController`), and Windows 10 RS4+ `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` + MMCSS (`Avrt.dll`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fsm_max_history": {"type": "integer", "default": 512},
+                "eip_max_inflight_groups": {"type": "integer", "default": 4096},
+                "stream_buffer_capacity": {"type": "integer", "default": 1024},
+                "stream_low_watermark": {"type": "integer", "default": 256},
+                "stream_high_watermark": {"type": "integer", "default": 768},
+                "timer_resolution_us": {"type": "integer", "default": 500},
+                "mmcss_task": {"type": "string", "default": "Pro Audio"},
+            },
+        },
+    },
+    {
+        "name": "fsm_sql_contract_tests_and_ada_helper",
+        "description": "Emits 6-engine `linda_state_machine_instances` optimistic-CAS stalled sweep SQL, `state-machine` migration command, `generate contract-tests` zero-JVM Consumer-Driven Contract command surpassing Spring Cloud Contract, and Ada 2022 / SPARK (`sdk/linda_api_client.ads`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "machine_def": {"type": "string", "default": "order_fulfillment_v1"},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "consumers": {"type": "string", "default": "web-spa,partner-gateway"},
+                "max_p99_ms": {"type": "integer", "default": 50},
+            },
+        },
+    },
 ]
 
 
@@ -3143,6 +3177,65 @@ class LindaMcpServer:
                 ),
                 "groovy_sdk_command": "cargo linda generate sdk --target groovy --force",
             }
+        elif name == "fsm_eip_backpressure_and_hires_timer_helper":
+            fsm_hist = max(1, min(65536, int(args.get("fsm_max_history", 512))))
+            eip_groups = max(1, min(1048576, int(args.get("eip_max_inflight_groups", 4096))))
+            buf_cap = max(2, min(1048576, int(args.get("stream_buffer_capacity", 1024))))
+            low_wm = max(1, min(buf_cap - 1, int(args.get("stream_low_watermark", 256))))
+            high_wm = max(low_wm + 1, min(buf_cap, int(args.get("stream_high_watermark", 768))))
+            res_us = max(100, min(15625, int(args.get("timer_resolution_us", 500))))
+            mmcss = str(args.get("mmcss_task", "Pro Audio")).strip() or "Pro Audio"
+            payload = {
+                "fsm_max_history": fsm_hist,
+                "eip_max_inflight_groups": eip_groups,
+                "stream_buffer_capacity": buf_cap,
+                "stream_low_watermark": low_wm,
+                "stream_high_watermark": high_wm,
+                "relative_due_time_100ns": -res_us * 10,
+                "backpressure_credits_header": "x-linda-backpressure-credits",
+                "eip_correlation_header": "x-linda-eip-correlation-id",
+                "fsm_state_version_header": "x-linda-fsm-state-version",
+                "autoconfigure_toml": (
+                    "[linda.enterprise.integration]\n"
+                    f"fsm-max-history-entries = {fsm_hist}\n"
+                    f"eip-max-inflight-groups = {eip_groups}\n"
+                    f"stream-buffer-capacity = {buf_cap}\n"
+                    f"stream-low-watermark = {low_wm}\n"
+                    f"stream-high-watermark = {high_wm}\n"
+                ),
+                "windows10_hires_timer_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    "# Windows 10 RS4+ CREATE_WAITABLE_TIMER_HIGH_RESOLUTION + NtQueryTimerResolution\n"
+                    f"Write-Output '[Linda Win10 HighResTimer] TargetUs={res_us} MMCSS={mmcss} Flag=CREATE_WAITABLE_TIMER_HIGH_RESOLUTION'"
+                ),
+            }
+        elif name == "fsm_sql_contract_tests_and_ada_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            m_def = str(args.get("machine_def", "order_fulfillment_v1")).strip() or "order_fulfillment_v1"
+            app_slug = str(args.get("app_name", "linda-app")).strip() or "linda-app"
+            consumers = str(args.get("consumers", "web-spa,partner-gateway")).strip()
+            p99_ms = max(1, min(60000, int(args.get("max_p99_ms", 50))))
+            sql_map = {
+                "sqlite": f'SELECT machine_id, current_state, state_version FROM "linda_state_machine_instances" WHERE machine_def = \'{m_def}\' AND is_terminal = 0 ORDER BY deadline_epoch_secs ASC LIMIT 50;',
+                "postgres": f'SELECT machine_id, current_state, state_version FROM "linda_state_machine_instances" WHERE machine_def = \'{m_def}\' AND is_terminal = 0 ORDER BY deadline_epoch_secs ASC LIMIT 50;',
+                "mysql": f"SELECT machine_id, current_state, state_version FROM `linda_state_machine_instances` WHERE machine_def = '{m_def}' AND is_terminal = 0 ORDER BY deadline_epoch_secs ASC LIMIT 50;",
+                "mariadb": f"SELECT machine_id, current_state, state_version FROM `linda_state_machine_instances` WHERE machine_def = '{m_def}' AND is_terminal = 0 ORDER BY deadline_epoch_secs ASC LIMIT 50;",
+                "mssql": f"SELECT machine_id, current_state, state_version FROM [linda_state_machine_instances] WHERE machine_def = N'{m_def}' AND is_terminal = 0 ORDER BY deadline_epoch_secs ASC OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY;",
+                "oracle": f'SELECT machine_id, current_state, state_version FROM "linda_state_machine_instances" WHERE machine_def = \'{m_def}\' AND is_terminal = 0 ORDER BY deadline_epoch_secs ASC OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY;',
+            }
+            payload = {
+                "engine": eng,
+                "fsm_stalled_sweep_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add fsm_instances --template state-machine --db {eng}"
+                ),
+                "contract_tests_command": (
+                    f"cargo linda generate contract-tests --name {app_slug} "
+                    f"--consumers {consumers} --max-p99-ms {p99_ms} --force"
+                ),
+                "ada_sdk_command": "cargo linda generate sdk --target ada --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3263,8 +3356,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 78
+        assert tools_res and len(tools_res["result"]["tools"]) == 80
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (78 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (80 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

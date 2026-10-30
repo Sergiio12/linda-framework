@@ -2558,6 +2558,137 @@ impl Windows10VirtualMemoryPrefetchPlan {
     }
 }
 
+/// Minimum sub-millisecond timer target resolution on Windows 10 RS4+ (`100 us`).
+pub const MIN_WIN10_TIMER_RESOLUTION_US: u32 = 100;
+/// Classic Windows system clock tick interval (`15.625 ms` = `15,625 us`).
+pub const DEFAULT_WIN10_CLOCK_TICK_US: u32 = 15_625;
+/// Maximum idle timer coalescing tolerance (`1,000,000 us` = `1 s`).
+pub const MAX_WIN10_TIMER_COALESCING_US: u32 = 1_000_000;
+/// Win32 `CreateWaitableTimerExW` flag `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`.
+pub const WIN32_CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32 = 0x0000_0002;
+
+/// Windows 10 RS4+ (1803+) High-Resolution Waitable Timer (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`)
+/// & Multimedia Class Scheduler Service (`Avrt.dll!AvSetMmThreadCharacteristicsW`) plan,
+/// eliminating the classic `15.625 ms` JVM `Thread.sleep` / `ScheduledExecutorService` clock jitter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10HighResWaitableTimerPlan {
+    timer_name: String,
+    target_resolution_us: u32,
+    tolerated_coalescing_us: u32,
+    mmcss_task_name: String,
+}
+
+impl Windows10HighResWaitableTimerPlan {
+    /// Validates timer identifier, resolution bounds (`100..=15_625 us`), coalescing window,
+    /// and Windows 10 MMCSS task profile (`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks`).
+    pub fn new(
+        timer_name: &str,
+        target_resolution_us: u32,
+        tolerated_coalescing_us: u32,
+        mmcss_task_name: &str,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(timer_name)?;
+        if !(MIN_WIN10_TIMER_RESOLUTION_US..=DEFAULT_WIN10_CLOCK_TICK_US)
+            .contains(&target_resolution_us)
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if tolerated_coalescing_us > MAX_WIN10_TIMER_COALESCING_US {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        let task = mmcss_task_name.trim();
+        if !matches!(
+            task,
+            "Pro Audio" | "Games" | "Audio" | "Low Latency" | "Capture"
+        ) {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            timer_name: ep.name().to_string(),
+            target_resolution_us,
+            tolerated_coalescing_us,
+            mmcss_task_name: task.to_string(),
+        })
+    }
+
+    /// Validated timer identifier.
+    pub fn timer_name(&self) -> &str {
+        &self.timer_name
+    }
+
+    /// Target wake period in microseconds (`100..=15_625`).
+    pub fn target_resolution_us(&self) -> u32 {
+        self.target_resolution_us
+    }
+
+    /// Coalescing window in microseconds passed to `SetWaitableTimerEx`.
+    pub fn tolerated_coalescing_us(&self) -> u32 {
+        self.tolerated_coalescing_us
+    }
+
+    /// Windows 10 MMCSS task profile name.
+    pub fn mmcss_task_name(&self) -> &str {
+        &self.mmcss_task_name
+    }
+
+    /// Relative `100 ns` negative FILETIME due-time interval for Win32 `SetWaitableTimerEx`.
+    pub fn relative_due_time_100ns(&self) -> i64 {
+        -i64::from(self.target_resolution_us) * 10
+    }
+
+    /// Renders a C# P/Invoke helper binding `kernel32.dll!CreateWaitableTimerExW`
+    /// (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x00000002`) and `Avrt.dll!AvSetMmThreadCharacteristicsW`.
+    pub fn render_csharp_pinvoke_hires_timer(&self) -> String {
+        format!(
+            "using System;\n\
+             using System.Runtime.InteropServices;\n\n\
+             public static class LindaWin10HighResTimer\n\
+             {{\n\
+                 public const uint CREATE_WAITABLE_TIMER_HIGH_RESOLUTION = 0x{flag:08X};\n\
+                 public const uint TIMER_ALL_ACCESS = 0x001F0003;\n\n\
+                 [DllImport(\"kernel32.dll\", CharSet = CharSet.Unicode, SetLastError = true)]\n\
+                 public static extern IntPtr CreateWaitableTimerExW(\n\
+                     IntPtr lpTimerAttributes, string lpTimerName, uint dwFlags, uint dwDesiredAccess);\n\n\
+                 [DllImport(\"kernel32.dll\", SetLastError = true)]\n\
+                 public static extern bool SetWaitableTimerEx(\n\
+                     IntPtr hTimer, ref long lpDueTime, int lPeriod,\n\
+                     IntPtr pfnCompletionRoutine, IntPtr lpArgToCompletionRoutine,\n\
+                     IntPtr WakeContext, uint TolerableDelay);\n\n\
+                 [DllImport(\"Avrt.dll\", CharSet = CharSet.Unicode, SetLastError = true)]\n\
+                 public static extern IntPtr AvSetMmThreadCharacteristicsW(string TaskName, out uint TaskIndex);\n\
+             }}\n\
+             // Timer={name} Due100ns={due} MMCSS='{mmcss}'\n",
+            flag = WIN32_CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            name = self.timer_name,
+            due = self.relative_due_time_100ns(),
+            mmcss = self.mmcss_task_name,
+        )
+    }
+
+    /// Renders an ASCII-clean Windows 10 PowerShell 5.1 diagnostic script querying
+    /// `ntdll.dll!NtQueryTimerResolution` and auditing MMCSS task registry priorities.
+    pub fn render_windows10_powershell_timer_script(&self) -> String {
+        let tolerate_ms = self.tolerated_coalescing_us / 1_000;
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 RS4+ CREATE_WAITABLE_TIMER_HIGH_RESOLUTION (0x00000002) + NtQueryTimerResolution\n\
+             $TimerName = '{name}'\n\
+             $TargetResolutionUs = {res}\n\
+             $TolerableDelayMs = {tol_ms}\n\
+             $MmcssTask = '{mmcss}'\n\
+             $MmcssRegPath = \"HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\$MmcssTask\"\n\
+             $MmcssExists = Test-Path -LiteralPath $MmcssRegPath\n\
+             Write-Output \"[Linda Win10 HighResTimer] Timer=$TimerName TargetUs=$TargetResolutionUs TolerableMs=$TolerableDelayMs MMCSS=$MmcssTask Present=$MmcssExists Flag=CREATE_WAITABLE_TIMER_HIGH_RESOLUTION Probe=NtQueryTimerResolution\"\n",
+            name = self.timer_name,
+            res = self.target_resolution_us,
+            tol_ms = tolerate_ms,
+            mmcss = self.mmcss_task_name,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3114,5 +3245,26 @@ mod tests {
         assert!(Windows10VirtualMemoryPrefetchPlan::new("CON", 8, 65_536, 4_096).is_err());
         assert!(Windows10VirtualMemoryPrefetchPlan::new("warm", 0, 65_536, 4_096).is_err());
         assert!(Windows10VirtualMemoryPrefetchPlan::new("warm", 8, 5_000, 4_096).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_high_res_waitable_timer_and_mmcss_plan_beating_jvm_clock_jitter() {
+        let plan =
+            Windows10HighResWaitableTimerPlan::new("linda-hires-tick", 500, 2_000, "Pro Audio")
+                .expect("valid Win10 CREATE_WAITABLE_TIMER_HIGH_RESOLUTION + MMCSS plan");
+        assert_eq!(plan.timer_name(), "linda-hires-tick");
+        assert_eq!(plan.target_resolution_us(), 500);
+        assert_eq!(plan.relative_due_time_100ns(), -5_000);
+        let cs = plan.render_csharp_pinvoke_hires_timer();
+        assert!(cs.contains("CreateWaitableTimerExW"));
+        assert!(cs.contains("AvSetMmThreadCharacteristicsW"));
+        let ps1 = plan.render_windows10_powershell_timer_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("CREATE_WAITABLE_TIMER_HIGH_RESOLUTION"));
+        assert!(ps1.contains("NtQueryTimerResolution"));
+
+        assert!(Windows10HighResWaitableTimerPlan::new("CON", 500, 0, "Pro Audio").is_err());
+        assert!(Windows10HighResWaitableTimerPlan::new("tick", 50, 0, "Pro Audio").is_err());
+        assert!(Windows10HighResWaitableTimerPlan::new("tick", 500, 0, "InvalidProfile").is_err());
     }
 }

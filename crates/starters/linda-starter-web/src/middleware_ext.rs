@@ -14,27 +14,28 @@ use linda_core::{
     Bm25InvertedIndex, CacheControlPolicy, CalvinSequencer, ChainReplicationTopology,
     ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord, CommittedJournalEntry,
     ConcurrentArtIndex, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
-    CorfuSharedLogEngine, CountMinSketch, CuckooFilter, DdSketchQuantile, DdSketchSummary,
-    DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims,
-    DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext,
-    FairQueuePort, FasterHybridLogEngine, FasterUpsertPath, GeoFederationPort, GeoRoutePlan,
-    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
-    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
-    LegalBasis, LifecycleComponentSpec, LoadBalancerPort, MasstreeKeyValue, MemberLifecycleState,
-    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort,
-    PasskeyCredentialRecord, PhasedParallelStartupPlanner, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PredicateDslLimits, PredicateEvalContext, PredictivePidAutoscaler,
-    PrepareVote, PresignedBlobSigner, PrivacyBudgetAccountant, PrivacyGovernancePort,
-    ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
-    ReciprocalRankFusion, ReplicaProjectionTarget, RequestPriority, ResourceDescriptor,
-    SafePredicateAst, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob, SelectedBackend,
-    ShardedS3FifoCache, ShardedSieveCache, SloTracker, SsiConflictManager, StartupWave,
-    SuccinctRangeFilter, SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision,
-    TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome, ThetaSketch,
-    ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch,
-    WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
-    DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
-    WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter, DdSketchQuantile,
+    DdSketchSummary, DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt,
+    DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault,
+    ExecutionContext, FairQueuePort, FasterHybridLogEngine, FasterUpsertPath, GeoFederationPort,
+    GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict,
+    HttpMessageSigner, HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument,
+    LedgerPort, LegalBasis, LifecycleComponentSpec, LoadBalancerPort, MasstreeKeyValue,
+    MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef,
+    PasskeyCeremonyPort, PasskeyCredentialRecord, PhasedParallelStartupPlanner, PolicyDecision,
+    PolicyEnginePort, PolicyEnvironment, PredicateDslLimits, PredicateEvalContext,
+    PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner, PrivacyBudgetAccountant,
+    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
+    RaftQuorumPort, RaftRole, ReciprocalRankFusion, ReplicaProjectionTarget, RequestPriority,
+    ResourceDescriptor, SafePredicateAst, ScalableBloomFilter, ScimUserResource,
+    SealedEnvelopeBlob, SelectedBackend, ShardedS3FifoCache, ShardedSieveCache, SloTracker,
+    SsiConflictManager, StartupWave, StreamSubscriberSnapshot, SuccinctRangeFilter,
+    SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision, TailLatencyHedgePort,
+    TapirCoordinatorEngine, TapirQuorumOutcome, ThetaSketch, ThompsonBetaRouter, TieredCachePort,
+    TotpAuthenticator, VerifiedMtlsPeer, WatermarkSignal, WebhookKeyMatch, WebhookVerifier,
+    ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER,
+    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
+    WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1428,6 +1429,30 @@ pub fn plan_phased_startup_waves(
         planner.register(spec).map_err(ApiError::new)?;
     }
     planner.plan_startup_waves().map_err(ApiError::new)
+}
+
+/// Response telemetry header advertising available Reactive Streams downstream demand credits.
+pub const X_BACKPRESSURE_CREDITS_HEADER: &str = "x-linda-backpressure-credits";
+
+/// Request/response header carrying Enterprise Integration Pattern correlation group IDs.
+pub const X_EIP_CORRELATION_ID_HEADER: &str = "x-linda-eip-correlation-id";
+
+/// Response telemetry header carrying optimistic CAS `state_version` of a Guarded State Machine.
+pub const X_FSM_STATE_VERSION_HEADER: &str = "x-linda-fsm-state-version";
+
+/// Evaluates whether a credit-governed reactive stream controller is open for producer admission,
+/// returning `429 Too Many Requests` (`ProblemDetails`) when hysteresis backpressure is paused.
+pub fn evaluate_stream_admission_window<T>(
+    controller: &CreditFlowController<T>,
+) -> Result<StreamSubscriberSnapshot, ApiError> {
+    let snap = controller.snapshot();
+    if snap.watermark_signal == WatermarkSignal::PausedBackpressure {
+        return Err(ApiError::new(DomainError::rate_limited(format!(
+            "Reactive credit stream paused at buffered={}/{} (credits={})",
+            snap.buffered_items, snap.capacity, snap.downstream_credits
+        ))));
+    }
+    Ok(snap)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

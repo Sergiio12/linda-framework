@@ -37,6 +37,9 @@ mod cell_shuffle_shard_gen;
 #[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
 mod spring_migrator_gen;
 
+#[path = "../../crates/linda-cli/src/contract_verifier_gen.rs"]
+mod contract_verifier_gen;
+
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;
 

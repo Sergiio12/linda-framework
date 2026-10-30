@@ -433,6 +433,15 @@ pub mod monkey_lsm_tuning;
 #[path = "../../crates/linda-core/src/s3_fifo_cache.rs"]
 pub mod s3_fifo_cache;
 
+#[path = "../../crates/linda-core/src/credit_backpressure_stream.rs"]
+pub mod credit_backpressure_stream;
+
+#[path = "../../crates/linda-core/src/eip_message_router.rs"]
+pub mod eip_message_router;
+
+#[path = "../../crates/linda-core/src/typed_state_machine.rs"]
+pub mod typed_state_machine;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -486,6 +495,10 @@ pub use consistent_sharding::{
 };
 pub use corfu_shared_log::{CorfuSharedLogEngine, LogSlotStatus, ReplicaProjectionTarget};
 pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
+pub use credit_backpressure_stream::{
+    BackpressureOverflowStrategy, CreditFlowController, CreditStreamError, OfferOutcome,
+    StreamSubscriberSnapshot, WatermarkSignal, MAX_CREDIT_STREAM_BUFFER_CAPACITY,
+};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
 pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
@@ -499,6 +512,12 @@ pub use disruptor_ring::{
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
     LedgerPort, LedgerPosting,
+};
+pub use eip_message_router::{
+    AggregationStepOutcome, BoundedCorrelationAggregator, CompletedCorrelationBatch,
+    ContentBasedRouteRule, CorrelationEvictionReason, EipContentRouter, EipRouterError,
+    EvictedCorrelationGroup, HeaderMatchCriterion, IntegrationEnvelope, RoutedChannelDecision,
+    MAX_EIP_GROUP_FRAGMENTS, MAX_EIP_INFLIGHT_GROUPS,
 };
 pub use epaxos_leaderless::{
     CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
@@ -598,6 +617,10 @@ pub use tenant_quota::{
 pub use theta_kll_sketch::{KllQuantileSketch, ThetaSketch};
 pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
 pub use token_dpop::{DpopProofClaims, DpopRequestExpectation, DpopValidationPolicy, DpopVerifier};
+pub use typed_state_machine::{
+    FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
+    FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
+};
 pub use wal_group_commit::{
     crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,
     WAL_FRAME_HEADER_BYTES, WAL_FRAME_MAGIC,

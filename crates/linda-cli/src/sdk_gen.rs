@@ -24,6 +24,7 @@ pub(super) enum SdkTarget {
     Kotlin,
     Scala,
     Groovy,
+    Ada,
     Swift,
     Dart,
     Ruby,
@@ -64,6 +65,7 @@ impl SdkTarget {
             "kt" | "kotlin" | "jvm-kotlin" => Ok(Self::Kotlin),
             "scala" | "scala3" | "sbt" => Ok(Self::Scala),
             "groovy" | "gvy" | "gradle" | "spock" => Ok(Self::Groovy),
+            "ada" | "ada2022" | "spark" | "gnat" => Ok(Self::Ada),
             "swift" | "ios" | "macos" | "apple" => Ok(Self::Swift),
             "dart" | "flutter" => Ok(Self::Dart),
             "rb" | "ruby" | "rails" => Ok(Self::Ruby),
@@ -91,7 +93,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `ada`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -215,6 +217,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Groovy | SdkTarget::All) {
         let p = sdk_dir.join("LindaApiClient.groovy");
         write_sdk_file(&p, &render_groovy4_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::Ada | SdkTarget::All) {
+        let p = sdk_dir.join("linda_api_client.ads");
+        write_sdk_file(&p, &render_ada2022_spark_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
     if matches!(target, SdkTarget::Clojure | SdkTarget::All) {
@@ -4976,5 +4983,80 @@ class LindaApiClient {{
 
 {methods}}}
 "#
+    )
+}
+
+fn render_ada2022_spark_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut specs = String::new();
+    for ep in endpoints {
+        let proc_name = ep
+            .fn_name
+            .split('_')
+            .filter(|s| !s.is_empty())
+            .map(|part| {
+                let mut chars = part.chars();
+                match chars.next() {
+                    Some(first) => {
+                        format!("{}{}", first.to_ascii_uppercase(), chars.as_str())
+                    }
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("_");
+        let safe_proc = if proc_name.is_empty() {
+            "Invoke_Endpoint".to_owned()
+        } else {
+            proc_name
+        };
+
+        let mut arg_list = vec!["Client : in Client_Config".to_owned()];
+        for param in &ep.path_params {
+            arg_list.push(format!("Param_{param} : in String"));
+        }
+        if matches!(ep.method.as_str(), "POST" | "PUT" | "PATCH") {
+            arg_list.push("Json_Body : in String".to_owned());
+        }
+        specs.push_str(&format!(
+            "   --  {method} {path}\n\
+             \x20  function {safe_proc}\n\
+             \x20    ({args})\n\
+             \x20     return Http_Result\n\
+             \x20  with Pre => Client.Deadline_Ms > 0;\n\n",
+            method = ep.method,
+            path = ep.full_path,
+            args = arg_list.join(";\n      "),
+        ));
+    }
+
+    format!(
+        "--  Auto-generated Ada 2022 / SPARK High-Integrity HTTP Client Specification (`sdk/linda_api_client.ads`).\n\
+         --  Designed for aerospace, rail, defense, and hard-real-time systems where JVM GC pauses are forbidden.\n\
+         pragma Ada_2022;\n\
+         pragma SPARK_Mode (On);\n\n\
+         with Ada.Strings.Bounded;\n\n\
+         package Linda_Api_Client is\n\n\
+         \x20  Default_Base_Url        : constant String := \"{base_url}\";\n\
+         \x20  Header_Traceparent      : constant String := \"traceparent\";\n\
+         \x20  Header_Fsm_Version      : constant String := \"x-linda-fsm-state-version\";\n\
+         \x20  Header_Backpressure     : constant String := \"x-linda-backpressure-credits\";\n\
+         \x20  Problem_Json_Media_Type : constant String := \"application/problem+json\";\n\n\
+         \x20  subtype Http_Status_Code is Positive range 100 .. 599;\n\
+         \x20  subtype Traceparent_String is String (1 .. 55);\n\n\
+         \x20  package Bounded_Payload is new Ada.Strings.Bounded.Generic_Bounded_Length (Max => 65_536);\n\n\
+         \x20  type Client_Config is record\n\
+         \x20     Deadline_Ms : Positive := 5_000;\n\
+         \x20  end record;\n\n\
+         \x20  type Http_Result is record\n\
+         \x20     Status       : Http_Status_Code := 200;\n\
+         \x20     Is_Success   : Boolean := True;\n\
+         \x20     Body_Content : Bounded_Payload.Bounded_String;\n\
+         \x20  end record;\n\n\
+         \x20  function New_Traceparent (Trace_Hex_32 : in String; Span_Hex_16 : in String)\n\
+         \x20     return Traceparent_String\n\
+         \x20  with Pre => Trace_Hex_32'Length = 32 and then Span_Hex_16'Length = 16;\n\n\
+         \x20  function Get_Health (Client : in Client_Config) return Http_Result\n\
+         \x20  with Pre => Client.Deadline_Ms > 0;\n\n\
+         {specs}end Linda_Api_Client;\n"
     )
 }

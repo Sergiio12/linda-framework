@@ -63,6 +63,8 @@ pub mod cqrs;
 pub mod cr_chain_replication;
 #[path = "../../crates/linda-core/src/crdt_state.rs"]
 pub mod crdt_state;
+#[path = "../../crates/linda-core/src/credit_backpressure_stream.rs"]
+pub mod credit_backpressure_stream;
 #[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
 pub mod cuckoo_filter;
 #[path = "../../crates/linda-core/src/cuckoo_hash_table.rs"]
@@ -79,6 +81,8 @@ pub mod disruptor_ring;
 pub mod distributed;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
+#[path = "../../crates/linda-core/src/eip_message_router.rs"]
+pub mod eip_message_router;
 #[path = "../../crates/linda-core/src/epaxos_leaderless.rs"]
 pub mod epaxos_leaderless;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
@@ -187,6 +191,8 @@ pub mod timing_wheel;
 pub mod token_dpop;
 #[path = "../../crates/linda-core/src/totp_mfa.rs"]
 pub mod totp_mfa;
+#[path = "../../crates/linda-core/src/typed_state_machine.rs"]
+pub mod typed_state_machine;
 #[path = "../../crates/linda-core/src/wal_group_commit.rs"]
 pub mod wal_group_commit;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]

@@ -3690,3 +3690,118 @@ fn generates_groovy4_compile_static_sdk_and_batch_step_checkpoints_six_engine_mi
         assert!(sql.contains("optimistic_version"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_consumer_driven_contract_verifier_bundle_surpassing_spring_cloud_contract() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("cdc-contracts-app");
+    super::project::create_project_command(&[
+        "cdc-contracts-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "contract-tests".to_string(),
+        "--name".to_string(),
+        "cdc-contracts-app".to_string(),
+        "--consumers".to_string(),
+        "checkout-spa,mobile-bff".to_string(),
+        "--max-p99-ms".to_string(),
+        "45".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Consumer-Driven Contracts surpassing Spring Cloud Contract");
+
+    let cdc_toml = std::fs::read_to_string(dest.join("contracts/consumer-driven-contracts.toml"))
+        .expect("consumer-driven-contracts.toml");
+    assert!(cdc_toml.contains("checkout-spa"));
+    assert!(cdc_toml.contains("mobile-bff"));
+    assert!(cdc_toml.contains("application/problem+json"));
+
+    let audit_rs = std::fs::read_to_string(dest.join("contracts/provider_contract_audit.rs"))
+        .expect("provider_contract_audit.rs");
+    assert!(audit_rs.contains("pub struct ProviderContractSuite"));
+
+    let win10_ps1 = std::fs::read_to_string(dest.join("contracts/Verify-ContractsWin10.ps1"))
+        .expect("Verify-ContractsWin10.ps1");
+    assert!(win10_ps1.is_ascii());
+    assert!(win10_ps1.contains("Invoke-WebRequest"));
+    assert!(win10_ps1.contains("x-linda-backpressure-credits"));
+}
+
+#[test]
+fn generates_ada2022_spark_sdk_and_state_machine_instances_six_engine_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("ada-fsm-app");
+    super::project::create_project_command(&[
+        "ada-fsm-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "ada".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Ada 2022 / SPARK high-integrity SDK");
+    let ada_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.ads")).unwrap();
+    assert!(
+        ada_sdk.contains("pragma SPARK_Mode (On);")
+            && ada_sdk.contains("package Linda_Api_Client")
+            && ada_sdk.contains("x-linda-fsm-state-version")
+            && ada_sdk.contains("New_Traceparent"),
+        "{ada_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "fsm_instances".to_string(),
+        "--template".to_string(),
+        "state-machine".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add state-machine migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including state-machine");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("state-machine")
+                .expect("state-machine template"),
+            backend,
+        );
+        assert!(
+            sql.contains("linda_state_machine_instances"),
+            "{backend:?}: {sql}"
+        );
+        assert!(sql.contains("state_version"), "{backend:?}: {sql}");
+        assert!(sql.contains("chain_digest_hex"), "{backend:?}: {sql}");
+    }
+}
