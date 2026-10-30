@@ -79,12 +79,12 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_11_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_12_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 11)
-        self.assertEqual(body["total_count"], 11)
+        self.assertEqual(body["passed_count"], 12)
+        self.assertEqual(body["total_count"], 12)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -145,8 +145,9 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(ac["ok"])
         self.assertIn("linda.quotas.soft-warn-bps", ac["error"])
 
-        # 3. Polyglot SDK generation for MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
+        # 3. Polyglot SDK generation for Tcl 9.0 + MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
         for lang, expected_ext in [
+            ("tcl", ".tcl"),
             ("matlab", ".m"),
             ("cobol", ".cbl"),
             ("fortran", ".f90"),
@@ -183,8 +184,33 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(swa_nd["replay_deterministic"])
         self.assertTrue(len(swa_nd["replay_error"]) > 0)
 
-        # 5. Knowledge Graph search + 86 MCP tools
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Durable")
+        # 5. ShedLock Fencing + GraphQL APQ/DataLoader + OIDC RFC 8693 + Win10 WFP Loopback
+        st_sgo, _, sgo = self._post_json(
+            "/api/workbench/scheduler-graphql-oidc",
+            {"sql_engine": "oracle", "inject_graphql_attack": "false"},
+        )
+        self.assertEqual(st_sgo, 200)
+        self.assertTrue(sgo["ok"])
+        self.assertTrue(sgo["stale_fencing_blocked"])
+        self.assertTrue(sgo["active_fencing_valid"])
+        self.assertEqual(sgo["dag_parallel_waves"], 3)
+        self.assertTrue(sgo["graphql_allowed"])
+        self.assertEqual(sgo["dataloader_sql_batches"], 1)
+        self.assertTrue(sgo["oidc_previous_kid_grace_verified"])
+        self.assertEqual(sgo["rfc8693_delegated_actor"], "svc:graphql-gateway")
+        self.assertIn(":5", sgo["dialect_fenced_takeover_sql"])
+        self.assertEqual(sgo["win10_wfp_layer"], "FWPM_LAYER_ALE_AUTH_CONNECT_V4")
+
+        st_atk, _, sgo_atk = self._post_json(
+            "/api/workbench/scheduler-graphql-oidc",
+            {"inject_graphql_attack": "true"},
+        )
+        self.assertEqual(st_atk, 200)
+        self.assertFalse(sgo_atk["graphql_allowed"])
+        self.assertTrue(len(sgo_atk["graphql_error"]) > 0)
+
+        # 6. Knowledge Graph search + 88 MCP tools
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Fenced")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

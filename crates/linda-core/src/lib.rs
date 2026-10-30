@@ -79,6 +79,8 @@ pub mod differential_privacy;
 pub mod disruptor_ring;
 /// Distributed cache, cluster rate-limiting, fencing locks, Redis/Valkey RESP codec & SQL advisory locks.
 pub mod distributed;
+/// Distributed Cron leader-election, monotonic fencing-token task locks & Kahn DAG job scheduler.
+pub mod distributed_scheduler_lock;
 /// Zero-reflection bounded distributed session vault with fixation-safe rotation & dual TTLs.
 pub mod distributed_session_vault;
 /// `.env` files read as variables that are not exported.
@@ -113,6 +115,8 @@ pub mod feature_flags;
 pub mod gdpr_privacy;
 /// Multi-region geo-locality, sovereign data-residency & EWMA latency failover router.
 pub mod geo_federation;
+/// Request-scoped DataLoader (`N+1` eliminator), APQ allowlist & GraphQL complexity firewall.
+pub mod graphql_federation_dataloader;
 /// Software-firmware-hardware topology, `CachePadded<T>`, and runtime pool sizing.
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
@@ -156,6 +160,8 @@ pub mod monkey_lsm_tuning;
 pub mod mtls_spiffe;
 /// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
 pub mod oauth_pkce;
+/// Multi-issuer OIDC discovery, zero-downtime `kid` JWK rotation & RFC 8693 Token Exchange.
+pub mod oidc_jwk_federation;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
 pub mod openapi;
 /// Power-of-Two-Choices (`P2C`) + Peak-EWMA latency-aware upstream load balancer.
@@ -350,6 +356,10 @@ pub use distributed::{
     DistributedCachePort, DistributedLockPort, DistributedRateLimiter, InMemoryDistributedCache,
     InMemoryDistributedLock, LockLease, RespCommand, RespError, RespFrame, SqlAdvisoryLockCatalog,
 };
+pub use distributed_scheduler_lock::{
+    DagWorkflowScheduler, DistributedTaskLockPort, FencedTaskLockManager, LockAcquireOutcome,
+    SchedulerLockError, MAX_DAG_JOB_NODES, MAX_TRACKED_TASK_LOCKS,
+};
 pub use distributed_session_vault::{
     BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
 };
@@ -418,6 +428,10 @@ pub use gdpr_privacy::{
 pub use geo_federation::{
     GeoFederationPort, GeoFederationRouter, GeoRoutePlan, RegionEndpoint, RegionHealthState,
 };
+pub use graphql_federation_dataloader::{
+    BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
+    QueryInspectionReport,
+};
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
@@ -481,6 +495,9 @@ pub use oauth_pkce::{
     verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
     OAuthScopeSet, PkceCodeVerifier, DEFAULT_MAX_PENDING_OAUTH_SESSIONS, MAX_PKCE_VERIFIER_LEN,
     MIN_PKCE_VERIFIER_LEN,
+};
+pub use oidc_jwk_federation::{
+    JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
 };
 pub use openapi::{
     render_openapi_explorer_html, OpenApi31Spec, OpenApiEndpointSpec, OpenApiParamSpec,
@@ -619,11 +636,12 @@ pub use windows_ipc::{
     Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-    WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_FWP_ACTION_BLOCK,
+    WIN32_FWP_ACTION_PERMIT, WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION,
+    WIN32_SIO_CPU_AFFINITY, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
+    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

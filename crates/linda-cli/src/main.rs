@@ -40,6 +40,7 @@ mod qr;
 mod rollout_gen;
 mod sbom_gen;
 mod sdk_gen;
+mod shedlock_federation_gen;
 mod spiffe_spire_gen;
 mod spring_migrator_gen;
 mod terraform_gen;
@@ -58,7 +59,7 @@ USAGE:\n\
   cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
-  cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|cobol|matlab|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
+  cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|cobol|matlab|tcl|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
   cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
   cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
   cargo linda generate dbeaver [--db <engine>] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -96,6 +97,7 @@ USAGE:\n\
   cargo linda generate ai-gateway [--name <app>] [--max-tokens 1000000] [--mmr-lambda-bps 6500] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate bitemporal-audit [--name <app>] [--max-revisions 32768] [--rss-shards 8] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate durable-workflow [--name <app>] [--partitions 12] [--max-steps 2048] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate shedlock-federation [--name <app>] [--max-depth 10] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\
@@ -105,7 +107,7 @@ USAGE:\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
   cargo linda config <show|get|set|unset|diff> [options]\n\
              Sources, one value, an edit, or what differs from another project\n\
-  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|blob-store|soft-delete-history|mfa-totp|tenant-quotas|gdpr-privacy|distributed-leases|financial-ledger|webauthn-passkeys|shard-topology|timeseries-rollup|stream-offsets|xa-2pc|online-backfill|projection-watermarks|partition-lifecycle|columnar-tiers|rebac-tuples|erasure-shards|dedup-chunks|bandit-arms|kms-envelopes|threshold-shares|epaxos-instances|distributed-snapshots|craq-versions|corfu-shared-log|faster-checkpoints|batch-checkpoints|state-machine|distributed-sessions|event-publications|durable-inbox-acl] [--db <engine>] [--path <dir>]\n\
+  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|blob-store|soft-delete-history|mfa-totp|tenant-quotas|gdpr-privacy|distributed-leases|financial-ledger|webauthn-passkeys|shard-topology|timeseries-rollup|stream-offsets|xa-2pc|online-backfill|projection-watermarks|partition-lifecycle|columnar-tiers|rebac-tuples|erasure-shards|dedup-chunks|bandit-arms|kms-envelopes|threshold-shares|epaxos-instances|distributed-snapshots|craq-versions|corfu-shared-log|faster-checkpoints|batch-checkpoints|state-machine|distributed-sessions|event-publications|durable-inbox-acl|scheduler-locks-jwk] [--db <engine>] [--path <dir>]\n\
   cargo linda migrate status [--path <dir>]\n\
   cargo linda migrate verify [--path <dir>]\n\
   cargo linda migrate run\n\

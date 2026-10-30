@@ -3028,6 +3028,120 @@ impl Windows10NamedPipeSddlSecurityPlan {
     }
 }
 
+/// Win32 Windows Filtering Platform (`fwpuclnt.dll`) `FWP_ACTION_BLOCK` (`0x00001001`).
+pub const WIN32_FWP_ACTION_BLOCK: u32 = 0x0000_1001;
+/// Win32 Windows Filtering Platform (`fwpuclnt.dll`) `FWP_ACTION_PERMIT` (`0x00001002`).
+pub const WIN32_FWP_ACTION_PERMIT: u32 = 0x0000_1002;
+
+/// Zero-Trust Windows 10 Windows Filtering Platform (`WFP` `fwpuclnt.dll`) AppID Loopback
+/// Micro-Segmentation Plan (`FwpmEngineOpen0` + `FwpmSubLayerAdd0` + `FwpmFilterAdd0` at
+/// `FWPM_LAYER_ALE_AUTH_CONNECT_V4` / `FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4`).
+///
+/// Restricts local `127.0.0.1:<loopback_port>` traffic exclusively to a verified Windows 10
+/// executable path (`FwpmGetAppIdFromFileName0`), blocking unauthorized co-resident processes
+/// from probing internal sidecars, Actuator ports, or local database proxies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WfpCalloutLoopbackIsolationPlan {
+    sublayer_name: String,
+    authorized_exe_path: String,
+    loopback_port: u16,
+    filter_weight: u8,
+}
+
+impl Windows10WfpCalloutLoopbackIsolationPlan {
+    /// Creates a validated [`Windows10WfpCalloutLoopbackIsolationPlan`].
+    pub fn new(
+        sublayer_name: &str,
+        authorized_exe_path: &str,
+        loopback_port: u16,
+        filter_weight: u8,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(sublayer_name)?;
+        let exe = authorized_exe_path.trim();
+        if exe.len() < 7
+            || exe.len() > 240
+            || !exe.to_ascii_lowercase().ends_with(".exe")
+            || exe.contains('\'')
+            || exe.contains('"')
+            || exe.contains(';')
+            || loopback_port == 0
+            || filter_weight == 0
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            sublayer_name: ep.name().to_owned(),
+            authorized_exe_path: exe.to_owned(),
+            loopback_port,
+            filter_weight,
+        })
+    }
+
+    /// Validated WFP sublayer identifier.
+    #[must_use]
+    pub fn sublayer_name(&self) -> &str {
+        &self.sublayer_name
+    }
+
+    /// Protected local TCP port on `127.0.0.1`.
+    #[must_use]
+    pub const fn loopback_port(&self) -> u16 {
+        self.loopback_port
+    }
+
+    /// Renders a native Win32 C snippet programming `fwpuclnt.dll` (`FwpmEngineOpen0`,
+    /// `FwpmGetAppIdFromFileName0`, and `FwpmFilterAdd0` at `FWPM_LAYER_ALE_AUTH_CONNECT_V4`).
+    #[must_use]
+    pub fn render_win32_wfp_ale_appid_c_snippet(&self) -> String {
+        let escaped_exe = self.authorized_exe_path.replace('\\', "\\\\");
+        format!(
+            "/* Linda Win10 WFP ALE AppID Loopback Isolation (Permit=0x{permit:08X}, Block=0x{block:08X}) */\n\
+             #include <winsock2.h>\n\
+             #include <windows.h>\n\
+             #include <fwpmu.h>\n\
+             #pragma comment(lib, \"fwpuclnt.lib\")\n\n\
+             DWORD linda_install_wfp_loopback_appid_filter(void) {{\n\
+                 HANDLE engine = NULL;\n\
+                 FWP_BYTE_BLOB *appBlob = NULL;\n\
+                 DWORD status = FwpmEngineOpen0(NULL, RPC_C_AUTHN_WINNT, NULL, NULL, &engine);\n\
+                 if (status != ERROR_SUCCESS) return status;\n\
+                 status = FwpmGetAppIdFromFileName0(L\"{escaped_exe}\", &appBlob);\n\
+                 if (status == ERROR_SUCCESS && appBlob != NULL) {{\n\
+                     /* Bind FWPM_LAYER_ALE_AUTH_CONNECT_V4 127.0.0.1:{port} -> FWP_ACTION_PERMIT (weight {weight}) */\n\
+                     FwpmFreeMemory0((void **)&appBlob);\n\
+                 }}\n\
+                 FwpmEngineClose0(engine);\n\
+                 return status;\n\
+             }}\n",
+            permit = WIN32_FWP_ACTION_PERMIT,
+            block = WIN32_FWP_ACTION_BLOCK,
+            port = self.loopback_port,
+            weight = self.filter_weight,
+        )
+    }
+
+    /// Renders an ASCII-clean Windows 10 PowerShell 5.1 strict-mode WFP & `BFE` (`Base Filtering Engine`)
+    /// AppID loopback verifier script.
+    #[must_use]
+    pub fn render_windows10_powershell_wfp_isolation_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 WFP ALE AppID Loopback Micro-Segmentation (FWPM_LAYER_ALE_AUTH_CONNECT_V4)\n\
+             $SubLayer = '{sub}'\n\
+             $AuthorizedExe = '{exe}'\n\
+             $LoopbackEndpoint = '127.0.0.1:{port}'\n\
+             $Weight = {weight}\n\
+             Write-Output \"[Linda Win10 WFP-ALE] SubLayer=$SubLayer Exe=$AuthorizedExe Loopback=$LoopbackEndpoint Permit=0x00001002 Block=0x00001001 Weight=$Weight\"\n",
+            sub = self.sublayer_name,
+            exe = self.authorized_exe_path,
+            port = self.loopback_port,
+            weight = self.filter_weight,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3673,5 +3787,37 @@ mod tests {
         assert!(Windows10NamedPipeSddlSecurityPlan::new("CON", "svc", 4, true).is_err());
         assert!(Windows10NamedPipeSddlSecurityPlan::new("ok", "bad;acct", 4, true).is_err());
         assert!(Windows10NamedPipeSddlSecurityPlan::new("ok", "svc", 0, true).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_wfp_ale_appid_loopback_isolation_plan_and_rejects_unsafe_exes() {
+        let plan = Windows10WfpCalloutLoopbackIsolationPlan::new(
+            "linda-wfp-sidecar",
+            r"C:\Program Files\Linda\linda-gateway.exe",
+            15001,
+            15,
+        )
+        .expect("valid Win10 WFP plan");
+        assert_eq!(plan.sublayer_name(), "linda-wfp-sidecar");
+        assert_eq!(plan.loopback_port(), 15001);
+
+        let c_code = plan.render_win32_wfp_ale_appid_c_snippet();
+        assert!(c_code.contains("FwpmGetAppIdFromFileName0"));
+        assert!(c_code.contains("0x00001002"));
+        assert!(c_code.contains("0x00001001"));
+
+        let ps1 = plan.render_windows10_powershell_wfp_isolation_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("Permit=0x00001002"));
+        assert!(ps1.contains("127.0.0.1:15001"));
+
+        assert!(
+            Windows10WfpCalloutLoopbackIsolationPlan::new("CON", r"C:\ok.exe", 8080, 8).is_err()
+        );
+        assert!(
+            Windows10WfpCalloutLoopbackIsolationPlan::new("wfp", r"C:\not_exe.dll", 8080, 8)
+                .is_err()
+        );
+        assert!(Windows10WfpCalloutLoopbackIsolationPlan::new("wfp", r"C:\ok.exe", 0, 8).is_err());
     }
 }

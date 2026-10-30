@@ -39,16 +39,17 @@ use linda_core::{
     DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier,
     DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
     FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
-    FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError, LsmMergePolicy,
-    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
-    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine, P2cPeakEwmaBalancer,
-    PartitionedStreamBroker, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
-    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
-    PromptInjectionFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
+    FencedTaskLockManager, FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
+    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, JwkKeySetCache, KllQuantileSketch, LogRegistry,
+    LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
+    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
+    OidcMultiIssuerVerifier, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
+    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
+    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
+    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
     ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
     SchemaCompatibilityGate, SemanticSentenceChunker, SessionConcurrencyPolicy,
     ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
@@ -63,8 +64,8 @@ use linda_core::{
     DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
     DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MAX_TRACKED_TASK_LOCKS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -4888,6 +4889,173 @@ impl AutoConfiguration for EnterpriseStreamWorkflowAndAclAutoConfiguration {
     }
 }
 
+/// Auto-configures [`FencedTaskLockManager`] (distributed ShedLock/Quartz cron fencing),
+/// [`QueryComplexityFirewall`] + [`PersistedQueryVault`] (GraphQL APQ & DoS firewall), and
+/// [`OidcMultiIssuerVerifier`] (OIDC JWK rotation & RFC 8693 Token Exchange) from
+/// `linda.enterprise.scheduler_graphql_oidc.*`.
+pub struct EnterpriseSchedulerGraphqlAndOidcAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseSchedulerGraphqlAndOidcAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.scheduler_graphql_oidc"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.scheduler_graphql_oidc.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<FencedTaskLockManager>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let max_locks = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.scheduler_graphql_oidc.max-task-locks",
+            4_096,
+            "1..=16384",
+        )?;
+        let lock_mgr = FencedTaskLockManager::new(max_locks).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scheduler_graphql_oidc.max-task-locks".into(),
+                    value: max_locks.to_string(),
+                    expected: "integer in 1..=16384",
+                },
+            )
+        })?;
+        context.register(lock_mgr)?;
+
+        if !context.contains::<QueryComplexityFirewall>() {
+            let max_depth = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.scheduler_graphql_oidc.graphql-max-depth",
+                10,
+                "usize >= 1",
+            )?;
+            let max_aliases = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.scheduler_graphql_oidc.graphql-max-aliases",
+                8,
+                "usize >= 0",
+            )?;
+            let max_cost = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.scheduler_graphql_oidc.graphql-max-cost",
+                1_000,
+                "u64 >= 1",
+            )?;
+            let block_introspection = match env
+                .get("linda.enterprise.scheduler_graphql_oidc.graphql-block-introspection")
+            {
+                Some(raw) => parse_boolean(
+                    "linda.enterprise.scheduler_graphql_oidc.graphql-block-introspection",
+                    raw,
+                )
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+                None => true,
+            };
+            let fw =
+                QueryComplexityFirewall::new(max_depth, max_aliases, max_cost, block_introspection)
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                            ConfigurationPropertiesError::InvalidValue {
+                                key: "linda.enterprise.scheduler_graphql_oidc.graphql-max-depth"
+                                    .into(),
+                                value: format!("depth={max_depth},cost={max_cost}"),
+                                expected: "graphql-max-depth >= 1 and graphql-max-cost >= 1",
+                            },
+                        )
+                    })?;
+            context.register(fw)?;
+        }
+
+        if !context.contains::<PersistedQueryVault>() {
+            let apq_cap = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.scheduler_graphql_oidc.apq-max-entries",
+                2_048,
+                "usize >= 1",
+            )?;
+            let apq = PersistedQueryVault::new(apq_cap, false).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.scheduler_graphql_oidc.apq-max-entries".into(),
+                        value: apq_cap.to_string(),
+                        expected: "usize >= 1",
+                    },
+                )
+            })?;
+            context.register(apq)?;
+        }
+
+        if !context.contains::<OidcMultiIssuerVerifier>() {
+            let audience = env
+                .get("linda.enterprise.scheduler_graphql_oidc.oidc-audience")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("api://linda-enterprise");
+            let max_delegation = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.scheduler_graphql_oidc.oidc-max-delegation-depth",
+                3,
+                "usize >= 1",
+            )?;
+            let mut verifier =
+                OidcMultiIssuerVerifier::new(audience, 30, max_delegation).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key:
+                                "linda.enterprise.scheduler_graphql_oidc.oidc-max-delegation-depth"
+                                    .into(),
+                            value: max_delegation.to_string(),
+                            expected: "non-empty audience and max-delegation-depth >= 1",
+                        },
+                    )
+                })?;
+            if let Some(secret) = env.get("linda.enterprise.scheduler_graphql_oidc.oidc-jwk-secret")
+            {
+                let trimmed = secret.trim();
+                if !trimmed.is_empty() {
+                    let issuer = env
+                        .get("linda.enterprise.scheduler_graphql_oidc.oidc-issuer")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("https://idp.linda.internal");
+                    let kid = env
+                        .get("linda.enterprise.scheduler_graphql_oidc.oidc-initial-kid")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("kid-primary-v1");
+                    let jwks =
+                        JwkKeySetCache::new(issuer, kid, trimmed.as_bytes(), 15).map_err(|_| {
+                            linda_core::ContextError::ConfigurationProperties(
+                                ConfigurationPropertiesError::InvalidValue {
+                                    key: "linda.enterprise.scheduler_graphql_oidc.oidc-jwk-secret"
+                                        .into(),
+                                    value: "****".into(),
+                                    expected: "http(s):// issuer and oidc-jwk-secret >= 16 bytes",
+                                },
+                            )
+                        })?;
+                    verifier.register_issuer(jwks);
+                }
+            }
+            let _ = MAX_TRACKED_TASK_LOCKS;
+            context.register(verifier)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -4944,6 +5112,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(AiRagConfigEpochAndSessionAutoConfiguration));
     all.push(Box::new(EnterpriseModulithGatewayAutoConfiguration));
     all.push(Box::new(EnterpriseStreamWorkflowAndAclAutoConfiguration));
+    all.push(Box::new(EnterpriseSchedulerGraphqlAndOidcAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -5864,7 +6033,8 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, true, true, false,
+                false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -7181,5 +7351,55 @@ mod tests {
             "{err2}"
         );
         assert!(!err2.to_string().contains("too-short"));
+    }
+
+    #[test]
+    fn scheduler_graphql_and_oidc_auto_configuration_registers_all_beans_and_masks_short_jwk_secret(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.scheduler_graphql_oidc.max-task-locks",
+                    "1024",
+                )
+                .property(
+                    "linda.enterprise.scheduler_graphql_oidc.graphql-max-depth",
+                    "8",
+                )
+                .property(
+                    "linda.enterprise.scheduler_graphql_oidc.oidc-issuer",
+                    "https://idp.linda.internal/eu",
+                )
+                .property(
+                    "linda.enterprise.scheduler_graphql_oidc.oidc-jwk-secret",
+                    "0123456789abcdef0123456789abcdef",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseSchedulerGraphqlAndOidcAutoConfiguration, &ctx)
+            .expect("apply scheduler+graphql+oidc");
+        assert!(applied);
+        assert!(ctx.contains::<FencedTaskLockManager>());
+        assert!(ctx.contains::<QueryComplexityFirewall>());
+        assert!(ctx.contains::<PersistedQueryVault>());
+        assert!(ctx.contains::<OidcMultiIssuerVerifier>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.scheduler_graphql_oidc.oidc-jwk-secret",
+                    "tiny-secret",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseSchedulerGraphqlAndOidcAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short oidc-jwk-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.scheduler_graphql_oidc.oidc-jwk-secret"));
+        assert!(!err.to_string().contains("tiny-secret"));
     }
 }

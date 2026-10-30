@@ -4146,3 +4146,85 @@ fn generates_durable_workflow_bundle_matlab_sdk_and_durable_inbox_acl_six_engine
         .expect("verify durable-inbox-acl migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_shedlock_federation_bundle_tcl_sdk_and_scheduler_locks_jwk_six_engine_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("federation-core");
+    super::project::create_project_command(&[
+        "federation-core".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "shedlock-federation".to_string(),
+        "--max-depth".to_string(),
+        "8".to_string(),
+        "--port".to_string(),
+        "8443".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate shedlock-federation bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("scheduler/shedlock-graphql-oidc-policy.toml")).unwrap();
+    assert!(
+        toml_cfg.contains("linda_shedlock_fenced")
+            && toml_cfg.contains("FWPM_LAYER_ALE_AUTH_CONNECT_V4")
+            && toml_cfg.contains("max_selection_depth = 8"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("scheduler/Configure-WfpLoopbackIsolationWin10.ps1"))
+            .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("127.0.0.1:8443")
+            && ps1.contains("0x00001002")
+            && ps1.contains("0x00001001"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "tcl".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Tcl 9.0 EDA & Network Automation SDK");
+    let tcl_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.tcl")).unwrap();
+    assert!(
+        tcl_sdk.contains("::oo::class create ::linda::ApiClient")
+            && tcl_sdk.contains("buildTraceparent")
+            && tcl_sdk.contains("PROBLEM_DETAILS"),
+        "{tcl_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("shedlock_jwk_{idx}"),
+            "--template".to_string(),
+            "scheduler-locks-jwk".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add scheduler-locks-jwk migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify scheduler-locks-jwk migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

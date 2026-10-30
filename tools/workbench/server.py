@@ -59,6 +59,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "fortran", "label": "Modern Fortran 2023 (iso_c_binding HPC)"},
     {"id": "cobol", "label": "ISO COBOL 2023 (Mainframe & Core-Banking)"},
     {"id": "matlab", "label": "MATLAB R2024b / GNU Octave (Quantitative & Control)"},
+    {"id": "tcl", "label": "Tcl 9.0 (Semiconductor EDA & Network Automation)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -121,6 +122,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "distributed-sessions",
     "event-publications",
     "durable-inbox-acl",
+    "scheduler-locks-jwk",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -442,10 +444,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 41,
+                "enterprise_autoconfigs": 42,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 39,
+                "cli_generators": 40,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -465,13 +467,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 41 modules
+        # 1. Autoconfiguration 42 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-41",
-                "title": "Autoconfiguración Spring-Grade (41 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 41 and ac.get("matched_modules", 0) >= 37),
+                "id": "autoconfig-enterprise-42",
+                "title": "Autoconfiguración Spring-Grade (42 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 42 and ac.get("matched_modules", 0) >= 38),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -611,8 +613,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 86-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "matlab"})
+        # 8. Polyglot SDK Generator + 88-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "tcl"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -620,7 +622,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (MATLAB R2024b / 38 SDKs) + Servidor MCP (86 Tools)",
+                "title": "Generador Políglota (Tcl 9.0 / 39 SDKs) + Servidor MCP (88 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -686,6 +688,29 @@ class WorkbenchRuntime:
                 ),
                 "latency_ms": round(swa_ok["rust_latency_ms"] + swa_nd["rust_latency_ms"], 2),
                 "detail": f"Replay determinista (1 ejecución) · Transit `{swa_ok.get('transit_rewrapped_prefix')}` · Win10 `PIPE_REJECT_REMOTE_CLIENTS` SDDL",
+            }
+        )
+
+        # 12. ShedLock Fencing + GraphQL APQ/Complexity Firewall + OIDC RFC 8693 + Win10 WFP Loopback
+        sgo_ok = self.run_engine("scheduler-graphql-oidc", {"inject_graphql_attack": "false"})
+        sgo_atk = self.run_engine("scheduler-graphql-oidc", {"inject_graphql_attack": "true"})
+        checks.append(
+            {
+                "id": "shedlock-graphql-oidc-wfp",
+                "title": "ShedLock Fencing + GraphQL APQ/DataLoader + OIDC RFC 8693 + Win10 WFP",
+                "passed": bool(
+                    sgo_ok.get("ok")
+                    and sgo_ok.get("stale_fencing_blocked") is True
+                    and sgo_ok.get("active_fencing_valid") is True
+                    and sgo_ok.get("graphql_allowed") is True
+                    and sgo_atk.get("graphql_allowed") is False
+                    and sgo_ok.get("dataloader_sql_batches") == 1
+                    and sgo_ok.get("oidc_previous_kid_grace_verified") is True
+                    and sgo_ok.get("rfc8693_delegated_actor") == "svc:graphql-gateway"
+                    and sgo_ok.get("win10_wfp_valid") is True
+                ),
+                "latency_ms": round(sgo_ok["rust_latency_ms"] + sgo_atk["rust_latency_ms"], 2),
+                "detail": f"Fencing token {sgo_ok.get('initial_fencing_token')}→{sgo_ok.get('takeover_fencing_token')} · N+1→1 batch · RFC 8693 `{sgo_ok.get('rfc8693_delegated_actor')}` · Win10 WFP ALE",
             }
         )
 
@@ -1025,6 +1050,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/modulith-gateway-bitemporal",
                     "/api/workbench/initializr-preview",
                     "/api/workbench/stream-workflow-acl",
+                    "/api/workbench/scheduler-graphql-oidc",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

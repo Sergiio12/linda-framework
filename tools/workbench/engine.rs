@@ -38,6 +38,9 @@ pub mod query_builder;
 #[path = "../../crates/starters/linda-starter-data/src/durable_inbox_acl_sql.rs"]
 pub mod durable_inbox_acl_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/scheduler_lock_oidc_sql.rs"]
+pub mod scheduler_lock_oidc_sql;
+
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
@@ -121,6 +124,8 @@ mod rollout_gen;
 mod sbom_gen;
 #[path = "../../crates/linda-cli/src/sdk_gen.rs"]
 mod sdk_gen;
+#[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
+mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/spiffe_spire_gen.rs"]
 mod spiffe_spire_gen;
 #[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
@@ -1457,6 +1462,227 @@ fn handle_stream_workflow_acl(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_scheduler_graphql_oidc(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::distributed_scheduler_lock::{
+        DagWorkflowScheduler, DistributedTaskLockPort, FencedTaskLockManager, LockAcquireOutcome,
+    };
+    use linda_core::graphql_federation_dataloader::{
+        BatchDataLoader, PersistedQueryVault, QueryComplexityFirewall,
+    };
+    use linda_core::oidc_jwk_federation::{JwkKeySetCache, OidcMultiIssuerVerifier};
+    use linda_core::windows_ipc::Windows10WfpCalloutLoopbackIsolationPlan;
+    use scheduler_lock_oidc_sql::{
+        DistributedLockAndOidcJwkSqlCatalog, DEFAULT_SHEDLOCK_FENCED_TABLE,
+    };
+
+    let task_name = params
+        .get("task_name")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("billing.nightly_settlement");
+    let max_depth = params
+        .get("max_depth")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(6)
+        .clamp(1, 32);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let loopback_port = params
+        .get("loopback_port")
+        .and_then(|s| s.parse::<u16>().ok())
+        .filter(|&p| p > 0)
+        .unwrap_or(8443);
+    let inject_attack = params
+        .get("inject_graphql_attack")
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+    let default_query = if inject_attack {
+        "{ __schema { types { name fields { name type { name } } } } }"
+    } else {
+        params
+            .get("graphql_query")
+            .map(String::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("{ orders { id total customer { name tier } } }")
+    };
+
+    // 1. ShedLock Monotonic Fencing + DAG Parallel Wave Planner
+    let mut locks = match FencedTaskLockManager::new(512) {
+        Ok(m) => m,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let tok_a = match locks.try_acquire(task_name, "worker-eu-1", 1_000, 500, 5_000) {
+        Ok(LockAcquireOutcome::Acquired { fencing_token, .. }) => fencing_token,
+        _ => 0,
+    };
+    let tok_b = match locks.try_acquire(task_name, "worker-eu-2", 6_001, 500, 5_000) {
+        Ok(LockAcquireOutcome::Acquired { fencing_token, .. }) => fencing_token,
+        _ => 0,
+    };
+    let stale_fencing_blocked = locks.verify_fencing_token(task_name, tok_a, 6_005).is_err();
+    let active_fencing_valid = locks.verify_fencing_token(task_name, tok_b, 6_005).is_ok();
+
+    let mut dag = DagWorkflowScheduler::new();
+    let _ = dag.register_job("extract_orders", &[]);
+    let _ = dag.register_job("extract_payments", &[]);
+    let _ = dag.register_job("reconcile_ledger", &["extract_orders", "extract_payments"]);
+    let _ = dag.register_job("publish_audit", &["reconcile_ledger"]);
+    let dag_waves = dag.plan_parallel_waves().map(|w| w.len()).unwrap_or(0);
+
+    // 2. GraphQL Complexity/Introspection Firewall + APQ + N+1 BatchDataLoader
+    let firewall = match QueryComplexityFirewall::new(max_depth, 6, 500, true) {
+        Ok(f) => f,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let (graphql_allowed, observed_depth, estimated_cost, graphql_error) =
+        match firewall.inspect(default_query) {
+            Ok(rep) => (true, rep.max_depth, rep.computed_cost, String::new()),
+            Err(err) => (false, 0, 0, err.to_string()),
+        };
+
+    let apq_sample = "{ orders { id } }";
+    let apq_hash = PersistedQueryVault::compute_query_hash(apq_sample);
+    let mut apq = match PersistedQueryVault::new(128, false) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let resolved_apq = apq.resolve_apq(Some(&apq_hash), Some(apq_sample)).is_ok()
+        && apq.resolve_apq(Some(&apq_hash), None).is_ok();
+
+    let mut loader = match BatchDataLoader::new(64) {
+        Ok(l) => l,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let loaded = loader
+        .load_many(&[101u64, 202, 101, 303], |unique_ids| {
+            Ok(unique_ids
+                .iter()
+                .map(|&id| (id, format!("Order#{id}")))
+                .collect())
+        })
+        .unwrap_or_default();
+    let dataloader_batches = loader.batch_invocations();
+
+    // 3. Multi-Issuer OIDC Zero-Downtime JWK Rotation + RFC 8693 Token Exchange
+    let jwks = match JwkKeySetCache::new(
+        "https://idp.linda.internal/eu",
+        "kid-2026-q3",
+        b"primary-secret-key-material-2026!!",
+        15,
+    ) {
+        Ok(j) => j,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let mut oidc = match OidcMultiIssuerVerifier::new("api://linda-enterprise", 30, 3) {
+        Ok(o) => o,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    oidc.register_issuer(jwks);
+    oidc.allow_actor_service("svc:graphql-gateway");
+
+    let initial_claims = linda_core::VerifiedOidcClaims {
+        issuer: "https://idp.linda.internal/eu".to_owned(),
+        subject: "user:sergio".to_owned(),
+        audience: "api://linda-enterprise".to_owned(),
+        expires_at_secs: 600,
+        not_before_secs: 90,
+        nonce: Some("nonce-caceres-1".to_owned()),
+        actor_chain: Vec::new(),
+    };
+    let legacy_tok = oidc.mint_signed_token(&initial_claims).unwrap_or_default();
+
+    // Rotate active JWK to kid-2026-q4 while preserving a 300s grace window for kid-2026-q3
+    let mut rotated_jwks = match JwkKeySetCache::new(
+        "https://idp.linda.internal/eu",
+        "kid-2026-q3",
+        b"primary-secret-key-material-2026!!",
+        15,
+    ) {
+        Ok(j) => j,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = rotated_jwks.rotate_kid(
+        "kid-2026-q4",
+        b"rotated-secret-key-material-2026!!",
+        100,
+        300,
+    );
+    oidc.register_issuer(rotated_jwks);
+
+    let rotated_grace_verified = oidc
+        .verify_token(&legacy_tok, 120, Some("nonce-caceres-1"))
+        .is_ok();
+    let exchanged_tok = oidc
+        .exchange_delegated_token(&legacy_tok, "svc:graphql-gateway", 120, 300)
+        .unwrap_or_default();
+    let delegated_actor = oidc
+        .verify_token(&exchanged_tok, 130, None)
+        .ok()
+        .and_then(|c| c.actor_chain.last().cloned())
+        .unwrap_or_default();
+
+    // 4. 6-Dialect Conditional Takeover SQL + Windows 10 WFP Loopback Isolation
+    let dialect = match sql_engine.trim().to_ascii_lowercase().as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" | "sqlserver" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let takeover_sql =
+        DistributedLockAndOidcJwkSqlCatalog::build_conditional_takeover_expired_lock_query(
+            dialect,
+            DEFAULT_SHEDLOCK_FENCED_TABLE,
+            task_name,
+            "worker-eu-2",
+            6_001,
+            11_001,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (wfp_valid, wfp_c, wfp_ps1) = match Windows10WfpCalloutLoopbackIsolationPlan::new(
+        "LindaZeroTrustLoopback",
+        r"C:\Program Files\Linda\linda-gateway.exe",
+        loopback_port,
+        12,
+    ) {
+        Ok(plan) => (
+            true,
+            plan.render_win32_wfp_ale_appid_c_snippet(),
+            plan.render_windows10_powershell_wfp_isolation_script(),
+        ),
+        Err(_) => (false, String::new(), String::new()),
+    };
+
+    format!(
+        "{{\"ok\":true,\"initial_fencing_token\":{},\"takeover_fencing_token\":{},\"stale_fencing_blocked\":{},\"active_fencing_valid\":{},\"dag_parallel_waves\":{},\"graphql_allowed\":{},\"graphql_observed_depth\":{},\"graphql_estimated_cost\":{},\"graphql_error\":{},\"apq_query_hash\":{},\"apq_registered_and_resolved\":{},\"dataloader_keys_requested\":{},\"dataloader_sql_batches\":{},\"oidc_previous_kid_grace_verified\":{},\"rfc8693_delegated_actor\":{},\"dialect_fenced_takeover_sql\":{},\"win10_wfp_valid\":{},\"win10_wfp_layer\":\"FWPM_LAYER_ALE_AUTH_CONNECT_V4\",\"win10_wfp_permit_hex\":\"0x00001002\",\"win10_wfp_block_hex\":\"0x00001001\",\"win10_wfp_c_snippet\":{},\"win10_wfp_ps1\":{}}}",
+        tok_a,
+        tok_b,
+        stale_fencing_blocked,
+        active_fencing_valid,
+        dag_waves,
+        graphql_allowed,
+        observed_depth,
+        estimated_cost,
+        json_str(&graphql_error),
+        json_str(&apq_hash),
+        resolved_apq,
+        loaded.len(),
+        dataloader_batches,
+        rotated_grace_verified,
+        json_str(&delegated_actor),
+        json_str(&takeover_sql),
+        wfp_valid,
+        json_str(&wfp_c),
+        json_str(&wfp_ps1)
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -1471,6 +1697,7 @@ fn main() {
         "modulith-gateway-bitemporal" => handle_modulith_gateway_bitemporal(&params),
         "initializr-preview" => handle_initializr_preview(&params),
         "stream-workflow-acl" => handle_stream_workflow_acl(&params),
+        "scheduler-graphql-oidc" => handle_scheduler_graphql_oidc(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

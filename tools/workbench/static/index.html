@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (11 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (12 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">41</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">42</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">38</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">39</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">86</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">39</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">40</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">88</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,14 +65,15 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (41)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (42)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 39 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 40 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 38 SDKs, MCP (86) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 39 SDKs, MCP (88) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
+        <button class="tab-btn" data-tab="tab-shedlock-oidc" type="button">10. ShedLock, GraphQL &amp; OIDC/WFP</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -153,8 +154,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (41 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">41 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (42 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">42 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -170,7 +171,7 @@ linda.quotas.soft-warn-bps = 8000
 linda.privacy.default-retention-days = 365</textarea>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 41 Autoconfiguraciones</button>
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 42 Autoconfiguraciones</button>
               <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
               <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
             </div>
@@ -181,7 +182,7 @@ linda.privacy.default-retention-days = 365</textarea>
               <h3>ConditionEvaluationReport en Vivo</h3>
               <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
             </div>
-            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 41 módulos y sus condiciones.</div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 42 módulos y sus condiciones.</div>
           </div>
         </div>
       </section>
@@ -255,7 +256,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 39 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 40 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -271,7 +272,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (39)</label>
+                <label for="sql-template">Plantilla Empresarial (40)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -369,12 +370,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (38 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (39 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (38)</label>
+                <label for="sdk-target">Lenguaje Destino (39)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -406,11 +407,11 @@ impl PetController {
 
           <div class="card">
             <div class="card-header">
-              <h2>Consola MCP (86 Herramientas) &amp; Grafo SQLite</h2>
+              <h2>Consola MCP (88 Herramientas) &amp; Grafo SQLite</h2>
               <span class="badge badge-info">JSON-RPC 2.0</span>
             </div>
             <div class="field">
-              <label for="mcp-tool-select">Herramienta MCP (86 disponibles)</label>
+              <label for="mcp-tool-select">Herramienta MCP (88 disponibles)</label>
               <select id="mcp-tool-select"></select>
             </div>
             <div class="field">
@@ -572,6 +573,62 @@ impl PetController {
             <button class="btn btn-warn" id="preset-swa-nondet-btn" type="button">Probar Bloqueo de Replay No-Determinista</button>
           </div>
           <div class="output-box" id="swa-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 10: SHEDLOCK FENCING, GRAPHQL APQ FIREWALL, OIDC RFC 8693 & WIN10 WFP LOOPBACK -->
+      <section class="tab-panel" id="tab-shedlock-oidc">
+        <div class="card">
+          <div class="card-header">
+            <h2>ShedLock Monotonic Fencing + GraphQL APQ/DataLoader + OIDC RFC 8693 + Win10 WFP</h2>
+            <span class="badge badge-pass" id="sgo-verdict">FENCING &amp; FIREWALL OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el gestor de cerrojos distribuidos con tokens de esgrima monotónicos y olas DAG Kahn (<code>FencedTaskLockManager</code> + <code>DagWorkflowScheduler</code>), el cortafuegos GraphQL anti-DoS con APQ y colapso <code>N+1</code> (<code>QueryComplexityFirewall</code> + <code>BatchDataLoader</code>), la federación OIDC multi-emisor con rotación <code>kid</code> sin cortes + <code>RFC 8693 Token Exchange</code> y el aislamiento kernel <code>FWPM_LAYER_ALE_AUTH_CONNECT_V4</code> en Windows 10.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="sgo-task">Tarea Cron Distribuida (ShedLock)</label>
+              <input class="mono" type="text" id="sgo-task" value="billing.nightly_settlement" />
+            </div>
+            <div class="field">
+              <label for="sgo-depth">Profundidad Máxima GraphQL (1..32)</label>
+              <input class="mono" type="number" id="sgo-depth" value="6" min="1" max="32" />
+            </div>
+            <div class="field">
+              <label for="sgo-sql">Motor SQL ShedLock/JWK/APQ</label>
+              <select id="sgo-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="sgo-port">Puerto Loopback Protegido por WFP Windows 10</label>
+              <input class="mono" type="number" id="sgo-port" value="8443" min="1" max="65535" />
+            </div>
+            <div class="field">
+              <label for="sgo-attack">Modo Cortafuegos GraphQL</label>
+              <select id="sgo-attack">
+                <option value="false" selected>Consulta Legítima + APQ + N+1 BatchDataLoader (1 lote SQL)</option>
+                <option value="true">Inyectar Ataque Introspección __schema — Bloqueo QueryComplexityFirewall</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="sgo-query">Documento GraphQL a Inspeccionar</label>
+            <textarea class="mono" id="sgo-query" style="min-height: 68px">{ orders { id total customer { name tier } } }</textarea>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-sgo-btn" type="button">Ejecutar ShedLock + GraphQL Firewall + OIDC RFC 8693 + Win10 WFP</button>
+            <button class="btn btn-warn" id="preset-sgo-attack-btn" type="button">Simular Ataque Introspección GraphQL (__schema)</button>
+          </div>
+          <div class="output-box" id="sgo-output"></div>
         </div>
       </section>
     </main>

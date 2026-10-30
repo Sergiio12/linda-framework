@@ -85,6 +85,8 @@ pub mod differential_privacy;
 pub mod disruptor_ring;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
+#[path = "../../crates/linda-core/src/distributed_scheduler_lock.rs"]
+pub mod distributed_scheduler_lock;
 #[path = "../../crates/linda-core/src/distributed_session_vault.rs"]
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
@@ -111,6 +113,8 @@ pub mod feature_flags;
 pub mod gdpr_privacy;
 #[path = "../../crates/linda-core/src/geo_federation.rs"]
 pub mod geo_federation;
+#[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
+pub mod graphql_federation_dataloader;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/hedged_request.rs"]
@@ -147,6 +151,8 @@ pub mod monkey_lsm_tuning;
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
 pub mod oauth_pkce;
+#[path = "../../crates/linda-core/src/oidc_jwk_federation.rs"]
+pub mod oidc_jwk_federation;
 #[path = "../../crates/linda-core/src/openapi.rs"]
 pub mod openapi;
 #[path = "../../crates/linda-core/src/p2c_balancer.rs"]

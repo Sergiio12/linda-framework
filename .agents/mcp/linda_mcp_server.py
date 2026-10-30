@@ -298,7 +298,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 37 polyglot SDK languages and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 39 polyglot SDK languages and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -318,6 +318,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "fortran",
                         "cobol",
                         "matlab",
+                        "tcl",
                         "swift",
                         "dart",
                         "ruby",
@@ -357,7 +358,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 39 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 40 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -403,6 +404,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "distributed-sessions",
                         "event-publications",
                         "durable-inbox-acl",
+                        "scheduler-locks-jwk",
                     ],
                     "default": "outbox",
                 },
@@ -1529,6 +1531,36 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "shedlock_graphql_oidc_and_wfp_helper",
+        "description": "Computes GraphQL APQ deterministic query hash + depth/cost inspection, ShedLock monotonic fencing policy (`FencedTaskLockManager`), OIDC JWK rotation + RFC 8693 Token Exchange TOML (`linda.enterprise.scheduler_graphql_oidc.*`), and Windows 10 WFP `FWPM_LAYER_ALE_AUTH_CONNECT_V4` AppID loopback isolation script.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "graphql_query": {"type": "string", "default": "{ orders { id lineItems { sku } } }"},
+                "max_depth": {"type": "integer", "default": 8},
+                "loopback_port": {"type": "integer", "default": 8443},
+                "authorized_exe": {"type": "string", "default": "C:\\Program Files\\Linda\\linda-gateway.exe"},
+            },
+        },
+    },
+    {
+        "name": "scheduler_locks_sql_federation_and_tcl_helper",
+        "description": "Emits 6-engine `linda_shedlock_fenced`, `linda_oidc_jwk_cache` & `linda_graphql_apq_vault` SQL (`DistributedLockAndOidcJwkSqlCatalog`), `scheduler-locks-jwk` migration command, `generate shedlock-federation` CLI command, and Tcl 9.0 (`sdk/linda_api_client.tcl`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "task_name": {"type": "string", "default": "billing.nightly_settlement"},
+                "now_ms": {"type": "integer", "default": 1700035000},
+                "app_name": {"type": "string", "default": "linda-federation-svc"},
+            },
+        },
+    },
 ]
 
 
@@ -1804,6 +1836,7 @@ class LindaMcpServer:
                     "sdk/linda_api_client.f90",
                     "sdk/LINDA-API-CLIENT.cbl",
                     "sdk/LindaApiClient.m",
+                    "sdk/linda_api_client.tcl",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -1896,6 +1929,7 @@ class LindaMcpServer:
                 "distributed-sessions": "linda_distributed_sessions",
                 "event-publications": "linda_event_publications",
                 "durable-inbox-acl": "linda_durable_journal",
+                "scheduler-locks-jwk": "linda_shedlock_fenced",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -3629,6 +3663,64 @@ class LindaMcpServer:
                     f"cargo linda generate durable-workflow --name {app_slug} --partitions 12 --max-steps 2048 --force"
                 ),
                 "matlab_sdk_command": "cargo linda generate sdk --target matlab --force",
+            }
+        elif name == "shedlock_graphql_oidc_and_wfp_helper":
+            gql = str(args.get("graphql_query", "{ orders { id lineItems { sku } } }")).strip()
+            max_depth = max(1, min(64, int(args.get("max_depth", 8))))
+            port = max(1, min(65535, int(args.get("loopback_port", 8443))))
+            exe = str(args.get("authorized_exe", r"C:\Program Files\Linda\linda-gateway.exe")).strip()
+            norm = " ".join(gql.split())
+            h1 = 0xCBF2_9CE4_8422_2325
+            for b in norm.encode("utf-8"):
+                h1 = ((h1 ^ b) * 0x0100_0000_01B3) & 0xFFFF_FFFF_FFFF_FFFF
+            apq_hash = f"apq-fnv64-{h1:016x}"
+            payload = {
+                "apq_query_hash": apq_hash,
+                "max_selection_depth": max_depth,
+                "wfp_layer": "FWPM_LAYER_ALE_AUTH_CONNECT_V4",
+                "wfp_permit_hex": "0x00001002",
+                "wfp_block_hex": "0x00001001",
+                "scheduler_graphql_oidc_toml": (
+                    "[linda.enterprise.scheduler_graphql_oidc]\n"
+                    "enabled = true\n"
+                    "max-task-locks = 4096\n"
+                    f"graphql-max-depth = {max_depth}\n"
+                    "graphql-max-aliases = 8\n"
+                    "graphql-max-cost = 1000\n"
+                    "oidc-max-delegation-depth = 3\n"
+                ),
+                "windows10_wfp_loopback_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    f"$LoopbackEndpoint = '127.0.0.1:{port}'\n"
+                    f"Write-Output \"[Linda Win10 WFP Loopback] Endpoint=$LoopbackEndpoint Exe={exe} Permit=0x00001002 Block=0x00001001\""
+                ),
+            }
+        elif name == "scheduler_locks_sql_federation_and_tcl_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            tname = _sql_str(str(args.get("task_name", "billing.nightly_settlement")).strip() or "billing.nightly_settlement")
+            now_ms = int(args.get("now_ms", 1700035000))
+            until_ms = now_ms + 30000
+            app_slug = str(args.get("app_name", "linda-federation-svc")).strip() or "linda-federation-svc"
+            sql_map = {
+                "sqlite": f'UPDATE "linda_shedlock_fenced" SET "fencing_token" = "fencing_token" + 1, "lock_until_ms" = {until_ms} WHERE "task_name" = \'{tname}\' AND "lock_until_ms" <= {now_ms};',
+                "postgres": f'UPDATE "linda_shedlock_fenced" SET "fencing_token" = "fencing_token" + 1, "lock_until_ms" = {until_ms} WHERE "task_name" = \'{tname}\' AND "lock_until_ms" <= {now_ms};',
+                "mysql": f"UPDATE `linda_shedlock_fenced` SET `fencing_token` = `fencing_token` + 1, `lock_until_ms` = {until_ms} WHERE `task_name` = '{tname}' AND `lock_until_ms` <= {now_ms};",
+                "mariadb": f"UPDATE `linda_shedlock_fenced` SET `fencing_token` = `fencing_token` + 1, `lock_until_ms` = {until_ms} WHERE `task_name` = '{tname}' AND `lock_until_ms` <= {now_ms};",
+                "mssql": f"UPDATE [linda_shedlock_fenced] SET [fencing_token] = [fencing_token] + 1, [lock_until_ms] = {until_ms} WHERE [task_name] = N'{tname}' AND [lock_until_ms] <= {now_ms};",
+                "oracle": f'UPDATE "linda_shedlock_fenced" SET "fencing_token" = "fencing_token" + 1, "lock_until_ms" = {until_ms} WHERE "task_name" = \'{tname}\' AND "lock_until_ms" <= {now_ms};',
+            }
+            payload = {
+                "engine": eng,
+                "now_ms": now_ms,
+                "fenced_takeover_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add scheduler_locks_jwk --template scheduler-locks-jwk --db {eng}"
+                ),
+                "shedlock_federation_command": (
+                    f"cargo linda generate shedlock-federation --name {app_slug} --max-depth 8 --port 8443 --force"
+                ),
+                "tcl_sdk_command": "cargo linda generate sdk --target tcl --force",
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")

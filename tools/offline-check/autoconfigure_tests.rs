@@ -469,6 +469,15 @@ pub mod durable_workflow_timer;
 #[path = "../../crates/linda-core/src/event_stream_binder.rs"]
 pub mod event_stream_binder;
 
+#[path = "../../crates/linda-core/src/distributed_scheduler_lock.rs"]
+pub mod distributed_scheduler_lock;
+
+#[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
+pub mod graphql_federation_dataloader;
+
+#[path = "../../crates/linda-core/src/oidc_jwk_federation.rs"]
+pub mod oidc_jwk_federation;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -550,8 +559,19 @@ pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use disruptor_ring::{
     BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
 };
+pub use distributed_scheduler_lock::{
+    DagWorkflowScheduler, DistributedTaskLockPort, FencedTaskLockManager, LockAcquireOutcome,
+    SchedulerLockError, MAX_DAG_JOB_NODES, MAX_TRACKED_TASK_LOCKS,
+};
 pub use distributed_session_vault::{
     BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
+};
+pub use graphql_federation_dataloader::{
+    BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
+    QueryInspectionReport,
+};
+pub use oidc_jwk_federation::{
+    JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
 };
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,

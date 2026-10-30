@@ -131,9 +131,9 @@
     runPiiAudit();
   });
 
-  // 3. Autoconfig 41 Modules
+  // 3. Autoconfig 42 Modules
   async function runAutoconfig() {
-    $('autoconfig-output').textContent = 'Evaluando 41 autoconfiguraciones en Rust…';
+    $('autoconfig-output').textContent = 'Evaluando 42 autoconfiguraciones en Rust…';
     const { body } = await apiPost('/api/workbench/autoconfig', {
       properties: $('autoconfig-props').value,
     });
@@ -422,6 +422,32 @@
     runStreamWorkflowAcl();
   });
 
+  // 11. ShedLock Fencing + GraphQL APQ/DataLoader + OIDC RFC 8693 + Win10 WFP Loopback
+  async function runSchedulerGraphqlOidc() {
+    $('sgo-output').textContent = 'Ejecutando ShedLock Fencing + GraphQL Firewall + OIDC RFC 8693 + Win10 WFP en Rust…';
+    const { body } = await apiPost('/api/workbench/scheduler-graphql-oidc', {
+      task_name: $('sgo-task').value,
+      max_depth: $('sgo-depth').value,
+      sql_engine: $('sgo-sql').value,
+      loopback_port: $('sgo-port').value,
+      inject_graphql_attack: $('sgo-attack').value,
+      graphql_query: $('sgo-query').value,
+    });
+    const verdict = $('sgo-verdict');
+    verdict.textContent = body.graphql_allowed
+      ? `FENCING & GQL OK · ${body.rust_latency_ms} ms`
+      : 'ATAQUE GRAPHQL BLOQUEADO';
+    verdict.className = `badge ${body.graphql_allowed ? 'badge-pass' : 'badge-fail'}`;
+    $('sgo-output').textContent = pretty(body);
+  }
+  $('run-sgo-btn').addEventListener('click', runSchedulerGraphqlOidc);
+  $('sgo-sql').addEventListener('change', runSchedulerGraphqlOidc);
+  $('sgo-attack').addEventListener('change', runSchedulerGraphqlOidc);
+  $('preset-sgo-attack-btn').addEventListener('click', () => {
+    $('sgo-attack').value = 'true';
+    runSchedulerGraphqlOidc();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -519,6 +545,7 @@
         runModulithGatewayBitemporal(),
         runInitializrPreview(),
         runStreamWorkflowAcl(),
+        runSchedulerGraphqlOidc(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

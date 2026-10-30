@@ -78,6 +78,8 @@ pub mod differential_privacy;
 pub mod disruptor_ring;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
+#[path = "../../crates/linda-core/src/distributed_scheduler_lock.rs"]
+pub mod distributed_scheduler_lock;
 #[path = "../../crates/linda-core/src/distributed_session_vault.rs"]
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
@@ -104,6 +106,8 @@ pub mod feature_flags;
 pub mod gdpr_privacy;
 #[path = "../../crates/linda-core/src/geo_federation.rs"]
 pub mod geo_federation;
+#[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
+pub mod graphql_federation_dataloader;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/hedged_request.rs"]
@@ -140,6 +144,8 @@ pub mod monkey_lsm_tuning;
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
 pub mod oauth_pkce;
+#[path = "../../crates/linda-core/src/oidc_jwk_federation.rs"]
+pub mod oidc_jwk_federation;
 #[path = "../../crates/linda-core/src/openapi.rs"]
 pub mod openapi;
 #[path = "../../crates/linda-core/src/p2c_balancer.rs"]
@@ -262,8 +268,19 @@ pub use credit_backpressure_stream::{
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
+pub use distributed_scheduler_lock::{
+    DagWorkflowScheduler, DistributedTaskLockPort, FencedTaskLockManager, LockAcquireOutcome,
+    SchedulerLockError, MAX_DAG_JOB_NODES, MAX_TRACKED_TASK_LOCKS,
+};
 pub use distributed_session_vault::{
     BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
+};
+pub use graphql_federation_dataloader::{
+    BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
+    QueryInspectionReport,
+};
+pub use oidc_jwk_federation::{
+    JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
 };
 pub use durable_workflow_timer::{
     DurableExecutionJournal, DurableWorkflowError, InboxDedupVerdict, JournalEntry,
@@ -343,8 +360,9 @@ pub use windows_ipc::{
     Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
-    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TRANSMITFILE_MAX_BYTES,
 };

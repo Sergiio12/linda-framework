@@ -108,6 +108,8 @@ pub mod quota_sql;
 pub mod rebac_zanzibar_sql;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
+#[path = "../../crates/starters/linda-starter-data/src/scheduler_lock_oidc_sql.rs"]
+pub mod scheduler_lock_oidc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]
 pub mod schema_introspect;
 #[path = "../../crates/starters/linda-starter-data/src/sharding_routing_sql.rs"]

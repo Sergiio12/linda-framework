@@ -122,6 +122,9 @@ mod bitemporal_audit_gen;
 #[path = "{root}/crates/linda-cli/src/durable_workflow_gen.rs"]
 #[allow(dead_code)]
 mod durable_workflow_gen;
+#[path = "{root}/crates/linda-cli/src/shedlock_federation_gen.rs"]
+#[allow(dead_code)]
+mod shedlock_federation_gen;
 #[path = "{root}/crates/linda-cli/src/terraform_gen.rs"]
 #[allow(dead_code)]
 mod terraform_gen;
@@ -363,6 +366,7 @@ def main() -> None:
             assert (variant / "sdk/LindaApiClient.groovy").is_file()
             assert (variant / "sdk/linda_api_client.ads").is_file()
             assert (variant / "sdk/linda_api_client.f90").is_file()
+            assert (variant / "sdk/linda_api_client.tcl").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

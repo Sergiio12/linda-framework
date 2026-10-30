@@ -46,6 +46,7 @@ pub mod quota_sql;
 pub mod rebac_zanzibar_sql;
 pub mod relational;
 mod repository;
+pub mod scheduler_lock_oidc_sql;
 pub mod schema_introspect;
 pub mod sharding_routing_sql;
 pub mod snapshot_cut_sql;
@@ -166,6 +167,10 @@ pub use relational::{
 pub use repository::{
     Entity, InMemoryRepository, Page, PageRequest, PageRequestError, Repository, RepositoryError,
     RepositoryHandle,
+};
+pub use scheduler_lock_oidc_sql::{
+    DistributedLockAndOidcJwkSqlCatalog, PersistedFencedLockRow, DEFAULT_GRAPHQL_APQ_TABLE,
+    DEFAULT_OIDC_JWK_CACHE_TABLE, DEFAULT_SHEDLOCK_FENCED_TABLE,
 };
 pub use schema_introspect::SchemaIntrospectionCatalog;
 pub use sharding_routing_sql::{
