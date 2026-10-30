@@ -120,6 +120,8 @@ pub mod hal_hateoas_affordances;
 pub mod hardware;
 #[path = "../../crates/linda-core/src/hedged_request.rs"]
 pub mod hedged_request;
+#[path = "../../crates/linda-core/src/hl7_fhir_edifact_x12.rs"]
+pub mod hl7_fhir_edifact_x12;
 #[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
 pub mod hlc_snowflake;
 #[path = "../../crates/linda-core/src/hnsw_ann.rs"]
@@ -152,6 +154,8 @@ pub mod merkle_antientropy;
 pub mod modulith_event_publication;
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
 pub mod monkey_lsm_tuning;
+#[path = "../../crates/linda-core/src/mqtt5_coap_opcua_iot.rs"]
+pub mod mqtt5_coap_opcua_iot;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
@@ -164,6 +168,8 @@ pub mod openapi;
 pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
 pub mod pii_redaction;
+#[path = "../../crates/linda-core/src/pqc_hybrid_kem_crypto_agility.rs"]
+pub mod pqc_hybrid_kem_crypto_agility;
 #[path = "../../crates/linda-core/src/predicate_dsl.rs"]
 pub mod predicate_dsl;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
@@ -339,6 +345,11 @@ pub use hal_hateoas_affordances::{
     HypermediaError, UriTemplateRfc6570,
 };
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
+pub use hl7_fhir_edifact_x12::{
+    FhirBundleEntrySpec, FhirInteraction, FhirR4BundleValidator, HealthcareEdiError,
+    Hl7V2MllpCodec, ParsedHl7V2Message, SmartOnFhirScopeAuthorizer, VerifiedEdiEnvelope,
+    X12EdifactEnvelopeValidator, MLLP_CARRIAGE_RETURN, MLLP_END_BLOCK, MLLP_START_BLOCK,
+};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
 pub use iso20022_fix_gateway::{
@@ -361,8 +372,19 @@ pub use modulith_event_publication::{
     DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, MAX_MODULITH_MODULES,
 };
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
+pub use mqtt5_coap_opcua_iot::{
+    mqtt_topic_matches, CoapExchangeDeduplicator, CoapExchangeOutcome, IndustrialIotError,
+    Mqtt5RoutedDelivery, Mqtt5SharedSubscriptionBroker, MqttQos, OpcUaMonitoredItemFilter,
+    Qos2ExchangeState, MAX_COAP_TOKEN_BYTES, MAX_MQTT5_TOPIC_ALIAS, OPCUA_DEADBAND_BPS_SCALE,
+};
 pub use oidc_jwk_federation::{
     JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
+};
+pub use pqc_hybrid_kem_crypto_agility::{
+    CryptoAgilityPolicyGate, DualPqcSignatureVerifier, HybridKemEnvelopeCombiner,
+    PqcAlgorithmSuite, PqcCryptoError, FIPS203_MLKEM768_CT_BYTES, FIPS203_MLKEM768_EK_BYTES,
+    FIPS204_MLDSA65_PK_BYTES, FIPS204_MLDSA65_SIG_BYTES, HYBRID_SHARED_SECRET_COMPONENT_BYTES,
+    TLS13_NAMED_GROUP_X25519_MLKEM768,
 };
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
@@ -381,12 +403,12 @@ pub use rsocket_stomp_broker::{
     StompNackOutcome, StompTopicBroker,
 };
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
-pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use service_discovery_lease_ring::{
     DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
     LocalityAwareDiscoveryRegistry, LocalityRouteSelection, LocalityTier, ServiceInstanceLease,
     SweepEvictionReport,
 };
+pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use surf_succinct_filter::SuccinctRangeFilter;
@@ -405,8 +427,8 @@ pub use versioned_config_epoch::{
     ConfigPropertyDelta, VersionedConfigLedger,
 };
 pub use windows_ipc::{
-    Windows10AlpcFastIpcPortPlan, Windows10CetAcgMitigationPlan, Windows10CpuSetEcoQosPlan,
-    Windows10DpapiCngTpmSealPlan, Windows10FibersUmsCooperativePlan,
+    Windows10AlpcFastIpcPortPlan, Windows10CetAcgMitigationPlan, Windows10CngVbsKeyIsolationPlan,
+    Windows10CpuSetEcoQosPlan, Windows10DpapiCngTpmSealPlan, Windows10FibersUmsCooperativePlan,
     Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
     Windows10NamedPipeSddlSecurityPlan, Windows10PerCoreSocketShardingPlan,
     Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
@@ -416,11 +438,12 @@ pub use windows_ipc::{
     Windows10WaitOnAddressFutexPlan, Windows10WfpCalloutLoopbackIsolationPlan,
     Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
-    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
-    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
-    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
+    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+    WIN32_PROCESS_USER_SHADOW_STACK_POLICY, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
 };
 pub use ws_security_soap_mtom::{
     compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,

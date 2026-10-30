@@ -4464,3 +4464,83 @@ fn generate_soap_fix_discovery_smalltalk_sdk_and_wsse_fix_discovery_migration_su
         .expect("verify wsse-fix-discovery migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_iot_edi_pqc_bundle_salesforce_apex_sdk_and_pqc_key_inventory_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("healthcare-iot-svc");
+    super::project::create_project_command(&[
+        "healthcare-iot-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("create clean project");
+
+    super::codegen::generate_command(&[
+        "iot-edi-pqc".to_string(),
+        "--topic-alias-max".to_string(),
+        "96".to_string(),
+        "--rotation-days".to_string(),
+        "45".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate iot-edi-pqc bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("iot-edi-pqc/iot-edi-pqc-policy.toml")).unwrap();
+    assert!(
+        toml_cfg.contains("topic_alias_maximum = 96")
+            && toml_cfg.contains("max_key_rotation_days = 45")
+            && toml_cfg.contains("X25519MLKEM768")
+            && toml_cfg.contains("linda_pqc_key_inventory"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("iot-edi-pqc/Verify-Win10VbsKeyGuard.ps1")).unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("$NcryptVirtualIsolationFlagHex = '0x00020000'"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "apex".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Salesforce Apex v62 SDK");
+    let apex_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.cls")).unwrap();
+    assert!(
+        apex_sdk.contains("public with sharing class LindaApiClient")
+            && apex_sdk.contains("public class LindaProblemException extends CalloutException")
+            && apex_sdk.contains("x-linda-pqc-suite")
+            && apex_sdk.contains("x-linda-fhir-patient"),
+        "{apex_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("iot_edi_pqc_{idx}"),
+            "--template".to_string(),
+            "iot-edi-pqc-keys".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add iot-edi-pqc-keys migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify iot-edi-pqc-keys migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

@@ -63,6 +63,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "prolog", "label": "SWI-Prolog 9.2+ / ISO Prolog (Logic & DMN Inference)"},
     {"id": "lisp", "label": "ANSI Common Lisp / SBCL 2.4+ (Symbolic AI & HAL-FORMS)"},
     {"id": "smalltalk", "label": "Pharo 12 / ANSI Smalltalk-80 (X3J20 ZnClient Capital Markets)"},
+    {"id": "apex", "label": "Salesforce Apex v62 (Health Cloud / Named Credentials + PQC)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -129,6 +130,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "config-epochs-dmn",
     "saml-amqp-directory",
     "wsse-fix-discovery",
+    "iot-edi-pqc-keys",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -463,10 +465,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 45,
+                "enterprise_autoconfigs": 46,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 43,
+                "cli_generators": 44,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -486,13 +488,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 45 modules
+        # 1. Autoconfiguration 46 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-45",
-                "title": "Autoconfiguración Spring-Grade (45 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 45 and ac.get("matched_modules", 0) >= 41),
+                "id": "autoconfig-enterprise-46",
+                "title": "Autoconfiguración Spring-Grade (46 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 46 and ac.get("matched_modules", 0) >= 42),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -632,8 +634,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 92-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "lisp"})
+        # 8. Polyglot SDK Generator + 96-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "apex"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -641,7 +643,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Common Lisp SBCL / 41 SDKs) + Servidor MCP (92 Tools)",
+                "title": "Generador Políglota (Salesforce Apex v62 / 43 SDKs) + Servidor MCP (96 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -804,6 +806,43 @@ class WorkbenchRuntime:
                 ),
                 "latency_ms": round(sfd_ok["rust_latency_ms"] + sfd_xxe["rust_latency_ms"], 2),
                 "detail": f"SOAP XXE/replay bloqueados · FIX gap+PossDup OK · ISO 20022 EUR · Discovery AZ + Win10 CET=15/ACG=2",
+            }
+        )
+
+        # 16. Industrial IoT (MQTT5/CoAP/OPC UA) + FHIR R4/HL7v2/X12 EDI + NIST PQC Hybrid + Win10 VBS KeyGuard
+        iep_ok = self.run_engine(
+            "iot-edi-pqc",
+            {"target_patient_id": "pat-1001", "pqc_suite": "X25519MLKEM768"},
+        )
+        iep_bola = self.run_engine(
+            "iot-edi-pqc",
+            {"target_patient_id": "pat-9999", "pqc_suite": "RSA-2048"},
+        )
+        checks.append(
+            {
+                "id": "iot-edi-pqc-vbs",
+                "title": "MQTT5/CoAP/OPC UA + SMART-on-FHIR/HL7v2/X12 + NIST PQC + Win10 VBS KeyGuard",
+                "passed": bool(
+                    iep_ok.get("ok")
+                    and iep_ok.get("mqtt_shared_round_robin") is True
+                    and iep_ok.get("mqtt_qos2_dup_suppressed") is True
+                    and iep_ok.get("coap_con_dedup_verified") is True
+                    and iep_ok.get("coap_assembled_bytes") == 20
+                    and iep_ok.get("opcua_jitter_suppressed") is True
+                    and iep_ok.get("opcua_spike_reported") is True
+                    and iep_ok.get("opcua_replay_blocked") is True
+                    and iep_ok.get("fhir_authorized") is True
+                    and iep_bola.get("fhir_authorized") is False
+                    and iep_ok.get("fhir_bundle_valid") is True
+                    and iep_ok.get("hl7_mllp_msa_aa") is True
+                    and iep_ok.get("x12_interchange_valid") is True
+                    and iep_ok.get("pqc_suite_accepted") is True
+                    and iep_bola.get("pqc_suite_accepted") is False
+                    and iep_ok.get("mldsa65_conjunctive_verified") is True
+                    and iep_ok.get("win10_vbs_valid") is True
+                ),
+                "latency_ms": round(iep_ok["rust_latency_ms"] + iep_bola["rust_latency_ms"], 2),
+                "detail": "MQTT5 $share + CoAP Block1 + OPC UA Deadband · FHIR BOLA/RSA-2048 bloqueados · ML-KEM-768/ML-DSA-65 + Win10 VBS 0x00020000",
             }
         )
 
@@ -1155,6 +1194,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/config-rsocket-dmn",
                     "/api/workbench/identity-amqp-hateoas",
                     "/api/workbench/soap-fix-discovery",
+                    "/api/workbench/iot-edi-pqc",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

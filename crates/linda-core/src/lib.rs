@@ -131,6 +131,8 @@ pub mod hardware;
 pub mod health;
 /// Dean & Barroso tail-latency hedged request coordinator with P95/P99 histogram & retry budget.
 pub mod hedged_request;
+/// Clinical Healthcare (`HL7 FHIR R4` / `SMART v2` / `HL7 v2 MLLP`) & B2B `ASC X12 / EDIFACT` engine.
+pub mod hl7_fhir_edifact_x12;
 /// Causally ordered Hybrid Logical Clocks (HLC) & 64-bit K-sortable Snowflake IDs.
 pub mod hlc_snowflake;
 /// Malkov & Yashunin (TPAMI 2020) HNSW approximate nearest-neighbor graph & SQ8 quantizer.
@@ -168,6 +170,8 @@ pub mod metrics;
 pub mod modulith_event_publication;
 /// Dayan, Athanassoulis & Idreos (SIGMOD 2017) `Monkey` Optimal LSM-Tree Bloom Filter Co-Tuner.
 pub mod monkey_lsm_tuning;
+/// Industrial IoT & Edge Telemetry (`MQTT v5.0` Shared Subscriptions / `CoAP` Block1 / `OPC UA` Deadband).
+pub mod mqtt5_coap_opcua_iot;
 /// Zero-Trust mTLS SPIFFE SVID (`spiffe://`) & RFC 8705 certificate-bound token verifier.
 pub mod mtls_spiffe;
 /// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
@@ -180,6 +184,8 @@ pub mod openapi;
 pub mod p2c_balancer;
 /// GDPR / PCI-DSS PII masking and deterministic HMAC-SHA256 blind indexing.
 pub mod pii_redaction;
+/// NIST Post-Quantum Cryptography (`FIPS 203 ML-KEM-768` + `FIPS 204 ML-DSA-65`) Hybrid KEM & Crypto-Agility.
+pub mod pqc_hybrid_kem_crypto_agility;
 /// Safe, non-Turing-complete RCE-impossible boolean predicate & routing AST compiler.
 pub mod predicate_dsl;
 mod property_sources;
@@ -473,6 +479,11 @@ pub use health::{
     LIVENESS_GROUP, READINESS_GROUP, SHOW_COMPONENTS_PROPERTY, SHOW_DETAILS_PROPERTY,
 };
 pub use hedged_request::{TailHedgeDecision, TailLatencyHedgePort, TailLatencyHedger};
+pub use hl7_fhir_edifact_x12::{
+    FhirBundleEntrySpec, FhirInteraction, FhirR4BundleValidator, HealthcareEdiError,
+    Hl7V2MllpCodec, ParsedHl7V2Message, SmartOnFhirScopeAuthorizer, VerifiedEdiEnvelope,
+    X12EdifactEnvelopeValidator, MLLP_CARRIAGE_RETURN, MLLP_END_BLOCK, MLLP_START_BLOCK,
+};
 pub use hlc_snowflake::{
     encode_u64_crockford_sortable, DistributedClockAndIdPort, HlcTimestamp, HybridLogicalClock,
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
@@ -533,6 +544,11 @@ pub use modulith_event_publication::{
     DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, MAX_MODULITH_MODULES,
 };
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
+pub use mqtt5_coap_opcua_iot::{
+    mqtt_topic_matches, CoapExchangeDeduplicator, CoapExchangeOutcome, IndustrialIotError,
+    Mqtt5RoutedDelivery, Mqtt5SharedSubscriptionBroker, MqttQos, OpcUaMonitoredItemFilter,
+    Qos2ExchangeState, MAX_COAP_TOKEN_BYTES, MAX_MQTT5_TOPIC_ALIAS, OPCUA_DEADBAND_BPS_SCALE,
+};
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use oauth_pkce::{
     verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
@@ -550,6 +566,12 @@ pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, S
 pub use pii_redaction::{
     mask_email, mask_iban, mask_payment_card, mask_phone, redact_sensitive_json_fields,
     BlindIndexHasher, MIN_BLIND_INDEX_KEY_BYTES,
+};
+pub use pqc_hybrid_kem_crypto_agility::{
+    CryptoAgilityPolicyGate, DualPqcSignatureVerifier, HybridKemEnvelopeCombiner,
+    PqcAlgorithmSuite, PqcCryptoError, FIPS203_MLKEM768_CT_BYTES, FIPS203_MLKEM768_EK_BYTES,
+    FIPS204_MLDSA65_PK_BYTES, FIPS204_MLDSA65_SIG_BYTES, HYBRID_SHARED_SECRET_COMPONENT_BYTES,
+    TLS13_NAMED_GROUP_X25519_MLKEM768,
 };
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
@@ -676,28 +698,29 @@ pub use websocket_frame::{
 };
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CetAcgMitigationPlan,
-    Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan, Windows10CredentialPersist,
-    Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan, Windows10DpapiScope,
-    Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan,
-    Windows10FirewallRulePlan, Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
-    Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan,
-    Windows10NamedPipeSddlSecurityPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
-    Windows10PerCoreSocketShardingPlan, Windows10PerfCounterPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan,
+    Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan,
+    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
+    Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
+    Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
+    Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
+    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
+    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
+    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
+    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
-    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
-    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
-    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
+    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+    WIN32_PROCESS_USER_SHADOW_STACK_POLICY, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

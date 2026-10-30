@@ -50,6 +50,9 @@ pub mod identity_amqp_hal_sql;
 #[path = "../../crates/starters/linda-starter-data/src/soap_fix_discovery_sql.rs"]
 pub mod soap_fix_discovery_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/iot_edi_pqc_sql.rs"]
+pub mod iot_edi_pqc_sql;
+
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
@@ -105,6 +108,8 @@ mod helm_gen;
 mod identity_amqp_hal_gen;
 #[path = "../../crates/linda-cli/src/infra_gen.rs"]
 mod infra_gen;
+#[path = "../../crates/linda-cli/src/iot_edi_pqc_gen.rs"]
+mod iot_edi_pqc_gen;
 #[path = "../../crates/linda-cli/src/k8s_gen.rs"]
 mod k8s_gen;
 #[path = "../../crates/linda-cli/src/karpenter_vpa_gen.rs"]
@@ -2387,12 +2392,11 @@ fn handle_soap_fix_discovery(params: &HashMap<String, String>) -> String {
             amount_minor_units: 7_500_000,
         },
     ];
-    let (iso20022_valid, iso20022_net_minor_units, iso20022_error) = match iso
-        .validate_pacs008_batch("MSG-EUROCLEAR-2026-45", "EUR", 20_000_000, &legs)
-    {
-        Ok(b) => (true, b.total_settled_minor_units, String::new()),
-        Err(e) => (false, 0, e.to_string()),
-    };
+    let (iso20022_valid, iso20022_net_minor_units, iso20022_error) =
+        match iso.validate_pacs008_batch("MSG-EUROCLEAR-2026-45", "EUR", 20_000_000, &legs) {
+            Ok(b) => (true, b.total_settled_minor_units, String::new()),
+            Err(e) => (false, 0, e.to_string()),
+        };
 
     // 4. Locality-Aware Service Discovery + Self-Preservation Panic Threshold
     // panic_threshold_bps = 6000 (60% expired triggers split-brain self-preservation!)
@@ -2496,6 +2500,255 @@ fn handle_soap_fix_discovery(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_iot_edi_pqc(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use iot_edi_pqc_sql::{IotEdiAndPqcSqlCatalog, DEFAULT_PQC_KEY_INVENTORY_TABLE};
+    use linda_core::windows_ipc::Windows10CngVbsKeyIsolationPlan;
+    use linda_core::{
+        CoapExchangeDeduplicator, CoapExchangeOutcome, CryptoAgilityPolicyGate,
+        DualPqcSignatureVerifier, FhirBundleEntrySpec, FhirInteraction, FhirR4BundleValidator,
+        Hl7V2MllpCodec, HybridKemEnvelopeCombiner, Mqtt5SharedSubscriptionBroker, MqttQos,
+        OpcUaMonitoredItemFilter, PqcAlgorithmSuite, SmartOnFhirScopeAuthorizer,
+        X12EdifactEnvelopeValidator, FIPS203_MLKEM768_CT_BYTES, FIPS204_MLDSA65_SIG_BYTES,
+    };
+
+    let target_patient = params
+        .get("target_patient_id")
+        .map(String::as_str)
+        .unwrap_or("pat-1001");
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let pqc_suite_raw = params
+        .get("pqc_suite")
+        .map(String::as_str)
+        .unwrap_or("X25519MLKEM768");
+
+    // 1. MQTT v5.0 Shared Subscriptions + Topic Alias + QoS 2 Exact-Once Dedup + CoAP Block1 + OPC UA Deadband
+    let mut mqtt = match Mqtt5SharedSubscriptionBroker::new(64, 256) {
+        Ok(b) => b,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = mqtt.subscribe(
+        "scada-worker-1",
+        "$share/line-pool/factory/line1/telemetry/temp",
+    );
+    let _ = mqtt.subscribe(
+        "scada-worker-2",
+        "$share/line-pool/factory/line1/telemetry/temp",
+    );
+    let d1 = mqtt
+        .publish(
+            "plc-01",
+            "factory/line1/telemetry/temp",
+            Some(7),
+            MqttQos::ExactlyOnce,
+            Some(901),
+            "{\"celsius\":71.8}",
+            1_000,
+            Some(60),
+            1_010,
+        )
+        .unwrap_or_default();
+    let qos2_dup_suppressed = mqtt
+        .publish(
+            "plc-01",
+            "",
+            Some(7),
+            MqttQos::ExactlyOnce,
+            Some(901),
+            "{\"celsius\":71.8}",
+            1_000,
+            Some(60),
+            1_011,
+        )
+        .map(|v| v.is_empty())
+        .unwrap_or(false);
+    let _ = mqtt.complete_qos2_pubrel("plc-01", 901);
+    let d2 = mqtt
+        .publish(
+            "plc-01",
+            "",
+            Some(7),
+            MqttQos::ExactlyOnce,
+            Some(902),
+            "{\"celsius\":72.9}",
+            1_020,
+            Some(60),
+            1_022,
+        )
+        .unwrap_or_default();
+    let mqtt_shared_round_robin = d1.first().map(|r| r.subscriber_id.as_str())
+        == Some("scada-worker-1")
+        && d2.first().map(|r| r.subscriber_id.as_str()) == Some("scada-worker-2");
+
+    let mut coap = match CoapExchangeDeduplicator::new(128, 4_096) {
+        Ok(c) => c,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = coap.ingest_datagram(
+        "10.1.0.5:5683",
+        7001,
+        &[0xA1, 0xB2],
+        Some((0, true, 0)),
+        &[b'X'; 16],
+    );
+    let coap_con_dedup_verified = matches!(
+        coap.ingest_datagram(
+            "10.1.0.5:5683",
+            7001,
+            &[0xA1, 0xB2],
+            Some((0, true, 0)),
+            &[b'X'; 16]
+        ),
+        Ok(CoapExchangeOutcome::DuplicateMidIgnored { message_id: 7001 })
+    );
+    let coap_assembled_bytes = match coap.ingest_datagram(
+        "10.1.0.5:5683",
+        7002,
+        &[0xA1, 0xB2],
+        Some((1, false, 0)),
+        b"END!",
+    ) {
+        Ok(CoapExchangeOutcome::AssembledPayload { payload, .. }) => payload.len(),
+        _ => 0,
+    };
+
+    let mut opcua = match OpcUaMonitoredItemFilter::new(0, 100_000_000, 200) {
+        Ok(f) => f,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = opcua.evaluate_sample(1, 50_000_000);
+    let opcua_jitter_suppressed = opcua.evaluate_sample(2, 51_200_000) == Ok(false);
+    let opcua_spike_reported = opcua.evaluate_sample(3, 53_500_000) == Ok(true);
+    let opcua_replay_blocked = opcua.evaluate_sample(3, 54_000_000).is_err();
+
+    // 2. Healthcare SMART-on-FHIR v2 Compartment + FHIR R4 Bundle + HL7 v2 MLLP + ASC X12 850
+    let smart = SmartOnFhirScopeAuthorizer::new(
+        "launch/patient patient/Observation.rs",
+        Some("pat-1001".to_owned()),
+    );
+    let (fhir_authorized, fhir_error) =
+        match smart.authorize("Observation", FhirInteraction::Read, Some(target_patient)) {
+            Ok(()) => (true, String::new()),
+            Err(e) => (false, e.to_string()),
+        };
+    let bundle_entries = vec![
+        FhirBundleEntrySpec {
+            full_url: "urn:uuid:pat-1001".to_owned(),
+            resource_type: "Patient".to_owned(),
+            coding_system_uri: None,
+            internal_references: Vec::new(),
+            if_none_exist: None,
+        },
+        FhirBundleEntrySpec {
+            full_url: "urn:uuid:obs-1001".to_owned(),
+            resource_type: "Observation".to_owned(),
+            coding_system_uri: Some("http://loinc.org".to_owned()),
+            internal_references: vec!["urn:uuid:pat-1001".to_owned()],
+            if_none_exist: None,
+        },
+    ];
+    let fhir_bundle_valid =
+        FhirR4BundleValidator::validate_transaction_bundle(&bundle_entries).is_ok();
+
+    let mllp_wire = Hl7V2MllpCodec::wrap_mllp(
+        "MSH|^~\\&|EPIC|HOSP|LINDA_EHR|CLINIC|20261030120000||ADT^A01|MSG4601|P|2.5.1\rPID|1||PAT1001||GARCIA^ELENA\r",
+    );
+    let hl7_mllp_msa_aa = Hl7V2MllpCodec::decode_and_ack(&mllp_wire)
+        .map(|(_, ack)| String::from_utf8_lossy(&ack).contains("MSA|AA|MSG4601"))
+        .unwrap_or(false);
+
+    let x12_850 = "ISA*00*          *00*          *ZZ*BUYER01        *ZZ*SELLER01       *261030*1200*U*00401*000000946*0*P*:~\
+                   GS*PO*BUYER01*SELLER01*20261030*1200*46*X*004010~\
+                   ST*850*0001~\
+                   BEG*00*SA*PO-2026-46**20261030~\
+                   SE*3*0001~\
+                   GE*1*46~\
+                   IEA*1*000000946~";
+    let x12_valid = X12EdifactEnvelopeValidator::verify_x12_interchange(x12_850).is_ok();
+
+    // 3. NIST Post-Quantum Cryptography (FIPS 203 ML-KEM-768 + FIPS 204 ML-DSA-65)
+    let gate = match CryptoAgilityPolicyGate::new(true, 90) {
+        Ok(g) => g,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let (pqc_suite_accepted, pqc_error) = match PqcAlgorithmSuite::parse(pqc_suite_raw)
+        .and_then(|s| gate.verify_suite_and_key_age(s, 1_735_000_000, 1_736_000_000))
+    {
+        Ok(_) => (true, String::new()),
+        Err(e) => (false, e.to_string()),
+    };
+    let hybrid_kem_root_hex = HybridKemEnvelopeCombiner::combine_x25519_mlkem768(
+        &[0x19u8; 32],
+        &[0x46u8; 32],
+        &[0x77u8; 32],
+        &[0xA5u8; FIPS203_MLKEM768_CT_BYTES],
+        "tls13-0x11EC-workbench",
+    )
+    .unwrap_or_default();
+    let pepper = "cnsa2-workbench-mldsa65-pepper-2026";
+    let (ed_tag, ml_tag) = DualPqcSignatureVerifier::compute_dual_domain_tags(
+        "pqc-key-v1",
+        pepper,
+        b"fhir-bundle-commit",
+    );
+    let mldsa65_conjunctive_verified = DualPqcSignatureVerifier::verify_conjunctive(
+        "pqc-key-v1",
+        pepper,
+        b"fhir-bundle-commit",
+        &ed_tag,
+        &ml_tag,
+        FIPS204_MLDSA65_SIG_BYTES,
+    )
+    .is_ok();
+
+    // 4. Multi-SQL PQC Key Inventory Query + Windows 10 VBS LsaIso.exe Key Guard (0x00020000)
+    let dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+    let pqc_sql = IotEdiAndPqcSqlCatalog::select_active_pqc_keys_query(
+        dialect,
+        DEFAULT_PQC_KEY_INVENTORY_TABLE,
+        1_736_000_000,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (vbs_valid, vbs_c, vbs_ps1) =
+        match Windows10CngVbsKeyIsolationPlan::new("linda-pqc-root-v1", "X25519MLKEM768", true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_vbs_keyguard_c_snippet(),
+                plan.render_windows10_powershell_vbs_keyguard_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"mqtt_shared_round_robin\":{},\"mqtt_qos2_dup_suppressed\":{},\"coap_con_dedup_verified\":{},\"coap_assembled_bytes\":{},\"opcua_jitter_suppressed\":{},\"opcua_spike_reported\":{},\"opcua_replay_blocked\":{},\"fhir_authorized\":{},\"fhir_error\":{},\"fhir_bundle_valid\":{},\"hl7_mllp_msa_aa\":{},\"x12_interchange_valid\":{},\"pqc_suite_accepted\":{},\"pqc_error\":{},\"hybrid_kem_root_hex\":{},\"mldsa65_conjunctive_verified\":{},\"dialect_pqc_keys_sql\":{},\"win10_vbs_valid\":{},\"win10_vbs_flag_hex\":\"0x00020000\",\"win10_vbs_c_snippet\":{},\"win10_vbs_ps1\":{}}}",
+        mqtt_shared_round_robin,
+        qos2_dup_suppressed,
+        coap_con_dedup_verified,
+        coap_assembled_bytes,
+        opcua_jitter_suppressed,
+        opcua_spike_reported,
+        opcua_replay_blocked,
+        fhir_authorized,
+        json_str(&fhir_error),
+        fhir_bundle_valid,
+        hl7_mllp_msa_aa,
+        x12_valid,
+        pqc_suite_accepted,
+        json_str(&pqc_error),
+        json_str(&hybrid_kem_root_hex),
+        mldsa65_conjunctive_verified,
+        json_str(&pqc_sql),
+        vbs_valid,
+        json_str(&vbs_c),
+        json_str(&vbs_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -2514,6 +2767,7 @@ fn main() {
         "config-rsocket-dmn" => handle_config_rsocket_dmn(&params),
         "identity-amqp-hateoas" => handle_identity_amqp_hateoas(&params),
         "soap-fix-discovery" => handle_soap_fix_discovery(&params),
+        "iot-edi-pqc" => handle_iot_edi_pqc(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

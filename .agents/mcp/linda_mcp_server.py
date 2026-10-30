@@ -322,6 +322,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "prolog",
                         "lisp",
                         "smalltalk",
+                        "apex",
                         "swift",
                         "dart",
                         "ruby",
@@ -411,6 +412,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "config-epochs-dmn",
                         "saml-amqp-directory",
                         "wsse-fix-discovery",
+                        "iot-edi-pqc-keys",
                     ],
                     "default": "outbox",
                 },
@@ -1665,6 +1667,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "mqtt5_coap_opcua_fhir_edi_and_pqc_helper",
+        "description": "Evaluates MQTT v5.0 Shared Subscriptions & Topic Aliases, CoAP Block1 & OPC UA Percent Deadband, SMART-on-FHIR v2 compartment guard + ASC X12 control symmetry, and NIST FIPS 203 ML-KEM-768 + FIPS 204 ML-DSA-65 Hybrid PQC (`0x11EC`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mqtt_share_filter": {
+                    "type": "string",
+                    "default": "$share/scada-pool/factory/line1/telemetry/temp",
+                },
+                "smart_scope": {
+                    "type": "string",
+                    "default": "launch/patient patient/Observation.rs",
+                },
+                "patient_id": {"type": "string", "default": "pat-1001"},
+                "pqc_suite": {"type": "string", "default": "X25519MLKEM768"},
+            },
+        },
+    },
+    {
+        "name": "iot_edi_pqc_sql_vbs_and_apex_helper",
+        "description": "Emits 6-engine `linda_mqtt5_session_inbox`, `linda_edi_interchange_ledger` & `linda_pqc_key_inventory` SQL (`IotEdiAndPqcSqlCatalog`), Windows 10 VBS `LsaIso.exe` (`0x00020000`) Key Guard snippet, `iot-edi-pqc-keys` migration command, `generate iot-edi-pqc` CLI command, and Salesforce Apex v62 (`sdk/LindaApiClient.cls`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "now_epoch_s": {"type": "integer", "default": 1736000000},
+                "app_name": {"type": "string", "default": "linda-iot-edi-pqc"},
+            },
+        },
+    },
 ]
 
 
@@ -1944,6 +1981,7 @@ class LindaMcpServer:
                     "sdk/linda_api_client.pro",
                     "sdk/linda-api-client.lisp",
                     "sdk/LindaApiClient.st",
+                    "sdk/LindaApiClient.cls",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2040,6 +2078,7 @@ class LindaMcpServer:
                 "config-epochs-dmn": "linda_config_epoch_revisions",
                 "saml-amqp-directory": "linda_saml_assertion_replay",
                 "wsse-fix-discovery": "linda_wsse_nonce_replay",
+                "iot-edi-pqc-keys": "linda_pqc_key_inventory",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4029,6 +4068,67 @@ class LindaMcpServer:
                 ),
                 "smalltalk_sdk_command": "cargo linda generate sdk --target smalltalk --force",
             }
+        elif name == "mqtt5_coap_opcua_fhir_edi_and_pqc_helper":
+            share_filter = str(
+                args.get("mqtt_share_filter", "$share/scada-pool/factory/line1/telemetry/temp")
+            ).strip()
+            smart_scope = str(
+                args.get("smart_scope", "launch/patient patient/Observation.rs")
+            ).strip()
+            patient_id = str(args.get("patient_id", "pat-1001")).strip() or "pat-1001"
+            pqc_suite = str(args.get("pqc_suite", "X25519MLKEM768")).strip().upper()
+            pqc_safe = pqc_suite in ("X25519MLKEM768", "SECP256R1MLKEM768", "ED25519MLDSA65")
+            hybrid_digest = hashlib.sha256(
+                f"LINDA-HYBRID-KEM-X25519MLKEM768-V1:{pqc_suite}:{patient_id}".encode("utf-8")
+            ).hexdigest()
+            payload = {
+                "mqtt_share_filter": share_filter,
+                "mqtt_is_shared_subscription": share_filter.startswith("$share/"),
+                "smart_scope": smart_scope,
+                "patient_compartment_id": patient_id,
+                "smart_compartment_isolated": "patient/" in smart_scope,
+                "hl7_v2_mllp_framing_hex": "0x0B ... 0x1C 0x0D",
+                "tls13_named_group_hex": "0x11EC",
+                "pqc_suite": pqc_suite,
+                "pqc_cnsa2_quantum_safe": pqc_safe,
+                "fips203_mlkem768_ciphertext_bytes": 1088,
+                "fips204_mldsa65_signature_bytes": 3309,
+                "hybrid_kem_preview_hex": hybrid_digest,
+            }
+        elif name == "iot_edi_pqc_sql_vbs_and_apex_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            now_s = int(args.get("now_epoch_s", 1736000000))
+            app_slug = (
+                _sql_str(str(args.get("app_name", "linda-iot-edi-pqc")).strip())
+                or "linda-iot-edi-pqc"
+            )
+            sql_map = {
+                "sqlite": 'SELECT key_id, hybrid_suite, vbs_isolated, rotate_before_epoch_s FROM "linda_pqc_key_inventory" WHERE rotate_before_epoch_s > ? ORDER BY rotate_before_epoch_s ASC',
+                "postgres": 'SELECT key_id, hybrid_suite, vbs_isolated, rotate_before_epoch_s FROM "linda_pqc_key_inventory" WHERE rotate_before_epoch_s > $1 ORDER BY rotate_before_epoch_s ASC',
+                "mysql": "SELECT key_id, hybrid_suite, vbs_isolated, rotate_before_epoch_s FROM `linda_pqc_key_inventory` WHERE rotate_before_epoch_s > ? ORDER BY rotate_before_epoch_s ASC",
+                "mariadb": "SELECT key_id, hybrid_suite, vbs_isolated, rotate_before_epoch_s FROM `linda_pqc_key_inventory` WHERE rotate_before_epoch_s > ? ORDER BY rotate_before_epoch_s ASC",
+                "mssql": "SELECT key_id, hybrid_suite, vbs_isolated, rotate_before_epoch_s FROM [linda_pqc_key_inventory] WHERE rotate_before_epoch_s > @P1 ORDER BY rotate_before_epoch_s ASC",
+                "oracle": 'SELECT key_id, hybrid_suite, vbs_isolated, rotate_before_epoch_s FROM "linda_pqc_key_inventory" WHERE rotate_before_epoch_s > :1 ORDER BY rotate_before_epoch_s ASC',
+            }
+            payload = {
+                "engine": eng,
+                "now_epoch_s": now_s,
+                "active_pqc_keys_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_ncrypt_virtual_isolation_flag_hex": "0x00020000",
+                "win10_vbs_keyguard_ps1_preview": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    "$ErrorActionPreference = 'Stop'\n"
+                    "Write-Output '[Linda Win10 VBS-KeyGuard] Flag=0x00020000 Suite=X25519MLKEM768'"
+                ),
+                "migration_command": (
+                    f"cargo linda migrate add iot_edi_pqc_keys --template iot-edi-pqc-keys --db {eng}"
+                ),
+                "iot_edi_pqc_command": (
+                    f"cargo linda generate iot-edi-pqc --name {app_slug} --topic-alias-max 64 --rotation-days 90 --force"
+                ),
+                "apex_sdk_command": "cargo linda generate sdk --target apex --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4149,8 +4249,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 94
+        assert tools_res and len(tools_res["result"]["tools"]) == 96
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (94 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (96 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

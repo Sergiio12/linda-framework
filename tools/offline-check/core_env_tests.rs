@@ -127,6 +127,8 @@ pub mod hal_hateoas_affordances;
 pub mod hardware;
 #[path = "../../crates/linda-core/src/hedged_request.rs"]
 pub mod hedged_request;
+#[path = "../../crates/linda-core/src/hl7_fhir_edifact_x12.rs"]
+pub mod hl7_fhir_edifact_x12;
 #[path = "../../crates/linda-core/src/hlc_snowflake.rs"]
 pub mod hlc_snowflake;
 #[path = "../../crates/linda-core/src/hnsw_ann.rs"]
@@ -159,6 +161,8 @@ pub mod merkle_antientropy;
 pub mod modulith_event_publication;
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
 pub mod monkey_lsm_tuning;
+#[path = "../../crates/linda-core/src/mqtt5_coap_opcua_iot.rs"]
+pub mod mqtt5_coap_opcua_iot;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
@@ -171,6 +175,8 @@ pub mod openapi;
 pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
 pub mod pii_redaction;
+#[path = "../../crates/linda-core/src/pqc_hybrid_kem_crypto_agility.rs"]
+pub mod pqc_hybrid_kem_crypto_agility;
 #[path = "../../crates/linda-core/src/predicate_dsl.rs"]
 pub mod predicate_dsl;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]

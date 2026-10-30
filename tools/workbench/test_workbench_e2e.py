@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_15_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_16_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 15)
-        self.assertEqual(body["total_count"], 15)
+        self.assertEqual(body["passed_count"], 16)
+        self.assertEqual(body["total_count"], 16)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 45)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 42)
-        self.assertEqual(ov["stats"]["cli_generators"], 43)
-        self.assertEqual(ov["stats"]["migration_templates"], 43)
-        self.assertEqual(ov["stats"]["mcp_tools"], 94)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 46)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 43)
+        self.assertEqual(ov["stats"]["cli_generators"], 44)
+        self.assertEqual(ov["stats"]["migration_templates"], 44)
+        self.assertEqual(ov["stats"]["mcp_tools"], 96)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -302,8 +302,39 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(sfd_xxe["soap_valid"])
         self.assertTrue(len(sfd_xxe["soap_error"]) > 0)
 
-        # 9. Knowledge Graph search + 94 MCP tools
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=SoapWsSecurityVerifier")
+        # 9. Industrial IoT (MQTT5/CoAP/OPC UA) + FHIR/HL7v2/X12 EDI + NIST PQC + Win10 VBS KeyGuard
+        st_iep, _, iep = self._post_json(
+            "/api/workbench/iot-edi-pqc",
+            {"sql_engine": "oracle", "target_patient_id": "pat-1001", "pqc_suite": "X25519MLKEM768"},
+        )
+        self.assertEqual(st_iep, 200)
+        self.assertTrue(iep["ok"])
+        self.assertTrue(iep["mqtt_shared_round_robin"])
+        self.assertTrue(iep["mqtt_qos2_dup_suppressed"])
+        self.assertTrue(iep["coap_con_dedup_verified"])
+        self.assertEqual(iep["coap_assembled_bytes"], 20)
+        self.assertTrue(iep["opcua_jitter_suppressed"])
+        self.assertTrue(iep["opcua_spike_reported"])
+        self.assertTrue(iep["opcua_replay_blocked"])
+        self.assertTrue(iep["fhir_authorized"])
+        self.assertTrue(iep["fhir_bundle_valid"])
+        self.assertTrue(iep["hl7_mllp_msa_aa"])
+        self.assertTrue(iep["x12_interchange_valid"])
+        self.assertTrue(iep["pqc_suite_accepted"])
+        self.assertTrue(iep["mldsa65_conjunctive_verified"])
+        self.assertIn(":1", iep["dialect_pqc_keys_sql"])
+        self.assertEqual(iep["win10_vbs_flag_hex"], "0x00020000")
+
+        st_bola, _, iep_bola = self._post_json(
+            "/api/workbench/iot-edi-pqc",
+            {"target_patient_id": "pat-9999", "pqc_suite": "RSA-2048"},
+        )
+        self.assertEqual(st_bola, 200)
+        self.assertFalse(iep_bola["fhir_authorized"])
+        self.assertFalse(iep_bola["pqc_suite_accepted"])
+
+        # 10. Knowledge Graph search + 96 MCP tools
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Mqtt5SharedSubscriptionBroker")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

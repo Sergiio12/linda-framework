@@ -131,6 +131,9 @@ mod config_rsocket_dmn_gen;
 #[path = "{root}/crates/linda-cli/src/identity_amqp_hal_gen.rs"]
 #[allow(dead_code)]
 mod identity_amqp_hal_gen;
+#[path = "{root}/crates/linda-cli/src/iot_edi_pqc_gen.rs"]
+#[allow(dead_code)]
+mod iot_edi_pqc_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;

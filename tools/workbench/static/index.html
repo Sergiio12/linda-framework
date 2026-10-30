@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (15 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (16 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">45</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">46</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">42</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">43</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">94</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">43</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">44</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">96</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (45)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (46)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 43 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 44 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 42 SDKs, MCP (94) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 43 SDKs, MCP (96) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -77,6 +77,7 @@
         <button class="tab-btn" data-tab="tab-config-dmn" type="button">11. Config MVCC, RSocket &amp; DMN/TPM</button>
         <button class="tab-btn" data-tab="tab-identity-amqp" type="button">12. LDAP/SAML2, AMQP Quorum &amp; HAL/SSPI</button>
         <button class="tab-btn" data-tab="tab-soap-fix" type="button">13. SOAP/WS-Sec, FIX/ISO20022 &amp; CET/ACG</button>
+        <button class="tab-btn" data-tab="tab-iot-edi-pqc" type="button">14. MQTT5/CoAP/OPC-UA, FHIR/X12 &amp; PQC/VBS</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -373,12 +374,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (40 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (43 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (40)</label>
+                <label for="sdk-target">Lenguaje Destino (43)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -775,6 +776,50 @@ impl PetController {
             <button class="btn btn-warn" id="preset-sfd-xxe-btn" type="button">Simular Ataque SOAP XXE (`&lt;!DOCTYPE` / `&lt;!ENTITY`)</button>
           </div>
           <div class="output-box" id="sfd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 14: INDUSTRIAL IOT (MQTT5/COAP/OPC-UA), HEALTHCARE/EDI (FHIR/HL7V2/X12), NIST PQC & WIN10 VBS KEYGUARD -->
+      <section class="tab-panel" id="tab-iot-edi-pqc">
+        <div class="card">
+          <div class="card-header">
+            <h2>MQTT v5.0 / CoAP Block1 / OPC UA + SMART-on-FHIR R4 / HL7 v2 MLLP / ASC X12 + NIST PQC (FIPS 203/204) + Win10 VBS KeyGuard</h2>
+            <span class="badge badge-pass" id="iep-verdict">IOT, FHIR/EDI &amp; PQC OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el broker <code>Mqtt5SharedSubscriptionBroker</code> (suscripciones compartidas <code>$share/&lt;grupo&gt;/&lt;filtro&gt;</code>, Topic Aliases y deduplicación exacta <code>QoS 2</code>), el reensamblador <code>CoapExchangeDeduplicator</code> (<code>Block1</code> RFC 7959), el filtro industrial <code>OpcUaMonitoredItemFilter</code> (Deadband porcentual y anti-replay de secuencia IEC 62541), el autorizador clínico <code>SmartOnFhirScopeAuthorizer</code> (aislamiento de compartimento anti-BOLA + <code>HL7 FHIR R4</code> + <code>HL7 v2 MLLP</code> + <code>ASC X12 850</code>), la criptografía post-cuántica híbrida <code>X25519MLKEM768 (0x11EC)</code> + firmas conjuntivas <code>Ed25519 + ML-DSA-65</code> y el aislamiento <code>Windows 10 VBS LsaIso.exe (VTL1) CNG Key Guard (0x00020000)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="iep-patient">Compartimento Paciente <code>SMART-on-FHIR v2</code> (Sesión: <code>pat-1001</code>)</label>
+              <input class="mono" type="text" id="iep-patient" value="pat-1001" />
+            </div>
+            <div class="field">
+              <label for="iep-pqc">Suite Criptográfica Evaluada por <code>CryptoAgilityPolicyGate</code> (CNSA 2.0)</label>
+              <select id="iep-pqc">
+                <option value="X25519MLKEM768" selected>X25519MLKEM768 (FIPS 203 Híbrido Post-Cuántico — Permitido)</option>
+                <option value="SecP256r1MLKEM768">SecP256r1MLKEM768 (FIPS 203 P-256 Híbrido — Permitido)</option>
+                <option value="Ed25519MLDSA65">Ed25519MLDSA65 (FIPS 204 Firma Dual Conjuntiva — Permitido)</option>
+                <option value="RSA-2048">RSA-2048 Clásico (Vulnerable a Shor — Bloqueado por CNSA 2.0)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iep-sql">Motor SQL Inventario de Claves PQC / MQTT5 Inbox</label>
+              <select id="iep-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-iep-btn" type="button">Ejecutar MQTT5/CoAP/OPC-UA + FHIR/X12 + NIST PQC + Win10 VBS KeyGuard</button>
+            <button class="btn btn-warn" id="preset-iep-bola-btn" type="button">Simular Acceso BOLA Cross-Patient (`pat-9999`) + Downgrade `RSA-2048`</button>
+          </div>
+          <div class="output-box" id="iep-output"></div>
         </div>
       </section>
     </main>

@@ -32,24 +32,25 @@ use linda_core::{
     AttributeCondition, BackpressureOverflowStrategy, BatcherConfig, BbrPacingController,
     BitemporalLedger, Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing,
     BoundedSessionVault, BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer,
-    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CompiledApiGateway,
-    ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
-    ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
-    ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter,
-    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
-    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
-    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
-    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
-    FencedTaskLockManager, FileSinkOptions, FixSessionEngine, FsmRuntimeLimits,
-    GeoFederationRouter, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, Iso20022SettlementValidator, JobTiming, JwkKeySetCache, KllQuantileSketch,
-    LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
-    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
-    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
-    OidcMultiIssuerVerifier, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
+    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator,
+    CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter,
+    ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError,
+    ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
+    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, DdSketchQuantile,
+    DeadlineBudget, DeficitRoundRobinScheduler, DiscoveryRegistryPolicy, DmnDecisionTable,
+    DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DurableExecutionJournal, EnvelopeKmsVault,
+    Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
+    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
+    FileSinkOptions, FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
+    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
+    HtbClassSpec, HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, Iso20022SettlementValidator, JobTiming, JwkKeySetCache,
+    KllQuantileSketch, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry,
+    LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
+    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier,
+    MvccMemTable, ObjectAclEngine, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
+    P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
     PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
     PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
     QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
@@ -57,17 +58,17 @@ use linda_core::{
     Saml2AssertionVerifier, ScalableBloomFilter, SchemaCompatibilityGate, SemanticSentenceChunker,
     SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
     ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
-    SpnegoTicketValidator, SsiConflictManager, StompTopicBroker, SuccinctRangeFilter,
-    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch,
-    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
-    TransactionalInboxDeduplicator, TransitKeyRing, VersionedConfigLedger, WTinyLfuCache,
-    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
-    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy,
+    SoapWsSecurityVerifier, SpnegoTicketValidator, SsiConflictManager, StompTopicBroker,
+    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
+    TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
+    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
+    VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
+    WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
+    DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
+    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
     DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MAX_TRACKED_TASK_LOCKS,
     MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
@@ -5567,6 +5568,158 @@ impl AutoConfiguration for EnterpriseSoapFixAndDiscoveryAutoConfiguration {
     }
 }
 
+/// Auto-configures [`Mqtt5SharedSubscriptionBroker`] (`MQTT v5.0` Shared Subscriptions, Topic Aliases & `QoS 2`),
+/// [`CoapExchangeDeduplicator`] (`RFC 7252 / RFC 7959 CoAP Block1`),
+/// [`OpcUaMonitoredItemFilter`] (`IEC 62541 OPC UA` Deadband & Sequence Guard),
+/// [`SmartOnFhirScopeAuthorizer`] (`HL7 FHIR R4` + `SMART-on-FHIR v2` Compartment Guard),
+/// and [`CryptoAgilityPolicyGate`] (`NIST FIPS 203 ML-KEM-768` + `FIPS 204 ML-DSA-65` Hybrid PQC)
+/// from `linda.enterprise.iot_edi_pqc.*`.
+pub struct EnterpriseIotEdiAndPqcAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseIotEdiAndPqcAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.iot_edi_pqc"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.iot_edi_pqc.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<Mqtt5SharedSubscriptionBroker>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let pqc_pepper = env
+            .get("linda.enterprise.iot_edi_pqc.pqc-signing-pepper-secret")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("linda-default-pqc-mldsa65-signing-pepper");
+        if pqc_pepper.len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.iot_edi_pqc.pqc-signing-pepper-secret".into(),
+                    value: "****".to_owned(),
+                    expected:
+                        "pqc-signing-pepper-secret >= 16 bytes for conjunctive Ed25519+ML-DSA-65",
+                },
+            ));
+        }
+
+        let alias_max_u64 = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.iot_edi_pqc.mqtt5-topic-alias-maximum",
+            64,
+            "1..=65535",
+        )?;
+        let alias_max = u16::try_from(alias_max_u64).unwrap_or(0);
+        let inflight_qos2 = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.iot_edi_pqc.mqtt5-max-inflight-qos2",
+            1_024,
+            "1..=65535",
+        )?;
+        let mqtt_broker =
+            Mqtt5SharedSubscriptionBroker::new(alias_max, inflight_qos2).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.iot_edi_pqc.mqtt5-topic-alias-maximum".into(),
+                        value: alias_max_u64.to_string(),
+                        expected:
+                            "mqtt5-topic-alias-maximum in 1..=65535 and inflight-qos2 in 1..=65535",
+                    },
+                )
+            })?;
+        context.register(mqtt_broker)?;
+
+        if !context.contains::<CoapExchangeDeduplicator>() {
+            let dedup_cap = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.iot_edi_pqc.coap-dedup-capacity",
+                4_096,
+                ">= 1",
+            )?;
+            let max_block_bytes = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.iot_edi_pqc.coap-max-reassembly-bytes",
+                65_536,
+                ">= 16",
+            )?;
+            let coap = CoapExchangeDeduplicator::new(dedup_cap, max_block_bytes).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.iot_edi_pqc.coap-max-reassembly-bytes".into(),
+                        value: max_block_bytes.to_string(),
+                        expected: "coap-dedup-capacity >= 1 and coap-max-reassembly-bytes >= 16",
+                    },
+                )
+            })?;
+            context.register(coap)?;
+        }
+
+        if !context.contains::<OpcUaMonitoredItemFilter>() {
+            let deadband_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.iot_edi_pqc.opcua-percent-deadband-bps",
+                100,
+                "0..=10000",
+            )?;
+            let deadband_bps = u16::try_from(deadband_u64).unwrap_or(10_001);
+            let opcua =
+                OpcUaMonitoredItemFilter::new(0, 100_000_000, deadband_bps).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.iot_edi_pqc.opcua-percent-deadband-bps".into(),
+                            value: deadband_u64.to_string(),
+                            expected: "opcua-percent-deadband-bps in 0..=10000",
+                        },
+                    )
+                })?;
+            context.register(opcua)?;
+        }
+
+        if !context.contains::<SmartOnFhirScopeAuthorizer>() {
+            let default_scopes = env
+                .get("linda.enterprise.iot_edi_pqc.fhir-default-scopes")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("system/Patient.rs system/Observation.rs");
+            context.register(SmartOnFhirScopeAuthorizer::new(default_scopes, None))?;
+        }
+
+        if !context.contains::<CryptoAgilityPolicyGate>() {
+            let require_pqc = match env.get("linda.enterprise.iot_edi_pqc.require-pqc-hybrid") {
+                Some(raw) => parse_boolean("linda.enterprise.iot_edi_pqc.require-pqc-hybrid", raw)
+                    .map_err(linda_core::ContextError::ConfigurationProperties)?,
+                None => true,
+            };
+            let rot_days_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.iot_edi_pqc.pqc-max-key-rotation-days",
+                90,
+                "1..=365",
+            )?;
+            let rot_days = u32::try_from(rot_days_u64).unwrap_or(0);
+            let gate = CryptoAgilityPolicyGate::new(require_pqc, rot_days).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.iot_edi_pqc.pqc-max-key-rotation-days".into(),
+                        value: rot_days_u64.to_string(),
+                        expected: "pqc-max-key-rotation-days in 1..=365",
+                    },
+                )
+            })?;
+            context.register(gate)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -5627,6 +5780,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(EnterpriseConfigBusRsocketAndDmnAutoConfiguration));
     all.push(Box::new(EnterpriseIdentityAmqpAndHateoasAutoConfiguration));
     all.push(Box::new(EnterpriseSoapFixAndDiscoveryAutoConfiguration));
+    all.push(Box::new(EnterpriseIotEdiAndPqcAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -6548,7 +6702,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, false, false
+                true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -8063,6 +8217,54 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.soap_fix_discovery.wsse-shared-secret"));
         assert!(!err.to_string().contains("leak-wsse-12"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn iot_edi_and_pqc_auto_configuration_registers_beans_and_masks_pqc_pepper() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.iot_edi_pqc.pqc-signing-pepper-secret",
+                    "cnsa2-fips204-mldsa65-pepper-2026",
+                )
+                .property(
+                    "linda.enterprise.iot_edi_pqc.mqtt5-topic-alias-maximum",
+                    "128",
+                )
+                .property(
+                    "linda.enterprise.iot_edi_pqc.opcua-percent-deadband-bps",
+                    "150",
+                )
+                .property(
+                    "linda.enterprise.iot_edi_pqc.pqc-max-key-rotation-days",
+                    "60",
+                )
+                .build(),
+        );
+        let applied =
+            apply(&EnterpriseIotEdiAndPqcAutoConfiguration, &ctx).expect("apply iot+edi+pqc");
+        assert!(applied);
+        assert!(ctx.contains::<Mqtt5SharedSubscriptionBroker>());
+        assert!(ctx.contains::<CoapExchangeDeduplicator>());
+        assert!(ctx.contains::<OpcUaMonitoredItemFilter>());
+        assert!(ctx.contains::<SmartOnFhirScopeAuthorizer>());
+        assert!(ctx.contains::<CryptoAgilityPolicyGate>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.iot_edi_pqc.pqc-signing-pepper-secret",
+                    "leak-pqc-99",
+                )
+                .build(),
+        );
+        let err = apply(&EnterpriseIotEdiAndPqcAutoConfiguration, &bad_secret)
+            .expect_err("short pqc-signing-pepper-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.iot_edi_pqc.pqc-signing-pepper-secret"));
+        assert!(!err.to_string().contains("leak-pqc-99"));
         assert!(err.to_string().contains("****"));
     }
 }

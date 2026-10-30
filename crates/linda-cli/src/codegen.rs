@@ -125,6 +125,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("soap-fix-discovery" | "ws-security-mtom" | "fix-iso20022") => {
             super::soap_fix_discovery_gen::generate_soap_fix_discovery(&arguments[1..])
         }
+        Some("iot-edi-pqc" | "mqtt5-coap-opcua" | "fhir-x12-pqc") => {
+            super::iot_edi_pqc_gen::generate_iot_edi_pqc(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

@@ -521,6 +521,31 @@
     runSoapFixDiscovery();
   });
 
+  // 15. Industrial IoT (MQTT5/CoAP/OPC-UA) + FHIR/HL7v2/X12 EDI + NIST PQC + Win10 VBS KeyGuard
+  async function runIotEdiPqc() {
+    $('iep-output').textContent = 'Ejecutando MQTT5/CoAP/OPC-UA + SMART-on-FHIR/HL7v2/X12 + NIST PQC + Win10 VBS en Rust…';
+    const { body } = await apiPost('/api/workbench/iot-edi-pqc', {
+      target_patient_id: $('iep-patient').value,
+      pqc_suite: $('iep-pqc').value,
+      sql_engine: $('iep-sql').value,
+    });
+    const verdict = $('iep-verdict');
+    const ok = body.fhir_authorized && body.pqc_suite_accepted;
+    verdict.textContent = ok
+      ? `IOT, FHIR/EDI & PQC OK · ${body.rust_latency_ms} ms`
+      : 'BOLA CROSS-PATIENT O SUITE CLÁSICA BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('iep-output').textContent = pretty(body);
+  }
+  $('run-iep-btn').addEventListener('click', runIotEdiPqc);
+  $('iep-pqc').addEventListener('change', runIotEdiPqc);
+  $('iep-sql').addEventListener('change', runIotEdiPqc);
+  $('preset-iep-bola-btn').addEventListener('click', () => {
+    $('iep-patient').value = 'pat-9999';
+    $('iep-pqc').value = 'RSA-2048';
+    runIotEdiPqc();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -622,6 +647,7 @@
         runConfigRsocketDmn(),
         runIdentityAmqpHateoas(),
         runSoapFixDiscovery(),
+        runIotEdiPqc(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

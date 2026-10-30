@@ -26,6 +26,7 @@ mod graphql_gen;
 mod helm_gen;
 mod identity_amqp_hal_gen;
 mod infra_gen;
+mod iot_edi_pqc_gen;
 mod k8s_gen;
 mod karpenter_vpa_gen;
 mod keda_gen;
@@ -104,6 +105,7 @@ USAGE:\n\
   cargo linda generate config-rsocket-dmn [--name <app>] [--max-epochs 32] [--max-streams 1024] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate identity-amqp-hal [--name <app>] [--poison-limit 5] [--max-unconfirmed 4096] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate soap-fix-discovery [--name <app>] [--heartbeat-secs 30] [--panic-bps 8500] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate iot-edi-pqc [--name <app>] [--topic-alias-max 64] [--rotation-days 90] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

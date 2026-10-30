@@ -229,8 +229,17 @@ pub mod gdpr_privacy;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 
+#[path = "../../crates/linda-core/src/hl7_fhir_edifact_x12.rs"]
+pub mod hl7_fhir_edifact_x12;
+
 #[path = "../../crates/linda-core/src/http_cache.rs"]
 pub mod http_cache;
+
+#[path = "../../crates/linda-core/src/mqtt5_coap_opcua_iot.rs"]
+pub mod mqtt5_coap_opcua_iot;
+
+#[path = "../../crates/linda-core/src/pqc_hybrid_kem_crypto_agility.rs"]
+pub mod pqc_hybrid_kem_crypto_agility;
 
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
@@ -661,6 +670,11 @@ pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
 pub use hedged_request::{TailHedgeDecision, TailLatencyHedgePort, TailLatencyHedger};
+pub use hl7_fhir_edifact_x12::{
+    FhirBundleEntrySpec, FhirInteraction, FhirR4BundleValidator, HealthcareEdiError,
+    Hl7V2MllpCodec, ParsedHl7V2Message, SmartOnFhirScopeAuthorizer, VerifiedEdiEnvelope,
+    X12EdifactEnvelopeValidator, MLLP_CARRIAGE_RETURN, MLLP_END_BLOCK, MLLP_START_BLOCK,
+};
 pub use hlc_snowflake::{
     encode_u64_crockford_sortable, DistributedClockAndIdPort, HlcTimestamp, HybridLogicalClock,
     SnowflakeGenerator, DEFAULT_MAX_HLC_DRIFT_MS, LINDA_EPOCH_UNIX_MS, MAX_SNOWFLAKE_NODE_ID,
@@ -671,6 +685,10 @@ pub use htb_shaper::{
     HierarchicalShaperPort, HierarchicalTokenBucket, HtbAdmissionVerdict, HtbClassSpec,
 };
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
+pub use iso20022_fix_gateway::{
+    FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
+    Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
+};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -702,11 +720,22 @@ pub use modulith_event_publication::{
     DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, MAX_MODULITH_MODULES,
 };
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
+pub use mqtt5_coap_opcua_iot::{
+    mqtt_topic_matches, CoapExchangeDeduplicator, CoapExchangeOutcome, IndustrialIotError,
+    Mqtt5RoutedDelivery, Mqtt5SharedSubscriptionBroker, MqttQos, OpcUaMonitoredItemFilter,
+    Qos2ExchangeState, MAX_COAP_TOKEN_BYTES, MAX_MQTT5_TOPIC_ALIAS, OPCUA_DEADBAND_BPS_SCALE,
+};
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use oidc_jwk_federation::{
     JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
 };
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
+pub use pqc_hybrid_kem_crypto_agility::{
+    CryptoAgilityPolicyGate, DualPqcSignatureVerifier, HybridKemEnvelopeCombiner,
+    PqcAlgorithmSuite, PqcCryptoError, FIPS203_MLKEM768_CT_BYTES, FIPS203_MLKEM768_EK_BYTES,
+    FIPS204_MLDSA65_PK_BYTES, FIPS204_MLDSA65_SIG_BYTES, HYBRID_SHARED_SECRET_COMPONENT_BYTES,
+    TLS13_NAMED_GROUP_X25519_MLKEM768,
+};
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
 };
@@ -725,6 +754,11 @@ pub use rsocket_stomp_broker::{
     StompNackOutcome, StompTopicBroker,
 };
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
+pub use service_discovery_lease_ring::{
+    DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
+    LocalityAwareDiscoveryRegistry, LocalityRouteSelection, LocalityTier, ServiceInstanceLease,
+    SweepEvictionReport,
+};
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
@@ -783,15 +817,6 @@ pub use ws_security_soap_mtom::{
     compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,
     SoapWsSecurityError, SoapWsSecurityPolicy, SoapWsSecurityVerifier, VerifiedSoapEnvelope,
     WsSecurityHeaderEnvelope,
-};
-pub use iso20022_fix_gateway::{
-    FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
-    Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
-};
-pub use service_discovery_lease_ring::{
-    DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
-    LocalityAwareDiscoveryRegistry, LocalityRouteSelection, LocalityTier, ServiceInstanceLease,
-    SweepEvictionReport,
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};

@@ -3483,6 +3483,113 @@ impl Windows10CetAcgMitigationPlan {
     }
 }
 
+/// Win32 CNG `NCryptCreatePersistedKey` / `NCryptSetProperty` flag isolating private key material
+/// inside Windows 10 Virtualization-Based Security (`VBS` `LsaIso.exe` Trustlet, `VTL1`).
+pub const WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG: u32 = 0x0002_0000;
+
+/// Win32 `Win32_DeviceGuard` `VirtualizationBasedSecurityStatus` value indicating VBS is running (`2`).
+pub const WIN32_VBS_RUNNING_STATUS: u32 = 2;
+
+/// Windows 10 Enterprise / IoT Enterprise Virtualization-Based Security (`VBS`) `LsaIso.exe` (`VTL1`)
+/// Credential Guard / Key Guard (`NCRYPT_USE_VIRTUAL_ISOLATION_FLAG = 0x00020000`) plan protecting
+/// Hybrid Post-Quantum (`X25519MLKEM768` / `ML-DSA-65`) root keys against Ring-3 memory dump theft.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10CngVbsKeyIsolationPlan {
+    key_name: String,
+    pqc_hybrid_suite: String,
+    require_tpm_backed_ksp: bool,
+}
+
+impl Windows10CngVbsKeyIsolationPlan {
+    /// Creates a validated [`Windows10CngVbsKeyIsolationPlan`].
+    pub fn new(
+        key_name: &str,
+        pqc_hybrid_suite: &str,
+        require_tpm_backed_ksp: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(key_name)?;
+        let suite = pqc_hybrid_suite.trim();
+        if suite.is_empty()
+            || !suite
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            key_name: ep.name().to_owned(),
+            pqc_hybrid_suite: suite.to_owned(),
+            require_tpm_backed_ksp,
+        })
+    }
+
+    #[must_use]
+    pub fn key_name(&self) -> &str {
+        &self.key_name
+    }
+
+    #[must_use]
+    pub fn pqc_hybrid_suite(&self) -> &str {
+        &self.pqc_hybrid_suite
+    }
+
+    #[must_use]
+    pub const fn ksp_provider(&self) -> &'static str {
+        if self.require_tpm_backed_ksp {
+            "Microsoft Platform Crypto Provider"
+        } else {
+            "Microsoft Software Key Storage Provider"
+        }
+    }
+
+    /// Renders a Win32 C `ncrypt.h` snippet creating a VTL1 Virtualization-Isolated non-exportable key.
+    #[must_use]
+    pub fn render_win32_vbs_keyguard_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 VBS LsaIso (VTL1) CNG Key Guard (Flag=0x{flag:08X}, ExportPolicy=0) */\n\
+             #include <windows.h>\n\
+             #include <ncrypt.h>\n\
+             #pragma comment(lib, \"ncrypt.lib\")\n\n\
+             SECURITY_STATUS linda_create_vbs_isolated_key_win10(NCRYPT_KEY_HANDLE *phKey) {{\n\
+                 NCRYPT_PROV_HANDLE hProv = 0;\n\
+                 SECURITY_STATUS st = NCryptOpenStorageProvider(&hProv, L\"{ksp}\", 0);\n\
+                 if (st != ERROR_SUCCESS) return st;\n\
+                 st = NCryptCreatePersistedKey(hProv, phKey, BCRYPT_ECDSA_P256_ALGORITHM, L\"{kname}\", 0, 0x{flag:08X});\n\
+                 if (st == ERROR_SUCCESS) {{\n\
+                     DWORD exportPolicy = 0; /* NCRYPT_ALLOW_EXPORT_FLAG == 0 */\n\
+                     NCryptSetProperty(*phKey, NCRYPT_EXPORT_POLICY_PROPERTY, (PBYTE)&exportPolicy, sizeof(DWORD), NCRYPT_PERSIST_FLAG);\n\
+                     st = NCryptFinalizeKey(*phKey, 0);\n\
+                 }}\n\
+                 NCryptFreeObject(hProv);\n\
+                 return st;\n\
+             }}\n",
+            flag = WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+            ksp = self.ksp_provider(),
+            kname = self.key_name,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script auditing `Win32_DeviceGuard` VBS & Key Guard.
+    #[must_use]
+    pub fn render_windows10_powershell_vbs_keyguard_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 VBS LsaIso.exe (VTL1) CNG Key Guard Audit for {suite}\n\
+             $KeyName = '{kname}'\n\
+             $PqcSuite = '{suite}'\n\
+             $VbsIsolationFlagHex = '0x{flag:08X}'\n\
+             $ExpectedVbsRunningStatus = {vbs_ok}\n\
+             Write-Output \"[Linda Win10 VBS-KeyGuard] Key=$KeyName Suite=$PqcSuite Flag=$VbsIsolationFlagHex VbsExpected=$ExpectedVbsRunningStatus\"\n",
+            kname = self.key_name,
+            suite = self.pqc_hybrid_suite,
+            flag = WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+            vbs_ok = WIN32_VBS_RUNNING_STATUS,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4238,5 +4345,26 @@ mod tests {
         assert!(Windows10CetAcgMitigationPlan::new("CON.exe", true, true, true).is_err());
         assert!(Windows10CetAcgMitigationPlan::new("no-ext", true, true, true).is_err());
         assert!(Windows10CetAcgMitigationPlan::new("linda.exe", false, false, false).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_cng_vbs_lsaiso_key_isolation_plan() {
+        let plan =
+            Windows10CngVbsKeyIsolationPlan::new("linda-pqc-root-v1", "X25519MLKEM768", true)
+                .expect("valid Win10 VBS KeyGuard plan");
+        assert_eq!(plan.key_name(), "linda-pqc-root-v1");
+        assert_eq!(plan.pqc_hybrid_suite(), "X25519MLKEM768");
+        assert_eq!(plan.ksp_provider(), "Microsoft Platform Crypto Provider");
+
+        let c_code = plan.render_win32_vbs_keyguard_c_snippet();
+        assert!(c_code.contains("0x00020000"));
+        assert!(c_code.contains("NCRYPT_EXPORT_POLICY_PROPERTY"));
+
+        let ps1 = plan.render_windows10_powershell_vbs_keyguard_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$VbsIsolationFlagHex = '0x00020000'"));
+
+        assert!(Windows10CngVbsKeyIsolationPlan::new("AUX", "X25519MLKEM768", true).is_err());
+        assert!(Windows10CngVbsKeyIsolationPlan::new("linda-key", "bad space!", true).is_err());
     }
 }
