@@ -1,0 +1,938 @@
+//! Native Rust execution engine backing the Linda Deep Framework Workbench.
+//! Links the real `linda-core`, `linda-starter-data`, `linda-starter-validation`,
+//! and `linda-cli` modules so every browser experiment runs genuine compiled Rust.
+
+#![allow(dead_code)]
+
+// --- Real `linda-starter-validation` rules ---
+#[path = "../../crates/starters/linda-starter-validation/src/rules.rs"]
+pub mod rules;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidationViolation {
+    pub field: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ValidationErrors {
+    pub errors: Vec<ValidationViolation>,
+}
+
+impl ValidationErrors {
+    pub fn is_empty(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+
+// --- Real `linda-starter-data` dialect & query builder ---
+pub use linda_core::architecture::redact_connection_url;
+
+#[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
+pub mod dialect;
+
+#[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
+pub mod query_builder;
+
+// --- Real `linda-cli` generators, auditor & migration engine ---
+#[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
+mod ai_gateway_gen;
+#[path = "../../crates/linda-cli/src/argocd_gitops_gen.rs"]
+mod argocd_gitops_gen;
+#[path = "../../crates/linda-cli/src/asyncapi_gen.rs"]
+mod asyncapi_gen;
+#[path = "../../crates/linda-cli/src/audit.rs"]
+mod audit;
+#[path = "../../crates/linda-cli/src/bench_gen.rs"]
+mod bench_gen;
+#[path = "../../crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
+mod cell_shuffle_shard_gen;
+#[path = "../../crates/linda-cli/src/chaos_gen.rs"]
+mod chaos_gen;
+#[path = "../../crates/linda-cli/src/ci_gen.rs"]
+mod ci_gen;
+#[path = "../../crates/linda-cli/src/cilium_gen.rs"]
+mod cilium_gen;
+#[path = "../../crates/linda-cli/src/clean_scaffold.rs"]
+mod clean_scaffold;
+#[path = "../../crates/linda-cli/src/codegen.rs"]
+mod codegen;
+#[path = "../../crates/linda-cli/src/config.rs"]
+mod config;
+#[path = "../../crates/linda-cli/src/contract_verifier_gen.rs"]
+mod contract_verifier_gen;
+#[path = "../../crates/linda-cli/src/doctor.rs"]
+mod doctor;
+#[path = "../../crates/linda-cli/src/dragonfly_p2p_oci_gen.rs"]
+mod dragonfly_p2p_oci_gen;
+#[path = "../../crates/linda-cli/src/envoy_xdp_dataplane_gen.rs"]
+mod envoy_xdp_dataplane_gen;
+#[path = "../../crates/linda-cli/src/error.rs"]
+mod error;
+#[path = "../../crates/linda-cli/src/falco_tetragon_gen.rs"]
+mod falco_tetragon_gen;
+#[path = "../../crates/linda-cli/src/ffi_gen.rs"]
+mod ffi_gen;
+#[path = "../../crates/linda-cli/src/gateway_gen.rs"]
+mod gateway_gen;
+#[path = "../../crates/linda-cli/src/graphql_gen.rs"]
+mod graphql_gen;
+#[path = "../../crates/linda-cli/src/helm_gen.rs"]
+mod helm_gen;
+#[path = "../../crates/linda-cli/src/infra_gen.rs"]
+mod infra_gen;
+#[path = "../../crates/linda-cli/src/k8s_gen.rs"]
+mod k8s_gen;
+#[path = "../../crates/linda-cli/src/karpenter_vpa_gen.rs"]
+mod karpenter_vpa_gen;
+#[path = "../../crates/linda-cli/src/keda_gen.rs"]
+mod keda_gen;
+#[path = "../../crates/linda-cli/src/kyverno_opa_gen.rs"]
+mod kyverno_opa_gen;
+#[path = "../../crates/linda-cli/src/mesh_gen.rs"]
+mod mesh_gen;
+#[path = "../../crates/linda-cli/src/migration.rs"]
+mod migration;
+#[path = "../../crates/linda-cli/src/obs_gen.rs"]
+mod obs_gen;
+#[path = "../../crates/linda-cli/src/openapi_gen.rs"]
+mod openapi_gen;
+#[path = "../../crates/linda-cli/src/otelcol_gen.rs"]
+mod otelcol_gen;
+#[path = "../../crates/linda-cli/src/pitr_gen.rs"]
+mod pitr_gen;
+#[path = "../../crates/linda-cli/src/project.rs"]
+mod project;
+#[path = "../../crates/linda-cli/src/proto_gen.rs"]
+mod proto_gen;
+#[path = "../../crates/linda-cli/src/qr.rs"]
+mod qr;
+#[path = "../../crates/linda-cli/src/rollout_gen.rs"]
+mod rollout_gen;
+#[path = "../../crates/linda-cli/src/sbom_gen.rs"]
+mod sbom_gen;
+#[path = "../../crates/linda-cli/src/sdk_gen.rs"]
+mod sdk_gen;
+#[path = "../../crates/linda-cli/src/spiffe_spire_gen.rs"]
+mod spiffe_spire_gen;
+#[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
+mod spring_migrator_gen;
+#[path = "../../crates/linda-cli/src/terraform_gen.rs"]
+mod terraform_gen;
+#[path = "../../crates/linda-cli/src/wasm_plugin_gen.rs"]
+mod wasm_plugin_gen;
+#[path = "../../crates/linda-cli/src/winget_gen.rs"]
+mod winget_gen;
+
+use std::collections::HashMap;
+use std::io::Read;
+
+fn json_str(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn parse_kv_stdin() -> HashMap<String, String> {
+    let mut raw = String::new();
+    let _ = std::io::stdin().read_to_string(&mut raw);
+    let mut map = HashMap::new();
+    for line in raw.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            let decoded = v
+                .replace("\\n", "\n")
+                .replace("\\r", "\r")
+                .replace("\\\\", "\\");
+            map.insert(k.trim().to_owned(), decoded);
+        }
+    }
+    map
+}
+
+fn handle_pii_audit(params: &HashMap<String, String>) -> String {
+    use linda_core::architecture::redact_connection_url;
+    use linda_core::pii_redaction::{
+        mask_email, mask_iban, mask_payment_card, mask_phone, redact_sensitive_json_fields,
+        BlindIndexHasher,
+    };
+
+    let sample_json = params
+        .get("json_payload")
+        .map(String::as_str)
+        .unwrap_or(r#"{"user":"sergio","password":null,"token":true,"secret":["k1","k2"],"card_number":"4111111111114242"}"#);
+    let email = params
+        .get("email")
+        .map(String::as_str)
+        .unwrap_or("sergio.arquitecto@linda.dev");
+    let phone = params
+        .get("phone")
+        .map(String::as_str)
+        .unwrap_or("+34 612 345 678");
+    let iban = params
+        .get("iban")
+        .map(String::as_str)
+        .unwrap_or("ES91 2100 0418 4502 0005 1332");
+    let card = params
+        .get("card")
+        .map(String::as_str)
+        .unwrap_or("4111 1111 1111 4242");
+    let db_url = params
+        .get("db_url")
+        .map(String::as_str)
+        .unwrap_or("postgres://linda_admin:S3cr3t_2026!@db.internal:5432/petclinic");
+    let domain_code = params
+        .get("domain_code")
+        .map(String::as_str)
+        .unwrap_or("pub struct Invoice {\n    pub id: u64,\n    pub total_cents: i64,\n}\n");
+
+    let scrubbed_json = redact_sensitive_json_fields(sample_json);
+    let blind_token = BlindIndexHasher::new("v2", "linda-workbench-blind-index-key-2026")
+        .map(|h| h.compute_blind_index("customers.email", email))
+        .unwrap_or_else(|e| e.to_string());
+
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let root = temp_dir.path();
+    let _ = std::fs::create_dir_all(root.join("src/domain"));
+    let _ = std::fs::create_dir_all(root.join("src/application"));
+    let _ = std::fs::create_dir_all(root.join("src/infrastructure"));
+    let _ = std::fs::create_dir_all(root.join("src/presentation"));
+    let _ = std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"audit-probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    let _ = std::fs::write(root.join("src/domain/mod.rs"), domain_code);
+    let _ = std::fs::write(
+        root.join("src/application/mod.rs"),
+        "pub fn execute() -> Result<u32, &'static str> { Ok(1) }\n",
+    );
+    let _ = std::fs::write(
+        root.join("src/infrastructure/mod.rs"),
+        "pub struct SqlAdapter;\n",
+    );
+    let _ = std::fs::write(
+        root.join("src/presentation/mod.rs"),
+        "pub struct RestController;\n",
+    );
+
+    let (audit_passed, audit_errors, audit_warnings, audit_report_json) =
+        match audit::audit_project(root) {
+            Ok(rep) => (
+                rep.passed(true),
+                rep.error_count(),
+                rep.warning_count(),
+                rep.render_json(),
+            ),
+            Err(err) => (
+                false,
+                1,
+                0,
+                format!("{{\"error\":{}}}", json_str(&err.to_string())),
+            ),
+        };
+
+    format!(
+        "{{\"ok\":true,\"scrubbed_json\":{},\"masked_email\":{},\"masked_phone\":{},\"masked_iban\":{},\"masked_card\":{},\"redacted_db_url\":{},\"blind_index_token\":{},\"audit_passed\":{},\"audit_errors\":{},\"audit_warnings\":{},\"audit_report\":{}}}",
+        json_str(&scrubbed_json),
+        json_str(&mask_email(email)),
+        json_str(&mask_phone(phone)),
+        json_str(&mask_iban(iban)),
+        json_str(&mask_payment_card(card)),
+        json_str(&redact_connection_url(db_url)),
+        json_str(&blind_token),
+        audit_passed,
+        audit_errors,
+        audit_warnings,
+        audit_report_json
+    )
+}
+
+fn handle_rag_ai(params: &HashMap<String, String>) -> String {
+    use linda_core::agentic_rag_pipeline::{
+        PromptInjectionFirewall, PromptThreatVerdict, RagContextAssembler, ScoredCandidatePassage,
+        SemanticSentenceChunker, TokenCostBudgetLedger,
+    };
+    use linda_core::bm25_rrf_hybrid::{Bm25InvertedIndex, ReciprocalRankFusion};
+
+    let query = params
+        .get("query")
+        .map(String::as_str)
+        .unwrap_or("arquitectura limpia Windows 10 IOCP y sesiones distribuidas");
+    let doc_corpus = params.get("corpus").map(String::as_str).unwrap_or(
+        "Linda Framework aplica Clean Architecture estricta en cuatro capas SOLID sin dependencias inversas. \
+         En Windows 10 optimiza E/S asíncrona con IOCP, Named Pipes seguros, SCM, ETW y temporizadores de alta resolución. \
+         El almacén BoundedSessionVault protege contra fijación de sesión rotando el identificador al elevar privilegios. \
+         El motor SQL soporta SQLite, PostgreSQL, MySQL, MariaDB, SQL Server MSSQL y Oracle con consultas parametrizadas.",
+    );
+    let tenant_id = params
+        .get("tenant_id")
+        .map(String::as_str)
+        .unwrap_or("tenant-extremadura");
+    let max_tokens = params
+        .get("max_tokens")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(50_000)
+        .max(100);
+    let mmr_lambda_bps = params
+        .get("mmr_lambda_bps")
+        .and_then(|v| v.parse::<u16>().ok())
+        .unwrap_or(6_500)
+        .min(10_000);
+
+    let firewall = PromptInjectionFirewall::default();
+    let verdict = firewall.inspect(query);
+    let (safe_prompt, threat_label) = match verdict {
+        PromptThreatVerdict::Clean => (true, "CLEAN".to_owned()),
+        PromptThreatVerdict::Blocked { rule_id, risk_bps } => {
+            (false, format!("BLOCKED:{rule_id}:risk_bps={risk_bps}"))
+        }
+    };
+
+    let chunker = SemanticSentenceChunker::new(220, 32).expect("valid chunker");
+    let chunks = chunker.chunk_document(doc_corpus);
+
+    let bm25 = Bm25InvertedIndex::new(1.2, 0.75).expect("bm25");
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let _ = bm25.upsert_document(format!("chunk-{}", idx + 1), &chunk.text);
+    }
+    let lexical_hits = bm25.search(query, 6);
+    let lexical_ids: Vec<String> = lexical_hits.iter().map(|h| h.doc_id.clone()).collect();
+    let mut dense_scored: Vec<(String, usize)> = chunks
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let overlap = query
+                .split_whitespace()
+                .filter(|w| c.text.to_lowercase().contains(&w.to_lowercase()))
+                .count();
+            (format!("chunk-{}", i + 1), overlap)
+        })
+        .collect();
+    dense_scored.sort_by(|a, b| b.1.cmp(&a.1));
+    let dense_ids: Vec<String> = dense_scored.into_iter().map(|(id, _)| id).collect();
+
+    let rrf = ReciprocalRankFusion::new(60).expect("rrf");
+    let fused = rrf.fuse_weighted_lists(
+        &[(lexical_ids.as_slice(), 1.0), (dense_ids.as_slice(), 0.8)],
+        5,
+    );
+
+    let candidates: Vec<ScoredCandidatePassage> = fused
+        .iter()
+        .filter_map(|hit| {
+            let idx = hit
+                .doc_id
+                .strip_prefix("chunk-")
+                .and_then(|n| n.parse::<usize>().ok())?
+                .checked_sub(1)?;
+            let chunk = chunks.get(idx)?;
+            let rel_bps = ((hit.rrf_score * 300_000.0).round() as u64).clamp(100, 10_000) as u16;
+            Some(ScoredCandidatePassage {
+                doc_id: hit.doc_id.clone(),
+                relevance_bps: rel_bps,
+                estimated_tokens: (chunk.text.len() / 4).max(4),
+                text: chunk.text.clone(),
+            })
+        })
+        .collect();
+
+    let mmr_selected = RagContextAssembler::select_mmr_passages(&candidates, mmr_lambda_bps, 512);
+
+    let ledger = TokenCostBudgetLedger::new(max_tokens, 5_000_000);
+    let est_tokens = ((query.len() + doc_corpus.len()) as u64 / 4).max(16);
+    let debit_ok = ledger
+        .try_debit(tenant_id, est_tokens, est_tokens * 2)
+        .is_ok();
+    let snap = ledger.snapshot(tenant_id);
+
+    let mut passages_json = String::from("[");
+    for (i, p) in mmr_selected.iter().enumerate() {
+        if i > 0 {
+            passages_json.push(',');
+        }
+        passages_json.push_str(&format!(
+            "{{\"id\":{},\"relevance_bps\":{},\"estimated_tokens\":{},\"text\":{}}}",
+            json_str(&p.doc_id),
+            p.relevance_bps,
+            p.estimated_tokens,
+            json_str(&p.text)
+        ));
+    }
+    passages_json.push(']');
+
+    format!(
+        "{{\"ok\":true,\"prompt_safe\":{},\"firewall_verdict\":{},\"chunk_count\":{},\"bm25_hits\":{},\"mmr_lambda_bps\":{},\"selected_passages\":{},\"budget_debit_ok\":{},\"tokens_used\":{},\"tokens_remaining\":{}}}",
+        safe_prompt,
+        json_str(&threat_label),
+        chunks.len(),
+        lexical_hits.len(),
+        mmr_lambda_bps,
+        passages_json,
+        debit_ok,
+        snap.used_tokens,
+        snap.remaining_tokens()
+    )
+}
+
+fn handle_session_fsm_rebac(params: &HashMap<String, String>) -> String {
+    use linda_core::cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, ZanzibarRebacEngine};
+    use linda_core::distributed_session_vault::{BoundedSessionVault, SessionConcurrencyPolicy};
+    use linda_core::typed_state_machine::{
+        FsmRuntimeLimits, FsmTransitionRule, GuardedStateMachine,
+    };
+
+    let principal = params
+        .get("principal")
+        .map(String::as_str)
+        .unwrap_or("dra.elena.garcia");
+    let fingerprint = params
+        .get("fingerprint")
+        .map(String::as_str)
+        .unwrap_or("fp_win10_edge_sha256_9a8b7c6d");
+    let attacker_fp = "fp_hijacker_spoof_00000000";
+
+    let vault =
+        BoundedSessionVault::new(1024, 2, 1800, 43200, SessionConcurrencyPolicy::EvictOldest)
+            .expect("session vault");
+    let issued = vault
+        .issue_session(principal, "sess_initial_001", fingerprint, 1_000)
+        .expect("issue session");
+    let rotated = vault
+        .rotate_on_privilege_change(&issued.session_id, "sess_rotated_admin_002", 1_025)
+        .expect("rotate session");
+    let old_token_rejected = vault
+        .validate_and_touch(&issued.session_id, fingerprint, 1_030)
+        .is_err();
+    let hijack_rejected = vault
+        .validate_and_touch(&rotated.session_id, attacker_fp, 1_030)
+        .is_err();
+    let valid_touch = vault
+        .validate_and_touch(&rotated.session_id, fingerprint, 1_030)
+        .is_ok();
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    enum OrderState {
+        Created,
+        Paid,
+        Shipped,
+        Delivered,
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    enum OrderEvent {
+        CapturePayment,
+        DispatchCarrier,
+        ConfirmDelivery,
+    }
+
+    let limits = FsmRuntimeLimits::new(64).expect("fsm limits");
+    let rules = vec![
+        FsmTransitionRule::unguarded(
+            OrderState::Created,
+            OrderEvent::CapturePayment,
+            OrderState::Paid,
+        ),
+        FsmTransitionRule::unguarded(
+            OrderState::Paid,
+            OrderEvent::DispatchCarrier,
+            OrderState::Shipped,
+        ),
+        FsmTransitionRule::unguarded(
+            OrderState::Shipped,
+            OrderEvent::ConfirmDelivery,
+            OrderState::Delivered,
+        ),
+    ];
+    let fsm = GuardedStateMachine::build_verified(
+        OrderState::Created,
+        [
+            OrderState::Created,
+            OrderState::Paid,
+            OrderState::Shipped,
+            OrderState::Delivered,
+        ],
+        [OrderState::Delivered],
+        rules,
+        limits,
+    )
+    .expect("verified fsm");
+    let diag = fsm.analyze_graph();
+    let mut inst = fsm.new_instance();
+    let mut unit_ctx = ();
+    fsm.fire_event(&mut inst, 0, OrderEvent::CapturePayment, &mut unit_ctx)
+        .expect("pay");
+    fsm.fire_event(&mut inst, 1, OrderEvent::DispatchCarrier, &mut unit_ctx)
+        .expect("ship");
+    fsm.fire_event(&mut inst, 2, OrderEvent::ConfirmDelivery, &mut unit_ctx)
+        .expect("deliver");
+
+    let rebac = ZanzibarRebacEngine::new(12).expect("rebac");
+    let doc = ObjectRef::new("medical_record", "visit-2026-991").expect("obj");
+    let zookie = rebac.write_tuple(RelationTuple {
+        object: doc.clone(),
+        relation: "attending_vet".to_owned(),
+        subject: SubjectSpec::Principal(principal.to_owned()),
+    });
+    let allowed_vet = rebac
+        .check_permission(&doc, "attending_vet", principal, Some(zookie))
+        .unwrap_or(false);
+    let denied_guest = rebac
+        .check_permission(&doc, "attending_vet", "anonymous-guest", Some(zookie))
+        .unwrap_or(false);
+
+    format!(
+        "{{\"ok\":true,\"principal\":{},\"initial_session_id\":{},\"rotated_session_id\":{},\"rotation_generation\":{},\"replay_old_token_blocked\":{},\"fingerprint_hijack_blocked\":{},\"rotated_session_valid\":{},\"fsm_state\":{},\"fsm_version\":{},\"fsm_terminal\":{},\"fsm_dead_end_states\":{},\"fsm_digest_hex\":{},\"rebac_zookie\":{},\"rebac_principal_allowed\":{},\"rebac_guest_denied\":{}}}",
+        json_str(principal),
+        json_str(&issued.session_id),
+        json_str(&rotated.session_id),
+        rotated.rotation_generation,
+        old_token_rejected,
+        hijack_rejected,
+        valid_touch,
+        json_str(&format!("{:?}", inst.current_state())),
+        inst.version(),
+        fsm.is_terminal(inst.current_state()),
+        diag.unmarked_dead_ends.len(),
+        json_str(&format!("0x{:016x}", inst.last_digest_fnv1a64())),
+        zookie,
+        allowed_vet,
+        !denied_guest
+    )
+}
+
+fn handle_resilience_crypto_win10(params: &HashMap<String, String>) -> String {
+    use linda_core::aead_envelope_kms::EnvelopeKmsVault;
+    use linda_core::architecture::ExecutionContext;
+    use linda_core::feature_flags::{FeatureFlag, FeatureFlagRegistry, RolloutRule};
+    use linda_core::resilience::{
+        CircuitBreaker, CircuitBreakerConfig, RateLimitDecision, TokenBucketRateLimiter,
+    };
+    use linda_core::shamir_secret_sharing::ShamirThresholdVault;
+    use linda_core::ssi_serializable::SsiConflictManager;
+    use linda_core::windows_ipc::{
+        LocalIpcEndpoint, Windows10CpuSetEcoQosPlan, Windows10HighResWaitableTimerPlan,
+    };
+    use linda_core::wtinylfu_cache::WTinyLfuCache;
+    use std::time::Duration;
+
+    let pipe_name = params
+        .get("pipe_name")
+        .map(String::as_str)
+        .unwrap_or("linda-petclinic-ipc");
+    let secret_text = params
+        .get("secret_text")
+        .map(String::as_str)
+        .unwrap_or("ClaveMaestra-Linda-AES256-2026");
+    let rollout_bps = params
+        .get("rollout_bps")
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(5_000)
+        .min(10_000);
+
+    // 1. CircuitBreaker + TokenBucket + W-TinyLFU
+    let cb = CircuitBreaker::new(
+        "payments-gateway",
+        CircuitBreakerConfig {
+            failure_threshold: 2,
+            open_cooldown: Duration::from_secs(30),
+            half_open_success_threshold: 1,
+        },
+    );
+    let _: Result<(), _> = cb.call(|| Err::<(), &'static str>("timeout-1"));
+    let _: Result<(), _> = cb.call(|| Err::<(), &'static str>("timeout-2"));
+    let cb_snap = cb.snapshot();
+
+    let limiter = TokenBucketRateLimiter::new(5, 50.0);
+    let rl_allowed = matches!(limiter.try_acquire(3), RateLimitDecision::Allowed { .. });
+    let rl_throttled = matches!(limiter.try_acquire(4), RateLimitDecision::Throttled { .. });
+
+    let cache = WTinyLfuCache::new(64).expect("wtinylfu");
+    cache.put("owner:1", "Carlos Mendoza".to_owned());
+    let _ = cache.get("owner:1");
+    let _ = cache.get("owner:missing");
+    let cache_stats = cache.stats();
+
+    // 2. FeatureFlag deterministic rollout
+    let registry = FeatureFlagRegistry::new();
+    let rule = RolloutRule::percentage_bps("ai-triage-v2", rollout_bps).expect("rule");
+    registry.register(FeatureFlag::new("ai-triage-v2", rule).expect("flag"));
+    let mut enabled_subjects = 0usize;
+    for idx in 1..=20 {
+        let ctx = ExecutionContext::new(format!("req-{idx}")).with_actor(format!("user-{idx}"));
+        if registry.is_enabled("ai-triage-v2", &ctx) {
+            enabled_subjects += 1;
+        }
+    }
+
+    // 3. Shamir (3-of-5 GF(256)) + Envelope KMS rotation + SSI Write-Skew serialization
+    let shamir = ShamirThresholdVault::new(3, 5).expect("shamir 3-of-5");
+    let shares = shamir
+        .split_secret(secret_text.as_bytes(), &[0x42; 32])
+        .expect("split secret");
+    let recovered = shamir
+        .reconstruct_secret(&shares[1..4])
+        .expect("reconstruct from 3 shares");
+    let shamir_verified = recovered == secret_text.as_bytes();
+
+    let kms = EnvelopeKmsVault::new(1, [0x11; 32]).expect("kms v1");
+    let sealed_v1 = kms
+        .seal_envelope(b"aad:linda-workbench", secret_text.as_bytes())
+        .expect("seal v1");
+    kms.rotate_kek(2, [0x99; 32]).expect("rotate kek v2");
+    let rewrapped_v2 = kms
+        .rewrap_envelope_dek(b"aad:linda-workbench", &sealed_v1)
+        .expect("rewrap to v2");
+    let opened_v2 = kms
+        .open_envelope(b"aad:linda-workbench", &rewrapped_v2)
+        .expect("open v2");
+    let kms_verified = opened_v2 == secret_text.as_bytes();
+
+    let ssi = SsiConflictManager::new(64).expect("ssi");
+    let (tx1, _) = ssi.begin_tx().expect("tx1");
+    let (tx2, _) = ssi.begin_tx().expect("tx2");
+    ssi.record_read(tx1, "doctor:oncall:1").expect("r1");
+    ssi.record_read(tx2, "doctor:oncall:2").expect("r2");
+    ssi.record_write(tx1, "doctor:oncall:2").expect("w1");
+    ssi.record_write(tx2, "doctor:oncall:1").expect("w2");
+    let tx1_committed = ssi.commit_tx(tx1).is_ok();
+    let tx2_write_skew_aborted = ssi.commit_tx(tx2).is_err();
+
+    // 4. Windows 10 Native IPC & Kernel Plans
+    let ipc_result = match LocalIpcEndpoint::new(pipe_name) {
+        Ok(ep) => (true, ep.windows_named_pipe_path(), String::new()),
+        Err(err) => (false, String::new(), err.to_string()),
+    };
+    let hires_timer =
+        Windows10HighResWaitableTimerPlan::new("linda-slo-tick", 500, 100, "Pro Audio")
+            .expect("win10 hires timer");
+    let eco_qos = Windows10CpuSetEcoQosPlan::new(
+        "linda-hybrid-cores",
+        &[0x100, 0x101, 0x102, 0x103],
+        &[0x104, 0x105, 0x106, 0x107],
+    )
+    .expect("win10 ecoqos");
+
+    format!(
+        "{{\"ok\":true,\"circuit_state\":{},\"circuit_failures\":{},\"rate_limiter_allowed_burst\":{},\"rate_limiter_throttled_excess\":{},\"wtinylfu_hits\":{},\"wtinylfu_misses\":{},\"feature_flag_rollout_bps\":{},\"feature_flag_enabled_out_of_20\":{},\"shamir_3of5_verified\":{},\"kms_rotated_kek_version\":{},\"kms_envelope_verified\":{},\"ssi_tx1_committed\":{},\"ssi_write_skew_aborted\":{},\"win10_ipc_valid\":{},\"win10_named_pipe\":{},\"win10_ipc_error\":{},\"win10_timer_due_100ns\":{},\"win10_ecoqos_foreground_cores\":{},\"win10_ecoqos_background_cores\":{}}}",
+        json_str(&format!("{:?}", cb_snap.state)),
+        cb_snap.consecutive_failures,
+        rl_allowed,
+        rl_throttled,
+        cache_stats.hits,
+        cache_stats.misses,
+        rollout_bps,
+        enabled_subjects,
+        shamir_verified,
+        rewrapped_v2.kek_version,
+        kms_verified,
+        tx1_committed,
+        tx2_write_skew_aborted,
+        ipc_result.0,
+        json_str(&ipc_result.1),
+        json_str(&ipc_result.2),
+        hires_timer.relative_due_time_100ns(),
+        eco_qos.foreground_cpu_set_ids().len(),
+        eco_qos.background_eco_cpu_set_ids().len()
+    )
+}
+
+fn handle_sql_lab(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use query_builder::{QueryBuilder, SortDirection, SqlValue};
+
+    let engine_raw = params
+        .get("engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let table = params.get("table").map(String::as_str).unwrap_or("pets");
+    let filter_col = params
+        .get("filter_column")
+        .map(String::as_str)
+        .unwrap_or("species");
+    let filter_val = params
+        .get("filter_value")
+        .map(String::as_str)
+        .unwrap_or("canine");
+    let limit = params
+        .get("limit")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(25)
+        .clamp(1, 500);
+    let template_raw = params
+        .get("template")
+        .map(String::as_str)
+        .unwrap_or("distributed-sessions");
+
+    let dialect = match engine_raw.trim().to_ascii_lowercase().as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" | "sqlserver" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+
+    let db_backend = match dialect {
+        SqlDialect::Sqlite => project::DatabaseBackend::Sqlite,
+        SqlDialect::Postgres => project::DatabaseBackend::Postgres,
+        SqlDialect::MySql => project::DatabaseBackend::MySql,
+        SqlDialect::MariaDb => project::DatabaseBackend::MariaDb,
+        SqlDialect::Mssql => project::DatabaseBackend::Mssql,
+        SqlDialect::Oracle => project::DatabaseBackend::Oracle,
+    };
+
+    let select_res = QueryBuilder::select(dialect, table)
+        .columns(["id", "name", filter_col, "created_at"])
+        .where_eq(filter_col, SqlValue::Text(filter_val.to_owned()))
+        .order_by("id", SortDirection::Asc)
+        .paginate(0, limit)
+        .build();
+
+    let upsert_res = QueryBuilder::upsert(dialect, table, "id")
+        .value("id", SqlValue::Int64(42))
+        .value("name", SqlValue::Text("Luna".to_owned()))
+        .value(filter_col, SqlValue::Text(filter_val.to_owned()))
+        .build();
+
+    let ddl_res = migration::MigrationTemplate::parse(template_raw)
+        .map(|tmpl| migration::render_migration_template(tmpl, db_backend));
+
+    match (select_res, upsert_res, ddl_res) {
+        (Ok(sel), Ok(ups), Ok(ddl)) => format!(
+            "{{\"ok\":true,\"dialect\":{},\"select_sql\":{},\"select_param_count\":{},\"upsert_sql\":{},\"upsert_param_count\":{},\"template\":{},\"migration_ddl\":{}}}",
+            json_str(&format!("{dialect:?}")),
+            json_str(&sel.sql),
+            sel.params.len(),
+            json_str(&ups.sql),
+            ups.params.len(),
+            json_str(template_raw),
+            json_str(&ddl)
+        ),
+        (Err(e), _, _) => format!(
+            "{{\"ok\":false,\"stage\":\"select\",\"error\":{}}}",
+            json_str(&e.to_string())
+        ),
+        (_, Err(e), _) => format!(
+            "{{\"ok\":false,\"stage\":\"upsert\",\"error\":{}}}",
+            json_str(&e.to_string())
+        ),
+        (_, _, Err(e)) => format!(
+            "{{\"ok\":false,\"stage\":\"migration_template\",\"error\":{}}}",
+            json_str(&e.to_string())
+        ),
+    }
+}
+
+fn handle_validate(params: &HashMap<String, String>) -> String {
+    use rules::{EmailValue, LengthValue, RequiredValue, SlugValue, UrlValue, UuidValue};
+
+    let username = params.get("username").cloned().unwrap_or_default();
+    let email = params.get("email").cloned().unwrap_or_default();
+    let website = params.get("website").cloned().unwrap_or_default();
+    let slug = params.get("slug").cloned().unwrap_or_default();
+    let tenant_uuid = params.get("tenant_uuid").cloned().unwrap_or_default();
+    let age_raw = params
+        .get("age")
+        .cloned()
+        .unwrap_or_else(|| "25".to_owned());
+
+    let mut violations: Vec<ValidationViolation> = Vec::new();
+
+    if !username.is_present() {
+        violations.push(ValidationViolation {
+            field: "username".to_owned(),
+            code: "required".to_owned(),
+            message: "El campo `username` es obligatorio".to_owned(),
+        });
+    }
+    if let Some(len) = username.validation_length() {
+        if !(3..=32).contains(&len) {
+            violations.push(ValidationViolation {
+                field: "username".to_owned(),
+                code: "length".to_owned(),
+                message: "La longitud de `username` debe estar entre 3 y 32 caracteres Unicode"
+                    .to_owned(),
+            });
+        }
+    }
+    if !email.has_valid_email_shape() {
+        violations.push(ValidationViolation {
+            field: "email".to_owned(),
+            code: "email".to_owned(),
+            message: "Formato de correo electrónico inválido".to_owned(),
+        });
+    }
+    if !website.is_empty() && !website.has_valid_url_shape() {
+        violations.push(ValidationViolation {
+            field: "website".to_owned(),
+            code: "url".to_owned(),
+            message: "Debe ser una URL HTTP/HTTPS válida con host e IPv4/IPv6/puerto válidos"
+                .to_owned(),
+        });
+    }
+    if !slug.has_valid_slug_shape() {
+        violations.push(ValidationViolation {
+            field: "slug".to_owned(),
+            code: "slug".to_owned(),
+            message: "Debe cumplir formato kebab-case ASCII (`^[a-z0-9]+(-[a-z0-9]+)*$`)"
+                .to_owned(),
+        });
+    }
+    if !tenant_uuid.has_valid_uuid_shape() {
+        violations.push(ValidationViolation {
+            field: "tenant_uuid".to_owned(),
+            code: "uuid".to_owned(),
+            message: "Debe ser un UUID canónico 8-4-4-4-12 hexadecimal".to_owned(),
+        });
+    }
+    match age_raw.trim().parse::<i64>() {
+        Ok(age) if (18..=120).contains(&age) => {}
+        _ => violations.push(ValidationViolation {
+            field: "age".to_owned(),
+            code: "range".to_owned(),
+            message: "El valor numérico de `age` debe estar en el rango 18..=120".to_owned(),
+        }),
+    }
+
+    if violations.is_empty() {
+        return format!(
+            "{{\"ok\":true,\"status\":200,\"content_type\":\"application/json\",\"validated\":{{\"username\":{},\"email\":{},\"website\":{},\"slug\":{},\"tenant_uuid\":{}}}}}",
+            json_str(&username),
+            json_str(&email),
+            json_str(&website),
+            json_str(&slug),
+            json_str(&tenant_uuid)
+        );
+    }
+
+    let mut errs_json = String::from("[");
+    for (i, v) in violations.iter().enumerate() {
+        if i > 0 {
+            errs_json.push(',');
+        }
+        errs_json.push_str(&format!(
+            "{{\"field\":{},\"code\":{},\"message\":{}}}",
+            json_str(&v.field),
+            json_str(&v.code),
+            json_str(&v.message)
+        ));
+    }
+    errs_json.push(']');
+
+    format!(
+        "{{\"ok\":false,\"status\":422,\"content_type\":\"application/problem+json\",\"problem_details\":{{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"detail\":\"La solicitud contiene errores de validación\",\"instance\":\"/api/workbench/validate\",\"domain_error_code\":\"validation.failed\",\"errors\":{errs_json}}}}}"
+    )
+}
+
+fn handle_sdk_gen(params: &HashMap<String, String>) -> String {
+    let target = params
+        .get("target")
+        .map(String::as_str)
+        .unwrap_or("typescript");
+    let base_url = params
+        .get("base_url")
+        .map(String::as_str)
+        .unwrap_or("https://api.linda.internal");
+    let controller_src = params.get("controller_src").map(String::as_str).unwrap_or(
+        "use linda::web::{controller, get, post};\n\n\
+         #[controller(\"/api/v1/appointments\")]\n\
+         impl AppointmentController {\n\
+             #[get(\"\")]\n\
+             async fn list_appointments(&self) {}\n\n\
+             #[post(\"\")]\n\
+             async fn schedule_appointment(&self) {}\n\n\
+             #[get(\"/{appointment_id}\")]\n\
+             async fn get_appointment_by_id(&self) {}\n\
+         }\n",
+    );
+
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let root = temp_dir.path();
+    let _ = std::fs::create_dir_all(root.join("src/presentation"));
+    let _ = std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"workbench-sdk-demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    let _ = std::fs::write(
+        root.join("src/presentation/appointments_controller.rs"),
+        controller_src,
+    );
+
+    let res = sdk_gen::generate_sdk(&[
+        "--target".to_owned(),
+        target.to_owned(),
+        "--base-url".to_owned(),
+        base_url.to_owned(),
+        "--path".to_owned(),
+        root.to_string_lossy().into_owned(),
+        "--force".to_owned(),
+    ]);
+
+    if let Err(err) = res {
+        return format!("{{\"ok\":false,\"error\":{}}}", json_str(&err.to_string()));
+    }
+
+    let sdk_dir = root.join("sdk");
+    let mut files: Vec<(String, String)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&sdk_dir) {
+        for entry in entries.flatten() {
+            if let Ok(content) = std::fs::read_to_string(entry.path()) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                files.push((name, content));
+            }
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut files_json = String::from("[");
+    for (idx, (name, code)) in files.iter().enumerate() {
+        if idx > 0 {
+            files_json.push(',');
+        }
+        files_json.push_str(&format!(
+            "{{\"filename\":{},\"lines\":{},\"bytes\":{},\"code\":{}}}",
+            json_str(name),
+            code.lines().count(),
+            code.len(),
+            json_str(code)
+        ));
+    }
+    files_json.push(']');
+
+    format!(
+        "{{\"ok\":true,\"target\":{},\"file_count\":{},\"files\":{}}}",
+        json_str(target),
+        files.len(),
+        files_json
+    )
+}
+
+fn main() {
+    let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
+    let params = parse_kv_stdin();
+    let response = match cmd.as_str() {
+        "pii-audit" => handle_pii_audit(&params),
+        "rag-ai" => handle_rag_ai(&params),
+        "session-fsm-rebac" => handle_session_fsm_rebac(&params),
+        "resilience-crypto-win10" => handle_resilience_crypto_win10(&params),
+        "sql-lab" => handle_sql_lab(&params),
+        "validate" => handle_validate(&params),
+        "sdk-gen" => handle_sdk_gen(&params),
+        other => format!(
+            "{{\"ok\":false,\"error\":{}}}",
+            json_str(&format!("unknown workbench engine subcommand `{other}`"))
+        ),
+    };
+    println!("{response}");
+}

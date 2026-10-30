@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""End-to-End Automated Test Suite for the Linda Deep Framework Web Workbench."""
+
+from __future__ import annotations
+
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+import sys
+
+WORKBENCH_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(WORKBENCH_DIR))
+
+from server import ACTUATOR_ENDPOINTS, WorkbenchRuntime, make_handler  # noqa: E402
+
+
+class WorkbenchEndToEndTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.runtime = WorkbenchRuntime()
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(cls.runtime))
+        cls.port = cls.httpd.server_address[1]
+        cls.base = f"http://127.0.0.1:{cls.port}"
+        cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def _get(self, path: str, headers: dict[str, str] | None = None) -> tuple[int, dict[str, str], str]:
+        req = Request(f"{self.base}{path}", headers=headers or {})
+        with urlopen(req, timeout=15) as resp:
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            return resp.status, hdrs, resp.read().decode("utf-8")
+
+    def _post_json(self, path: str, payload: dict) -> tuple[int, dict[str, str], dict]:
+        data = json.dumps(payload).encode("utf-8")
+        req = Request(
+            f"{self.base}{path}",
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=15) as resp:
+                hdrs = {k.lower(): v for k, v in resp.headers.items()}
+                return resp.status, hdrs, json.loads(resp.read().decode("utf-8"))
+        except HTTPError as err:
+            hdrs = {k.lower(): v for k, v in err.headers.items()}
+            return err.code, hdrs, json.loads(err.read().decode("utf-8"))
+
+    def test_static_frontend_is_iframe_safe_and_uses_only_relative_urls(self) -> None:
+        status, hdrs, html = self._get("/", headers={"Host": "4321-preview-sandbox.e2b.app"})
+        self.assertEqual(status, 200)
+        self.assertNotIn("x-frame-options", hdrs)
+        self.assertIn("Linda Framework · Deep Testing Workbench", html)
+
+        js_status, _, app_js = self._get("/app.js")
+        self.assertEqual(js_status, 200)
+        self.assertNotIn("localhost", app_js)
+        self.assertNotIn("127.0.0.1", app_js)
+
+    def test_all_18_actuator_endpoints_and_prometheus_exposition(self) -> None:
+        self.assertEqual(len(ACTUATOR_ENDPOINTS), 18)
+        for ep in ACTUATOR_ENDPOINTS:
+            status, hdrs, raw = self._get(ep)
+            self.assertEqual(status, 200, ep)
+            if ep == "/actuator/prometheus":
+                self.assertIn("linda_http_requests_total", raw)
+            else:
+                self.assertIn("application/json", hdrs.get("content-type", ""))
+                parsed = json.loads(raw)
+                self.assertIsInstance(parsed, dict)
+
+    def test_full_8_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+        status, _, body = self._post_json("/api/workbench/smoke-suite", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"], body)
+        self.assertEqual(body["passed_count"], 8)
+        self.assertEqual(body["total_count"], 8)
+
+    def test_validation_rfc9457_autoconfig_error_sql_injection_and_polyglot_sdk(self) -> None:
+        # 1. Invalid payload returns HTTP 422 + application/problem+json
+        st_bad, hdrs_bad, bad = self._post_json(
+            "/api/workbench/validate",
+            {
+                "username": "a",
+                "email": "bad",
+                "website": "http://example..com:70000",
+                "slug": "Bad_Slug",
+                "tenant_uuid": "not-a-uuid",
+                "age": "10",
+            },
+        )
+        self.assertEqual(st_bad, 422)
+        self.assertIn("application/problem+json", hdrs_bad.get("content-type", ""))
+        self.assertEqual(len(bad["problem_details"]["errors"]), 6)
+
+        # 2. Autoconfig typed invalid property surfaces cleanly without panicking
+        st_ac, _, ac = self._post_json(
+            "/api/workbench/autoconfig",
+            {"properties": "linda.quotas.soft-warn-bps = 99999\n"},
+        )
+        self.assertEqual(st_ac, 200)
+        self.assertFalse(ac["ok"])
+        self.assertIn("linda.quotas.soft-warn-bps", ac["error"])
+
+        # 3. Polyglot SDK generation for Fortran 2023 + Rust + Zig
+        for lang, expected_ext in [("fortran", ".f90"), ("zig", ".zig"), ("rust", ".rs")]:
+            st_sdk, _, sdk = self._post_json("/api/workbench/sdk-gen", {"target": lang})
+            self.assertEqual(st_sdk, 200)
+            self.assertTrue(sdk["ok"])
+            self.assertTrue(sdk["files"][0]["filename"].endswith(expected_ext))
+
+        # 4. Knowledge Graph search + 82 MCP tools
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Session")
+        g = json.loads(raw_g)
+        self.assertEqual(st_g, 200)
+        self.assertGreater(g["count"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -3928,3 +3928,64 @@ fn generates_fortran2023_hpc_sdk_and_distributed_sessions_six_engine_migration()
         assert!(sql.contains("client_fingerprint_hex"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn cli_usage_migration_errors_and_initializr_html_preserve_full_catalog_parity() {
+    let migrate_err = super::migration::migrate_command(&["unknown".to_string()])
+        .expect_err("unknown migrate action must fail")
+        .to_string();
+    for tmpl in [
+        "blank",
+        "outbox",
+        "financial-ledger",
+        "epaxos-instances",
+        "batch-checkpoints",
+        "state-machine",
+        "distributed-sessions",
+    ] {
+        assert!(
+            migrate_err.contains(tmpl),
+            "migrate usage missing `{tmpl}`: {migrate_err}"
+        );
+    }
+
+    let sdk_err = super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "nonexistent-lang".to_string(),
+    ])
+    .expect_err("unknown SDK target must fail")
+    .to_string();
+    for lang in [
+        "typescript",
+        "csharp",
+        "fsharp",
+        "groovy",
+        "ada",
+        "fortran",
+        "erlang",
+        "racket",
+        "vlang",
+        "powershell",
+    ] {
+        assert!(
+            sdk_err.contains(lang),
+            "sdk error catalog missing `{lang}`: {sdk_err}"
+        );
+    }
+
+    let initializr_html = include_str!("../assets/initializr.html");
+    for needle in [
+        "id=\"project-architecture\"",
+        "id=\"with-env\"",
+        "id=\"with-dbeaver\"",
+        "id=\"with-agents\"",
+        "data-oracle",
+        "data-mssql",
+    ] {
+        assert!(
+            initializr_html.contains(needle),
+            "initializr.html missing `{needle}`"
+        );
+    }
+}

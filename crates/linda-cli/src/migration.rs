@@ -166,7 +166,7 @@ pub(super) fn migrate_command(arguments: &[String]) -> Result<(), Box<dyn Error>
             }
         }
         _ => Err(input_error(
-            "use `cargo linda migrate add <name> [--template blank|outbox|idempotency|audit] [--db <engine>] [--path <dir>]`, `cargo linda migrate status [--path <dir>]`, `cargo linda migrate verify [--path <dir>]`, or `cargo linda migrate run`",
+            "use `cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|blob-store|soft-delete-history|mfa-totp|tenant-quotas|gdpr-privacy|distributed-leases|financial-ledger|webauthn-passkeys|shard-topology|timeseries-rollup|stream-offsets|xa-2pc|online-backfill|projection-watermarks|partition-lifecycle|columnar-tiers|rebac-tuples|erasure-shards|dedup-chunks|bandit-arms|kms-envelopes|threshold-shares|epaxos-instances|distributed-snapshots|craq-versions|corfu-shared-log|faster-checkpoints|batch-checkpoints|state-machine|distributed-sessions] [--db <engine>] [--path <dir>]`, `cargo linda migrate status [--path <dir>]`, `cargo linda migrate verify [--path <dir>]`, or `cargo linda migrate run`",
         )),
     }
 }

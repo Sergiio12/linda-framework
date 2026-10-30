@@ -35,6 +35,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import sys
 from typing import Any, BinaryIO, Dict, List, Optional
 
@@ -47,6 +48,17 @@ from query import KnowledgeGraphClient  # noqa: E402
 
 PROTOCOL_VERSION = "2024-11-05"
 SERVER_INFO = {"name": "linda-context-mcp", "version": "0.1.0"}
+
+
+def _sql_str(value: object) -> str:
+    """Escape SQL single-quoted string literals (`'` -> `''`)."""
+    return str(value).replace("'", "''")
+
+
+def _sql_ident(value: object, fallback: str) -> str:
+    """Validate safe SQL identifier `[A-Za-z_][A-Za-z0-9_]{0,62}`, falling back if invalid."""
+    raw = str(value).strip()
+    return raw if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", raw) else fallback
 
 DIALECT_SPECS: Dict[str, Dict[str, Any]] = {
     "sqlite": {
@@ -286,7 +298,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands for TypeScript, Windows 10 C#/.NET, Python 3, Java 17/21, Windows 10 PowerShell 5.1, PHP 8.2+, C++20 WinHTTP, Go 1.22+, Zig 0.13+, Rust `std`, and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 36 polyglot SDK languages and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -294,15 +306,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                     "type": "string",
                     "enum": [
                         "typescript",
+                        "javascript",
                         "csharp",
+                        "fsharp",
                         "python",
                         "java",
+                        "kotlin",
+                        "scala",
+                        "groovy",
+                        "ada",
+                        "fortran",
+                        "swift",
+                        "dart",
+                        "ruby",
+                        "elixir",
+                        "erlang",
+                        "clojure",
+                        "racket",
+                        "nim",
+                        "crystal",
+                        "dlang",
+                        "vlang",
+                        "haskell",
+                        "ocaml",
+                        "lua",
+                        "r",
+                        "julia",
+                        "perl",
                         "powershell",
                         "php",
                         "cpp",
                         "go",
                         "zig",
                         "rust",
+                        "c",
+                        "shell",
                         "all",
                     ],
                     "default": "all",
@@ -317,13 +355,14 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL (`outbox`, `idempotency`, `audit`, `audit-chain`, `event-store`, `job-queue`, `blob-store`, `soft-delete-history`, `mfa-totp`, `tenant-quotas`) and `cargo linda migrate` commands across SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 37 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "template": {
                     "type": "string",
                     "enum": [
+                        "blank",
                         "outbox",
                         "idempotency",
                         "audit",
@@ -336,6 +375,30 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "tenant-quotas",
                         "gdpr-privacy",
                         "distributed-leases",
+                        "financial-ledger",
+                        "webauthn-passkeys",
+                        "shard-topology",
+                        "timeseries-rollup",
+                        "stream-offsets",
+                        "xa-2pc",
+                        "online-backfill",
+                        "projection-watermarks",
+                        "partition-lifecycle",
+                        "columnar-tiers",
+                        "rebac-tuples",
+                        "erasure-shards",
+                        "dedup-chunks",
+                        "bandit-arms",
+                        "kms-envelopes",
+                        "threshold-shares",
+                        "epaxos-instances",
+                        "distributed-snapshots",
+                        "craq-versions",
+                        "corfu-shared-log",
+                        "faster-checkpoints",
+                        "batch-checkpoints",
+                        "state-machine",
+                        "distributed-sessions",
                     ],
                     "default": "outbox",
                 },
@@ -1665,11 +1728,31 @@ class LindaMcpServer:
                     "sdk/linda-client.ts",
                     "sdk/linda-client.mjs",
                     "sdk/LindaApiClient.cs",
+                    "sdk/LindaApiClient.fs",
                     "sdk/linda_client.py",
                     "sdk/LindaApiClient.java",
                     "sdk/LindaApiClient.kt",
+                    "sdk/LindaApiClient.scala",
+                    "sdk/LindaApiClient.groovy",
+                    "sdk/linda_api_client.ads",
+                    "sdk/linda_api_client.f90",
+                    "sdk/linda_api_client.clj",
+                    "sdk/linda-api-client.rkt",
+                    "sdk/linda_api_client.nim",
+                    "sdk/linda_api_client.cr",
+                    "sdk/linda_api_client.d",
+                    "sdk/linda_api_client.v",
+                    "sdk/LindaApiClient.hs",
                     "sdk/LindaApiClient.swift",
                     "sdk/linda_api_client.dart",
+                    "sdk/linda_api_client.rb",
+                    "sdk/linda_api_client.ex",
+                    "sdk/linda_api_client.erl",
+                    "sdk/linda_api_client.ml",
+                    "sdk/linda_api_client.lua",
+                    "sdk/linda_api_client.R",
+                    "sdk/LindaApiClient.jl",
+                    "sdk/LindaApiClient.pm",
                     "sdk/LindaApiClient.psm1",
                     "sdk/LindaApiClient.php",
                     "sdk/linda_api_client.hpp",
@@ -1706,6 +1789,7 @@ class LindaMcpServer:
             tmpl = str(args.get("template", "outbox")).lower()
             eng = str(args.get("engine", "postgres")).lower()
             table_map = {
+                "blank": "(custom_sql_migration)",
                 "outbox": "linda_outbox_messages",
                 "idempotency": "linda_idempotency_keys",
                 "audit": "linda_audit_events",
@@ -1718,6 +1802,30 @@ class LindaMcpServer:
                 "tenant-quotas": "linda_tenant_quotas",
                 "gdpr-privacy": "linda_privacy_consents",
                 "distributed-leases": "linda_distributed_leases",
+                "financial-ledger": "linda_ledger_postings",
+                "webauthn-passkeys": "linda_passkey_credentials",
+                "shard-topology": "linda_shard_map",
+                "timeseries-rollup": "linda_timeseries_points",
+                "stream-offsets": "linda_stream_consumer_offsets",
+                "xa-2pc": "linda_xa_transactions",
+                "online-backfill": "linda_schema_backfills",
+                "projection-watermarks": "linda_projection_watermarks",
+                "partition-lifecycle": "linda_partition_ledger",
+                "columnar-tiers": "linda_columnar_tiers",
+                "rebac-tuples": "linda_rebac_tuples",
+                "erasure-shards": "linda_erasure_shards",
+                "dedup-chunks": "linda_dedup_chunks",
+                "bandit-arms": "linda_bandit_arms",
+                "kms-envelopes": "linda_kms_envelopes",
+                "threshold-shares": "linda_threshold_shares",
+                "epaxos-instances": "linda_epaxos_instances",
+                "distributed-snapshots": "linda_distributed_snapshots",
+                "craq-versions": "linda_craq_versions",
+                "corfu-shared-log": "linda_corfu_shared_log",
+                "faster-checkpoints": "linda_faster_checkpoints",
+                "batch-checkpoints": "linda_batch_step_executions",
+                "state-machine": "linda_state_machine_instances",
+                "distributed-sessions": "linda_distributed_sessions",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -1986,8 +2094,8 @@ class LindaMcpServer:
             }
         elif name == "temporal_sql_and_loadtest_helper":
             eng = str(args.get("engine", "postgres")).lower()
-            tbl = str(args.get("table_name", "users"))
-            col = str(args.get("unique_column", "email"))
+            tbl = _sql_ident(args.get("table_name", "users"), "users")
+            col = _sql_ident(args.get("unique_column", "email"), "email")
             mem_mb = max(int(args.get("max_memory_mb", 512)), 16)
             active_idx_map = {
                 "sqlite": f'CREATE UNIQUE INDEX IF NOT EXISTS "uq_{tbl}_active_{col}" ON "{tbl}" ("{col}") WHERE "deleted_at_millis" IS NULL',
@@ -2528,8 +2636,8 @@ class LindaMcpServer:
             }
         elif name == "partition_retention_and_pitr_helper":
             eng = str(args.get("engine", "postgres")).lower()
-            parent = str(args.get("parent_table", "audit_events")).strip()
-            part = str(args.get("partition_name", "audit_events_2026_10")).strip()
+            parent = _sql_ident(args.get("parent_table", "audit_events"), "audit_events")
+            part = _sql_ident(args.get("partition_name", "audit_events_2026_10"), "audit_events_2026_10")
             bkt = str(args.get("bucket", "s3://linda-pitr-eu-south-2/wal")).strip()
             detach_map = {
                 "postgres": f'ALTER TABLE "{parent}" DETACH PARTITION "{part}" CONCURRENTLY',
@@ -2753,13 +2861,14 @@ class LindaMcpServer:
         elif name == "bandit_gitops_and_haskell_helper":
             eng = str(args.get("engine", "postgres")).lower()
             exp_id = str(args.get("experiment_id", "checkout-canary")).strip()
+            exp_sql = _sql_str(exp_id)
             repo = str(args.get("repo_url", "https://github.com/linda-enterprise/linda-service.git")).strip()
             payload = {
                 "engine": eng,
                 "experiment_id": exp_id,
                 "active_arms_sql": (
                     'SELECT "arm_key", "route_target", "alpha_milli", "beta_milli", "total_pulls", "ewma_latency_us" '
-                    f'FROM "linda_bandit_arms" WHERE "experiment_id" = \'{exp_id}\' ORDER BY "arm_key" ASC'
+                    f'FROM "linda_bandit_arms" WHERE "experiment_id" = \'{exp_sql}\' ORDER BY "arm_key" ASC'
                 ),
                 "bandit_migration_command": f"cargo linda migrate add bandit_arms --template bandit-arms --db {eng}",
                 "gitops_command": f"cargo linda generate gitops --repo-url {repo} --branch main --sync-interval 2m --force",
@@ -2849,6 +2958,7 @@ class LindaMcpServer:
         elif name == "shamir_quorum_kyverno_and_erlang_helper":
             eng = str(args.get("engine", "postgres")).lower()
             ceremony = str(args.get("ceremony_id", "ceremony-2026")).strip()
+            ceremony_sql = _sql_str(ceremony)
             thresh_t = max(2, min(255, int(args.get("threshold_t", 3))))
             shares_n = max(thresh_t, min(255, int(args.get("total_shares_n", 5))))
             app_slug = str(args.get("app_name", "linda-app")).strip()
@@ -2861,7 +2971,7 @@ class LindaMcpServer:
                 "ceremony_quorum_sql": (
                     'SELECT "share_id", "ceremony_id", "custodian_principal", "share_index", '
                     '"threshold_t", "commitment_sha256_hex", "sealed_share_hex", "submitted_at_secs" '
-                    f'FROM "linda_threshold_shares" WHERE "ceremony_id" = \'{ceremony}\' '
+                    f'FROM "linda_threshold_shares" WHERE "ceremony_id" = \'{ceremony_sql}\' '
                     f'ORDER BY "share_index" ASC LIMIT {thresh_t}'
                 ),
                 "threshold_migration_command": (
@@ -2971,7 +3081,7 @@ class LindaMcpServer:
                 "latest_completed_cuts_sql": (
                     'SELECT "cut_id", "stream_topology", "epoch", "operator_id", '
                     '"in_flight_count", "cut_digest_sha256_hex", "state_blob_uri" '
-                    f'FROM "linda_distributed_snapshots" WHERE "stream_topology" = \'{topology}\' '
+                    f'FROM "linda_distributed_snapshots" WHERE "stream_topology" = \'{_sql_str(topology)}\' '
                     'ORDER BY "epoch" DESC, "operator_id" ASC LIMIT 16'
                 ),
                 "distributed_snapshots_migration_command": (
@@ -3027,7 +3137,7 @@ class LindaMcpServer:
                 "clean_craq_versions_sql": (
                     'SELECT "slot_id", "object_key", "version", "is_clean", "replica_node", '
                     '"payload_sha256_hex", "payload_uri" '
-                    f'FROM "linda_craq_versions" WHERE "object_key" = \'{obj_key}\' AND "is_clean" = 1 '
+                    f'FROM "linda_craq_versions" WHERE "object_key" = \'{_sql_str(obj_key)}\' AND "is_clean" = 1 '
                     'ORDER BY "version" DESC LIMIT 8'
                 ),
                 "craq_versions_migration_command": (
@@ -3083,7 +3193,7 @@ class LindaMcpServer:
                 "corfu_stream_tail_sql": (
                     'SELECT "log_offset", "stripe_id", "stream_id", "slot_state", '
                     '"payload_sha256_hex", "flash_unit_uri" '
-                    f'FROM "linda_corfu_shared_log" WHERE "stream_id" = \'{stream_id}\' AND "log_offset" > 0 '
+                    f'FROM "linda_corfu_shared_log" WHERE "stream_id" = \'{_sql_str(stream_id)}\' AND "log_offset" > 0 '
                     'ORDER BY "log_offset" ASC LIMIT 32'
                 ),
                 "corfu_migration_command": (
@@ -3143,7 +3253,7 @@ class LindaMcpServer:
                 "faster_cpr_recovery_sql": (
                     'SELECT "cpr_token_uuid", "epoch_id", "head_address", '
                     '"readonly_address", "tail_address", "snapshot_uri" '
-                    f'FROM "linda_faster_checkpoints" WHERE "namespace" = \'{ns_kv}\' '
+                    f'FROM "linda_faster_checkpoints" WHERE "namespace" = \'{_sql_str(ns_kv)}\' '
                     'AND "cpr_phase" = \'COMMITTED\' ORDER BY "epoch_id" DESC LIMIT 5'
                 ),
                 "faster_migration_command": (
@@ -3186,7 +3296,7 @@ class LindaMcpServer:
             }
         elif name == "batch_sql_spring_migrator_and_groovy_helper":
             eng = str(args.get("engine", "postgres")).strip().lower()
-            job = str(args.get("job_name", "nightly-settlement")).strip() or "nightly-settlement"
+            job = _sql_str(str(args.get("job_name", "nightly-settlement")).strip() or "nightly-settlement")
             app_slug = str(args.get("app_name", "linda-app")).strip() or "linda-app"
             b_ctx = str(args.get("bounded_contexts", "orders,billing,inventory")).strip()
             sql_map = {
@@ -3244,7 +3354,7 @@ class LindaMcpServer:
             }
         elif name == "fsm_sql_contract_tests_and_ada_helper":
             eng = str(args.get("engine", "postgres")).strip().lower()
-            m_def = str(args.get("machine_def", "order_fulfillment_v1")).strip() or "order_fulfillment_v1"
+            m_def = _sql_str(str(args.get("machine_def", "order_fulfillment_v1")).strip() or "order_fulfillment_v1")
             app_slug = str(args.get("app_name", "linda-app")).strip() or "linda-app"
             consumers = str(args.get("consumers", "web-spa,partner-gateway")).strip()
             p99_ms = max(1, min(60000, int(args.get("max_p99_ms", 50))))
@@ -3303,7 +3413,7 @@ class LindaMcpServer:
             }
         elif name == "session_sql_ai_gateway_and_fortran_helper":
             eng = str(args.get("engine", "postgres")).strip().lower()
-            pid = str(args.get("principal_id", "user-42")).strip() or "user-42"
+            pid = _sql_str(str(args.get("principal_id", "user-42")).strip() or "user-42")
             app_slug = str(args.get("app_name", "linda-ai-app")).strip() or "linda-ai-app"
             lambda_bps = max(0, min(10000, int(args.get("mmr_lambda_bps", 6500))))
             sql_map = {

@@ -844,7 +844,21 @@
                 <option value="minimal">Minimal (binario compacto en src/main.rs)</option>
               </select>
             </div>
-            <p class="hint" id="architecture-hint">Elige arquitectura limpia por capas SOLID o servicio compacto de un solo módulo; añade `.env` y DBeaver automáticamente en modo Clean.</p>
+            <p class="hint" id="architecture-hint">Elige arquitectura limpia por capas SOLID o servicio compacto de un solo módulo.</p>
+            <div style="display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--ink)">
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
+                <input id="with-env" name="with_env" type="checkbox" checked />
+                <span>Incluir <code>.env</code> y <code>.env.example</code></span>
+              </label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
+                <input id="with-dbeaver" name="dbeaver" type="checkbox" checked />
+                <span>Workspace DBeaver (6 motores SQL)</span>
+              </label>
+              <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
+                <input id="with-agents" name="agents" type="checkbox" checked />
+                <span>Entorno IA <code>.agents/</code> (MCP + Grafo)</span>
+              </label>
+            </div>
           </div>
 
           <div class="divider"></div>
@@ -923,6 +937,9 @@ cargo run</pre>
       const descriptionField = document.getElementById('project-description');
       const serverPortField = document.getElementById('server-port');
       const architectureField = document.getElementById('project-architecture');
+      const withEnvField = document.getElementById('with-env');
+      const withDbeaverField = document.getElementById('with-dbeaver');
+      const withAgentsField = document.getElementById('with-agents');
       const starterList = document.getElementById('starter-list');
       const selectedList = document.getElementById('selected-list');
       const manifestPreview = document.getElementById('manifest-preview');
@@ -1009,7 +1026,13 @@ cargo run</pre>
             ? ['', '[database]', `url = ${tomlQuote(databaseUrls.get(databaseStarter))}`]
             : []),
         ].join('\n');
-        commandPreview.textContent = `unzip ${name}.zip\ncd ${name}\ncargo run`;
+        const archMode = architectureField ? architectureField.value : 'clean';
+        const extras = [
+          archMode === 'clean' ? '# Capas: src/{domain,application,infrastructure,presentation}/' : '# Modo: src/main.rs compacto',
+          ...(withDbeaverField && withDbeaverField.checked ? ['# IDE SQL: .dbeaver/data-sources.json'] : []),
+          ...(withAgentsField && withAgentsField.checked ? ['# IA MCP: .agents/mcp.json'] : []),
+        ];
+        commandPreview.textContent = [...extras, `unzip ${name}.zip`, `cd ${name}`, 'cargo run'].join('\n');
       }
 
       function showMessage(text, kind) {
@@ -1100,7 +1123,18 @@ cargo run</pre>
       editionField.addEventListener('change', updatePreview);
       descriptionField.addEventListener('input', updatePreview);
       serverPortField.addEventListener('input', updatePreview);
-      if (architectureField) architectureField.addEventListener('change', updatePreview);
+      if (architectureField) {
+        architectureField.addEventListener('change', () => {
+          const isClean = architectureField.value === 'clean';
+          if (withEnvField) withEnvField.checked = isClean;
+          if (withDbeaverField) withDbeaverField.checked = isClean;
+          if (withAgentsField) withAgentsField.checked = isClean;
+          updatePreview();
+        });
+      }
+      if (withEnvField) withEnvField.addEventListener('change', updatePreview);
+      if (withDbeaverField) withDbeaverField.addEventListener('change', updatePreview);
+      if (withAgentsField) withAgentsField.addEventListener('change', updatePreview);
 
       form.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -1121,9 +1155,9 @@ cargo run</pre>
               description: descriptionField.value.trim(),
               server_port: Number(serverPortField.value),
               architecture: arch,
-              with_env: arch === 'clean',
-              dbeaver: arch === 'clean',
-              agents: arch === 'clean',
+              with_env: withEnvField ? withEnvField.checked : arch === 'clean',
+              dbeaver: withDbeaverField ? withDbeaverField.checked : arch === 'clean',
+              agents: withAgentsField ? withAgentsField.checked : arch === 'clean',
               starters: chosenStarters(),
             }),
           });

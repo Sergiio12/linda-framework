@@ -26,6 +26,7 @@ REPO_ROOT = AGENTS_DIR.parent
 sys.path.insert(0, str(AGENTS_DIR / "graph"))
 sys.path.insert(0, str(AGENTS_DIR / "plugins"))
 sys.path.insert(0, str(AGENTS_DIR / "addons"))
+sys.path.insert(0, str(AGENTS_DIR / "mcp"))
 
 from query import KnowledgeGraphClient  # noqa: E402
 from clean_arch_guard import audit_directory  # noqa: E402
@@ -1350,6 +1351,73 @@ class AgentsEnvironmentTests(unittest.TestCase):
             self.assertEqual(len(ds["connections"]), 7)
             for conn_cfg in ds["connections"].values():
                 self.assertFalse(conn_cfg["save-password"])
+
+    def test_mcp_sdk_migration_catalog_parity_and_sql_escaping(self) -> None:
+        from linda_mcp_server import LindaMcpServer
+
+        srv = LindaMcpServer()
+        handle_request = srv.handle_rpc
+
+        # 1. All 36 SDK files must appear in polyglot_sdk_preview and all 36+all in enum
+        tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
+        sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
+        self.assertEqual(len(sdk_enum), 37)  # 36 languages + "all"
+        for lang in ("fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+            self.assertIn(lang, sdk_enum)
+
+        sdk_prev = json.loads(
+            handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "tools/call",
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "fortran", "engine": "postgres"}},
+                }
+            )["result"]["content"][0]["text"]
+        )
+        sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
+        self.assertEqual(len(sdk_files), 36)
+        self.assertIn("sdk/linda_api_client.f90", sdk_files)
+        self.assertIn("sdk/linda_api_client.ads", sdk_files)
+
+        # 2. All 37 migration templates must be mapped accurately in migration_ddl_preview
+        mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
+        self.assertEqual(len(mig_enum), 37)
+        for tmpl, expected_table in [
+            ("distributed-sessions", "linda_distributed_sessions"),
+            ("state-machine", "linda_state_machine_instances"),
+            ("batch-checkpoints", "linda_batch_step_executions"),
+            ("epaxos-instances", "linda_epaxos_instances"),
+            ("financial-ledger", "linda_ledger_postings"),
+        ]:
+            mig_prev = json.loads(
+                handle_request(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 3,
+                        "method": "tools/call",
+                        "params": {"name": "migration_ddl_preview", "arguments": {"template": tmpl, "engine": "postgres"}},
+                    }
+                )["result"]["content"][0]["text"]
+            )
+            self.assertEqual(mig_prev["table"], expected_table)
+
+        # 3. Single quotes in caller strings must be SQL-escaped (' -> '') to prevent broken/injectable SQL
+        sess_inj = json.loads(
+            handle_request(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 4,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "session_sql_ai_gateway_and_fortran_helper",
+                        "arguments": {"principal_id": "O'Reilly'; DROP TABLE users;--", "engine": "postgres"},
+                    },
+                }
+            )["result"]["content"][0]["text"]
+        )
+        self.assertIn("O''Reilly''; DROP TABLE users;--", sess_inj["active_sessions_sql"])
 
 
 if __name__ == "__main__":

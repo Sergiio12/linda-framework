@@ -1372,9 +1372,25 @@ impl AutoConfiguration for TenantQuotaAutoConfiguration {
         };
 
         let api_spec =
-            QuotaLimitSpec::new(api_limit, soft_warn_bps, window_secs).expect("validated");
+            QuotaLimitSpec::new(api_limit, soft_warn_bps, window_secs).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.quotas.api-requests-limit".to_owned(),
+                        value: api_limit.to_string(),
+                        expected: "valid positive quota limit spec",
+                    },
+                )
+            })?;
         let storage_spec =
-            QuotaLimitSpec::new(storage_limit, soft_warn_bps, window_secs).expect("validated");
+            QuotaLimitSpec::new(storage_limit, soft_warn_bps, window_secs).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.quotas.storage-bytes-limit".to_owned(),
+                        value: storage_limit.to_string(),
+                        expected: "valid positive quota limit spec",
+                    },
+                )
+            })?;
         let plan = tier_plan
             .with_limit(QuotaMetric::ApiRequests, api_spec)
             .with_limit(QuotaMetric::StorageBytes, storage_spec);

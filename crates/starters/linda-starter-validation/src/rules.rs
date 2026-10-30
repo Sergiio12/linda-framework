@@ -34,6 +34,18 @@ impl<T> RequiredValue for Vec<T> {
     }
 }
 
+impl<T> RequiredValue for [T] {
+    fn is_present(&self) -> bool {
+        !self.is_empty()
+    }
+}
+
+impl<T> RequiredValue for &[T] {
+    fn is_present(&self) -> bool {
+        !self.is_empty()
+    }
+}
+
 /// Length in Unicode scalar values for strings, item count for sequences.
 pub trait LengthValue {
     /// Returns a length when a value is present; `None` skips optional values.
@@ -59,6 +71,18 @@ impl LengthValue for &str {
 }
 
 impl<T> LengthValue for Vec<T> {
+    fn validation_length(&self) -> Option<usize> {
+        Some(self.len())
+    }
+}
+
+impl<T> LengthValue for [T] {
+    fn validation_length(&self) -> Option<usize> {
+        Some(self.len())
+    }
+}
+
+impl<T> LengthValue for &[T] {
     fn validation_length(&self) -> Option<usize> {
         Some(self.len())
     }
@@ -225,8 +249,54 @@ fn url_has_http_shape(value: &str) -> bool {
     if authority.is_empty() || authority.contains('@') {
         return false;
     }
-    let host = authority.split(':').next().unwrap_or("");
-    !host.is_empty() && !host.starts_with('.') && !host.ends_with('.')
+    let (host, port_opt) = if let Some(after_open) = authority.strip_prefix('[') {
+        let Some((ipv6_host, remainder)) = after_open.split_once(']') else {
+            return false;
+        };
+        if ipv6_host.is_empty()
+            || !ipv6_host.contains(':')
+            || !ipv6_host
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+        {
+            return false;
+        }
+        let port = if remainder.is_empty() {
+            None
+        } else if let Some(p) = remainder.strip_prefix(':') {
+            Some(p)
+        } else {
+            return false;
+        };
+        return port.is_none_or(is_valid_http_port);
+    } else if let Some((h, p)) = authority.split_once(':') {
+        (h, Some(p))
+    } else {
+        (authority, None)
+    };
+
+    if host.is_empty()
+        || host.starts_with('.')
+        || host.ends_with('.')
+        || host.contains("..")
+        || !host.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        return false;
+    }
+    port_opt.is_none_or(is_valid_http_port)
+}
+
+fn is_valid_http_port(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.bytes().all(|b| b.is_ascii_digit())
+        && raw.parse::<u16>().ok().is_some_and(|port| port > 0)
 }
 
 /// Contract implemented by values usable with the `slug` constraint (`^[a-z0-9]+(-[a-z0-9]+)*$`).

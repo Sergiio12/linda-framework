@@ -101,7 +101,7 @@ USAGE:\n\
   QR flags: --qr, --qr-ascii, --qr-invert, --ec L|M|Q|H\n\
   cargo linda config <show|get|set|unset|diff> [options]\n\
              Sources, one value, an edit, or what differs from another project\n\
-  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|stream-offsets] [--db <engine>] [--path <dir>]\n\
+  cargo linda migrate add <name> [--template blank|outbox|idempotency|audit|audit-chain|event-store|job-queue|blob-store|soft-delete-history|mfa-totp|tenant-quotas|gdpr-privacy|distributed-leases|financial-ledger|webauthn-passkeys|shard-topology|timeseries-rollup|stream-offsets|xa-2pc|online-backfill|projection-watermarks|partition-lifecycle|columnar-tiers|rebac-tuples|erasure-shards|dedup-chunks|bandit-arms|kms-envelopes|threshold-shares|epaxos-instances|distributed-snapshots|craq-versions|corfu-shared-log|faster-checkpoints|batch-checkpoints|state-machine|distributed-sessions] [--db <engine>] [--path <dir>]\n\
   cargo linda migrate status [--path <dir>]\n\
   cargo linda migrate verify [--path <dir>]\n\
   cargo linda migrate run\n\

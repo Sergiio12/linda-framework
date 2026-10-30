@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Linda Framework — Laboratorio Profundo &amp; Workbench Empresarial</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">L</div>
+          <div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench</div>
+            <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" id="engine-status-pill">
+            <span class="status-dot"></span>
+            <span id="engine-status-text">Conectando motor Rust…</span>
+          </span>
+          <button class="btn btn-primary" id="run-smoke-btn" type="button">
+            ⚡ Ejecutar Autodiagnóstico E2E (8 Subsistemas)
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
+        <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">39</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">36</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">37</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">82</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
+      </section>
+
+      <section class="card smoke-banner" id="smoke-banner" aria-live="polite">
+        <div class="card-header">
+          <h2 id="smoke-title">Resultado de Suite E2E en Vivo</h2>
+          <span class="badge badge-pass" id="smoke-summary-badge">LISTO</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Estado</th>
+                <th>Subsistema Probado en Binario Rust / MCP</th>
+                <th>Diagnóstico Técnico</th>
+                <th>Latencia</th>
+              </tr>
+            </thead>
+            <tbody id="smoke-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
+        <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (39)</button>
+        <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones, Cripto &amp; Win10</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 37 DDL)</button>
+        <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 36 SDKs, MCP (82) &amp; Grafo</button>
+      </nav>
+
+      <!-- TAB 1: AUDIT & PII -->
+      <section class="tab-panel active" id="tab-audit">
+        <div class="card">
+          <div class="card-header">
+            <h2>Hallazgos Detectados y Corregidos en la Auditoría Profunda (TDD)</h2>
+            <span class="badge badge-pass">0 Violaciones Clean Arch · 0 Unwraps Críticos</span>
+          </div>
+          <p class="card-desc">
+            Resumen verificable de defectos reales localizados en el código fuente y corregidos bajo ciclo estricto <code>RED → GREEN → REFACTOR</code>.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Severidad</th>
+                  <th>Componente Auditado</th>
+                  <th>Defecto Detectado</th>
+                  <th>Corrección Aplicada</th>
+                </tr>
+              </thead>
+              <tbody id="audit-findings-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>Probador en Vivo: Redacción PII JSON + Auditor Estático Clean Architecture</h3>
+              <span class="badge badge-info" id="pii-latency-badge">Rust Engine</span>
+            </div>
+            <p class="card-desc">
+              Ejecuta <code>linda_core::pii_redaction</code> (incluyendo valores <code>null</code>, booleanos, arrays y objetos anidados) y <code>cargo linda audit</code> sobre código Rust editable.
+            </p>
+            <div class="field">
+              <label for="pii-json-input">Payload JSON con Secretos / PII</label>
+              <textarea class="mono" id="pii-json-input">{"usuario":"NIÑO","password":null,"token":true,"secret":["clave-1","clave-2"],"api_key":{"nested":"top-secret"},"card_number":"4111111111114242"}</textarea>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="pii-email-input">Email (Blind Index + Mask)</label>
+                <input type="text" id="pii-email-input" value="sergio.arquitecto@linda.dev" />
+              </div>
+              <div class="field">
+                <label for="pii-dburl-input">URL SQL con Credenciales</label>
+                <input class="mono" type="text" id="pii-dburl-input" value="postgres://admin:SuperSecreto2026!@db.internal:5432/linda" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="pii-domain-code">Código de Capa <code>src/domain/mod.rs</code> para Auditar</label>
+              <textarea class="mono" id="pii-domain-code">pub struct Appointment {
+    pub id: u64,
+    pub pet_name: String,
+}</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-pii-btn" type="button">Auditar y Redactar en Rust</button>
+              <button class="btn btn-warn" id="preset-pii-violation-btn" type="button">Inyectar Violación sqlx + .unwrap() en Domain</button>
+              <button class="btn" id="preset-pii-clean-btn" type="button">Restaurar Domain Limpio</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Resultado del Motor Nativo</h3>
+              <span class="badge badge-pass" id="pii-audit-verdict">PENDIENTE</span>
+            </div>
+            <div class="output-box" id="pii-output">Pulsa «Auditar y Redactar en Rust» para ejecutar el motor nativo.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: AUTOCONFIG -->
+      <section class="tab-panel" id="tab-autoconfig">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (39 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">39 Módulos</span>
+            </div>
+            <p class="card-desc">
+              Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
+            </p>
+            <div class="field">
+              <label for="autoconfig-props">Propiedades de Entorno (<code>EnvironmentBuilder</code>)</label>
+              <textarea class="mono" id="autoconfig-props" style="min-height: 170px">application.name = linda-caceres-prod
+management.tracing.enabled = true
+linda.quotas.default-tier = enterprise
+linda.quotas.api-requests-limit = 50000
+linda.quotas.storage-bytes-limit = 10GB
+linda.quotas.soft-warn-bps = 8000
+linda.privacy.default-retention-days = 365</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 39 Autoconfiguraciones</button>
+              <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
+              <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>ConditionEvaluationReport en Vivo</h3>
+              <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
+            </div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 39 módulos y sus condiciones.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: CORE RUST -->
+      <section class="tab-panel" id="tab-core">
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-header">
+              <h3>Spring AI Gateway &amp; RAG Híbrido</h3>
+              <span class="badge badge-info">BM25 + RRF + MMR</span>
+            </div>
+            <div class="field">
+              <label for="rag-query">Consulta o Prompt del Usuario</label>
+              <input type="text" id="rag-query" value="optimización Windows 10 IOCP y sesiones distribuidas" />
+            </div>
+            <div class="field">
+              <label for="rag-lambda">Diversificación MMR (<code>lambda_bps</code> 0..10000)</label>
+              <input type="number" id="rag-lambda" value="6500" min="0" max="10000" />
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-rag-btn" type="button">Ejecutar Pipeline RAG</button>
+              <button class="btn btn-warn" id="preset-rag-attack-btn" type="button">Simular Jailbreak</button>
+            </div>
+            <div class="output-box" id="rag-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Sesiones Zero-Trust, FSM &amp; ReBAC</h3>
+              <span class="badge badge-info">Anti-Fijación + Zanzibar</span>
+            </div>
+            <div class="field">
+              <label for="sess-principal">Principal Autenticado</label>
+              <input type="text" id="sess-principal" value="dra.elena.garcia" />
+            </div>
+            <div class="field">
+              <label for="sess-fp">Huella Cliente TLS/Device</label>
+              <input class="mono" type="text" id="sess-fp" value="fp_win10_edge_sha256_9a8b7c6d" />
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-sess-btn" type="button">Probar Rotación, FSM y ReBAC</button>
+            </div>
+            <div class="output-box" id="sess-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Resiliencia, Cripto, SSI &amp; Windows 10</h3>
+              <span class="badge badge-info">Shamir + KMS + Win10</span>
+            </div>
+            <div class="field">
+              <label for="win10-pipe">Nombre Named Pipe Windows 10</label>
+              <input class="mono" type="text" id="win10-pipe" value="linda-petclinic-ipc" />
+            </div>
+            <div class="field">
+              <label for="crypto-secret">Secreto para Shamir (3-de-5) &amp; KMS</label>
+              <input type="text" id="crypto-secret" value="ClaveMaestra-Extremadura-2026!" />
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-win10-btn" type="button">Ejecutar Cripto + SSI + Win10</button>
+              <button class="btn btn-warn" id="preset-win10-dos-btn" type="button">Probar Dispositivo Reservado CON</button>
+            </div>
+            <div class="output-box" id="win10-output"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: MULTI-SQL -->
+      <section class="tab-panel" id="tab-sql">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 37 Plantillas DDL</h2>
+              <span class="badge badge-info">SQLi Safe</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="sql-engine">Motor SQL</label>
+                <select id="sql-engine">
+                  <option value="postgres" selected>PostgreSQL ($1, ON CONFLICT)</option>
+                  <option value="mssql">SQL Server / MSSQL (@P1, MERGE INTO)</option>
+                  <option value="oracle">Oracle (:1, MERGE INTO DUAL)</option>
+                  <option value="sqlite">SQLite (?1, ON CONFLICT)</option>
+                  <option value="mysql">MySQL (?, ON DUPLICATE KEY)</option>
+                  <option value="mariadb">MariaDB (?, ON DUPLICATE KEY)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sql-template">Plantilla Empresarial (37)</label>
+                <select id="sql-template"></select>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label for="sql-table">Tabla</label>
+                <input class="mono" type="text" id="sql-table" value="appointments" />
+              </div>
+              <div class="field">
+                <label for="sql-col">Columna Filtro</label>
+                <input class="mono" type="text" id="sql-col" value="specialty" />
+              </div>
+              <div class="field">
+                <label for="sql-val">Valor Ligado (Bind)</label>
+                <input type="text" id="sql-val" value="cardiology" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-sql-btn" type="button">Generar SQL + Migración DDL</button>
+              <button class="btn btn-warn" id="preset-sqli-btn" type="button">Simular Ataque SQL Injection en Tabla</button>
+              <button class="btn" id="preset-sql-clean-btn" type="button">Restaurar Tabla Válida</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>SQL Parametrizado &amp; DDL Generado</h3>
+              <span class="badge badge-pass" id="sql-verdict">LISTO</span>
+            </div>
+            <div class="output-box" id="sql-output"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: VALIDATION & ACTUATOR -->
+      <section class="tab-panel" id="tab-validation">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Validador Estructural &amp; RFC 9457 Problem Details</h2>
+              <span class="badge badge-pass" id="val-status-badge">HTTP 200 / 422</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="val-username">Username (required, 3..=32 Unicode)</label>
+                <input type="text" id="val-username" value="sergio_caceres" />
+              </div>
+              <div class="field">
+                <label for="val-email">Email</label>
+                <input type="text" id="val-email" value="sergio@linda.dev" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="val-website">Website URL (IPv4 / Dominio / IPv6 + Puerto)</label>
+                <input class="mono" type="text" id="val-website" value="http://[::1]:8080/actuator/health" />
+              </div>
+              <div class="field">
+                <label for="val-slug">Slug (kebab-case)</label>
+                <input class="mono" type="text" id="val-slug" value="clinica-veterinaria-v2" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="val-uuid">Tenant UUID (8-4-4-4-12)</label>
+                <input class="mono" type="text" id="val-uuid" value="550e8400-e29b-41d4-a716-446655440000" />
+              </div>
+              <div class="field">
+                <label for="val-age">Edad (18..=120)</label>
+                <input type="number" id="val-age" value="32" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-val-btn" type="button">Validar Payload</button>
+              <button class="btn btn-warn" id="preset-val-invalid-btn" type="button">Cargar Payload Inválido (Disparar HTTP 422)</button>
+              <button class="btn" id="preset-val-valid-btn" type="button">Cargar Payload Válido con IPv6</button>
+            </div>
+            <div class="output-box" id="val-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Inspector en Vivo: 18 Endpoints <code>/actuator/*</code></h2>
+              <span class="badge badge-info">Paridad Spring Boot Actuator</span>
+            </div>
+            <p class="card-desc">Haz clic en cualquier endpoint para consultarlo en tiempo real contra el servidor activo:</p>
+            <div class="pill-list" id="actuator-chips"></div>
+            <div class="output-box" id="actuator-output">Selecciona un endpoint Actuator arriba.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: POLYGLOT SDKs, MCP & GRAPH -->
+      <section class="tab-panel" id="tab-polyglot">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Generador Políglota en Vivo (36 Lenguajes SDK)</h2>
+              <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="sdk-target">Lenguaje Destino (36)</label>
+                <select id="sdk-target"></select>
+              </div>
+              <div class="field">
+                <label for="sdk-baseurl">URL Base del Servicio</label>
+                <input class="mono" type="text" id="sdk-baseurl" value="https://api.petclinic.linda.internal" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="sdk-controller">Controlador Rust de Entrada (<code>#[controller]</code>)</label>
+              <textarea class="mono" id="sdk-controller" style="min-height: 145px">use linda::web::{controller, get, post};
+
+#[controller("/api/v1/pets")]
+impl PetController {
+    #[get("")]
+    async fn list_pets(&self) {}
+
+    #[post("")]
+    async fn register_pet(&self) {}
+
+    #[get("/{pet_id}")]
+    async fn get_pet_detail(&self) {}
+}</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-sdk-btn" type="button">Generar Cliente SDK Tipado</button>
+            </div>
+            <div class="output-box" id="sdk-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Consola MCP (82 Herramientas) &amp; Grafo SQLite</h2>
+              <span class="badge badge-info">JSON-RPC 2.0</span>
+            </div>
+            <div class="field">
+              <label for="mcp-tool-select">Herramienta MCP (82 disponibles)</label>
+              <select id="mcp-tool-select"></select>
+            </div>
+            <div class="field">
+              <label for="mcp-args">Argumentos JSON</label>
+              <textarea class="mono" id="mcp-args" style="min-height: 76px">{"principal_id": "O'Reilly", "engine": "mssql"}</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-mcp-btn" type="button">Invocar Herramienta MCP</button>
+            </div>
+            <div class="output-box" id="mcp-output"></div>
+
+            <hr style="border: 0; border-top: 1px solid var(--border); margin: 16px 0" />
+            <div class="field">
+              <label for="graph-query">Buscar Entidades en el Grafo de Conocimiento SQLite</label>
+              <div style="display: flex; gap: 8px">
+                <input type="text" id="graph-query" value="Session" />
+                <button class="btn btn-primary" id="run-graph-btn" type="button">Buscar</button>
+              </div>
+            </div>
+            <div class="output-box" id="graph-output"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

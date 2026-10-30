@@ -149,12 +149,17 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "parking_lot=$out/libparking_lot_shim.rlib" \
     -o "$out/data_layer_tests"
 
+# The structural validation rules (`RequiredValue`, `LengthValue`, `EmailValue`,
+# `UuidValue`, `UrlValue`, `SlugValue`) compiled directly from `linda-starter-validation`.
+"$RUSTC" --edition 2021 --test "$here/validation_tests.rs" \
+    -o "$out/validation_tests"
+
 # Every binary runs through this wrapper so the suite can be counted: the two
 # totals below are the ones the documentation states, and a test that is added or
 # removed has to update them (and the documents) instead of quietly making the
 # documented numbers wrong.
-EXPECTED_BINARIES=15
-EXPECTED_TESTS=1124
+EXPECTED_BINARIES=16
+EXPECTED_TESTS=1130
 binaries_run=0
 tests_passed=0
 
@@ -187,6 +192,7 @@ run_binary "$out/core_env_tests" "$@"
 run_binary "$out/scheduler_tests" "$@"
 run_binary "$out/context_tests" "$@"
 run_binary "$out/data_layer_tests" "$@"
+run_binary "$out/validation_tests" "$@"
 
 if [ "$#" -eq 0 ]; then
     if [ "$binaries_run" -ne "$EXPECTED_BINARIES" ] || [ "$tests_passed" -ne "$EXPECTED_TESTS" ]; then

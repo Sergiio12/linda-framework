@@ -250,18 +250,84 @@ pub fn redact_sensitive_json_fields(json: &str) -> String {
                         out.push_str("\"[REDACTED]\"");
                         i = end_num;
                         continue;
+                    } else if json[val_start..].starts_with("true")
+                        && is_json_token_boundary(bytes.get(val_start + 4).copied())
+                    {
+                        out.push_str("\"[REDACTED]\"");
+                        i = val_start + 4;
+                        continue;
+                    } else if json[val_start..].starts_with("false")
+                        && is_json_token_boundary(bytes.get(val_start + 5).copied())
+                    {
+                        out.push_str("\"[REDACTED]\"");
+                        i = val_start + 5;
+                        continue;
+                    } else if json[val_start..].starts_with("null")
+                        && is_json_token_boundary(bytes.get(val_start + 4).copied())
+                    {
+                        out.push_str("null");
+                        i = val_start + 4;
+                        continue;
+                    } else if matches!(bytes[val_start], b'[' | b'{') {
+                        if let Some(after_container) = scan_balanced_json_container(json, val_start)
+                        {
+                            out.push_str("\"[REDACTED]\"");
+                            i = after_container;
+                            continue;
+                        }
                     }
                 }
+                // Truncated or malformed value after sensitive key: advance without duplicating key.
+                i = val_start;
+                continue;
             }
             out.push_str(raw_str);
             i = next_idx;
-        } else {
-            let ch = json[i..].chars().next().unwrap();
+        } else if let Some(ch) = json.get(i..).and_then(|s| s.chars().next()) {
             out.push(ch);
             i += ch.len_utf8();
+        } else {
+            break;
         }
     }
     out
+}
+
+fn is_json_token_boundary(next_byte: Option<u8>) -> bool {
+    match next_byte {
+        None => true,
+        Some(b) => b.is_ascii_whitespace() || matches!(b, b',' | b'}' | b']'),
+    }
+}
+
+fn scan_balanced_json_container(src: &str, start_idx: usize) -> Option<usize> {
+    let bytes = src.as_bytes();
+    let open = *bytes.get(start_idx)?;
+    let close = match open {
+        b'[' => b']',
+        b'{' => b'}',
+        _ => return None,
+    };
+    let mut depth = 0usize;
+    let mut i = start_idx;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            let (_, _, after_str) = scan_json_string(src, i)?;
+            i = after_str;
+            continue;
+        }
+        if bytes[i] == open {
+            depth += 1;
+        } else if bytes[i] == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i + 1);
+            }
+        }
+        let ch = src.get(i..)?.chars().next()?;
+        i += ch.len_utf8();
+    }
+    None
 }
 
 fn scan_json_string(src: &str, start_quote: usize) -> Option<(&str, String, usize)> {
@@ -313,6 +379,12 @@ fn is_sensitive_pii_or_secret_key(key: &str) -> bool {
             | "cvv"
             | "cvc"
             | "pin"
+            | "credentials"
+            | "private_key"
+            | "client_key"
+            | "session_secret"
+            | "jwt_secret"
+            | "cookie"
     )
 }
 
@@ -367,5 +439,31 @@ mod tests {
         assert!(scrubbed.contains(r#""currency":"EUR""#));
         assert!(scrubbed.contains(r#""password":"[REDACTED]""#));
         assert!(scrubbed.contains(r#""cvv":"[REDACTED]""#));
+    }
+
+    #[test]
+    fn redacts_null_boolean_array_and_object_sensitive_json_values_without_duplicating_keys() {
+        let raw_json = r#"{"password": null, "token": true, "secret": ["k1", "k2"], "api_key": {"nested": "top-secret"}, "user": "NIÑO"}"#;
+        let scrubbed = redact_sensitive_json_fields(raw_json);
+
+        assert!(
+            !scrubbed.contains(r#""password": "password""#),
+            "must never duplicate sensitive key on null value: {scrubbed}"
+        );
+        assert!(scrubbed.contains(r#""password": null"#), "got: {scrubbed}");
+        assert!(
+            scrubbed.contains(r#""token": "[REDACTED]""#),
+            "got: {scrubbed}"
+        );
+        assert!(!scrubbed.contains("k1"), "array secret leaked: {scrubbed}");
+        assert!(
+            !scrubbed.contains("top-secret"),
+            "object secret leaked: {scrubbed}"
+        );
+        assert!(scrubbed.contains(r#""user": "NIÑO""#), "got: {scrubbed}");
+
+        let truncated = r#"{"password": "#;
+        let scrubbed_trunc = redact_sensitive_json_fields(truncated);
+        assert_eq!(scrubbed_trunc, r#"{"password": "#);
     }
 }
