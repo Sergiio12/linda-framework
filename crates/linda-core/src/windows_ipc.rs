@@ -3142,6 +3142,111 @@ impl Windows10WfpCalloutLoopbackIsolationPlan {
     }
 }
 
+/// Win32 DPAPI silent machine-scope sealing flags (`CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE`).
+pub const WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS: u32 = 0x0000_0005;
+
+/// Windows 10 **CNG (`NCryptOpenStorageProvider`) TPM 2.0 Platform Crypto Provider** + **DPAPI**
+/// machine-bound secret sealing plan for `{cipher}` master configuration keys.
+///
+/// Binds master key material to the host's hardware TPM 2.0 (`MS_PLATFORM_CRYPTO_PROVIDER`) and
+/// seals envelope blobs via `CryptProtectData(..., CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE, ...)`
+/// with explicit caller entropy and `SecureZeroMemory` scrubbing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10DpapiCngTpmSealPlan {
+    key_container_name: String,
+    entropy_label: String,
+    require_hardware_tpm: bool,
+}
+
+impl Windows10DpapiCngTpmSealPlan {
+    /// Creates a validated [`Windows10DpapiCngTpmSealPlan`].
+    pub fn new(
+        key_container_name: &str,
+        entropy_label: &str,
+        require_hardware_tpm: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(key_container_name)?;
+        let entropy = entropy_label.trim();
+        if entropy.len() < 16
+            || entropy.len() > 256
+            || entropy.contains('\'')
+            || entropy.contains('"')
+            || entropy.contains(';')
+            || !entropy.is_ascii()
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            key_container_name: ep.name().to_owned(),
+            entropy_label: entropy.to_owned(),
+            require_hardware_tpm,
+        })
+    }
+
+    /// Validated CNG key container identifier.
+    #[must_use]
+    pub fn key_container_name(&self) -> &str {
+        &self.key_container_name
+    }
+
+    /// Selected CNG Key Storage Provider name (`MS_PLATFORM_CRYPTO_PROVIDER` vs software fallback).
+    #[must_use]
+    pub const fn cng_provider_name(&self) -> &'static str {
+        if self.require_hardware_tpm {
+            "Microsoft Platform Crypto Provider"
+        } else {
+            "Microsoft Software Key Storage Provider"
+        }
+    }
+
+    /// Renders a Win32 C snippet combining `ncrypt.lib` (`NCryptOpenStorageProvider`) and
+    /// `crypt32.lib` (`CryptProtectData` with `0x00000005`) plus `SecureZeroMemory`.
+    #[must_use]
+    pub fn render_win32_dpapi_cng_tpm_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 CNG TPM 2.0 + DPAPI Machine Secret Sealing (Flags=0x{flags:08X}) */\n\
+             #include <windows.h>\n\
+             #include <wincrypt.h>\n\
+             #include <ncrypt.h>\n\
+             #pragma comment(lib, \"crypt32.lib\")\n\
+             #pragma comment(lib, \"ncrypt.lib\")\n\n\
+             SECURITY_STATUS linda_seal_cipher_master_key_win10(BYTE *secret, DWORD secretLen, DATA_BLOB *outBlob) {{\n\
+                 NCRYPT_PROV_HANDLE hProv = 0;\n\
+                 SECURITY_STATUS st = NCryptOpenStorageProvider(&hProv, L\"{prov}\", 0);\n\
+                 if (st != ERROR_SUCCESS) return st;\n\
+                 DATA_BLOB inBlob = {{ secretLen, secret }};\n\
+                 BYTE entropy[] = \"{ent}\";\n\
+                 DATA_BLOB entBlob = {{ (DWORD)(sizeof(entropy) - 1), entropy }};\n\
+                 BOOL ok = CryptProtectData(&inBlob, L\"{container}\", &entBlob, NULL, NULL, 0x{flags:08X}, outBlob);\n\
+                 SecureZeroMemory(secret, secretLen);\n\
+                 NCryptFreeObject(hProv);\n\
+                 return ok ? ERROR_SUCCESS : NTE_FAIL;\n\
+             }}\n",
+            flags = WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
+            prov = self.cng_provider_name(),
+            ent = self.entropy_label,
+            container = self.key_container_name,
+        )
+    }
+
+    /// Renders an ASCII-clean Windows 10 PowerShell 5.1 strict-mode TPM 2.0 & DPAPI readiness script.
+    #[must_use]
+    pub fn render_windows10_powershell_dpapi_tpm_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 CNG TPM 2.0 ({prov}) + DPAPI LocalMachine Secret Sealing\n\
+             $Container = '{container}'\n\
+             $Provider = '{prov}'\n\
+             $DpapiFlagsHex = '0x00000005'\n\
+             Write-Output \"[Linda Win10 DPAPI-TPM] Container=$Container Provider=$Provider DpapiFlags=$DpapiFlagsHex\"\n",
+            prov = self.cng_provider_name(),
+            container = self.key_container_name,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3819,5 +3924,33 @@ mod tests {
                 .is_err()
         );
         assert!(Windows10WfpCalloutLoopbackIsolationPlan::new("wfp", r"C:\ok.exe", 0, 8).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_dpapi_cng_tpm_seal_plan_and_rejects_short_entropy() {
+        let plan = Windows10DpapiCngTpmSealPlan::new(
+            "linda-cipher-master-v1",
+            "linda-caceres-tpm2-entropy-2026",
+            true,
+        )
+        .expect("valid Win10 DPAPI+TPM plan");
+        assert_eq!(plan.key_container_name(), "linda-cipher-master-v1");
+        assert_eq!(
+            plan.cng_provider_name(),
+            "Microsoft Platform Crypto Provider"
+        );
+
+        let c_code = plan.render_win32_dpapi_cng_tpm_c_snippet();
+        assert!(c_code.contains("NCryptOpenStorageProvider"));
+        assert!(c_code.contains("CryptProtectData"));
+        assert!(c_code.contains("0x00000005"));
+        assert!(c_code.contains("SecureZeroMemory"));
+
+        let ps1 = plan.render_windows10_powershell_dpapi_tpm_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("DpapiFlagsHex = '0x00000005'"));
+
+        assert!(Windows10DpapiCngTpmSealPlan::new("CON", "valid-entropy-123456", true).is_err());
+        assert!(Windows10DpapiCngTpmSealPlan::new("linda-key", "too-short", true).is_err());
     }
 }

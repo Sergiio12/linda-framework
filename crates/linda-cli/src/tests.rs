@@ -4228,3 +4228,78 @@ fn generates_shedlock_federation_bundle_tcl_sdk_and_scheduler_locks_jwk_six_engi
         .expect("verify scheduler-locks-jwk migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_config_rsocket_dmn_win10_dpapi_tpm_prolog_sdk_and_migrations_across_six_engines() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("config-dmn-svc");
+    super::project::create_project_command(&[
+        "config-dmn-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("create clean project");
+
+    super::codegen::generate_command(&[
+        "config-rsocket-dmn".to_string(),
+        "--max-epochs".to_string(),
+        "64".to_string(),
+        "--max-streams".to_string(),
+        "2048".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate config-rsocket-dmn bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("config-bus/config-rsocket-dmn-policy.toml")).unwrap();
+    assert!(
+        toml_cfg.contains("linda_config_epoch_revisions")
+            && toml_cfg.contains("Microsoft Platform Crypto Provider")
+            && toml_cfg.contains("max_history_epochs = 64"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("config-bus/Seal-CipherMasterKeyWin10.ps1")).unwrap();
+    assert!(ps1.is_ascii() && ps1.contains("0x00000005"), "{ps1}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "prolog".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate SWI-Prolog 9.2+ SDK");
+    let prolog_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.pro")).unwrap();
+    assert!(
+        prolog_sdk.contains(":- module(linda_api_client")
+            && prolog_sdk.contains("linda_traceparent")
+            && prolog_sdk.contains("linda_problem_details"),
+        "{prolog_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("config_epochs_dmn_{idx}"),
+            "--template".to_string(),
+            "config-epochs-dmn".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add config-epochs-dmn migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify config-epochs-dmn migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

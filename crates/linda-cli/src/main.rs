@@ -11,6 +11,7 @@ mod cilium_gen;
 mod clean_scaffold;
 mod codegen;
 mod config;
+mod config_rsocket_dmn_gen;
 mod contract_verifier_gen;
 mod dev;
 mod doctor;
@@ -98,6 +99,7 @@ USAGE:\n\
   cargo linda generate bitemporal-audit [--name <app>] [--max-revisions 32768] [--rss-shards 8] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate durable-workflow [--name <app>] [--partitions 12] [--max-steps 2048] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate shedlock-federation [--name <app>] [--max-depth 10] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate config-rsocket-dmn [--name <app>] [--max-epochs 32] [--max-streams 1024] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

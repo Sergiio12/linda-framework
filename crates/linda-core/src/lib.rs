@@ -48,6 +48,8 @@ pub mod cloud_events;
 /// Columnar Roaring-style hybrid bitmap index, ZoneMap pruning & FoR delta bit-packing.
 pub mod columnar_bitpack;
 mod conditions;
+/// Zero-reflection `{cipher}` authenticated property vault & MVCC epoch configuration bus.
+pub mod config_bus_encryption;
 mod configuration;
 /// Planet-scale Bounded-Load Consistent Hashing, AZ anti-affinity & Jump Consistent Hash.
 pub mod consistent_sharding;
@@ -83,6 +85,8 @@ pub mod distributed;
 pub mod distributed_scheduler_lock;
 /// Zero-reflection bounded distributed session vault with fixation-safe rotation & dual TTLs.
 pub mod distributed_session_vault;
+/// Zero-reflection OMG DMN 1.4 Decision Table & FEEL unary tests rule engine.
+pub mod dmn_hit_policy_engine;
 /// `.env` files read as variables that are not exported.
 pub mod dotenv;
 /// Immutable Pacioli double-entry financial ledger (`ISO 4217` minor units & reversals).
@@ -184,6 +188,8 @@ mod refresh;
 pub mod resilience;
 /// Pure-`std` RFC 6901 JSON Pointer, RFC 6902 JSON Patch, and RFC 7396 JSON Merge Patch.
 pub mod rfc6902_json_patch;
+/// Bidirectional RSocket v1.0 stream multiplexer (`REQUEST_N` + `LEASE`) & STOMP 1.2 wildcard broker.
+pub mod rsocket_stomp_broker;
 /// Yang, Zhang, Qiu, Yue & Rashmi (SOSP 2023) `S3-FIFO` Three-Queue Scan-Resistant Cache.
 pub mod s3_fifo_cache;
 /// Clean Architecture Saga orchestrator with reverse-order compensating actions.
@@ -320,6 +326,10 @@ pub use conditions::{
     describe_active_profiles, describe_profiles, observe_active_profiles, ConditionEntry,
     ConditionsReport,
 };
+pub use config_bus_encryption::{
+    AtomicEpochConfigBus, CipherPropertyResolver, ConfigBusError, ConfigRefreshDiff,
+    ConfigSnapshotPort, MvccCipherConfigSnapshot, CIPHER_VALUE_PREFIX,
+};
 pub use configuration::{parse_boolean, ConfigurationProperties, ConfigurationPropertiesError};
 pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
@@ -362,6 +372,10 @@ pub use distributed_scheduler_lock::{
 };
 pub use distributed_session_vault::{
     BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
+};
+pub use dmn_hit_policy_engine::{
+    DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
+    FeelCondition,
 };
 pub use dotenv::DotEnvError;
 pub use double_entry_ledger::{
@@ -541,6 +555,10 @@ pub use rfc6902_json_patch::{
     APPLICATION_JSON_PATCH_CONTENT_TYPE, APPLICATION_MERGE_PATCH_CONTENT_TYPE,
     MAX_JSON_POINTER_DEPTH,
 };
+pub use rsocket_stomp_broker::{
+    RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
+    StompNackOutcome, StompTopicBroker,
+};
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use saga::{
     FnSagaStep, SagaExecutionReport, SagaOrchestrator, SagaOutcome, SagaStep, SagaStepFailure,
@@ -625,8 +643,8 @@ pub use websocket_frame::{
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan,
     Windows10CredentialManagerPlan, Windows10CredentialPersist, Windows10DirectStorageIoRingPlan,
-    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
-    Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
+    Windows10DpapiCngTpmSealPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
+    Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
     Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
@@ -638,10 +656,11 @@ pub use windows_ipc::{
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
     Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_FWP_ACTION_BLOCK,
-    WIN32_FWP_ACTION_PERMIT, WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION,
-    WIN32_SIO_CPU_AFFINITY, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
-    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

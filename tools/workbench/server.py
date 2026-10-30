@@ -60,6 +60,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "cobol", "label": "ISO COBOL 2023 (Mainframe & Core-Banking)"},
     {"id": "matlab", "label": "MATLAB R2024b / GNU Octave (Quantitative & Control)"},
     {"id": "tcl", "label": "Tcl 9.0 (Semiconductor EDA & Network Automation)"},
+    {"id": "prolog", "label": "SWI-Prolog 9.2+ / ISO Prolog (Logic & DMN Inference)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -123,6 +124,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "event-publications",
     "durable-inbox-acl",
     "scheduler-locks-jwk",
+    "config-epochs-dmn",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -444,10 +446,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 42,
+                "enterprise_autoconfigs": 43,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 40,
+                "cli_generators": 41,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -467,13 +469,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 42 modules
+        # 1. Autoconfiguration 43 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-42",
-                "title": "Autoconfiguración Spring-Grade (42 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 42 and ac.get("matched_modules", 0) >= 38),
+                "id": "autoconfig-enterprise-43",
+                "title": "Autoconfiguración Spring-Grade (43 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 43 and ac.get("matched_modules", 0) >= 39),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -613,8 +615,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 88-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "tcl"})
+        # 8. Polyglot SDK Generator + 90-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "prolog"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -622,7 +624,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Tcl 9.0 / 39 SDKs) + Servidor MCP (88 Tools)",
+                "title": "Generador Políglota (SWI-Prolog 9.2 / 40 SDKs) + Servidor MCP (90 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -711,6 +713,31 @@ class WorkbenchRuntime:
                 ),
                 "latency_ms": round(sgo_ok["rust_latency_ms"] + sgo_atk["rust_latency_ms"], 2),
                 "detail": f"Fencing token {sgo_ok.get('initial_fencing_token')}→{sgo_ok.get('takeover_fencing_token')} · N+1→1 batch · RFC 8693 `{sgo_ok.get('rfc8693_delegated_actor')}` · Win10 WFP ALE",
+            }
+        )
+
+        # 13. MVCC {cipher} Config Bus + RSocket REQUEST_N / STOMP Wildcards + OMG DMN 1.4 + Win10 DPAPI-TPM
+        crd_ok = self.run_engine("config-rsocket-dmn", {"inject_dmn_overlap": "false"})
+        crd_ov = self.run_engine("config-rsocket-dmn", {"inject_dmn_overlap": "true"})
+        checks.append(
+            {
+                "id": "config-rsocket-dmn-dpapi",
+                "title": "MVCC {cipher} Config + RSocket/STOMP + OMG DMN 1.4 + Win10 DPAPI/TPM 2.0",
+                "passed": bool(
+                    crd_ok.get("ok")
+                    and crd_ok.get("cipher_cut_and_paste_blocked") is True
+                    and crd_ok.get("secret_redacted_in_diff") is True
+                    and crd_ok.get("rolled_back_secret_verified") is True
+                    and crd_ok.get("backpressure_zero_credit_blocked") is True
+                    and crd_ok.get("rsocket_reclaimed_zero_leaks") is True
+                    and crd_ok.get("stomp_matched_subscribers") == 2
+                    and crd_ok.get("dmn_valid") is True
+                    and crd_ok.get("dmn_selected_label") == "AUTO_APPROVE"
+                    and crd_ov.get("dmn_valid") is False
+                    and crd_ok.get("win10_tpm_valid") is True
+                ),
+                "latency_ms": round(crd_ok["rust_latency_ms"] + crd_ov["rust_latency_ms"], 2),
+                "detail": f"MVCC rollback epoch {crd_ok.get('mvcc_rollback_epoch')} · STOMP DLQ `{crd_ok.get('stomp_dlq_destination')}` · DMN `{crd_ok.get('dmn_selected_label')}` · Win10 TPM 2.0",
             }
         )
 
@@ -1051,6 +1078,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/initializr-preview",
                     "/api/workbench/stream-workflow-acl",
                     "/api/workbench/scheduler-graphql-oidc",
+                    "/api/workbench/config-rsocket-dmn",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

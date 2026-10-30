@@ -41,6 +41,9 @@ pub mod durable_inbox_acl_sql;
 #[path = "../../crates/starters/linda-starter-data/src/scheduler_lock_oidc_sql.rs"]
 pub mod scheduler_lock_oidc_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/config_bus_dmn_sql.rs"]
+pub mod config_bus_dmn_sql;
+
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
@@ -126,6 +129,8 @@ mod sbom_gen;
 mod sdk_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
+#[path = "../../crates/linda-cli/src/config_rsocket_dmn_gen.rs"]
+mod config_rsocket_dmn_gen;
 #[path = "../../crates/linda-cli/src/spiffe_spire_gen.rs"]
 mod spiffe_spire_gen;
 #[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
@@ -1683,6 +1688,281 @@ fn handle_scheduler_graphql_oidc(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_config_rsocket_dmn(params: &HashMap<String, String>) -> String {
+    use config_bus_dmn_sql::{
+        ConfigEpochRsocketAndDmnSqlCatalog, DEFAULT_STOMP_ACK_JOURNAL_TABLE,
+    };
+    use dialect::SqlDialect;
+    use linda_core::config_bus_encryption::{
+        AtomicEpochConfigBus, CipherPropertyResolver, ConfigSnapshotPort,
+    };
+    use linda_core::dmn_hit_policy_engine::{
+        DmnDecisionTable, DmnFactValue, DmnHitPolicy, DmnRule, FeelCondition,
+    };
+    use linda_core::rsocket_stomp_broker::{
+        RsocketInteractionModel, RsocketStreamMultiplexer, StompNackOutcome, StompTopicBroker,
+    };
+    use linda_core::windows_ipc::Windows10DpapiCngTpmSealPlan;
+    use std::collections::BTreeMap;
+
+    let prop_key = params
+        .get("property_key")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("spring.datasource.password");
+    let credit_score: i64 = params
+        .get("credit_score")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(760);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let key_container = params
+        .get("key_container")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("linda-cipher-master-v1");
+    let inject_overlap = params
+        .get("inject_dmn_overlap")
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+
+    // 1. {cipher} Key-Ring Rotation + Cut-and-Paste Guard + MVCC Epoch Bus Rollback
+    let mut resolver = match CipherPropertyResolver::new(1, b"win10-tpm-master-key-material-01", 8)
+    {
+        Ok(r) => r,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let sealed_v1 = resolver
+        .seal_property(prop_key, "InitialVaultSecret#2026")
+        .unwrap_or_default();
+    let cut_and_paste_blocked = resolver
+        .unseal_if_encrypted("evil.substituted.key", &sealed_v1)
+        .is_err();
+    let _ = resolver.rotate_key_version(2, b"win10-tpm-rotated-key-material-02");
+    let sealed_v2 = resolver
+        .seal_property(prop_key, "RotatedVaultSecret#2026")
+        .unwrap_or_default();
+
+    let mut init_props = BTreeMap::new();
+    init_props.insert("db.host".to_owned(), "pg-caceres.linda.internal".to_owned());
+    init_props.insert(
+        "db.url".to_owned(),
+        "postgres://${db.host}:${db.port:5432}/core".to_owned(),
+    );
+    init_props.insert(prop_key.to_owned(), sealed_v1);
+
+    let mut bus = match AtomicEpochConfigBus::bootstrap(16, "git:init", init_props, &resolver) {
+        Ok(b) => b,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let interpolated_url = bus
+        .current_snapshot()
+        .resolved_properties
+        .get("db.url")
+        .cloned()
+        .unwrap_or_default();
+
+    let mut patch = BTreeMap::new();
+    patch.insert(prop_key.to_owned(), Some(sealed_v2));
+    let diff = bus
+        .publish_patch("git:key-rotation-v2", &patch, &resolver)
+        .ok();
+    let secret_redacted_in_diff = diff
+        .as_ref()
+        .and_then(|d| d.redacted_preview.get(prop_key))
+        .map(|v| v == "****")
+        .unwrap_or(false);
+    let rollback_epoch = bus
+        .rollback_to_epoch(1, "sre:instant-rollback", &resolver)
+        .map(|d| d.new_epoch)
+        .unwrap_or(0);
+    let rolled_back_secret_ok = bus
+        .current_snapshot()
+        .resolved_properties
+        .get(prop_key)
+        .map(|v| v == "InitialVaultSecret#2026")
+        .unwrap_or(false);
+
+    // 2. RSocket v1.0 REQUEST_N + LEASE + STOMP 1.2 Wildcard DLQ Broker
+    let mut mux = match RsocketStreamMultiplexer::new(true, 256, true) {
+        Ok(m) => m,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let even_stream_parity_blocked = mux
+        .open_interaction(
+            2,
+            "orders.stream",
+            RsocketInteractionModel::RequestStream,
+            2,
+            100,
+        )
+        .is_err();
+    mux.grant_lease(100, 10_000, 4);
+    let _ = mux.open_interaction(
+        1,
+        "orders.stream",
+        RsocketInteractionModel::RequestStream,
+        2,
+        120,
+    );
+    let _ = mux.emit_payload_frame(1, false);
+    let _ = mux.emit_payload_frame(1, false);
+    let backpressure_zero_credit_blocked = mux.emit_payload_frame(1, false).is_err();
+    let replenished_credits = mux.request_n(1, 5).unwrap_or(0);
+    let _ = mux.emit_payload_frame(1, true);
+    let rsocket_reclaimed_zero_leaks = mux.active_stream_count() == 0;
+
+    let mut stomp = match StompTopicBroker::new(256, 1) {
+        Ok(s) => s,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = stomp.subscribe("sub-wildcard", "worker-es-1", "/topic/orders.*.settled");
+    let _ = stomp.subscribe("sub-audit", "worker-audit", "/topic/orders.>");
+    let deliveries = stomp
+        .send("/topic/orders.es.settled", "{\"order_id\":901}")
+        .unwrap_or_default();
+    let stomp_matched_subscribers = deliveries.len();
+    let stomp_dlq_destination = if let Some(first) = deliveries.first() {
+        match stomp.nack(&first.ack_id) {
+            Ok(StompNackOutcome::RoutedToDeadLetterQueue { dlq_destination }) => dlq_destination,
+            _ => String::new(),
+        }
+    } else {
+        String::new()
+    };
+
+    // 3. OMG DMN 1.4 Decision Table (`Unique` Hit Policy + Overlap Conflict Guard)
+    let mut dmn = match DmnDecisionTable::new(
+        "credit-underwriting",
+        DmnHitPolicy::Unique,
+        vec![
+            "score".to_owned(),
+            "country".to_owned(),
+            "kyc".to_owned(),
+        ],
+    ) {
+        Ok(t) => t,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = dmn.add_rule(DmnRule {
+        rule_id: "R1-PRIME-EU".to_owned(),
+        conditions: vec![
+            FeelCondition::IntInterval {
+                lower: Some((720, true)),
+                upper: None,
+            },
+            FeelCondition::OneOfText(vec!["ES".to_owned(), "PT".to_owned(), "FR".to_owned()]),
+            FeelCondition::BoolIs(true),
+        ],
+        output_label: "AUTO_APPROVE".to_owned(),
+        numeric_output: 120,
+        output_priority: 10,
+    });
+    let _ = dmn.add_rule(DmnRule {
+        rule_id: "R2-REVIEW".to_owned(),
+        conditions: vec![
+            FeelCondition::IntInterval {
+                lower: None,
+                upper: Some((720, false)),
+            },
+            FeelCondition::Any,
+            FeelCondition::BoolIs(true),
+        ],
+        output_label: "MANUAL_UNDERWRITING".to_owned(),
+        numeric_output: 350,
+        output_priority: 5,
+    });
+    if inject_overlap {
+        let _ = dmn.add_rule(DmnRule {
+            rule_id: "R3-OVERLAP-VIP".to_owned(),
+            conditions: vec![
+                FeelCondition::IntInterval {
+                    lower: Some((700, true)),
+                    upper: None,
+                },
+                FeelCondition::ExactText("ES".to_owned()),
+                FeelCondition::Any,
+            ],
+            output_label: "CONFLICTING_VIP_APPROVE".to_owned(),
+            numeric_output: 80,
+            output_priority: 20,
+        });
+    }
+
+    let mut facts = BTreeMap::new();
+    facts.insert("score".to_owned(), DmnFactValue::Int(credit_score));
+    facts.insert("country".to_owned(), DmnFactValue::Text("ES".to_owned()));
+    facts.insert("kyc".to_owned(), DmnFactValue::Bool(true));
+
+    let (dmn_valid, dmn_label, dmn_bps, dmn_error) = match dmn.evaluate(&facts) {
+        Ok(res) => (
+            true,
+            res.selected_label,
+            res.aggregated_numeric,
+            String::new(),
+        ),
+        Err(err) => (false, String::new(), 0, err.to_string()),
+    };
+
+    // 4. 6-Dialect Overdue STOMP Scan SQL + Win10 DPAPI/CNG TPM 2.0 Sealing
+    let dialect = match sql_engine.trim().to_ascii_lowercase().as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" | "sqlserver" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let stomp_sql = ConfigEpochRsocketAndDmnSqlCatalog::build_scan_overdue_stomp_acks_query(
+        dialect,
+        DEFAULT_STOMP_ACK_JOURNAL_TABLE,
+        1_730_005_000,
+        3,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (tpm_valid, tpm_provider, tpm_c, tpm_ps1) = match Windows10DpapiCngTpmSealPlan::new(
+        key_container,
+        "linda-caceres-tpm2-entropy-2026",
+        true,
+    ) {
+        Ok(plan) => (
+            true,
+            plan.cng_provider_name().to_owned(),
+            plan.render_win32_dpapi_cng_tpm_c_snippet(),
+            plan.render_windows10_powershell_dpapi_tpm_script(),
+        ),
+        Err(err) => (false, String::new(), String::new(), err.to_string()),
+    };
+
+    format!(
+        "{{\"ok\":true,\"cipher_cut_and_paste_blocked\":{},\"interpolated_db_url\":{},\"secret_redacted_in_diff\":{},\"mvcc_rollback_epoch\":{},\"rolled_back_secret_verified\":{},\"even_stream_parity_blocked\":{},\"backpressure_zero_credit_blocked\":{},\"rsocket_replenished_credits\":{},\"rsocket_reclaimed_zero_leaks\":{},\"stomp_matched_subscribers\":{},\"stomp_dlq_destination\":{},\"dmn_valid\":{},\"dmn_selected_label\":{},\"dmn_surcharge_bps\":{},\"dmn_error\":{},\"dialect_stomp_scan_sql\":{},\"win10_tpm_valid\":{},\"win10_cng_provider\":{},\"win10_dpapi_flags_hex\":\"0x00000005\",\"win10_dpapi_tpm_c_snippet\":{},\"win10_dpapi_tpm_ps1\":{}}}",
+        cut_and_paste_blocked,
+        json_str(&interpolated_url),
+        secret_redacted_in_diff,
+        rollback_epoch,
+        rolled_back_secret_ok,
+        even_stream_parity_blocked,
+        backpressure_zero_credit_blocked,
+        replenished_credits,
+        rsocket_reclaimed_zero_leaks,
+        stomp_matched_subscribers,
+        json_str(&stomp_dlq_destination),
+        dmn_valid,
+        json_str(&dmn_label),
+        dmn_bps,
+        json_str(&dmn_error),
+        json_str(&stomp_sql),
+        tpm_valid,
+        json_str(&tpm_provider),
+        json_str(&tpm_c),
+        json_str(&tpm_ps1)
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -1698,6 +1978,7 @@ fn main() {
         "initializr-preview" => handle_initializr_preview(&params),
         "stream-workflow-acl" => handle_stream_workflow_acl(&params),
         "scheduler-graphql-oidc" => handle_scheduler_graphql_oidc(&params),
+        "config-rsocket-dmn" => handle_config_rsocket_dmn(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

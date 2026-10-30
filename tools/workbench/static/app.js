@@ -131,9 +131,9 @@
     runPiiAudit();
   });
 
-  // 3. Autoconfig 42 Modules
+  // 3. Autoconfig 43 Modules
   async function runAutoconfig() {
-    $('autoconfig-output').textContent = 'Evaluando 42 autoconfiguraciones en Rust…';
+    $('autoconfig-output').textContent = 'Evaluando 43 autoconfiguraciones en Rust…';
     const { body } = await apiPost('/api/workbench/autoconfig', {
       properties: $('autoconfig-props').value,
     });
@@ -448,6 +448,31 @@
     runSchedulerGraphqlOidc();
   });
 
+  // 12. MVCC {cipher} Config Bus + RSocket/STOMP + OMG DMN 1.4 + Win10 DPAPI/TPM 2.0
+  async function runConfigRsocketDmn() {
+    $('crd-output').textContent = 'Ejecutando Config MVCC + RSocket/STOMP + OMG DMN 1.4 + Win10 DPAPI/TPM en Rust…';
+    const { body } = await apiPost('/api/workbench/config-rsocket-dmn', {
+      property_key: $('crd-prop').value,
+      credit_score: $('crd-score').value,
+      sql_engine: $('crd-sql').value,
+      key_container: $('crd-container').value,
+      inject_dmn_overlap: $('crd-overlap').value,
+    });
+    const verdict = $('crd-verdict');
+    verdict.textContent = body.dmn_valid
+      ? `MVCC & DMN OK · ${body.rust_latency_ms} ms`
+      : 'CONFLICTO DMN BLOQUEADO';
+    verdict.className = `badge ${body.dmn_valid ? 'badge-pass' : 'badge-fail'}`;
+    $('crd-output').textContent = pretty(body);
+  }
+  $('run-crd-btn').addEventListener('click', runConfigRsocketDmn);
+  $('crd-sql').addEventListener('change', runConfigRsocketDmn);
+  $('crd-overlap').addEventListener('change', runConfigRsocketDmn);
+  $('preset-crd-overlap-btn').addEventListener('click', () => {
+    $('crd-overlap').value = 'true';
+    runConfigRsocketDmn();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -518,7 +543,7 @@
         chipsWrap.append(btn);
       }
 
-      // Populate 86 MCP Tools
+      // Populate 90 MCP Tools
       mcpToolsCatalog = mcpData.tools || [];
       const mcpSel = $('mcp-tool-select');
       for (const t of mcpToolsCatalog) {
@@ -546,6 +571,7 @@
         runInitializrPreview(),
         runStreamWorkflowAcl(),
         runSchedulerGraphqlOidc(),
+        runConfigRsocketDmn(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">42</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">43</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">39</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">40</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">88</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">40</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">41</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">90</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,15 +65,16 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (42)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (43)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 40 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 41 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 39 SDKs, MCP (88) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 40 SDKs, MCP (90) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
         <button class="tab-btn" data-tab="tab-shedlock-oidc" type="button">10. ShedLock, GraphQL &amp; OIDC/WFP</button>
+        <button class="tab-btn" data-tab="tab-config-dmn" type="button">11. Config MVCC, RSocket &amp; DMN/TPM</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -154,8 +155,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (42 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">42 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (43 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">43 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -171,7 +172,7 @@ linda.quotas.soft-warn-bps = 8000
 linda.privacy.default-retention-days = 365</textarea>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 42 Autoconfiguraciones</button>
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 43 Autoconfiguraciones</button>
               <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
               <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
             </div>
@@ -182,7 +183,7 @@ linda.privacy.default-retention-days = 365</textarea>
               <h3>ConditionEvaluationReport en Vivo</h3>
               <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
             </div>
-            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 42 módulos y sus condiciones.</div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 43 módulos y sus condiciones.</div>
           </div>
         </div>
       </section>
@@ -256,7 +257,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 40 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 41 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -272,7 +273,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (40)</label>
+                <label for="sql-template">Plantilla Empresarial (41)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -370,12 +371,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (39 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (40 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (39)</label>
+                <label for="sdk-target">Lenguaje Destino (40)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -407,11 +408,11 @@ impl PetController {
 
           <div class="card">
             <div class="card-header">
-              <h2>Consola MCP (88 Herramientas) &amp; Grafo SQLite</h2>
+              <h2>Consola MCP (90 Herramientas) &amp; Grafo SQLite</h2>
               <span class="badge badge-info">JSON-RPC 2.0</span>
             </div>
             <div class="field">
-              <label for="mcp-tool-select">Herramienta MCP (88 disponibles)</label>
+              <label for="mcp-tool-select">Herramienta MCP (90 disponibles)</label>
               <select id="mcp-tool-select"></select>
             </div>
             <div class="field">
@@ -629,6 +630,58 @@ impl PetController {
             <button class="btn btn-warn" id="preset-sgo-attack-btn" type="button">Simular Ataque Introspección GraphQL (__schema)</button>
           </div>
           <div class="output-box" id="sgo-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 11: MVCC {cipher} CONFIG BUS, RSOCKET/STOMP BROKER, OMG DMN 1.4 & WIN10 DPAPI/TPM -->
+      <section class="tab-panel" id="tab-config-dmn">
+        <div class="card">
+          <div class="card-header">
+            <h2>Spring Cloud Config MVCC <code>{cipher}</code> + RSocket/STOMP + OMG DMN 1.4 + Win10 DPAPI/TPM 2.0</h2>
+            <span class="badge badge-pass" id="crd-verdict">MVCC, RSOCKET &amp; DMN OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el resolvedor criptográfico <code>CipherPropertyResolver</code> con vinculación de clave anti-sustitución + rollback atómico MVCC (<code>AtomicEpochConfigBus</code>), el multiplexor <code>RSocket v1.0</code> (<code>REQUEST_N</code> + <code>LEASE</code>) + broker <code>STOMP 1.2</code> con comodines <code>*</code>/<code>&gt;</code> y DLQ, el motor determinista de tablas de decisión <code>OMG DMN 1.4</code> (<code>DmnDecisionTable</code> / FEEL) y el sellado hardware <code>Windows 10 DPAPI + CNG Microsoft Platform Crypto Provider (TPM 2.0)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="crd-prop">Propiedad Cifrada <code>{cipher}</code> Vinculada</label>
+              <input class="mono" type="text" id="crd-prop" value="spring.datasource.password" />
+            </div>
+            <div class="field">
+              <label for="crd-score">Puntuación Crediticia DMN FEEL (300..900)</label>
+              <input class="mono" type="number" id="crd-score" value="760" min="300" max="900" />
+            </div>
+            <div class="field">
+              <label for="crd-sql">Motor SQL Config Epochs / STOMP / DMN</label>
+              <select id="crd-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="crd-container">Contenedor CNG TPM 2.0 Windows 10</label>
+              <input class="mono" type="text" id="crd-container" value="linda-cipher-master-v1" />
+            </div>
+            <div class="field">
+              <label for="crd-overlap">Modo HitPolicy::Unique OMG DMN 1.4</label>
+              <select id="crd-overlap">
+                <option value="false" selected>Reglas Disjuntas Válidas (R1-PRIME-EU / R2-REVIEW)</option>
+                <option value="true">Inyectar Solapamiento Ilegal (R3-OVERLAP-VIP) — Bloqueo UniqueHitPolicyViolation</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-crd-btn" type="button">Ejecutar Config MVCC + RSocket/STOMP + DMN 1.4 + Win10 DPAPI/TPM</button>
+            <button class="btn btn-warn" id="preset-crd-overlap-btn" type="button">Simular Conflicto de Reglas Solapadas en HitPolicy::Unique</button>
+          </div>
+          <div class="output-box" id="crd-output"></div>
         </div>
       </section>
     </main>

@@ -28,35 +28,37 @@
 
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
-    AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition,
+    AdaptiveConcurrencyPolicy, ApplicationContext, AtomicEpochConfigBus, AttributeCondition,
     BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, BitemporalLedger,
     Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
     BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer, ChainReplicationTopology,
-    ChunkBatchEngine, CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable,
-    ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry,
-    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine,
-    CountMinSketch, CreditFlowController, CuckooFilter, CurrencyCode, DdSketchQuantile,
-    DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier,
-    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
-    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
-    FencedTaskLockManager, FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
-    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, JwkKeySetCache, KllQuantileSketch, LogRegistry,
-    LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
-    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
+    ChunkBatchEngine, CipherPropertyResolver, CompiledApiGateway, ConcurrentArtIndex,
+    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
+    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
+    CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter, CurrencyCode,
+    DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DmnDecisionTable, DmnHitPolicy,
+    DpopValidationPolicy, DpopVerifier, DurableExecutionJournal, EnvelopeKmsVault, Environment,
+    EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
+    FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
+    FsmRuntimeLimits, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, JwkKeySetCache, KllQuantileSketch, LogRegistry, LoggingError,
+    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
+    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
     OidcMultiIssuerVerifier, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
     PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
     PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
     QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
-    ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
-    SchemaCompatibilityGate, SemanticSentenceChunker, SessionConcurrencyPolicy,
-    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator, SnowflakeGenerator,
-    SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
-    TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger,
-    Tracer, TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
+    ReedSolomonCodec, RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan,
+    ScalableBloomFilter, SchemaCompatibilityGate, SemanticSentenceChunker,
+    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
+    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SnapshotCutCoordinator, SnowflakeGenerator, SsiConflictManager, StompTopicBroker,
+    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
+    TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
+    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
     VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
     WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
     DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
@@ -5056,6 +5058,180 @@ impl AutoConfiguration for EnterpriseSchedulerGraphqlAndOidcAutoConfiguration {
     }
 }
 
+/// Auto-configuration (#43) registering [`CipherPropertyResolver`], [`AtomicEpochConfigBus`],
+/// [`RsocketStreamMultiplexer`], [`StompTopicBroker`], and [`DmnDecisionTable`] under
+/// `linda.enterprise.config_rsocket_dmn.*` (surpassing `Spring Cloud Config` + `@RefreshScope`,
+/// `Spring RSocket`, `Spring Messaging STOMP`, and `Camunda DMN` / `Drools`).
+#[derive(Debug, Default)]
+pub struct EnterpriseConfigBusRsocketAndDmnAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseConfigBusRsocketAndDmnAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.config_rsocket_dmn"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.config_rsocket_dmn.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<AtomicEpochConfigBus>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let key_ver_u64 = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.config_rsocket_dmn.cipher-key-version",
+            1,
+            "u32 >= 1",
+        )?;
+        let key_ver = u32::try_from(key_ver_u64).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.config_rsocket_dmn.cipher-key-version".into(),
+                    value: key_ver_u64.to_string(),
+                    expected: "u32 >= 1",
+                },
+            )
+        })?;
+        let max_interp = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.config_rsocket_dmn.max-interpolation-depth",
+            8,
+            "1..=32",
+        )?;
+        let secret_raw = env
+            .get("linda.enterprise.config_rsocket_dmn.cipher-master-secret")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("linda-default-dev-cipher-master-key");
+        let resolver =
+            CipherPropertyResolver::new(key_ver, secret_raw.as_bytes(), max_interp).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.config_rsocket_dmn.cipher-master-secret".into(),
+                            value: "****".into(),
+                            expected:
+                                "cipher-key-version >= 1, max-interpolation-depth in 1..=32, and cipher-master-secret >= 16 bytes",
+                        },
+                    )
+                },
+            )?;
+
+        let max_epochs = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.config_rsocket_dmn.max-history-epochs",
+            32,
+            "usize >= 2",
+        )?;
+        let bus = AtomicEpochConfigBus::bootstrap(
+            max_epochs,
+            "autoconfigure-bootstrap",
+            std::collections::BTreeMap::new(),
+            &resolver,
+        )
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.config_rsocket_dmn.max-history-epochs".into(),
+                    value: max_epochs.to_string(),
+                    expected: "usize >= 2",
+                },
+            )
+        })?;
+        if !context.contains::<CipherPropertyResolver>() {
+            context.register(resolver)?;
+        }
+        context.register(bus)?;
+
+        if !context.contains::<RsocketStreamMultiplexer>() {
+            let max_streams = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.config_rsocket_dmn.rsocket-max-active-streams",
+                1_024,
+                "usize >= 1",
+            )?;
+            let enforce_lease =
+                match env.get("linda.enterprise.config_rsocket_dmn.rsocket-enforce-lease") {
+                    Some(raw) => parse_boolean(
+                        "linda.enterprise.config_rsocket_dmn.rsocket-enforce-lease",
+                        raw,
+                    )
+                    .map_err(linda_core::ContextError::ConfigurationProperties)?,
+                    None => false,
+                };
+            let mux =
+                RsocketStreamMultiplexer::new(true, max_streams, enforce_lease).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.config_rsocket_dmn.rsocket-max-active-streams"
+                                .into(),
+                            value: max_streams.to_string(),
+                            expected: "usize >= 1",
+                        },
+                    )
+                })?;
+            context.register(mux)?;
+        }
+
+        if !context.contains::<StompTopicBroker>() {
+            let max_acks = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.config_rsocket_dmn.stomp-max-pending-acks",
+                4_096,
+                "usize >= 1",
+            )?;
+            let max_redeliv = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.config_rsocket_dmn.stomp-max-redeliveries",
+                3,
+                "u32 >= 1",
+            )?;
+            let max_redeliv_u32 = u32::try_from(max_redeliv).unwrap_or(3);
+            let stomp = StompTopicBroker::new(max_acks, max_redeliv_u32).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.config_rsocket_dmn.stomp-max-pending-acks".into(),
+                        value: max_acks.to_string(),
+                        expected: "stomp-max-pending-acks >= 1 and stomp-max-redeliveries >= 1",
+                    },
+                )
+            })?;
+            context.register(stomp)?;
+        }
+
+        if !context.contains::<DmnDecisionTable>() {
+            let decision_id = env
+                .get("linda.enterprise.config_rsocket_dmn.dmn-default-decision-id")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("enterprise-default-policy");
+            let dmn = DmnDecisionTable::new(
+                decision_id,
+                DmnHitPolicy::Unique,
+                vec!["tier".to_owned(), "amount".to_owned()],
+            )
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.config_rsocket_dmn.dmn-default-decision-id".into(),
+                        value: decision_id.to_owned(),
+                        expected: "non-empty decision identifier",
+                    },
+                )
+            })?;
+            context.register(dmn)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -5113,6 +5289,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(EnterpriseModulithGatewayAutoConfiguration));
     all.push(Box::new(EnterpriseStreamWorkflowAndAclAutoConfiguration));
     all.push(Box::new(EnterpriseSchedulerGraphqlAndOidcAutoConfiguration));
+    all.push(Box::new(EnterpriseConfigBusRsocketAndDmnAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -6033,8 +6210,8 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, true, false,
-                false
+                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -7401,5 +7578,56 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.scheduler_graphql_oidc.oidc-jwk-secret"));
         assert!(!err.to_string().contains("tiny-secret"));
+    }
+
+    #[test]
+    fn config_bus_rsocket_and_dmn_auto_configuration_registers_all_beans_and_masks_short_secret() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.config_rsocket_dmn.cipher-key-version",
+                    "2",
+                )
+                .property(
+                    "linda.enterprise.config_rsocket_dmn.cipher-master-secret",
+                    "win10-tpm-enterprise-master-secret-32b",
+                )
+                .property(
+                    "linda.enterprise.config_rsocket_dmn.rsocket-max-active-streams",
+                    "512",
+                )
+                .property(
+                    "linda.enterprise.config_rsocket_dmn.rsocket-enforce-lease",
+                    "true",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseConfigBusRsocketAndDmnAutoConfiguration, &ctx)
+            .expect("apply config+rsocket+dmn");
+        assert!(applied);
+        assert!(ctx.contains::<CipherPropertyResolver>());
+        assert!(ctx.contains::<AtomicEpochConfigBus>());
+        assert!(ctx.contains::<RsocketStreamMultiplexer>());
+        assert!(ctx.contains::<StompTopicBroker>());
+        assert!(ctx.contains::<DmnDecisionTable>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.config_rsocket_dmn.cipher-master-secret",
+                    "raw-leak-99",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseConfigBusRsocketAndDmnAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short cipher-master-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.config_rsocket_dmn.cipher-master-secret"));
+        assert!(!err.to_string().contains("raw-leak-99"));
+        assert!(err.to_string().contains("****"));
     }
 }

@@ -478,6 +478,15 @@ pub mod graphql_federation_dataloader;
 #[path = "../../crates/linda-core/src/oidc_jwk_federation.rs"]
 pub mod oidc_jwk_federation;
 
+#[path = "../../crates/linda-core/src/config_bus_encryption.rs"]
+pub mod config_bus_encryption;
+
+#[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
+pub mod rsocket_stomp_broker;
+
+#[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
+pub mod dmn_hit_policy_engine;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -572,6 +581,18 @@ pub use graphql_federation_dataloader::{
 };
 pub use oidc_jwk_federation::{
     JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
+};
+pub use config_bus_encryption::{
+    AtomicEpochConfigBus, CipherPropertyResolver, ConfigBusError, ConfigRefreshDiff,
+    ConfigSnapshotPort, MvccCipherConfigSnapshot, CIPHER_VALUE_PREFIX,
+};
+pub use dmn_hit_policy_engine::{
+    DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
+    FeelCondition,
+};
+pub use rsocket_stomp_broker::{
+    RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
+    StompNackOutcome, StompTopicBroker,
 };
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,

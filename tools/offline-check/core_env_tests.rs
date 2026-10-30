@@ -57,6 +57,8 @@ pub mod chunk_batch_engine;
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
 pub mod columnar_bitpack;
+#[path = "../../crates/linda-core/src/config_bus_encryption.rs"]
+pub mod config_bus_encryption;
 #[path = "../../crates/linda-core/src/configuration.rs"]
 mod configuration;
 #[path = "../../crates/linda-core/src/consistent_sharding.rs"]
@@ -89,6 +91,10 @@ pub mod distributed;
 pub mod distributed_scheduler_lock;
 #[path = "../../crates/linda-core/src/distributed_session_vault.rs"]
 pub mod distributed_session_vault;
+#[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
+pub mod dmn_hit_policy_engine;
+#[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
+pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]

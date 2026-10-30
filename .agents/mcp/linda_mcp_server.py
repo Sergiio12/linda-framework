@@ -319,6 +319,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "cobol",
                         "matlab",
                         "tcl",
+                        "prolog",
                         "swift",
                         "dart",
                         "ruby",
@@ -405,6 +406,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "event-publications",
                         "durable-inbox-acl",
                         "scheduler-locks-jwk",
+                        "config-epochs-dmn",
                     ],
                     "default": "outbox",
                 },
@@ -1561,6 +1563,40 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "config_bus_rsocket_dmn_and_dpapi_helper",
+        "description": "Plans MVCC `{cipher}` config encryption (`CipherPropertyResolver` + `AtomicEpochConfigBus`), RSocket v1.0 `REQUEST_N`/`LEASE` + STOMP 1.2 wildcard routing (`RsocketStreamMultiplexer` + `StompTopicBroker`), OMG DMN 1.4 hit policies (`DmnDecisionTable`), and Windows 10 CNG TPM 2.0 + DPAPI sealing (`Windows10DpapiCngTpmSealPlan`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "property_key": {"type": "string", "default": "spring.datasource.password"},
+                "hit_policy": {
+                    "type": "string",
+                    "enum": ["Unique", "First", "Priority", "RuleOrder", "CollectSum", "CollectMax", "CollectCount"],
+                    "default": "Unique",
+                },
+                "rsocket_initial_request_n": {"type": "integer", "default": 16},
+                "key_container": {"type": "string", "default": "linda-cipher-master-v1"},
+            },
+        },
+    },
+    {
+        "name": "config_epochs_sql_dmn_and_prolog_helper",
+        "description": "Emits 6-engine `linda_config_epoch_revisions`, `linda_stomp_ack_journal` & `linda_dmn_decision_audit` SQL (`ConfigEpochRsocketAndDmnSqlCatalog`), `config-epochs-dmn` migration command, `generate config-rsocket-dmn` CLI command, and SWI-Prolog 9.2+ (`sdk/linda_api_client.pro`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "decision_id": {"type": "string", "default": "credit-underwriting"},
+                "now_ms": {"type": "integer", "default": 1730005000},
+                "app_name": {"type": "string", "default": "linda-config-dmn-svc"},
+            },
+        },
+    },
 ]
 
 
@@ -1837,6 +1873,7 @@ class LindaMcpServer:
                     "sdk/LINDA-API-CLIENT.cbl",
                     "sdk/LindaApiClient.m",
                     "sdk/linda_api_client.tcl",
+                    "sdk/linda_api_client.pro",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -1930,6 +1967,7 @@ class LindaMcpServer:
                 "event-publications": "linda_event_publications",
                 "durable-inbox-acl": "linda_durable_journal",
                 "scheduler-locks-jwk": "linda_shedlock_fenced",
+                "config-epochs-dmn": "linda_config_epoch_revisions",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -3722,6 +3760,55 @@ class LindaMcpServer:
                 ),
                 "tcl_sdk_command": "cargo linda generate sdk --target tcl --force",
             }
+        elif name == "config_bus_rsocket_dmn_and_dpapi_helper":
+            pkey = str(args.get("property_key", "spring.datasource.password")).strip() or "spring.datasource.password"
+            hpol = str(args.get("hit_policy", "Unique")).strip() or "Unique"
+            req_n = max(1, int(args.get("rsocket_initial_request_n", 16)))
+            container = str(args.get("key_container", "linda-cipher-master-v1")).strip() or "linda-cipher-master-v1"
+            payload = {
+                "property_key": pkey,
+                "cipher_prefix": "{cipher}v1:",
+                "mvcc_zero_torn_reads": True,
+                "rsocket_initial_request_n": req_n,
+                "stomp_wildcards": ["*", ">", "#"],
+                "dmn_hit_policy": hpol,
+                "cng_provider": "Microsoft Platform Crypto Provider",
+                "dpapi_flags_hex": "0x00000005",
+                "windows10_dpapi_tpm_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    "$ErrorActionPreference = 'Stop'\n"
+                    f"$Container = '{container}'\n"
+                    "$Provider = 'Microsoft Platform Crypto Provider'\n"
+                    "Write-Output \"[Linda Win10 DPAPI-TPM] Container=$Container Provider=$Provider DpapiFlags=0x00000005\""
+                ),
+            }
+        elif name == "config_epochs_sql_dmn_and_prolog_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            dec_id = _sql_str(str(args.get("decision_id", "credit-underwriting")).strip() or "credit-underwriting")
+            now_ms = int(args.get("now_ms", 1730005000))
+            app_slug = str(args.get("app_name", "linda-config-dmn-svc")).strip() or "linda-config-dmn-svc"
+            sql_map = {
+                "sqlite": f'SELECT "ack_id", "destination", "delivery_attempt" FROM "linda_stomp_ack_journal" WHERE "dlq_routed" = 0 AND "ack_deadline_ms" <= {now_ms}; -- dmn={dec_id}',
+                "postgres": f'SELECT "ack_id", "destination", "delivery_attempt" FROM "linda_stomp_ack_journal" WHERE "dlq_routed" = FALSE AND "ack_deadline_ms" <= {now_ms}; -- dmn={dec_id}',
+                "mysql": f"SELECT `ack_id`, `destination`, `delivery_attempt` FROM `linda_stomp_ack_journal` WHERE `dlq_routed` = 0 AND `ack_deadline_ms` <= {now_ms}; -- dmn={dec_id}",
+                "mariadb": f"SELECT `ack_id`, `destination`, `delivery_attempt` FROM `linda_stomp_ack_journal` WHERE `dlq_routed` = 0 AND `ack_deadline_ms` <= {now_ms}; -- dmn={dec_id}",
+                "mssql": f"SELECT [ack_id], [destination], [delivery_attempt] FROM [linda_stomp_ack_journal] WHERE [dlq_routed] = 0 AND [ack_deadline_ms] <= {now_ms}; -- dmn={dec_id}",
+                "oracle": f'SELECT "ack_id", "destination", "delivery_attempt" FROM "linda_stomp_ack_journal" WHERE "dlq_routed" = 0 AND "ack_deadline_ms" <= {now_ms} /* dmn={dec_id} */',
+            }
+            payload = {
+                "engine": eng,
+                "decision_id": dec_id,
+                "now_ms": now_ms,
+                "stomp_overdue_scan_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add config_epochs_dmn --template config-epochs-dmn --db {eng}"
+                ),
+                "config_rsocket_dmn_command": (
+                    f"cargo linda generate config-rsocket-dmn --name {app_slug} --max-epochs 32 --max-streams 1024 --force"
+                ),
+                "prolog_sdk_command": "cargo linda generate sdk --target prolog --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3842,8 +3929,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 86
+        assert tools_res and len(tools_res["result"]["tools"]) == 90
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (86 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (90 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

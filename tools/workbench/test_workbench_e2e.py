@@ -79,12 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_12_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_13_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 12)
-        self.assertEqual(body["total_count"], 12)
+        self.assertEqual(body["passed_count"], 13)
+        self.assertEqual(body["total_count"], 13)
+
+        st_ov, _, raw_ov = self._get("/api/workbench/overview")
+        ov = json.loads(raw_ov)
+        self.assertEqual(st_ov, 200)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 43)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 40)
+        self.assertEqual(ov["stats"]["cli_generators"], 41)
+        self.assertEqual(ov["stats"]["migration_templates"], 41)
+        self.assertEqual(ov["stats"]["mcp_tools"], 90)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -145,8 +154,9 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(ac["ok"])
         self.assertIn("linda.quotas.soft-warn-bps", ac["error"])
 
-        # 3. Polyglot SDK generation for Tcl 9.0 + MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
+        # 3. Polyglot SDK generation for Prolog + Tcl 9.0 + MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
         for lang, expected_ext in [
+            ("prolog", ".pro"),
             ("tcl", ".tcl"),
             ("matlab", ".m"),
             ("cobol", ".cbl"),
@@ -209,8 +219,35 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(sgo_atk["graphql_allowed"])
         self.assertTrue(len(sgo_atk["graphql_error"]) > 0)
 
-        # 6. Knowledge Graph search + 88 MCP tools
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Fenced")
+        # 6. MVCC {cipher} Config Bus + RSocket/STOMP + OMG DMN 1.4 + Win10 DPAPI/TPM 2.0
+        st_crd, _, crd = self._post_json(
+            "/api/workbench/config-rsocket-dmn",
+            {"sql_engine": "oracle", "inject_dmn_overlap": "false"},
+        )
+        self.assertEqual(st_crd, 200)
+        self.assertTrue(crd["ok"])
+        self.assertTrue(crd["cipher_cut_and_paste_blocked"])
+        self.assertTrue(crd["secret_redacted_in_diff"])
+        self.assertTrue(crd["rolled_back_secret_verified"])
+        self.assertTrue(crd["backpressure_zero_credit_blocked"])
+        self.assertTrue(crd["rsocket_reclaimed_zero_leaks"])
+        self.assertEqual(crd["stomp_matched_subscribers"], 2)
+        self.assertTrue(crd["dmn_valid"])
+        self.assertEqual(crd["dmn_selected_label"], "AUTO_APPROVE")
+        self.assertIn(":2", crd["dialect_stomp_scan_sql"])
+        self.assertEqual(crd["win10_dpapi_flags_hex"], "0x00000005")
+        self.assertEqual(crd["win10_cng_provider"], "Microsoft Platform Crypto Provider")
+
+        st_ovl, _, crd_ovl = self._post_json(
+            "/api/workbench/config-rsocket-dmn",
+            {"inject_dmn_overlap": "true"},
+        )
+        self.assertEqual(st_ovl, 200)
+        self.assertFalse(crd_ovl["dmn_valid"])
+        self.assertTrue(len(crd_ovl["dmn_error"]) > 0)
+
+        # 7. Knowledge Graph search + 90 MCP tools
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=DmnDecisionTable")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

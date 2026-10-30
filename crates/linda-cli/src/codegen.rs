@@ -116,6 +116,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("shedlock-federation" | "fenced-scheduler" | "oidc-graphql-wfp") => {
             super::shedlock_federation_gen::generate_shedlock_federation(&arguments[1..])
         }
+        Some("config-rsocket-dmn" | "cipher-config-bus" | "dmn-rsocket-stomp") => {
+            super::config_rsocket_dmn_gen::generate_config_rsocket_dmn(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
@@ -158,12 +161,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate ai-gateway [--name <app>] [--max-tokens 1000000] [--mmr-lambda-bps 6500] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate bitemporal-audit [--name <app>] [--max-revisions 32768] [--rss-shards 8] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate durable-workflow [--name <app>] [--partitions 12] [--max-steps 2048] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate shedlock-federation [--name <app>] [--max-depth 10] [--port 8080] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate shedlock-federation [--name <app>] [--max-depth 10] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate config-rsocket-dmn [--name <app>] [--max-epochs 32] [--max-streams 1024] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, `runtime-sec`, `policy-as-code`, `zero-trust-id`, `dataplane`, `node-autoscaler`, `oci-distribution`, `cell-architecture`, `spring-migrator`, `contract-tests`, `ai-gateway`, `bitemporal-audit`, `durable-workflow`, or `shedlock-federation`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, `runtime-sec`, `policy-as-code`, `zero-trust-id`, `dataplane`, `node-autoscaler`, `oci-distribution`, `cell-architecture`, `spring-migrator`, `contract-tests`, `ai-gateway`, `bitemporal-audit`, `durable-workflow`, `shedlock-federation`, or `config-rsocket-dmn`)"
         ))),
     }
 }

@@ -52,6 +52,8 @@ pub mod chunk_batch_engine;
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
 pub mod columnar_bitpack;
+#[path = "../../crates/linda-core/src/config_bus_encryption.rs"]
+pub mod config_bus_encryption;
 #[path = "../../crates/linda-core/src/consistent_sharding.rs"]
 pub mod consistent_sharding;
 #[path = "../../crates/linda-core/src/corfu_shared_log.rs"]
@@ -82,6 +84,10 @@ pub mod distributed;
 pub mod distributed_scheduler_lock;
 #[path = "../../crates/linda-core/src/distributed_session_vault.rs"]
 pub mod distributed_session_vault;
+#[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
+pub mod dmn_hit_policy_engine;
+#[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
+pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
@@ -251,6 +257,18 @@ pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, Reciproca
 pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
+pub use config_bus_encryption::{
+    AtomicEpochConfigBus, CipherPropertyResolver, ConfigBusError, ConfigRefreshDiff,
+    ConfigSnapshotPort, MvccCipherConfigSnapshot, CIPHER_VALUE_PREFIX,
+};
+pub use dmn_hit_policy_engine::{
+    DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
+    FeelCondition,
+};
+pub use rsocket_stomp_broker::{
+    RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
+    StompNackOutcome, StompTopicBroker,
+};
 pub use chandy_lamport_cut::{
     GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
 };
@@ -353,15 +371,16 @@ pub use versioned_config_epoch::{
     ConfigPropertyDelta, VersionedConfigLedger,
 };
 pub use windows_ipc::{
-    Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan, Windows10FibersUmsCooperativePlan,
-    Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
-    Windows10NamedPipeSddlSecurityPlan, Windows10PerCoreSocketShardingPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
+    Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan, Windows10DpapiCngTpmSealPlan,
+    Windows10FibersUmsCooperativePlan, Windows10HighResWaitableTimerPlan,
+    Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
+    Windows10PerCoreSocketShardingPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WfpCalloutLoopbackIsolationPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS,
+    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
     WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TRANSMITFILE_MAX_BYTES,
