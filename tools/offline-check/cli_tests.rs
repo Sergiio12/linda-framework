@@ -53,6 +53,8 @@ mod durable_workflow_gen;
 mod config_rsocket_dmn_gen;
 #[path = "../../crates/linda-cli/src/identity_amqp_hal_gen.rs"]
 mod identity_amqp_hal_gen;
+#[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]
+mod soap_fix_discovery_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
 

@@ -120,6 +120,8 @@ pub mod schema_introspect;
 pub mod sharding_routing_sql;
 #[path = "../../crates/starters/linda-starter-data/src/snapshot_cut_sql.rs"]
 pub mod snapshot_cut_sql;
+#[path = "../../crates/starters/linda-starter-data/src/soap_fix_discovery_sql.rs"]
+pub mod soap_fix_discovery_sql;
 #[path = "../../crates/starters/linda-starter-data/src/soft_delete.rs"]
 pub mod soft_delete;
 #[path = "../../crates/starters/linda-starter-data/src/state_machine_saga_sql.rs"]

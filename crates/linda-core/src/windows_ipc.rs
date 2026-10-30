@@ -3367,6 +3367,122 @@ impl Windows10SspiKerberosSpnegoPlan {
     }
 }
 
+/// Win32 `PROCESS_MITIGATION_POLICY` enum value `ProcessDynamicCodePolicy` (`ACG`).
+pub const WIN32_PROCESS_DYNAMIC_CODE_POLICY: u32 = 2;
+
+/// Win32 `PROCESS_MITIGATION_POLICY` enum value `ProcessSystemCallDisablePolicy` (`DisallowWin32kSystemCalls`).
+pub const WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY: u32 = 9;
+
+/// Win32 `PROCESS_MITIGATION_POLICY` enum value `ProcessUserShadowStackPolicy` (`Intel CET / AMD Shadow Stack`).
+pub const WIN32_PROCESS_USER_SHADOW_STACK_POLICY: u32 = 15;
+
+/// Windows 10 (`2004+` Build `19041+`) Hardware-Enforced Stack Protection (`Intel CET` / `AMD Shadow Stack`),
+/// Arbitrary Code Guard (`ACG` — prohibiting runtime RWX/JIT code pages, which HotSpot JVM cannot enable),
+/// and `Win32k` Syscall Disallow (`kernel32.dll!SetProcessMitigationPolicy`) plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10CetAcgMitigationPlan {
+    service_binary_name: String,
+    prohibit_dynamic_code_acg: bool,
+    enforce_cet_shadow_stack: bool,
+    disallow_win32k_syscalls: bool,
+}
+
+impl Windows10CetAcgMitigationPlan {
+    /// Creates a validated [`Windows10CetAcgMitigationPlan`] for an `.exe` Windows 10 service binary.
+    pub fn new(
+        service_binary_name: &str,
+        prohibit_dynamic_code_acg: bool,
+        enforce_cet_shadow_stack: bool,
+        disallow_win32k_syscalls: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = service_binary_name.trim();
+        let Some(stem) = trimmed.strip_suffix(".exe") else {
+            return Err(LocalIpcError::InvalidCharacter('.'));
+        };
+        let ep = LocalIpcEndpoint::new(stem)?;
+        if !prohibit_dynamic_code_acg && !enforce_cet_shadow_stack && !disallow_win32k_syscalls {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            service_binary_name: format!("{}.exe", ep.name()),
+            prohibit_dynamic_code_acg,
+            enforce_cet_shadow_stack,
+            disallow_win32k_syscalls,
+        })
+    }
+
+    /// Returns the validated `.exe` service image name.
+    #[must_use]
+    pub fn service_binary_name(&self) -> &str {
+        &self.service_binary_name
+    }
+
+    #[must_use]
+    pub const fn prohibit_dynamic_code_acg(&self) -> bool {
+        self.prohibit_dynamic_code_acg
+    }
+
+    #[must_use]
+    pub const fn enforce_cet_shadow_stack(&self) -> bool {
+        self.enforce_cet_shadow_stack
+    }
+
+    #[must_use]
+    pub const fn disallow_win32k_syscalls(&self) -> bool {
+        self.disallow_win32k_syscalls
+    }
+
+    /// Renders a native Win32 C snippet calling `kernel32.dll!SetProcessMitigationPolicy`
+    /// for `ACG` (`ProcessDynamicCodePolicy = 2`), `Win32k` lockdown (`9`), and `CET` Shadow Stack (`15`).
+    #[must_use]
+    pub fn render_win32_cet_acg_c_snippet(&self) -> String {
+        format!(
+            "/* Windows 10 2004+ (Build 19041+) SetProcessMitigationPolicy: CET Shadow Stack + ACG + Win32k Disallow */\n\
+             #include <windows.h>\n\
+             #include <processthreadsapi.h>\n\n\
+             BOOL LindaLockdownWin10ProcessMitigations(void) {{\n\
+                 PROCESS_MITIGATION_DYNAMIC_CODE_POLICY acg = {{ 0 }};\n\
+                 acg.ProhibitDynamicCode = {acg};\n\
+                 acg.AllowThreadOptOut = 0;\n\
+                 if (!SetProcessMitigationPolicy((PROCESS_MITIGATION_POLICY){pol_acg}, &acg, sizeof(acg))) return FALSE;\n\n\
+                 PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY sys = {{ 0 }};\n\
+                 sys.DisallowWin32kSystemCalls = {w32k};\n\
+                 if (!SetProcessMitigationPolicy((PROCESS_MITIGATION_POLICY){pol_sys}, &sys, sizeof(sys))) return FALSE;\n\n\
+                 PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY cet = {{ 0 }};\n\
+                 cet.EnableUserShadowStack = {cet};\n\
+                 cet.BlockNonCetBinaries = {cet};\n\
+                 return SetProcessMitigationPolicy((PROCESS_MITIGATION_POLICY){pol_cet}, &cet, sizeof(cet));\n\
+             }}\n",
+            acg = u8::from(self.prohibit_dynamic_code_acg),
+            w32k = u8::from(self.disallow_win32k_syscalls),
+            cet = u8::from(self.enforce_cet_shadow_stack),
+            pol_acg = WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+            pol_sys = WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+            pol_cet = WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 mitigation audit & IFEO policy script.
+    #[must_use]
+    pub fn render_windows10_powershell_cet_acg_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 2004+ CET Shadow Stack + Arbitrary Code Guard (ACG) + Win32k Lockdown\n\
+             $ServiceExe = '{exe}'\n\
+             $PolicyDynamicCodeId = {pol_acg}\n\
+             $PolicyShadowStackId = {pol_cet}\n\
+             $PolicyWin32kDisableId = {pol_sys}\n\
+             Write-Output \"[Linda Win10 CET+ACG] Exe=$ServiceExe ACG=$PolicyDynamicCodeId ShadowStack=$PolicyShadowStackId Win32kDisable=$PolicyWin32kDisableId\"\n",
+            exe = self.service_binary_name,
+            pol_acg = WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+            pol_cet = WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+            pol_sys = WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4098,5 +4214,29 @@ mod tests {
         assert!(
             Windows10SspiKerberosSpnegoPlan::new("HTTP/ok@CORP.INTERNAL", true, 1_024).is_err()
         );
+    }
+
+    #[test]
+    fn builds_windows10_cet_shadow_stack_and_acg_mitigation_plan() {
+        let plan = Windows10CetAcgMitigationPlan::new("linda-fix-gateway.exe", true, true, true)
+            .expect("valid Win10 CET+ACG plan");
+        assert_eq!(plan.service_binary_name(), "linda-fix-gateway.exe");
+        assert!(plan.prohibit_dynamic_code_acg());
+        assert!(plan.enforce_cet_shadow_stack());
+        assert!(plan.disallow_win32k_syscalls());
+
+        let c_code = plan.render_win32_cet_acg_c_snippet();
+        assert!(c_code.contains("SetProcessMitigationPolicy"));
+        assert!(c_code.contains("ProhibitDynamicCode = 1"));
+        assert!(c_code.contains("EnableUserShadowStack = 1"));
+        assert!(c_code.contains("DisallowWin32kSystemCalls = 1"));
+
+        let ps1 = plan.render_windows10_powershell_cet_acg_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$PolicyShadowStackId = 15"));
+
+        assert!(Windows10CetAcgMitigationPlan::new("CON.exe", true, true, true).is_err());
+        assert!(Windows10CetAcgMitigationPlan::new("no-ext", true, true, true).is_err());
+        assert!(Windows10CetAcgMitigationPlan::new("linda.exe", false, false, false).is_err());
     }
 }

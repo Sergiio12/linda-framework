@@ -62,6 +62,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "tcl", "label": "Tcl 9.0 (Semiconductor EDA & Network Automation)"},
     {"id": "prolog", "label": "SWI-Prolog 9.2+ / ISO Prolog (Logic & DMN Inference)"},
     {"id": "lisp", "label": "ANSI Common Lisp / SBCL 2.4+ (Symbolic AI & HAL-FORMS)"},
+    {"id": "smalltalk", "label": "Pharo 12 / ANSI Smalltalk-80 (X3J20 ZnClient Capital Markets)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -127,6 +128,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "scheduler-locks-jwk",
     "config-epochs-dmn",
     "saml-amqp-directory",
+    "wsse-fix-discovery",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -461,10 +463,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 44,
+                "enterprise_autoconfigs": 45,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 42,
+                "cli_generators": 43,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -484,13 +486,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 44 modules
+        # 1. Autoconfiguration 45 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-44",
-                "title": "Autoconfiguración Spring-Grade (44 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 44 and ac.get("matched_modules", 0) >= 40),
+                "id": "autoconfig-enterprise-45",
+                "title": "Autoconfiguración Spring-Grade (45 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 45 and ac.get("matched_modules", 0) >= 41),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -781,6 +783,30 @@ class WorkbenchRuntime:
             }
         )
 
+        # 15. SOAP 1.2 WS-Security/MTOM + FIX 4.4/ISO 20022 + Locality Discovery + Win10 CET/ACG
+        sfd_ok = self.run_engine("soap-fix-discovery", {"inject_soap_xxe": "false"})
+        sfd_xxe = self.run_engine("soap-fix-discovery", {"inject_soap_xxe": "true"})
+        checks.append(
+            {
+                "id": "soap-fix-discovery-cet",
+                "title": "SOAP/WS-Sec MTOM + FIX 4.4/ISO 20022 + Locality Discovery + Win10 CET/ACG",
+                "passed": bool(
+                    sfd_ok.get("ok")
+                    and sfd_ok.get("soap_valid") is True
+                    and sfd_ok.get("soap_nonce_replay_blocked") is True
+                    and sfd_xxe.get("soap_valid") is False
+                    and sfd_ok.get("fix_gap_detected") is True
+                    and sfd_ok.get("fix_poss_dup_accepted") is True
+                    and sfd_ok.get("iso20022_valid") is True
+                    and sfd_ok.get("discovery_selected_tier") == "SameAvailabilityZone"
+                    and sfd_ok.get("discovery_self_preservation_triggered") is True
+                    and sfd_ok.get("win10_cet_valid") is True
+                ),
+                "latency_ms": round(sfd_ok["rust_latency_ms"] + sfd_xxe["rust_latency_ms"], 2),
+                "detail": f"SOAP XXE/replay bloqueados · FIX gap+PossDup OK · ISO 20022 EUR · Discovery AZ + Win10 CET=15/ACG=2",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -901,6 +927,10 @@ class WorkbenchRuntime:
                 "/api/workbench/modulith-gateway-bitemporal",
                 "/api/workbench/initializr-preview",
                 "/api/workbench/stream-workflow-acl",
+                "/api/workbench/scheduler-graphql-oidc",
+                "/api/workbench/config-rsocket-dmn",
+                "/api/workbench/identity-amqp-hateoas",
+                "/api/workbench/soap-fix-discovery",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -922,6 +952,10 @@ class WorkbenchRuntime:
                         "linda.enterprise.ai_session",
                         "linda.enterprise.modulith_gateway",
                         "linda.enterprise.stream_workflow_acl",
+                        "linda.enterprise.scheduler_graphql_oidc",
+                        "linda.enterprise.config_rsocket_dmn",
+                        "linda.enterprise.identity_amqp_hateoas",
+                        "linda.enterprise.soap_fix_discovery",
                     ]
                 },
             )
@@ -1120,6 +1154,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/scheduler-graphql-oidc",
                     "/api/workbench/config-rsocket-dmn",
                     "/api/workbench/identity-amqp-hateoas",
+                    "/api/workbench/soap-fix-discovery",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

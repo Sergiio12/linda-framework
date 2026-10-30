@@ -43,6 +43,7 @@ mod rollout_gen;
 mod sbom_gen;
 mod sdk_gen;
 mod shedlock_federation_gen;
+mod soap_fix_discovery_gen;
 mod spiffe_spire_gen;
 mod spring_migrator_gen;
 mod terraform_gen;
@@ -101,6 +102,8 @@ USAGE:\n\
   cargo linda generate durable-workflow [--name <app>] [--partitions 12] [--max-steps 2048] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate shedlock-federation [--name <app>] [--max-depth 10] [--port 8080] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate config-rsocket-dmn [--name <app>] [--max-epochs 32] [--max-streams 1024] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate identity-amqp-hal [--name <app>] [--poison-limit 5] [--max-unconfirmed 4096] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate soap-fix-discovery [--name <app>] [--heartbeat-secs 30] [--panic-bps 8500] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

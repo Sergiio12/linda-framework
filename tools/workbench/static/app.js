@@ -498,6 +498,29 @@
     runIdentityAmqpHateoas();
   });
 
+  // 14. SOAP 1.2 WS-Security/MTOM + FIX 4.4 / ISO 20022 + Locality Discovery + Win10 CET/ACG
+  async function runSoapFixDiscovery() {
+    $('sfd-output').textContent = 'Ejecutando SOAP/WS-Security + FIX 4.4/ISO 20022 + Locality Discovery + Win10 CET/ACG en Rust…';
+    const { body } = await apiPost('/api/workbench/soap-fix-discovery', {
+      iban: $('sfd-iban').value,
+      sql_engine: $('sfd-sql').value,
+      inject_soap_xxe: $('sfd-xxe').value,
+    });
+    const verdict = $('sfd-verdict');
+    verdict.textContent = body.soap_valid && body.iso20022_valid
+      ? `SOAP, FIX & CET OK · ${body.rust_latency_ms} ms`
+      : 'ATAQUE XXE O IBAN INVÁLIDO BLOQUEADO';
+    verdict.className = `badge ${body.soap_valid && body.iso20022_valid ? 'badge-pass' : 'badge-fail'}`;
+    $('sfd-output').textContent = pretty(body);
+  }
+  $('run-sfd-btn').addEventListener('click', runSoapFixDiscovery);
+  $('sfd-sql').addEventListener('change', runSoapFixDiscovery);
+  $('sfd-xxe').addEventListener('change', runSoapFixDiscovery);
+  $('preset-sfd-xxe-btn').addEventListener('click', () => {
+    $('sfd-xxe').value = 'true';
+    runSoapFixDiscovery();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -598,6 +621,7 @@
         runSchedulerGraphqlOidc(),
         runConfigRsocketDmn(),
         runIdentityAmqpHateoas(),
+        runSoapFixDiscovery(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

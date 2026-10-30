@@ -47,6 +47,9 @@ pub mod config_bus_dmn_sql;
 #[path = "../../crates/starters/linda-starter-data/src/identity_amqp_hal_sql.rs"]
 pub mod identity_amqp_hal_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/soap_fix_discovery_sql.rs"]
+pub mod soap_fix_discovery_sql;
+
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
@@ -136,6 +139,8 @@ mod sbom_gen;
 mod sdk_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
+#[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]
+mod soap_fix_discovery_gen;
 #[path = "../../crates/linda-cli/src/spiffe_spire_gen.rs"]
 mod spiffe_spire_gen;
 #[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
@@ -2218,6 +2223,279 @@ fn handle_identity_amqp_hateoas(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_soap_fix_discovery(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::windows_ipc::Windows10CetAcgMitigationPlan;
+    use linda_core::{
+        compute_wsse_password_digest_hex, DiscoveryRegistryPolicy, FixFrameCodec, FixSessionEngine,
+        FixSessionVerdict, Iso20022CreditLeg, Iso20022SettlementValidator, LeaseRegistrationSpec,
+        LocalityAwareDiscoveryRegistry, LocalityTier, MtomAttachmentPart, SoapWsSecurityPolicy,
+        SoapWsSecurityVerifier, WsSecurityHeaderEnvelope,
+    };
+    use soap_fix_discovery_sql::{
+        SoapFixAndDiscoverySqlCatalog, DEFAULT_FIX_SESSION_JOURNAL_TABLE,
+    };
+    use std::collections::BTreeSet;
+
+    let iban = params
+        .get("iban")
+        .map(String::as_str)
+        .unwrap_or("DE89370400440532013000");
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let inject_xxe = params
+        .get("inject_soap_xxe")
+        .map(|s| s.trim() == "true" || s.trim() == "1")
+        .unwrap_or(false);
+
+    // 1. Zero-XXE SOAP 1.2 + OASIS WS-Security 1.1 PasswordDigest + W3C MTOM/XOP
+    let mut trusted = BTreeSet::new();
+    let thumb = "aa11bb22cc33dd44ee55ff6677889900aa11bb22cc33dd44ee55ff6677889900";
+    trusted.insert(thumb.to_owned());
+    let mut wsse = match SoapWsSecurityVerifier::new(SoapWsSecurityPolicy {
+        clock_skew_secs: 60,
+        nonce_replay_capacity: 256,
+        shared_secret: "wsse-euroclear-master-secret-v1".to_owned(),
+        trusted_x509_thumbprints: trusted,
+        mtom_max_attachment_bytes: 65_536,
+        mtom_max_total_bytes: 131_072,
+        max_xml_depth: 24,
+    }) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+
+    let soap_xml = if inject_xxe {
+        "<!DOCTYPE env [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><soap12:Envelope><soap12:Body>&xxe;</soap12:Body></soap12:Envelope>"
+    } else {
+        "<soap12:Envelope><soap12:Header><wsse:Security/></soap12:Header><soap12:Body><pacs:FIToFICstmrCdtTrf><xop:Include href=\"cid:swift-pdf@linda.internal\"/></pacs:FIToFICstmrCdtTrf></soap12:Body></soap12:Envelope>"
+    };
+    let nonce_hex = "00112233445566778899aabbccddeeff";
+    let created = 1_730_000_000_u64;
+    let digest =
+        compute_wsse_password_digest_hex(nonce_hex, created, "wsse-euroclear-master-secret-v1");
+    let hdr = WsSecurityHeaderEnvelope {
+        soap_envelope_xml: soap_xml.to_owned(),
+        must_understand: true,
+        username: "svc-swift-gateway".to_owned(),
+        nonce_hex: nonce_hex.to_owned(),
+        created_epoch_secs: created,
+        expires_epoch_secs: created + 300,
+        password_digest_hex: digest,
+        x509_thumbprint_sha256: Some(thumb.to_owned()),
+        xop_include_cids: vec!["swift-pdf@linda.internal".to_owned()],
+    };
+    let parts = [MtomAttachmentPart {
+        content_id: "swift-pdf@linda.internal".to_owned(),
+        content_type: "application/pdf".to_owned(),
+        size_bytes: 4_096,
+    }];
+
+    let (soap_valid, soap_principal, soap_error, mtom_total_bytes) =
+        match wsse.verify_envelope(&hdr, &parts, created + 10) {
+            Ok(v) => (
+                true,
+                v.authenticated_principal,
+                String::new(),
+                v.resolved_mtom_bytes,
+            ),
+            Err(e) => (false, String::new(), e.to_string(), 0),
+        };
+    let soap_nonce_replay_blocked = if soap_valid {
+        wsse.verify_envelope(&hdr, &parts, created + 15).is_err()
+    } else {
+        false
+    };
+
+    // 2. FIX 4.4 / FIXT 1.1 Tag-Value Framing + Gap ResendRequest(35=2) + PossDup(43=Y)
+    let mut fix = match FixSessionEngine::new("LINDA_BUY", "EUROCLEAR_SELL", 30) {
+        Ok(f) => f,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let out_seq_1 = fix.allocate_outbound_seq_num();
+    let out_seq_2 = fix.allocate_outbound_seq_num();
+    let fix_journal_depth = usize::from(out_seq_1 == 1) + usize::from(out_seq_2 == 2);
+
+    let inbound_seq1 = FixFrameCodec::encode_soh_frame(
+        "FIXT.1.1",
+        &[
+            (35, "8"),
+            (49, "EUROCLEAR_SELL"),
+            (56, "LINDA_BUY"),
+            (34, "1"),
+            (52, "20261030-12:00:00.100"),
+            (37, "EXEC-1"),
+        ],
+    );
+    if let Ok(p1) = FixFrameCodec::decode_and_verify(&inbound_seq1) {
+        let _ = fix.on_inbound_frame(&p1);
+    }
+    let inbound_gap3 = FixFrameCodec::encode_soh_frame(
+        "FIXT.1.1",
+        &[
+            (35, "8"),
+            (49, "EUROCLEAR_SELL"),
+            (56, "LINDA_BUY"),
+            (34, "3"),
+            (52, "20261030-12:00:00.300"),
+            (37, "EXEC-3"),
+        ],
+    );
+    let fix_gap_detected = matches!(
+        FixFrameCodec::decode_and_verify(&inbound_gap3).and_then(|p| fix.on_inbound_frame(&p)),
+        Ok(FixSessionVerdict::GapDetectedResendRequest {
+            begin_seq_no: 2,
+            end_seq_no: 2
+        })
+    );
+    let inbound_poss_dup = FixFrameCodec::encode_soh_frame(
+        "FIXT.1.1",
+        &[
+            (35, "8"),
+            (49, "EUROCLEAR_SELL"),
+            (56, "LINDA_BUY"),
+            (34, "1"),
+            (43, "Y"),
+            (122, "20261030-12:00:00.100"),
+            (52, "20261030-12:00:02.000"),
+        ],
+    );
+    let fix_poss_dup_accepted = matches!(
+        FixFrameCodec::decode_and_verify(&inbound_poss_dup).and_then(|p| fix.on_inbound_frame(&p)),
+        Ok(FixSessionVerdict::DeduplicatedPossDup { seq_num: 1 })
+    );
+
+    // 3. ISO 20022 `pacs.008` Exact Minor-Unit Conservation + IBAN Mod-97 + LEI ISO 17442
+    let iso = Iso20022SettlementValidator::new();
+    let legs = [
+        Iso20022CreditLeg {
+            end_to_end_id: "E2E-SEPA-001".to_owned(),
+            uetr: "eb6305c9-1f7f-49de-aed0-16487c27b42d".to_owned(),
+            debtor_iban: iban.to_owned(),
+            creditor_iban: "ES9121000418450200051332".to_owned(),
+            debtor_lei: Some("529900T8BM49AURSDO55".to_owned()),
+            amount_minor_units: 12_500_000,
+        },
+        Iso20022CreditLeg {
+            end_to_end_id: "E2E-SEPA-002".to_owned(),
+            uetr: "97ed4827-7b6f-4491-a06f-b548d5a7512d".to_owned(),
+            debtor_iban: iban.to_owned(),
+            creditor_iban: "FR7630006000011234567890189".to_owned(),
+            debtor_lei: None,
+            amount_minor_units: 7_500_000,
+        },
+    ];
+    let (iso20022_valid, iso20022_net_minor_units, iso20022_error) = match iso
+        .validate_pacs008_batch("MSG-EUROCLEAR-2026-45", "EUR", 20_000_000, &legs)
+    {
+        Ok(b) => (true, b.total_settled_minor_units, String::new()),
+        Err(e) => (false, 0, e.to_string()),
+    };
+
+    // 4. Locality-Aware Service Discovery + Self-Preservation Panic Threshold
+    // panic_threshold_bps = 6000 (60% expired triggers split-brain self-preservation!)
+    let mut disc = match LocalityAwareDiscoveryRegistry::new(DiscoveryRegistryPolicy {
+        lease_ttl_ms: 10_000,
+        panic_threshold_bps: 6_000,
+        consecutive_5xx_threshold: 2,
+        base_eject_ms: 5_000,
+        max_eject_ms: 60_000,
+        min_healthy_per_zone: 1,
+    }) {
+        Ok(d) => d,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    for (iid, az) in [
+        ("n1", "eu-west-1a"),
+        ("n2", "eu-west-1b"),
+        ("n3", "eu-west-1c"),
+    ] {
+        let ep = format!("https://{iid}.linda.internal:8443");
+        let _ = disc.register_or_renew(
+            LeaseRegistrationSpec {
+                service_id: "settlement-core",
+                instance_id: iid,
+                endpoint: &ep,
+                region: "eu-west-1",
+                availability_zone: az,
+                lease_epoch: 1,
+            },
+            1_000,
+        );
+    }
+    let _ = disc.register_or_renew(
+        LeaseRegistrationSpec {
+            service_id: "settlement-core",
+            instance_id: "n1",
+            endpoint: "https://n1.linda.internal:8443",
+            region: "eu-west-1",
+            availability_zone: "eu-west-1a",
+            lease_epoch: 2,
+        },
+        9_000,
+    );
+    // At t=15_000, 2 of 3 expired (6666 bps >= 6000 bps) -> Self-Preservation blocks mass eviction!
+    let sweep = disc.evict_expired_with_self_preservation(15_000);
+    let sel = disc.select_locality_endpoints("settlement-core", "eu-west-1", "eu-west-1a", 9_500);
+    let discovery_selected_tier = if sel.tier == LocalityTier::SameZone {
+        "SameAvailabilityZone"
+    } else {
+        "FallbackTier"
+    };
+
+    // 5. 6-Dialect FIX Resend Journal SQL + Windows 10 CET Shadow Stack + ACG + Win32k Plan
+    let dialect = match sql_engine.trim().to_ascii_lowercase().as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" | "sqlserver" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let fix_sql = SoapFixAndDiscoverySqlCatalog::build_fix_resend_range_query(
+        dialect,
+        DEFAULT_FIX_SESSION_JOURNAL_TABLE,
+        "LINDA_BUY->EUROCLEAR_SELL",
+        100,
+        125,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (cet_valid, cet_c, cet_ps1) =
+        match Windows10CetAcgMitigationPlan::new("linda-capital-markets.exe", true, true, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_cet_acg_c_snippet(),
+                plan.render_windows10_powershell_cet_acg_script(),
+            ),
+            Err(err) => (false, String::new(), err.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"soap_valid\":{},\"soap_principal\":{},\"soap_error\":{},\"soap_nonce_replay_blocked\":{},\"mtom_total_bytes\":{},\"fix_gap_detected\":{},\"fix_poss_dup_accepted\":{},\"fix_journal_depth\":{},\"iso20022_valid\":{},\"iso20022_net_minor_units\":{},\"iso20022_error\":{},\"discovery_selected_tier\":{},\"discovery_self_preservation_triggered\":{},\"dialect_fix_resend_sql\":{},\"win10_cet_valid\":{},\"win10_cet_policy_id\":15,\"win10_acg_policy_id\":2,\"win10_win32k_policy_id\":9,\"win10_cet_c_snippet\":{},\"win10_cet_ps1\":{}}}",
+        soap_valid,
+        json_str(&soap_principal),
+        json_str(&soap_error),
+        soap_nonce_replay_blocked,
+        mtom_total_bytes,
+        fix_gap_detected,
+        fix_poss_dup_accepted,
+        fix_journal_depth,
+        iso20022_valid,
+        iso20022_net_minor_units,
+        json_str(&iso20022_error),
+        json_str(discovery_selected_tier),
+        sweep.self_preservation_engaged,
+        json_str(&fix_sql),
+        cet_valid,
+        json_str(&cet_c),
+        json_str(&cet_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -2235,6 +2513,7 @@ fn main() {
         "scheduler-graphql-oidc" => handle_scheduler_graphql_oidc(&params),
         "config-rsocket-dmn" => handle_config_rsocket_dmn(&params),
         "identity-amqp-hateoas" => handle_identity_amqp_hateoas(&params),
+        "soap-fix-discovery" => handle_soap_fix_discovery(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

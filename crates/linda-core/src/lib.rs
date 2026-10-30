@@ -143,6 +143,8 @@ pub mod http_cache;
 pub mod http_signature;
 /// Goodrich & Mitzenmacher `O(d)` Invertible Bloom Lookup Table (`IBLT`) set reconciliation.
 pub mod iblt_set_reconciliation;
+/// Low-latency `FIX 4.4 / FIXT 1.1` session engine & `ISO 20022` (`pacs.008`, `IBAN`, `LEI`) validator.
+pub mod iso20022_fix_gateway;
 /// Priority background job queue, crash-safe visibility leases, backoff retries, and DLQ.
 pub mod job_queue;
 /// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
@@ -205,6 +207,8 @@ mod schedule;
 pub mod scim_provisioning;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
+/// Lease-backed service discovery registry, self-preservation guard & locality-aware failover.
+pub mod service_discovery_lease_ring;
 /// Adi Shamir (CACM 1979) `(t, n)` Threshold Secret Sharing over `GF(2^8)` with SHA-256 Commitments.
 pub mod shamir_secret_sharing;
 /// Zhang, Yang, Yue, Vigfusson & Rashmi (NSDI 2024) `SIEVE` turnkey cache eviction.
@@ -255,6 +259,8 @@ pub mod websocket_frame;
 pub mod windows_ipc;
 /// High-throughput micro-batching & bounded-memory write coalescer.
 pub mod write_batcher;
+/// Enterprise SOAP 1.2 + OASIS WS-Security 1.1 (`UsernameToken`, X.509, Zero-XXE) & W3C MTOM verifier.
+pub mod ws_security_soap_mtom;
 /// Scan-resistant W-TinyLFU multi-tier L1 cache with decaying Count-Min admission sketch.
 pub mod wtinylfu_cache;
 /// Graf & Lemire (ACM JEA 2020) static 8-bit/16-bit Xor Filter (`XorFilter8`, `XorFilter16`).
@@ -483,6 +489,10 @@ pub use http_signature::{
     MIN_RFC9421_SECRET_BYTES,
 };
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
+pub use iso20022_fix_gateway::{
+    FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
+    Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
+};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -595,6 +605,11 @@ pub use security_policy::{
     constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
 };
+pub use service_discovery_lease_ring::{
+    DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
+    LocalityAwareDiscoveryRegistry, LocalityRouteSelection, LocalityTier, ServiceInstanceLease,
+    SweepEvictionReport,
+};
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
@@ -660,30 +675,37 @@ pub use websocket_frame::{
     WEBSOCKET_VERSION,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan,
-    Windows10CredentialManagerPlan, Windows10CredentialPersist, Windows10DirectStorageIoRingPlan,
-    Windows10DpapiCngTpmSealPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
-    Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
-    Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
-    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
-    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
-    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CetAcgMitigationPlan,
+    Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan, Windows10CredentialPersist,
+    Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan, Windows10DpapiScope,
+    Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan,
+    Windows10FirewallRulePlan, Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
+    Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan,
+    Windows10NamedPipeSddlSecurityPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10PerCoreSocketShardingPlan, Windows10PerfCounterPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECBUFFER_CHANNEL_BINDINGS,
-    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
-    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-    WIN32_TRANSMITFILE_MAX_BYTES,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
+    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
+};
+pub use ws_security_soap_mtom::{
+    compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,
+    SoapWsSecurityError, SoapWsSecurityPolicy, SoapWsSecurityVerifier, VerifiedSoapEnvelope,
+    WsSecurityHeaderEnvelope,
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};

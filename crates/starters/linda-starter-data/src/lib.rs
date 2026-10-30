@@ -52,6 +52,7 @@ pub mod scheduler_lock_oidc_sql;
 pub mod schema_introspect;
 pub mod sharding_routing_sql;
 pub mod snapshot_cut_sql;
+pub mod soap_fix_discovery_sql;
 pub mod soft_delete;
 mod sqlx_relational;
 pub mod state_machine_saga_sql;
@@ -190,6 +191,11 @@ pub use sharding_routing_sql::{
 };
 pub use snapshot_cut_sql::{
     DistributedSnapshotSqlCatalog, GlobalSnapshotCutRecord, DEFAULT_DISTRIBUTED_SNAPSHOTS_TABLE,
+};
+pub use soap_fix_discovery_sql::{
+    PersistedFixJournalRow, PersistedWsseNonceRow, SoapFixAndDiscoverySqlCatalog,
+    DEFAULT_FIX_SESSION_JOURNAL_TABLE, DEFAULT_SERVICE_DISCOVERY_LEASES_TABLE,
+    DEFAULT_WSSE_NONCE_REPLAY_TABLE,
 };
 pub use soft_delete::{SoftDeleteCatalog, DEFAULT_DELETED_AT_COLUMN};
 #[cfg(any(feature = "mysql", feature = "mariadb"))]

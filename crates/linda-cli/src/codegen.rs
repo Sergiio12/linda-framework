@@ -122,6 +122,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("identity-amqp-hal" | "ldap-saml-spnego" | "amqp-quorum-hateoas") => {
             super::identity_amqp_hal_gen::generate_identity_amqp_hal(&arguments[1..])
         }
+        Some("soap-fix-discovery" | "ws-security-mtom" | "fix-iso20022") => {
+            super::soap_fix_discovery_gen::generate_soap_fix_discovery(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

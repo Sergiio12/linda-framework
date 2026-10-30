@@ -139,6 +139,8 @@ pub mod http_cache;
 pub mod http_signature;
 #[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
 pub mod iblt_set_reconciliation;
+#[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
+pub mod iso20022_fix_gateway;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
@@ -193,6 +195,8 @@ pub mod saga;
 pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
+#[path = "../../crates/linda-core/src/service_discovery_lease_ring.rs"]
+pub mod service_discovery_lease_ring;
 #[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
 pub mod shamir_secret_sharing;
 #[path = "../../crates/linda-core/src/sieve_eviction_cache.rs"]
@@ -241,6 +245,8 @@ pub mod websocket_frame;
 pub mod windows_ipc;
 #[path = "../../crates/linda-core/src/write_batcher.rs"]
 pub mod write_batcher;
+#[path = "../../crates/linda-core/src/ws_security_soap_mtom.rs"]
+pub mod ws_security_soap_mtom;
 #[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]

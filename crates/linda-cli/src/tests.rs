@@ -4382,3 +4382,85 @@ fn generate_identity_amqp_hal_common_lisp_sdk_and_saml_amqp_directory_migration_
         .expect("verify saml-amqp-directory migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_soap_fix_discovery_smalltalk_sdk_and_wsse_fix_discovery_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("capital-markets-app");
+    super::project::create_project_command(&[
+        "capital-markets-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "oracle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("create clean project");
+
+    super::codegen::generate_command(&[
+        "soap-fix-discovery".to_string(),
+        "--heartbeat-secs".to_string(),
+        "20".to_string(),
+        "--panic-bps".to_string(),
+        "8200".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate soap-fix-discovery bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("capital-markets/soap-fix-discovery-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("forbid_dtd_and_xxe = true")
+            && toml_cfg.contains("linda_fix_session_journal")
+            && toml_cfg.contains("heartbeat_interval_secs = 20")
+            && toml_cfg.contains("self_preservation_panic_bps = 8200"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("capital-markets/Enable-Win10CetAcgMitigations.ps1"))
+            .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("$PolicyCetShadowStackId = 15"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "smalltalk".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Pharo 12 / Smalltalk-80 SDK");
+    let st_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.st")).unwrap();
+    assert!(
+        st_sdk.contains("Object subclass: #LindaApiClient")
+            && st_sdk.contains("Error subclass: #LindaProblemError")
+            && st_sdk.contains("x-linda-fix-seqnum")
+            && st_sdk.contains("x-linda-uetr"),
+        "{st_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("wsse_fix_discovery_{idx}"),
+            "--template".to_string(),
+            "wsse-fix-discovery".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add wsse-fix-discovery migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify wsse-fix-discovery migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

@@ -1099,6 +1099,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 83,
+                "method": "tools/call",
+                "params": {
+                    "name": "soap_ws_security_fix_iso20022_and_cet_helper",
+                    "arguments": {
+                        "iban": "DE89370400440532013000",
+                        "sender_comp_id": "LINDA_BUY",
+                        "target_comp_id": "EUROCLEAR_SELL",
+                        "discovery_panic_bps": 8500,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 84,
+                "method": "tools/call",
+                "params": {
+                    "name": "wsse_fix_sql_discovery_and_smalltalk_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "session_key": "LINDA_BUY->EUROCLEAR_SELL",
+                        "begin_seq_no": 100,
+                        "end_seq_no": 125,
+                        "app_name": "linda-capital-markets",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1108,9 +1137,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 82)  # notification yields no response
+        self.assertEqual(len(responses), 84)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 92)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 94)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1468,6 +1497,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate identity-amqp-hal", saml_lisp["identity_amqp_hal_command"])
         self.assertIn("--target lisp", saml_lisp["lisp_sdk_command"])
 
+        soap_cet = json.loads(responses[82]["result"]["content"][0]["text"])
+        self.assertTrue(soap_cet["iban_mod97_valid"])
+        self.assertEqual(soap_cet["win10_cet_policy_id"], 15)
+        self.assertIn("8=FIXT.1.1|", soap_cet["fix_heartbeat_wire_preview"])
+
+        fix_smalltalk = json.loads(responses[83]["result"]["content"][0]["text"])
+        self.assertIn("linda_fix_session_journal", fix_smalltalk["fix_resend_range_sql"])
+        self.assertIn("generate soap-fix-discovery", fix_smalltalk["soap_fix_discovery_command"])
+        self.assertIn("--target smalltalk", fix_smalltalk["smalltalk_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1509,12 +1548,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 41 SDK files must appear in polyglot_sdk_preview and all 41+all in enum
+        # 1. All 42 SDK files must appear in polyglot_sdk_preview and all 42+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 42)  # 41 languages + "all"
-        for lang in ("lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 43)  # 42 languages + "all"
+        for lang in ("smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1523,12 +1562,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "lisp", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "smalltalk", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 41)
+        self.assertEqual(len(sdk_files), 42)
+        self.assertIn("sdk/LindaApiClient.st", sdk_files)
         self.assertIn("sdk/linda-api-client.lisp", sdk_files)
         self.assertIn("sdk/linda_api_client.pro", sdk_files)
         self.assertIn("sdk/linda_api_client.tcl", sdk_files)
@@ -1537,10 +1577,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 42 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 43 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 42)
+        self.assertEqual(len(mig_enum), 43)
         for tmpl, expected_table in [
+            ("wsse-fix-discovery", "linda_wsse_nonce_replay"),
             ("saml-amqp-directory", "linda_saml_assertion_replay"),
             ("config-epochs-dmn", "linda_config_epoch_revisions"),
             ("scheduler-locks-jwk", "linda_shedlock_fenced"),

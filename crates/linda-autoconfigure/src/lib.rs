@@ -36,36 +36,38 @@ use linda_core::{
     ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
     ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
     ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter,
-    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DmnDecisionTable,
-    DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DurableExecutionJournal, EnvelopeKmsVault,
-    Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
-    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
-    FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
-    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, JwkKeySetCache, KllQuantileSketch,
-    LdapSafeQueryBuilder, LogRegistry, LoggingError, LsmMergePolicy, MerkleAntiEntropyTree,
-    MetricSettings, MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
-    MtlsTrustVerifier, MvccMemTable, ObjectAclEngine, OidcMultiIssuerVerifier, P2cPeakEwmaBalancer,
-    PartitionedStreamBroker, PersistedQueryVault, PhasedParallelStartupPlanner,
-    PidAutoscalerConfig, PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler,
-    PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall, QueryComplexityFirewall,
-    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
-    RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
-    ScalableBloomFilter, SchemaCompatibilityGate, SemanticSentenceChunker,
+    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
+    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
+    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
+    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
+    FencedTaskLockManager, FileSinkOptions, FixSessionEngine, FsmRuntimeLimits,
+    GeoFederationRouter, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, Iso20022SettlementValidator, JobTiming, JwkKeySetCache, KllQuantileSketch,
+    LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
+    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
+    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
+    OidcMultiIssuerVerifier, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
+    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
+    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
+    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
+    ReedSolomonCodec, RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan,
+    Saml2AssertionVerifier, ScalableBloomFilter, SchemaCompatibilityGate, SemanticSentenceChunker,
     SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
     ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnapshotCutCoordinator, SnowflakeGenerator, SpnegoTicketValidator, SsiConflictManager,
-    StompTopicBroker, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
-    TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger,
-    Tracer, TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
-    VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
-    WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
-    DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
-    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
+    SpnegoTicketValidator, SsiConflictManager, StompTopicBroker, SuccinctRangeFilter,
+    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch,
+    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
+    TransactionalInboxDeduplicator, TransitKeyRing, VersionedConfigLedger, WTinyLfuCache,
+    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
     DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MAX_TRACKED_TASK_LOCKS,
     MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
@@ -5405,6 +5407,166 @@ impl AutoConfiguration for EnterpriseIdentityAmqpAndHateoasAutoConfiguration {
     }
 }
 
+/// Auto-configures [`SoapWsSecurityVerifier`] (OASIS WS-Security 1.1 + Zero-XXE + W3C MTOM),
+/// [`FixSessionEngine`] (`FIX 4.4 / FIXT 1.1` session state machine),
+/// [`Iso20022SettlementValidator`] (`pacs.008` + `ISO 13616 IBAN` + `ISO 17442 LEI` `MOD-97-10`),
+/// and [`LocalityAwareDiscoveryRegistry`] (zone-aware discovery + split-brain self-preservation)
+/// from `linda.enterprise.soap_fix_discovery.*`.
+pub struct EnterpriseSoapFixAndDiscoveryAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseSoapFixAndDiscoveryAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.soap_fix_discovery"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.soap_fix_discovery.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<SoapWsSecurityVerifier>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let skew_secs = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.soap_fix_discovery.wsse-clock-skew-secs",
+            60,
+            "0..=900",
+        )?;
+        let nonce_cap = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.soap_fix_discovery.wsse-nonce-replay-capacity",
+            8_192,
+            "1..=1000000",
+        )?;
+        let mtom_part_max = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.soap_fix_discovery.mtom-max-attachment-bytes",
+            10_485_760,
+            ">= 1024",
+        )?;
+        let mtom_total_max = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.soap_fix_discovery.mtom-max-total-bytes",
+            52_428_800,
+            ">= mtom-max-attachment-bytes",
+        )?;
+        let xml_depth = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.soap_fix_discovery.wsse-max-xml-depth",
+            32,
+            "4..=256",
+        )?;
+        let wsse_secret = env
+            .get("linda.enterprise.soap_fix_discovery.wsse-shared-secret")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("linda-default-wsse-capital-markets-secret");
+        let mut trusted_thumbprints = std::collections::BTreeSet::new();
+        if let Some(csv) = env.get("linda.enterprise.soap_fix_discovery.wsse-x509-thumbprints") {
+            for item in csv.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                trusted_thumbprints.insert(item.to_ascii_lowercase());
+            }
+        }
+        let wsse_policy = SoapWsSecurityPolicy {
+            clock_skew_secs: skew_secs,
+            nonce_replay_capacity: nonce_cap,
+            shared_secret: wsse_secret.to_owned(),
+            trusted_x509_thumbprints: trusted_thumbprints,
+            mtom_max_attachment_bytes: mtom_part_max,
+            mtom_max_total_bytes: mtom_total_max,
+            max_xml_depth: xml_depth,
+        };
+        let wsse_verifier = SoapWsSecurityVerifier::new(wsse_policy).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.soap_fix_discovery.wsse-shared-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "wsse-shared-secret >= 16 bytes, clock-skew <= 900s, and valid MTOM/XML limits",
+                },
+            )
+        })?;
+        context.register(wsse_verifier)?;
+
+        if !context.contains::<FixSessionEngine>() {
+            let sender = env
+                .get("linda.enterprise.soap_fix_discovery.fix-sender-comp-id")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("LINDA_GATEWAY");
+            let target = env
+                .get("linda.enterprise.soap_fix_discovery.fix-target-comp-id")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("EUROCLEAR_CORE");
+            let hb_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.soap_fix_discovery.fix-heartbeat-interval-secs",
+                30,
+                "1..=300",
+            )?;
+            let hb = u32::try_from(hb_u64).unwrap_or(301);
+            let fix = FixSessionEngine::new(sender, target, hb).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.soap_fix_discovery.fix-heartbeat-interval-secs"
+                            .into(),
+                        value: hb_u64.to_string(),
+                        expected: "fix-heartbeat-interval-secs in 1..=300 and non-empty CompIDs",
+                    },
+                )
+            })?;
+            context.register(fix)?;
+        }
+
+        if !context.contains::<Iso20022SettlementValidator>() {
+            context.register(Iso20022SettlementValidator::new())?;
+        }
+
+        if !context.contains::<LocalityAwareDiscoveryRegistry>() {
+            let lease_ttl_ms = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.soap_fix_discovery.discovery-lease-ttl-ms",
+                15_000,
+                "500..=300000",
+            )?;
+            let panic_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.soap_fix_discovery.discovery-panic-threshold-bps",
+                8_500,
+                "1000..=10000",
+            )?;
+            let panic_bps = u16::try_from(panic_u64).unwrap_or(0);
+            let disc_policy = DiscoveryRegistryPolicy {
+                lease_ttl_ms,
+                panic_threshold_bps: panic_bps,
+                consecutive_5xx_threshold: 3,
+                base_eject_ms: 10_000,
+                max_eject_ms: 120_000,
+                min_healthy_per_zone: 1,
+            };
+            let registry = LocalityAwareDiscoveryRegistry::new(disc_policy).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.soap_fix_discovery.discovery-panic-threshold-bps"
+                            .into(),
+                        value: panic_u64.to_string(),
+                        expected: "discovery-lease-ttl-ms in 500..=300000 and panic-threshold-bps in 1000..=10000",
+                    },
+                )
+            })?;
+            context.register(registry)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -5464,6 +5626,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(EnterpriseSchedulerGraphqlAndOidcAutoConfiguration));
     all.push(Box::new(EnterpriseConfigBusRsocketAndDmnAutoConfiguration));
     all.push(Box::new(EnterpriseIdentityAmqpAndHateoasAutoConfiguration));
+    all.push(Box::new(EnterpriseSoapFixAndDiscoveryAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -6385,7 +6548,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                false, false
+                true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -7853,6 +8016,53 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.identity_amqp_hateoas.saml-idp-signing-secret"));
         assert!(!err.to_string().contains("short-leak-77"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn soap_fix_and_discovery_auto_configuration_registers_beans_and_masks_wsse_secret() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.soap_fix_discovery.wsse-shared-secret",
+                    "swift-sepa-wsse-signing-secret-2026",
+                )
+                .property(
+                    "linda.enterprise.soap_fix_discovery.fix-sender-comp-id",
+                    "LINDA_ES_BUY",
+                )
+                .property(
+                    "linda.enterprise.soap_fix_discovery.fix-heartbeat-interval-secs",
+                    "15",
+                )
+                .property(
+                    "linda.enterprise.soap_fix_discovery.discovery-panic-threshold-bps",
+                    "8000",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseSoapFixAndDiscoveryAutoConfiguration, &ctx)
+            .expect("apply soap+fix+discovery");
+        assert!(applied);
+        assert!(ctx.contains::<SoapWsSecurityVerifier>());
+        assert!(ctx.contains::<FixSessionEngine>());
+        assert!(ctx.contains::<Iso20022SettlementValidator>());
+        assert!(ctx.contains::<LocalityAwareDiscoveryRegistry>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.soap_fix_discovery.wsse-shared-secret",
+                    "leak-wsse-12",
+                )
+                .build(),
+        );
+        let err = apply(&EnterpriseSoapFixAndDiscoveryAutoConfiguration, &bad_secret)
+            .expect_err("short wsse-shared-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.soap_fix_discovery.wsse-shared-secret"));
+        assert!(!err.to_string().contains("leak-wsse-12"));
         assert!(err.to_string().contains("****"));
     }
 }

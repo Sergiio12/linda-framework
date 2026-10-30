@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_14_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_15_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 14)
-        self.assertEqual(body["total_count"], 14)
+        self.assertEqual(body["passed_count"], 15)
+        self.assertEqual(body["total_count"], 15)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 44)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 41)
-        self.assertEqual(ov["stats"]["cli_generators"], 42)
-        self.assertEqual(ov["stats"]["migration_templates"], 42)
-        self.assertEqual(ov["stats"]["mcp_tools"], 92)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 45)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 42)
+        self.assertEqual(ov["stats"]["cli_generators"], 43)
+        self.assertEqual(ov["stats"]["migration_templates"], 43)
+        self.assertEqual(ov["stats"]["mcp_tools"], 94)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -154,8 +154,9 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(ac["ok"])
         self.assertIn("linda.quotas.soft-warn-bps", ac["error"])
 
-        # 3. Polyglot SDK generation for Common Lisp + Prolog + Tcl 9.0 + MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
+        # 3. Polyglot SDK generation for Smalltalk + Common Lisp + Prolog + Tcl 9.0 + MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
         for lang, expected_ext in [
+            ("smalltalk", ".st"),
             ("lisp", ".lisp"),
             ("prolog", ".pro"),
             ("tcl", ".tcl"),
@@ -274,8 +275,35 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(iah_xsw["saml_valid"])
         self.assertTrue(len(iah_xsw["saml_error"]) > 0)
 
-        # 8. Knowledge Graph search + 92 MCP tools
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=AmqpQuorumBroker")
+        # 8. SOAP 1.2 WS-Security/MTOM + FIX 4.4/ISO 20022 + Locality Discovery + Win10 CET/ACG
+        st_sfd, _, sfd = self._post_json(
+            "/api/workbench/soap-fix-discovery",
+            {"sql_engine": "oracle", "inject_soap_xxe": "false"},
+        )
+        self.assertEqual(st_sfd, 200)
+        self.assertTrue(sfd["ok"])
+        self.assertTrue(sfd["soap_valid"])
+        self.assertTrue(sfd["soap_nonce_replay_blocked"])
+        self.assertEqual(sfd["mtom_total_bytes"], 4096)
+        self.assertTrue(sfd["fix_gap_detected"])
+        self.assertTrue(sfd["fix_poss_dup_accepted"])
+        self.assertTrue(sfd["iso20022_valid"])
+        self.assertEqual(sfd["discovery_selected_tier"], "SameAvailabilityZone")
+        self.assertTrue(sfd["discovery_self_preservation_triggered"])
+        self.assertIn(":3", sfd["dialect_fix_resend_sql"])
+        self.assertEqual(sfd["win10_cet_policy_id"], 15)
+        self.assertEqual(sfd["win10_acg_policy_id"], 2)
+
+        st_xxe, _, sfd_xxe = self._post_json(
+            "/api/workbench/soap-fix-discovery",
+            {"inject_soap_xxe": "true"},
+        )
+        self.assertEqual(st_xxe, 200)
+        self.assertFalse(sfd_xxe["soap_valid"])
+        self.assertTrue(len(sfd_xxe["soap_error"]) > 0)
+
+        # 9. Knowledge Graph search + 94 MCP tools
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=SoapWsSecurityVerifier")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

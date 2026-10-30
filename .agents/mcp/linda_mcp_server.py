@@ -298,7 +298,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 39 polyglot SDK languages and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 42 polyglot SDK languages and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -321,6 +321,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "tcl",
                         "prolog",
                         "lisp",
+                        "smalltalk",
                         "swift",
                         "dart",
                         "ruby",
@@ -360,7 +361,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 42 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 43 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -409,6 +410,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "scheduler-locks-jwk",
                         "config-epochs-dmn",
                         "saml-amqp-directory",
+                        "wsse-fix-discovery",
                     ],
                     "default": "outbox",
                 },
@@ -1632,6 +1634,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "soap_ws_security_fix_iso20022_and_cet_helper",
+        "description": "Plans Zero-XXE SOAP 1.2 + OASIS WS-Security 1.1 + W3C MTOM (`SoapWsSecurityVerifier`), `FIX 4.4 / FIXT 1.1` tag-value framing & `PossDup` recovery (`FixSessionEngine`), `ISO 20022` `pacs.008` `IBAN` Mod-97 & `LEI` ISO 17442 settlement (`Iso20022SettlementValidator`), locality-aware discovery self-preservation (`LocalityAwareDiscoveryRegistry`), and Windows 10 Intel CET Shadow Stack + ACG + Win32k lockdown (`Windows10CetAcgMitigationPlan`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "iban": {"type": "string", "default": "DE89370400440532013000"},
+                "sender_comp_id": {"type": "string", "default": "LINDA_BUY"},
+                "target_comp_id": {"type": "string", "default": "EUROCLEAR_SELL"},
+                "discovery_panic_bps": {"type": "integer", "default": 8500},
+            },
+        },
+    },
+    {
+        "name": "wsse_fix_sql_discovery_and_smalltalk_helper",
+        "description": "Emits 6-engine `linda_wsse_nonce_replay`, `linda_fix_session_journal` & `linda_service_discovery_leases` SQL (`SoapFixAndDiscoverySqlCatalog`), `wsse-fix-discovery` migration command, `generate soap-fix-discovery` CLI command, and Pharo 12 / ANSI Smalltalk-80 (`sdk/LindaApiClient.st`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "session_key": {"type": "string", "default": "LINDA_BUY->EUROCLEAR_SELL"},
+                "begin_seq_no": {"type": "integer", "default": 100},
+                "end_seq_no": {"type": "integer", "default": 125},
+                "app_name": {"type": "string", "default": "linda-capital-markets"},
+            },
+        },
+    },
 ]
 
 
@@ -1910,6 +1943,7 @@ class LindaMcpServer:
                     "sdk/linda_api_client.tcl",
                     "sdk/linda_api_client.pro",
                     "sdk/linda-api-client.lisp",
+                    "sdk/LindaApiClient.st",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2005,6 +2039,7 @@ class LindaMcpServer:
                 "scheduler-locks-jwk": "linda_shedlock_fenced",
                 "config-epochs-dmn": "linda_config_epoch_revisions",
                 "saml-amqp-directory": "linda_saml_assertion_replay",
+                "wsse-fix-discovery": "linda_wsse_nonce_replay",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -3916,6 +3951,84 @@ class LindaMcpServer:
                 ),
                 "lisp_sdk_command": "cargo linda generate sdk --target lisp --force",
             }
+        elif name == "soap_ws_security_fix_iso20022_and_cet_helper":
+            raw_iban = "".join(
+                ch for ch in str(args.get("iban", "DE89370400440532013000")).upper() if not ch.isspace()
+            )
+            rearranged = raw_iban[4:] + raw_iban[:4] if len(raw_iban) >= 15 else ""
+            rem = 0
+            valid_chars = bool(rearranged) and raw_iban[:2].isalpha() and raw_iban[2:4].isdigit()
+            if valid_chars:
+                for ch in rearranged:
+                    if ch.isdigit():
+                        rem = (rem * 10 + int(ch)) % 97
+                    elif "A" <= ch <= "Z":
+                        val = ord(ch) - ord("A") + 10
+                        rem = (rem * 10 + val // 10) % 97
+                        rem = (rem * 10 + val % 10) % 97
+                    else:
+                        valid_chars = False
+                        break
+            iban_valid = valid_chars and rem == 1
+            sender = str(args.get("sender_comp_id", "LINDA_BUY")).strip() or "LINDA_BUY"
+            target = str(args.get("target_comp_id", "EUROCLEAR_SELL")).strip() or "EUROCLEAR_SELL"
+            panic_bps = max(1000, min(10000, int(args.get("discovery_panic_bps", 8500))))
+            soh = "\x01"
+            body = f"35=0{soh}49={sender}{soh}56={target}{soh}34=1{soh}52=20261030-12:00:00.000{soh}"
+            prefix = f"8=FIXT.1.1{soh}9={len(body.encode('utf-8'))}{soh}{body}"
+            csum = sum(prefix.encode("utf-8")) % 256
+            payload = {
+                "iban": raw_iban,
+                "iban_mod97_valid": iban_valid,
+                "wsse_zero_xxe_strict": True,
+                "mtom_streaming_zero_oom": True,
+                "fix_heartbeat_wire_preview": (prefix + f"10={csum:03d}{soh}").replace(soh, "|"),
+                "fix_checksum_tag10": f"{csum:03d}",
+                "discovery_panic_threshold_bps": panic_bps,
+                "win10_cet_policy_id": 15,
+                "win10_acg_policy_id": 2,
+                "win10_win32k_disable_policy_id": 9,
+                "windows10_cet_acg_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    "$ErrorActionPreference = 'Stop'\n"
+                    "Write-Output '[Linda Win10 CET+ACG] ProcessUserShadowStackPolicy=15 ProcessDynamicCodePolicy=2 ProcessSystemCallDisablePolicy=9'"
+                ),
+            }
+        elif name == "wsse_fix_sql_discovery_and_smalltalk_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            skey = (
+                _sql_str(str(args.get("session_key", "LINDA_BUY->EUROCLEAR_SELL")).strip())
+                or "LINDA_BUY->EUROCLEAR_SELL"
+            )
+            b_seq = max(1, int(args.get("begin_seq_no", 100)))
+            e_seq = max(b_seq, int(args.get("end_seq_no", 125)))
+            app_slug = (
+                _sql_str(str(args.get("app_name", "linda-capital-markets")).strip())
+                or "linda-capital-markets"
+            )
+            sql_map = {
+                "sqlite": f'SELECT "msg_seq_num", "msg_type", "raw_wire_frame" FROM "linda_fix_session_journal" WHERE "session_key" = \'{skey}\' AND "msg_seq_num" >= {b_seq} AND "msg_seq_num" <= {e_seq} ORDER BY "msg_seq_num" ASC; -- app={app_slug}',
+                "postgres": f'SELECT "msg_seq_num", "msg_type", "raw_wire_frame" FROM "linda_fix_session_journal" WHERE "session_key" = \'{skey}\' AND "msg_seq_num" >= {b_seq} AND "msg_seq_num" <= {e_seq} ORDER BY "msg_seq_num" ASC; -- app={app_slug}',
+                "mysql": f"SELECT `msg_seq_num`, `msg_type`, `raw_wire_frame` FROM `linda_fix_session_journal` WHERE `session_key` = '{skey}' AND `msg_seq_num` >= {b_seq} AND `msg_seq_num` <= {e_seq} ORDER BY `msg_seq_num` ASC; -- app={app_slug}",
+                "mariadb": f"SELECT `msg_seq_num`, `msg_type`, `raw_wire_frame` FROM `linda_fix_session_journal` WHERE `session_key` = '{skey}' AND `msg_seq_num` >= {b_seq} AND `msg_seq_num` <= {e_seq} ORDER BY `msg_seq_num` ASC; -- app={app_slug}",
+                "mssql": f"SELECT [msg_seq_num], [msg_type], [raw_wire_frame] FROM [linda_fix_session_journal] WHERE [session_key] = N'{skey}' AND [msg_seq_num] >= {b_seq} AND [msg_seq_num] <= {e_seq} ORDER BY [msg_seq_num] ASC; -- app={app_slug}",
+                "oracle": f'SELECT "msg_seq_num", "msg_type", "raw_wire_frame" FROM "linda_fix_session_journal" WHERE "session_key" = \'{skey}\' AND "msg_seq_num" >= {b_seq} AND "msg_seq_num" <= {e_seq} ORDER BY "msg_seq_num" ASC /* app={app_slug} */',
+            }
+            payload = {
+                "engine": eng,
+                "session_key": skey,
+                "begin_seq_no": b_seq,
+                "end_seq_no": e_seq,
+                "fix_resend_range_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add wsse_fix_discovery --template wsse-fix-discovery --db {eng}"
+                ),
+                "soap_fix_discovery_command": (
+                    f"cargo linda generate soap-fix-discovery --name {app_slug} --heartbeat-secs 30 --panic-bps 8500 --force"
+                ),
+                "smalltalk_sdk_command": "cargo linda generate sdk --target smalltalk --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4036,8 +4149,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 92
+        assert tools_res and len(tools_res["result"]["tools"]) == 94
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (92 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (94 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

@@ -496,6 +496,15 @@ pub mod amqp_quorum_dedup_broker;
 #[path = "../../crates/linda-core/src/hal_hateoas_affordances.rs"]
 pub mod hal_hateoas_affordances;
 
+#[path = "../../crates/linda-core/src/ws_security_soap_mtom.rs"]
+pub mod ws_security_soap_mtom;
+
+#[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
+pub mod iso20022_fix_gateway;
+
+#[path = "../../crates/linda-core/src/service_discovery_lease_ring.rs"]
+pub mod service_discovery_lease_ring;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -769,6 +778,20 @@ pub use webhook::{
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
+};
+pub use ws_security_soap_mtom::{
+    compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,
+    SoapWsSecurityError, SoapWsSecurityPolicy, SoapWsSecurityVerifier, VerifiedSoapEnvelope,
+    WsSecurityHeaderEnvelope,
+};
+pub use iso20022_fix_gateway::{
+    FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
+    Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
+};
+pub use service_discovery_lease_ring::{
+    DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
+    LocalityAwareDiscoveryRegistry, LocalityRouteSelection, LocalityTier, ServiceInstanceLease,
+    SweepEvictionReport,
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};

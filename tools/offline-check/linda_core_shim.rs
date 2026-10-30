@@ -132,6 +132,8 @@ pub mod http_cache;
 pub mod http_signature;
 #[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
 pub mod iblt_set_reconciliation;
+#[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
+pub mod iso20022_fix_gateway;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
@@ -186,6 +188,8 @@ pub mod saga;
 pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
+#[path = "../../crates/linda-core/src/service_discovery_lease_ring.rs"]
+pub mod service_discovery_lease_ring;
 #[path = "../../crates/linda-core/src/shamir_secret_sharing.rs"]
 pub mod shamir_secret_sharing;
 #[path = "../../crates/linda-core/src/sieve_eviction_cache.rs"]
@@ -232,6 +236,8 @@ pub mod websocket_frame;
 pub mod windows_ipc;
 #[path = "../../crates/linda-core/src/write_batcher.rs"]
 pub mod write_batcher;
+#[path = "../../crates/linda-core/src/ws_security_soap_mtom.rs"]
+pub mod ws_security_soap_mtom;
 #[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
@@ -335,6 +341,10 @@ pub use hal_hateoas_affordances::{
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
+pub use iso20022_fix_gateway::{
+    FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
+    Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
+};
 pub use ldap_saml_spnego_auth::{
     compute_saml_assertion_mac_hex, escape_rfc4514_dn_value, escape_rfc4515_filter_value,
     EnterpriseIdentityError, LdapSafeQueryBuilder, Saml2AssertionVerifier, SamlAssertionClaims,
@@ -372,6 +382,11 @@ pub use rsocket_stomp_broker::{
 };
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
+pub use service_discovery_lease_ring::{
+    DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
+    LocalityAwareDiscoveryRegistry, LocalityRouteSelection, LocalityTier, ServiceInstanceLease,
+    SweepEvictionReport,
+};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use surf_succinct_filter::SuccinctRangeFilter;
@@ -390,19 +405,27 @@ pub use versioned_config_epoch::{
     ConfigPropertyDelta, VersionedConfigLedger,
 };
 pub use windows_ipc::{
-    Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan, Windows10DpapiCngTpmSealPlan,
-    Windows10FibersUmsCooperativePlan, Windows10HighResWaitableTimerPlan,
-    Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
-    Windows10PerCoreSocketShardingPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10AlpcFastIpcPortPlan, Windows10CetAcgMitigationPlan, Windows10CpuSetEcoQosPlan,
+    Windows10DpapiCngTpmSealPlan, Windows10FibersUmsCooperativePlan,
+    Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
+    Windows10NamedPipeSddlSecurityPlan, Windows10PerCoreSocketShardingPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
     Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
     Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
     Windows10WaitOnAddressFutexPlan, Windows10WfpCalloutLoopbackIsolationPlan,
     Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-    WIN32_TRANSMITFILE_MAX_BYTES,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
+    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
+};
+pub use ws_security_soap_mtom::{
+    compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,
+    SoapWsSecurityError, SoapWsSecurityPolicy, SoapWsSecurityVerifier, VerifiedSoapEnvelope,
+    WsSecurityHeaderEnvelope,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 
