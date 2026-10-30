@@ -2335,6 +2335,78 @@ impl Windows10AlpcFastIpcPortPlan {
     }
 }
 
+/// Maximum single-call Win32 `TransmitFile` transfer length (`2^31 - 2 = 2,147,483,646` bytes).
+pub const WIN32_TRANSMITFILE_MAX_BYTES: u64 = 2_147_483_646;
+
+/// Windows 10 WinSock2 `TransmitFile` (`mswsock.dll`) + `TF_USE_KERNEL_APC | TF_WRITE_BEHIND`
+/// Zero-Copy Page-Cache-to-NIC DMA Sendfile Planner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10TransmitFileZeroCopyPlan {
+    endpoint_name: String,
+    chunk_bytes: u32,
+    header_trailer_max_bytes: u32,
+}
+
+impl Windows10TransmitFileZeroCopyPlan {
+    pub fn new(
+        endpoint_name: &str,
+        chunk_bytes: u32,
+        header_trailer_max_bytes: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(endpoint_name)?;
+        if chunk_bytes < 65_536
+            || !chunk_bytes.is_multiple_of(4_096)
+            || u64::from(chunk_bytes) > WIN32_TRANSMITFILE_MAX_BYTES
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if header_trailer_max_bytes == 0 || header_trailer_max_bytes > 1_048_576 {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            endpoint_name: ep.name().to_owned(),
+            chunk_bytes,
+            header_trailer_max_bytes,
+        })
+    }
+
+    pub fn endpoint_name(&self) -> &str {
+        &self.endpoint_name
+    }
+
+    pub const fn chunk_bytes(&self) -> u32 {
+        self.chunk_bytes
+    }
+
+    pub const fn header_trailer_max_bytes(&self) -> u32 {
+        self.header_trailer_max_bytes
+    }
+
+    pub const fn calls_required_for_file(&self, file_size_bytes: u64) -> u64 {
+        if file_size_bytes == 0 {
+            1
+        } else {
+            file_size_bytes.div_ceil(self.chunk_bytes as u64)
+        }
+    }
+
+    pub fn render_windows10_powershell_transmitfile_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 WinSock2 mswsock.dll TransmitFile (TF_USE_KERNEL_APC | TF_WRITE_BEHIND) DMA Zero-Copy\n\
+             $tfFlags = 'TF_USE_KERNEL_APC|TF_WRITE_BEHIND'\n\
+             $tcpSetting = Get-NetTCPSetting -SettingName 'Internet' -ErrorAction SilentlyContinue\n\
+             $autoTune = if ($null -ne $tcpSetting) {{ $tcpSetting.AutoTuningLevelLocal }} else {{ 'Normal' }}\n\
+             Write-Output \"[Linda Win10 TransmitFile] Endpoint='{ep}' Flags=$tfFlags ChunkBytes={chunk} HeadTailMax={ht} AutoTune=$autoTune\"\n",
+            ep = self.endpoint_name,
+            chunk = self.chunk_bytes,
+            ht = self.header_trailer_max_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2840,5 +2912,22 @@ mod tests {
         // Exceeding ALPC_MAX_ALLOWED_DATA_LENGTH (65488) or non-64KiB section view must fail
         assert!(Windows10AlpcFastIpcPortPlan::new("linda_sidecar_rpc", 70_000, 1_048_576).is_err());
         assert!(Windows10AlpcFastIpcPortPlan::new("linda_sidecar_rpc", 4_096, 100_000).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_transmitfile_zerocopy_sendfile_plan_and_guards_2gib_limit() {
+        let plan = Windows10TransmitFileZeroCopyPlan::new("blob-cdn-edge", 16_777_216, 16_384)
+            .expect("valid Win10 WinSock2 TransmitFile DMA zero-copy plan");
+        assert_eq!(plan.endpoint_name(), "blob-cdn-edge");
+        assert_eq!(plan.chunk_bytes(), 16_777_216);
+        assert_eq!(plan.calls_required_for_file(50_000_000), 3);
+        let ps1 = plan.render_windows10_powershell_transmitfile_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("TF_USE_KERNEL_APC"));
+        assert!(ps1.contains("TF_WRITE_BEHIND"));
+
+        assert!(Windows10TransmitFileZeroCopyPlan::new("CON", 65_536, 4_096).is_err());
+        assert!(Windows10TransmitFileZeroCopyPlan::new("cdn", 2_048, 4_096).is_err());
+        assert!(Windows10TransmitFileZeroCopyPlan::new("cdn", u32::MAX, 4_096).is_err());
     }
 }

@@ -30,9 +30,10 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
-    CalvinSequencer, ChainReplicationTopology, ConcurrentArtIndex, ConcurrentMaglevRouter,
-    ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
-    ContainerBitmap, CountMinSketch, CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget,
+    CalvinSequencer, ChainReplicationTopology, ConcurrentArtIndex, ConcurrentCuckooTable,
+    ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry,
+    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine,
+    CountMinSketch, CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget,
     DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment,
     EpaxosReplicaEngine, FastCdcChunker, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions,
     GeoFederationRouter, HardwareProfile, HashedTimingWheel, HierarchicalShaperPort,
@@ -3936,6 +3937,127 @@ impl AutoConfiguration for CraqMonkeyAndS3FifoAutoConfiguration {
     }
 }
 
+/// Auto-configuration (#35) registering NSDI 2012 [`CorfuSharedLogEngine`],
+/// EuroSys 2012 [`ConcurrentMasstreeIndex`], and EuroSys 2014 [`ConcurrentCuckooTable`]
+/// under `linda.scale.shared_log.*`.
+pub struct CorfuMasstreeAndCuckooTableAutoConfiguration;
+
+impl AutoConfiguration for CorfuMasstreeAndCuckooTableAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.shared_log"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![Box::new(
+            PropertyCondition::equals("linda.scale.shared_log.enabled", "true")
+                .match_if_missing(true),
+        )]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        if !context.contains::<CorfuSharedLogEngine>() {
+            let stripes = match env.get("linda.scale.shared_log.corfu-stripes") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.shared_log.corfu-stripes".into(),
+                            value: raw.into(),
+                            expected: "usize in 1..=4096",
+                        },
+                    )
+                })?,
+                None => 4_usize,
+            };
+            let replicas = match env.get("linda.scale.shared_log.corfu-replicas") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.shared_log.corfu-replicas".into(),
+                            value: raw.into(),
+                            expected: "usize in 1..=15",
+                        },
+                    )
+                })?,
+                None => 3_usize,
+            };
+            let flash_units = match env.get("linda.scale.shared_log.corfu-flash-units") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.shared_log.corfu-flash-units".into(),
+                            value: raw.into(),
+                            expected: "usize >= corfu-stripes * corfu-replicas",
+                        },
+                    )
+                })?,
+                None => stripes.saturating_mul(replicas),
+            };
+            let corfu = CorfuSharedLogEngine::new(stripes, replicas, flash_units).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.shared_log.corfu-flash-units".into(),
+                        value: format!("stripes={stripes},replicas={replicas},units={flash_units}"),
+                        expected: "stripes in 1..=4096, replicas in 1..=15, units >= stripes * replicas",
+                    },
+                )
+            })?;
+            context.register(corfu)?;
+        }
+
+        if !context.contains::<ConcurrentMasstreeIndex>() {
+            let masstree = ConcurrentMasstreeIndex::new();
+            if let Some(raw_seeds) = env.get("linda.scale.shared_log.masstree-seed-prefixes") {
+                for seed in raw_seeds
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    masstree
+                        .put(seed.as_bytes(), b"seed".to_vec())
+                        .map_err(|_| {
+                            linda_core::ContextError::ConfigurationProperties(
+                                ConfigurationPropertiesError::InvalidValue {
+                                    key: "linda.scale.shared_log.masstree-seed-prefixes".into(),
+                                    value: raw_seeds.into(),
+                                    expected: "comma-separated keys in 1..=4096 bytes",
+                                },
+                            )
+                        })?;
+                }
+            }
+            context.register(masstree)?;
+        }
+
+        if !context.contains::<ConcurrentCuckooTable>() {
+            let buckets = match env.get("linda.scale.shared_log.cuckoo-buckets-per-shard") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.shared_log.cuckoo-buckets-per-shard".into(),
+                            value: raw.into(),
+                            expected: "power-of-two usize in 4..=1048576",
+                        },
+                    )
+                })?,
+                None => 64_usize,
+            };
+            let cuckoo = ConcurrentCuckooTable::new(buckets).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.shared_log.cuckoo-buckets-per-shard".into(),
+                        value: buckets.to_string(),
+                        expected: "power-of-two usize in 4..=1048576",
+                    },
+                )
+            })?;
+            context.register(cuckoo)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -3951,7 +4073,8 @@ impl AutoConfiguration for CraqMonkeyAndS3FifoAutoConfiguration {
 /// [`TapirBanditAndXorFilterAutoConfiguration`], [`IbltEnvelopeKmsAndPidAutoConfiguration`],
 /// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`EpaxosTDigestAndSieveCacheAutoConfiguration`],
 /// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`CraqMonkeyAndS3FifoAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`CorfuMasstreeAndCuckooTableAutoConfiguration`], [`MtlsTrustAutoConfiguration`],
+/// and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -3983,6 +4106,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(EpaxosTDigestAndSieveCacheAutoConfiguration));
     all.push(Box::new(MaglevSurfAndSnapshotCutAutoConfiguration));
     all.push(Box::new(CraqMonkeyAndS3FifoAutoConfiguration));
+    all.push(Box::new(CorfuMasstreeAndCuckooTableAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -4903,7 +5027,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, false, false
+                true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -5860,6 +5984,54 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.storage_tier.s3fifo-capacity"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn corfu_masstree_and_cuckoo_table_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.shared_log.corfu-stripes", "4")
+                .property("linda.scale.shared_log.corfu-replicas", "3")
+                .property("linda.scale.shared_log.corfu-flash-units", "16")
+                .property(
+                    "linda.scale.shared_log.masstree-seed-prefixes",
+                    "tenant:eu-west-1:orders,tenant:us-east-1:orders",
+                )
+                .property("linda.scale.shared_log.cuckoo-buckets-per-shard", "32")
+                .build(),
+        );
+        assert!(
+            apply(&CorfuMasstreeAndCuckooTableAutoConfiguration, &context)
+                .expect("valid corfu/masstree/cuckoo autoconfig")
+        );
+        let corfu = context
+            .get::<CorfuSharedLogEngine>()
+            .expect("corfu shared log bean");
+        assert_eq!(corfu.stripe_width(), 4);
+        assert_eq!(corfu.replication_factor(), 3);
+        assert_eq!(corfu.flash_unit_count(), 16);
+        let masstree = context
+            .get::<ConcurrentMasstreeIndex>()
+            .expect("masstree index bean");
+        assert_eq!(masstree.len(), 2);
+        let cuckoo = context
+            .get::<ConcurrentCuckooTable>()
+            .expect("concurrent cuckoo table bean");
+        assert_eq!(cuckoo.buckets_per_shard(), 32);
+        assert_eq!(cuckoo.total_slot_capacity(), 2_048);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.shared_log.cuckoo-buckets-per-shard", "24")
+                .build(),
+        );
+        let err = apply(&CorfuMasstreeAndCuckooTableAutoConfiguration, &bad_ctx)
+            .expect_err("non-power-of-two cuckoo buckets must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.shared_log.cuckoo-buckets-per-shard"),
             "{err}"
         );
     }

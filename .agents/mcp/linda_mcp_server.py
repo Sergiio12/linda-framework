@@ -1232,6 +1232,39 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "corfu_masstree_cuckoo_and_transmitfile_helper",
+        "description": "Computes Balakrishnan NSDI 2012 `CORFU` striped flash log cluster sizing, Mao EuroSys 2012 `Masstree` 8-byte `u64` trie layer depth, EuroSys 2014 4-way `ConcurrentCuckooTable` 16-shard slot capacity (`linda.scale.shared_log.*` TOML), and Windows 10 WinSock2 `TransmitFile` (`TF_USE_KERNEL_APC | TF_WRITE_BEHIND`) zero-copy DMA diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "corfu_stripes": {"type": "integer", "default": 4},
+                "corfu_replicas": {"type": "integer", "default": 3},
+                "masstree_key_len_bytes": {"type": "integer", "default": 32},
+                "cuckoo_buckets_per_shard": {"type": "integer", "default": 64},
+                "transmitfile_chunk_bytes": {"type": "integer", "default": 16777216},
+            },
+        },
+    },
+    {
+        "name": "corfu_sql_dragonfly_oci_and_dlang_helper",
+        "description": "Emits 6-engine `linda_corfu_shared_log` SMR stream tail SQL, `corfu-shared-log` migration command, `generate oci-distribution` CNCF Dragonfly v2 P2P + Nydus/eStargz + Windows 10 Delivery Optimization (`DODownloadMode=1`) command, and Dlang 2.109+ Phobos (`sdk/linda_api_client.d`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "stream_id": {"type": "string", "default": "orders-smr"},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "namespace": {"type": "string", "default": "default"},
+                "seed_replicas": {"type": "integer", "default": 3},
+                "cache_size_gi": {"type": "integer", "default": 32},
+            },
+        },
+    },
 ]
 
 
@@ -2871,6 +2904,62 @@ class LindaMcpServer:
                 ),
                 "crystal_sdk_command": "cargo linda generate sdk --target crystal --force",
             }
+        elif name == "corfu_masstree_cuckoo_and_transmitfile_helper":
+            stripes = max(1, min(4096, int(args.get("corfu_stripes", 4))))
+            replicas = max(1, min(15, int(args.get("corfu_replicas", 3))))
+            key_len = max(1, min(4096, int(args.get("masstree_key_len_bytes", 32))))
+            cuckoo_buckets = max(4, min(1048576, int(args.get("cuckoo_buckets_per_shard", 64))))
+            tf_chunk = max(65536, min(2147483646, int(args.get("transmitfile_chunk_bytes", 16777216))))
+            min_units = stripes * replicas
+            u64_layers = (key_len + 7) // 8
+            total_cuckoo_slots = 16 * cuckoo_buckets * 4
+            payload = {
+                "corfu_stripes": stripes,
+                "corfu_replicas": replicas,
+                "corfu_min_flash_units": min_units,
+                "masstree_u64_layers": u64_layers,
+                "cuckoo_total_slots": total_cuckoo_slots,
+                "cuckoo_worst_case_bucket_probes": 2,
+                "corfu_offset_header": "x-linda-corfu-log-offset",
+                "masstree_hits_header": "x-linda-masstree-scan-hits",
+                "windows10_transmitfile_ps1": (
+                    f"# WinSock2 mswsock.dll TransmitFile (TF_USE_KERNEL_APC | TF_WRITE_BEHIND, chunk={tf_chunk}B)\n"
+                    "Get-NetTCPSetting -SettingName 'Internet' | Select-Object SettingName, AutoTuningLevelLocal"
+                ),
+                "toml_snippet": (
+                    "[linda.scale.shared_log]\n"
+                    "enabled = true\n"
+                    f"corfu-stripes = {stripes}\n"
+                    f"corfu-replicas = {replicas}\n"
+                    f"corfu-flash-units = {min_units}\n"
+                    f"cuckoo-buckets-per-shard = {cuckoo_buckets}"
+                ),
+            }
+        elif name == "corfu_sql_dragonfly_oci_and_dlang_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            stream_id = str(args.get("stream_id", "orders-smr")).strip()
+            app_slug = str(args.get("app_name", "linda-app")).strip()
+            ns = str(args.get("namespace", "default")).strip()
+            seeds = max(1, min(32, int(args.get("seed_replicas", 3))))
+            cache_gi = max(4, min(4096, int(args.get("cache_size_gi", 32))))
+            payload = {
+                "engine": eng,
+                "stream_id": stream_id,
+                "corfu_stream_tail_sql": (
+                    'SELECT "log_offset", "stripe_id", "stream_id", "slot_state", '
+                    '"payload_sha256_hex", "flash_unit_uri" '
+                    f'FROM "linda_corfu_shared_log" WHERE "stream_id" = \'{stream_id}\' AND "log_offset" > 0 '
+                    'ORDER BY "log_offset" ASC LIMIT 32'
+                ),
+                "corfu_migration_command": (
+                    f"cargo linda migrate add corfu_shared_log --template corfu-shared-log --db {eng}"
+                ),
+                "oci_distribution_command": (
+                    f"cargo linda generate oci-distribution --name {app_slug} --namespace {ns} "
+                    f"--seed-replicas {seeds} --cache-size-gi {cache_gi} --force"
+                ),
+                "dlang_sdk_command": "cargo linda generate sdk --target dlang --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -2991,8 +3080,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 72
+        assert tools_res and len(tools_res["result"]["tools"]) == 74
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (72 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (74 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

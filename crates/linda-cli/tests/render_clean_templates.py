@@ -44,6 +44,9 @@ mod cilium_gen;
 #[path = "{root}/crates/linda-cli/src/codegen.rs"]
 #[allow(dead_code)]
 mod codegen;
+#[path = "{root}/crates/linda-cli/src/dragonfly_p2p_oci_gen.rs"]
+#[allow(dead_code)]
+mod dragonfly_p2p_oci_gen;
 #[path = "{root}/crates/linda-cli/src/envoy_xdp_dataplane_gen.rs"]
 #[allow(dead_code)]
 mod envoy_xdp_dataplane_gen;

@@ -92,6 +92,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("node-autoscaler" | "karpenter" | "vpa" | "spot-consolidation") => {
             super::karpenter_vpa_gen::generate_node_autoscaler(&arguments[1..])
         }
+        Some("oci-distribution" | "dragonfly" | "nydus" | "stargz") => {
+            super::dragonfly_p2p_oci_gen::generate_oci_distribution(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
@@ -126,7 +129,8 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate policy-as-code [--name <app>] [--registry ghcr.io/org] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate zero-trust-id [--name <app>] [--trust-domain linda.internal] [--namespace default] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate dataplane [--name <app>] [--port 8080] [--maglev-table-size 65537] [--rss-queues 8] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate node-autoscaler [--name <app>] [--namespace default] [--max-cpu-cores 64] [--max-memory-gi 256] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate node-autoscaler [--name <app>] [--namespace default] [--max-cpu-cores 64] [--max-memory-gi 256] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate oci-distribution [--name <app>] [--namespace default] [--seed-replicas 3] [--cache-size-gi 32] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }

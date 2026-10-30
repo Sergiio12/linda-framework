@@ -400,6 +400,15 @@ pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/cr_chain_replication.rs"]
 pub mod cr_chain_replication;
 
+#[path = "../../crates/linda-core/src/corfu_shared_log.rs"]
+pub mod corfu_shared_log;
+
+#[path = "../../crates/linda-core/src/masstree_trie_btree.rs"]
+pub mod masstree_trie_btree;
+
+#[path = "../../crates/linda-core/src/cuckoo_hash_table.rs"]
+pub mod cuckoo_hash_table;
+
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
 pub mod monkey_lsm_tuning;
 
@@ -447,8 +456,10 @@ pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
     ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
 };
+pub use corfu_shared_log::{CorfuSharedLogEngine, LogSlotStatus, ReplicaProjectionTarget};
 pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
+pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
 pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
@@ -505,6 +516,7 @@ pub use lsm_memtable::{
 pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };
+pub use masstree_trie_btree::{ConcurrentMasstreeIndex, MasstreeIndex, MasstreeKeyValue};
 pub use merkle_antientropy::{
     AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
 };

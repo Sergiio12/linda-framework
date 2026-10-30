@@ -3348,3 +3348,92 @@ fn generates_karpenter_vpa_win10_powerplan_crystal_sdk_and_craq_versions_migrati
         assert!(sql.contains("payload_sha256_hex"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_dragonfly_oci_p2p_win10_delivery_opt_dlang_sdk_and_corfu_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("corfu-dlang-app");
+    super::project::create_project_command(&[
+        "corfu-dlang-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "oci-distribution".to_string(),
+        "--name".to_string(),
+        "corfu-dlang-app".to_string(),
+        "--namespace".to_string(),
+        "production".to_string(),
+        "--seed-replicas".to_string(),
+        "3".to_string(),
+        "--cache-size-gi".to_string(),
+        "32".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Dragonfly v2 P2P + Nydus/eStargz + Win10 Delivery Optimization bundle");
+    assert!(dest
+        .join("deploy/oci-p2p/dragonfly-dfdaemon.yaml")
+        .is_file());
+    assert!(dest
+        .join("deploy/oci-p2p/nydus-stargz-snapshotter.toml")
+        .is_file());
+    assert!(dest
+        .join("deploy/oci-p2p/Enable-LindaWin10DeliveryOptimizationCache.ps1")
+        .is_file());
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "dlang".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Dlang 2.109+ Phobos SDK");
+    let d_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.d")).unwrap();
+    assert!(
+        d_sdk.contains("module linda.sdk.client;")
+            && d_sdk.contains("newTraceparent")
+            && d_sdk.contains("x-linda-corfu-log-offset"),
+        "{d_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "corfu_shared_log".to_string(),
+        "--template".to_string(),
+        "corfu-shared-log".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add corfu-shared-log migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including corfu-shared-log");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("corfu-shared-log")
+                .expect("corfu-shared-log template"),
+            backend,
+        );
+        assert!(sql.contains("linda_corfu_shared_log"), "{backend:?}: {sql}");
+        assert!(sql.contains("slot_state"), "{backend:?}: {sql}");
+    }
+}

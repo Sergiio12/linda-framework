@@ -32,6 +32,7 @@ pub(super) enum SdkTarget {
     Racket,
     Nim,
     Crystal,
+    D,
     Haskell,
     OCaml,
     Lua,
@@ -69,6 +70,7 @@ impl SdkTarget {
             "rkt" | "racket" | "scheme" | "racket-cs" => Ok(Self::Racket),
             "nim" | "nimlang" | "nimble" => Ok(Self::Nim),
             "cr" | "crystal" | "crystal-lang" => Ok(Self::Crystal),
+            "d" | "dlang" | "dub" | "phobos" => Ok(Self::D),
             "hs" | "haskell" | "ghc" | "cabal" | "stack" => Ok(Self::Haskell),
             "ocaml" | "ml" | "opam" => Ok(Self::OCaml),
             "lua" | "luajit" | "openresty" | "kong" => Ok(Self::Lua),
@@ -85,7 +87,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -224,6 +226,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Crystal | SdkTarget::All) {
         let p = sdk_dir.join("linda_api_client.cr");
         write_sdk_file(&p, &render_crystal_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::D | SdkTarget::All) {
+        let p = sdk_dir.join("linda_api_client.d");
+        write_sdk_file(&p, &render_dlang_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
     if matches!(target, SdkTarget::Haskell | SdkTarget::All) {
@@ -4492,5 +4499,164 @@ module Linda
   end
 end
 "##
+    )
+}
+
+fn render_dlang_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut methods = String::new();
+    let mut used = std::collections::BTreeSet::new();
+    for (idx, ep) in endpoints.iter().enumerate() {
+        let mut fn_name = to_camel_case(&ep.fn_name);
+        if !used.insert(fn_name.clone()) {
+            fn_name = format!("{fn_name}{idx}");
+            used.insert(fn_name.clone());
+        }
+        let mut params = Vec::new();
+        let mut d_path_parts = Vec::new();
+        for seg in ep.full_path.split('/') {
+            if seg.is_empty() {
+                continue;
+            }
+            if let Some(p) = seg
+                .strip_prefix(':')
+                .or_else(|| seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
+            {
+                let clean: String = p
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                params.push(format!("string {clean}"));
+                d_path_parts.push(format!("\"/\" ~ encodeComponent({clean})"));
+            } else {
+                d_path_parts.push(format!("\"/{seg}\""));
+            }
+        }
+        let path_expr = if d_path_parts.is_empty() {
+            "\"/\"".to_owned()
+        } else {
+            d_path_parts.join(" ~ ")
+        };
+        let has_body = matches!(ep.method.as_str(), "POST" | "PUT" | "PATCH");
+        if has_body {
+            params.push("JSONValue payload = JSONValue(null)".to_owned());
+        }
+        params.push("string[string] extraHeaders = null".to_owned());
+        let body_arg = if has_body {
+            "payload"
+        } else {
+            "JSONValue(null)"
+        };
+        methods.push_str(&format!(
+            "    JSONValue {fn_name}({params_sig}) {{\n        \
+               return request(\"{method}\", {path_expr}, {body_arg}, extraHeaders);\n    \
+             }}\n\n",
+            params_sig = params.join(", "),
+            method = ep.method,
+        ));
+    }
+
+    format!(
+        r#"/// Auto-generated Dlang 2.109+ Phobos HTTP client for Linda (`sdk/linda_api_client.d`).
+/// Zero external DUB packages — uses Phobos `std.net.curl`, `std.json`, `std.random`, `std.format`, and `std.uri`.
+module linda.sdk.client;
+
+import std.conv : to;
+import std.format : format;
+import std.json : JSONValue, parseJSON;
+import std.net.curl : HTTP;
+import std.random : rndGen, uniform;
+import std.string : chomp;
+import std.uri : encodeComponent;
+
+class LindaProblemException : Exception {{
+    ushort statusCode;
+    JSONValue problemDetails;
+
+    this(ushort statusCode, JSONValue problemDetails, string msg) {{
+        super(msg);
+        this.statusCode = statusCode;
+        this.problemDetails = problemDetails;
+    }}
+}}
+
+class LindaApiClient {{
+    string baseUrl;
+    string bearerToken;
+    string tenantId;
+    uint deadlineMs;
+
+    this(
+        string baseUrl = "{base_url}",
+        string bearerToken = "",
+        string tenantId = "",
+        uint deadlineMs = 5000
+    ) {{
+        this.baseUrl = baseUrl.length > 0 && baseUrl[$ - 1] == '/' ? baseUrl[0 .. $ - 1] : baseUrl;
+        this.bearerToken = bearerToken;
+        this.tenantId = tenantId;
+        this.deadlineMs = deadlineMs;
+    }}
+
+    static string newTraceparent() {{
+        ulong hi = uniform!ulong(rndGen);
+        ulong lo = uniform!ulong(rndGen);
+        ulong span = uniform!ulong(rndGen);
+        return format!"00-%016x%016x-%016x-01"(hi, lo, span);
+    }}
+
+    JSONValue request(
+        string httpMethod,
+        string relPath,
+        JSONValue payload = JSONValue(null),
+        string[string] extraHeaders = null
+    ) {{
+        auto client = HTTP(this.baseUrl ~ relPath);
+        client.addRequestHeader("Accept", "application/json, application/problem+json");
+        client.addRequestHeader("traceparent", newTraceparent());
+        client.addRequestHeader("x-linda-deadline-ms", this.deadlineMs.to!string);
+        client.addRequestHeader("x-linda-corfu-log-offset", "sequenced");
+        if (this.bearerToken.length > 0) {{
+            client.addRequestHeader("Authorization", "Bearer " ~ this.bearerToken);
+        }}
+        if (this.tenantId.length > 0) {{
+            client.addRequestHeader("x-tenant-id", this.tenantId);
+        }}
+        if (extraHeaders !is null) {{
+            foreach (k, v; extraHeaders) {{
+                client.addRequestHeader(k, v);
+            }}
+        }}
+
+        char[] responseBuf;
+        client.onReceive = (ubyte[] chunk) {{
+            responseBuf ~= cast(char[]) chunk;
+            return chunk.length;
+        }};
+        if (!payload.isNull) {{
+            client.addRequestHeader("Content-Type", "application/json");
+            auto encoded = payload.toString();
+            client.postData = encoded;
+        }}
+        client.method = to!(HTTP.Method)(httpMethod);
+        client.perform();
+
+        ushort code = client.statusLine.code;
+        JSONValue parsed = responseBuf.length == 0 ? JSONValue(null) : parseJSON(responseBuf.idup);
+        if (code < 200 || code >= 300) {{
+            throw new LindaProblemException(
+                code,
+                parsed,
+                format!"Linda HTTP %d on %s %s"(code, httpMethod, relPath)
+            );
+        }}
+        return parsed;
+    }}
+
+    JSONValue getHealth(string[string] extraHeaders = null) {{
+        return request("GET", "/actuator/health", JSONValue(null), extraHeaders);
+    }}
+
+{methods}}}
+"#
     )
 }

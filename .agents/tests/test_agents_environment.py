@@ -832,6 +832,37 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 64,
+                "method": "tools/call",
+                "params": {
+                    "name": "corfu_masstree_cuckoo_and_transmitfile_helper",
+                    "arguments": {
+                        "corfu_stripes": 4,
+                        "corfu_replicas": 3,
+                        "masstree_key_len_bytes": 37,
+                        "cuckoo_buckets_per_shard": 64,
+                        "transmitfile_chunk_bytes": 16777216,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 65,
+                "method": "tools/call",
+                "params": {
+                    "name": "corfu_sql_dragonfly_oci_and_dlang_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "stream_id": "orders-smr",
+                        "app_name": "corfu-dlang-app",
+                        "namespace": "production",
+                        "seed_replicas": 3,
+                        "cache_size_gi": 32,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -841,9 +872,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 64)  # notification yields no response
+        self.assertEqual(len(responses), 66)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 72)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 74)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1103,6 +1134,18 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_craq_versions", karpenter_cr["clean_craq_versions_sql"])
         self.assertIn("generate node-autoscaler", karpenter_cr["node_autoscaler_command"])
         self.assertIn("--target crystal", karpenter_cr["crystal_sdk_command"])
+
+        corfu_tf = json.loads(responses[64]["result"]["content"][0]["text"])
+        self.assertEqual(corfu_tf["corfu_min_flash_units"], 12)
+        self.assertEqual(corfu_tf["masstree_u64_layers"], 5)
+        self.assertEqual(corfu_tf["cuckoo_total_slots"], 4096)
+        self.assertEqual(corfu_tf["corfu_offset_header"], "x-linda-corfu-log-offset")
+        self.assertIn("TF_USE_KERNEL_APC", corfu_tf["windows10_transmitfile_ps1"])
+
+        dragonfly_d = json.loads(responses[65]["result"]["content"][0]["text"])
+        self.assertIn("linda_corfu_shared_log", dragonfly_d["corfu_stream_tail_sql"])
+        self.assertIn("generate oci-distribution", dragonfly_d["oci_distribution_command"])
+        self.assertIn("--target dlang", dragonfly_d["dlang_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

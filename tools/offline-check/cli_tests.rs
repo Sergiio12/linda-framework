@@ -55,6 +55,9 @@ mod clean_scaffold;
 #[path = "../../crates/linda-cli/src/codegen.rs"]
 mod codegen;
 
+#[path = "../../crates/linda-cli/src/dragonfly_p2p_oci_gen.rs"]
+mod dragonfly_p2p_oci_gen;
+
 #[path = "../../crates/linda-cli/src/envoy_xdp_dataplane_gen.rs"]
 mod envoy_xdp_dataplane_gen;
 

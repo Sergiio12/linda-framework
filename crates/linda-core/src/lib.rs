@@ -40,6 +40,8 @@ mod configuration;
 /// Planet-scale Bounded-Load Consistent Hashing, AZ anti-affinity & Jump Consistent Hash.
 pub mod consistent_sharding;
 mod context;
+/// Balakrishnan et al. (NSDI 2012) `CORFU` Shared Flash Log Sequencer, Striped Projection & Hole-Filling.
+pub mod corfu_shared_log;
 /// Clean Architecture CQRS `Mediator` (`Command`/`Query` bus) and WHATWG Server-Sent Events (`SseEvent`).
 pub mod cqrs;
 /// van Renesse & Schneider / Terrace & Freedman `CRAQ` Chain Replication with Apportioned Queries.
@@ -50,6 +52,8 @@ pub mod crdt_state;
 pub mod cron;
 /// Fan, Andersen, Kaminsky & Mitzenmacher (CoNEXT 2014) Deletable Cuckoo Filter.
 pub mod cuckoo_filter;
+/// Pagh & Rodler / EuroSys 2014 4-Way Associative Bucketized Cuckoo Hash Table (`O(1)` worst-case).
+pub mod cuckoo_hash_table;
 /// Masson et al. (VLDB 2019) DDSketch bounded relative-error mergeable distributed quantiles.
 pub mod ddsketch_quantile;
 /// End-to-end distributed deadline budgets & cascading fan-out timeout propagation.
@@ -114,6 +118,8 @@ pub mod lsm_memtable;
 pub mod maglev_consistent_table;
 /// The route mappings table behind `/actuator/mappings`.
 pub mod mappings;
+/// Mao, Kohler & Morris (EuroSys 2012) `Masstree` Trie of $B^+$-Trees for variable-length keys.
+pub mod masstree_trie_btree;
 /// RFC 6962 domain-separated SHA-256 Merkle anti-entropy & inclusion proof engine.
 pub mod merkle_antientropy;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
@@ -257,6 +263,7 @@ pub use context::{
     ApplicationContext, BeanDefinition, BeanScope, ConfigurationPropertiesBinding,
     ConfigurationRefresh, ContextError, ContextPhase, CONFIGURATION_WATCH_JOB,
 };
+pub use corfu_shared_log::{CorfuSharedLogEngine, LogSlotStatus, ReplicaProjectionTarget};
 pub use cqrs::{
     Command, CommandHandler, Mediator, MediatorMetrics, Query, QueryHandler, SseEvent,
     SseRingBuffer,
@@ -265,6 +272,7 @@ pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology
 pub use crdt_state::{CrdtReplicationPort, GCounter, LwwRegister, OrSet, OrTag, PnCounter};
 pub use cron::{CronError, CronExpression, CronZone, SEARCH_HORIZON_DAYS};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
+pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
 pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
@@ -365,6 +373,7 @@ pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
+pub use masstree_trie_btree::{ConcurrentMasstreeIndex, MasstreeIndex, MasstreeKeyValue};
 pub use merkle_antientropy::{
     AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
 };
@@ -495,10 +504,10 @@ pub use windows_ipc::{
     Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
     Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
     Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

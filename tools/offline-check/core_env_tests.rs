@@ -49,6 +49,8 @@ pub mod columnar_bitpack;
 mod configuration;
 #[path = "../../crates/linda-core/src/consistent_sharding.rs"]
 pub mod consistent_sharding;
+#[path = "../../crates/linda-core/src/corfu_shared_log.rs"]
+pub mod corfu_shared_log;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/cr_chain_replication.rs"]
@@ -57,6 +59,8 @@ pub mod cr_chain_replication;
 pub mod crdt_state;
 #[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
 pub mod cuckoo_filter;
+#[path = "../../crates/linda-core/src/cuckoo_hash_table.rs"]
+pub mod cuckoo_hash_table;
 #[path = "../../crates/linda-core/src/ddsketch_quantile.rs"]
 pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
@@ -107,6 +111,8 @@ pub mod jwt_compact;
 pub mod lsm_memtable;
 #[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
 pub mod maglev_consistent_table;
+#[path = "../../crates/linda-core/src/masstree_trie_btree.rs"]
+pub mod masstree_trie_btree;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]

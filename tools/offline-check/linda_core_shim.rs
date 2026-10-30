@@ -42,6 +42,8 @@ pub mod cloud_events;
 pub mod columnar_bitpack;
 #[path = "../../crates/linda-core/src/consistent_sharding.rs"]
 pub mod consistent_sharding;
+#[path = "../../crates/linda-core/src/corfu_shared_log.rs"]
+pub mod corfu_shared_log;
 #[path = "../../crates/linda-core/src/cqrs.rs"]
 pub mod cqrs;
 #[path = "../../crates/linda-core/src/cr_chain_replication.rs"]
@@ -50,6 +52,8 @@ pub mod cr_chain_replication;
 pub mod crdt_state;
 #[path = "../../crates/linda-core/src/cuckoo_filter.rs"]
 pub mod cuckoo_filter;
+#[path = "../../crates/linda-core/src/cuckoo_hash_table.rs"]
+pub mod cuckoo_hash_table;
 #[path = "../../crates/linda-core/src/ddsketch_quantile.rs"]
 pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
@@ -100,6 +104,8 @@ pub mod jwt_compact;
 pub mod lsm_memtable;
 #[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
 pub mod maglev_consistent_table;
+#[path = "../../crates/linda-core/src/masstree_trie_btree.rs"]
+pub mod masstree_trie_btree;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
@@ -187,8 +193,10 @@ pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, Zan
 pub use chandy_lamport_cut::{
     GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
 };
+pub use corfu_shared_log::{CorfuSharedLogEngine, LogSlotStatus, ReplicaProjectionTarget};
 pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
+pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use epaxos_leaderless::{
     CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
@@ -201,6 +209,7 @@ pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, I
 pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };
+pub use masstree_trie_btree::{ConcurrentMasstreeIndex, MasstreeIndex, MasstreeKeyValue};
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
@@ -220,8 +229,8 @@ pub use windows_ipc::{
     Windows10AlpcFastIpcPortPlan, Windows10LargePagesWorkingSetPlan,
     Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
     Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WinsockUdpUsoUroPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

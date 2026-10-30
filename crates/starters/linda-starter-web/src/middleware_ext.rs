@@ -13,25 +13,26 @@ use linda_core::{
     ApportionedReadDecision, AutoscalerDecision, BbrPacingController, BbrSnapshot, BlobObjectKey,
     Bm25InvertedIndex, CacheControlPolicy, CalvinSequencer, ChainReplicationTopology,
     ClientDataCeremony, Clock, CloudEventEnvelope, ClusterMemberRecord, CommittedJournalEntry,
-    ConcurrentArtIndex, ConcurrentMaglevRouter, ConcurrentTDigest, CountMinSketch, CuckooFilter,
-    DdSketchQuantile, DdSketchSummary, DeadlineBudget, DeterministicTxRequest, DomainError,
-    DpQueryReceipt, DpopProofClaims, DpopRequestExpectation, DpopVerifier, EntityTag,
-    EnvelopeKmsVault, ExecutionContext, FairQueuePort, GeoFederationPort, GeoRoutePlan,
-    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
-    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
-    LegalBasis, LoadBalancerPort, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier,
-    OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision,
-    PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
+    ConcurrentArtIndex, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
+    CorfuSharedLogEngine, CountMinSketch, CuckooFilter, DdSketchQuantile, DdSketchSummary,
+    DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims,
+    DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext,
+    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
+    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
+    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
+    MasstreeKeyValue, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet,
+    ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
     PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
     QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, ReciprocalRankFusion,
-    RequestPriority, ResourceDescriptor, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob,
-    SelectedBackend, ShardedS3FifoCache, ShardedSieveCache, SloTracker, SsiConflictManager,
-    SuccinctRangeFilter, SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision,
-    TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome, ThompsonBetaRouter,
-    TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier,
-    ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER,
-    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
-    WEBSOCKET_VERSION,
+    ReplicaProjectionTarget, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
+    ScimUserResource, SealedEnvelopeBlob, SelectedBackend, ShardedS3FifoCache, ShardedSieveCache,
+    SloTracker, SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, SystemClock,
+    TDigestSummary, TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine,
+    TapirQuorumOutcome, ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer,
+    WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
+    DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
+    WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -96,6 +97,12 @@ pub const X_CRAQ_REPLICA_ROLE_HEADER: &str = "x-linda-craq-role";
 
 /// Response header reporting `S3-FIFO` cache tier status (`hit` vs `miss-small`).
 pub const X_S3FIFO_TIER_HEADER: &str = "x-linda-s3fifo-tier";
+
+/// Response header exposing the `CORFU` global shared log offset assigned to a replicated mutation.
+pub const X_CORFU_LOG_OFFSET_HEADER: &str = "x-linda-corfu-log-offset";
+
+/// Response telemetry header exposing hit count from a EuroSys 2012 `Masstree` lexicographic range scan.
+pub const X_MASSTREE_SCAN_HITS_HEADER: &str = "x-linda-masstree-scan-hits";
 
 /// Optional request header overriding the Reciprocal Rank Fusion (`RRF`) smoothing constant `k`.
 pub const X_HYBRID_RRF_K_HEADER: &str = "x-linda-rrf-k";
@@ -1344,6 +1351,31 @@ where
     let fresh = loader()?;
     s3fifo.put(cache_key, fresh.clone());
     Ok((fresh, false))
+}
+
+/// Claims a global $O(1)$ `CORFU` log offset token, seals `payload` write-once, and returns
+/// `(log_offset, ReplicaProjectionTarget)` for striped flash durability.
+pub fn sequence_corfu_shared_log_append(
+    corfu: &CorfuSharedLogEngine,
+    payload: &[u8],
+) -> Result<(u64, ReplicaProjectionTarget), ApiError> {
+    let offset = corfu.claim_append_tokens(1).map_err(ApiError::new)?;
+    corfu
+        .write_at_offset(offset, payload.to_vec())
+        .map_err(ApiError::new)?;
+    Ok((offset, corfu.project_offset(offset)))
+}
+
+/// Executes an ordered byte-lexicographic range scan over EuroSys 2012 [`ConcurrentMasstreeIndex`].
+pub fn scan_masstree_prefix_range(
+    masstree: &ConcurrentMasstreeIndex,
+    lower_key: &str,
+    upper_key: &str,
+    limit: usize,
+) -> Result<Vec<MasstreeKeyValue>, ApiError> {
+    masstree
+        .scan_range(lower_key.as_bytes(), upper_key.as_bytes(), limit)
+        .map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {
