@@ -442,6 +442,15 @@ pub mod eip_message_router;
 #[path = "../../crates/linda-core/src/typed_state_machine.rs"]
 pub mod typed_state_machine;
 
+#[path = "../../crates/linda-core/src/agentic_rag_pipeline.rs"]
+pub mod agentic_rag_pipeline;
+
+#[path = "../../crates/linda-core/src/distributed_session_vault.rs"]
+pub mod distributed_session_vault;
+
+#[path = "../../crates/linda-core/src/versioned_config_epoch.rs"]
+pub mod versioned_config_epoch;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -455,6 +464,11 @@ pub use adaptive_concurrency::{
 };
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
+pub use agentic_rag_pipeline::{
+    PromptInjectionFirewall, PromptThreatVerdict, RagContextAssembler, RagPipelineError,
+    ScoredCandidatePassage, SemanticSentenceChunk, SemanticSentenceChunker, TenantAiBudgetSnapshot,
+    TokenCostBudgetLedger, APPROX_CHARS_PER_TOKEN, DEFAULT_MAX_PROMPT_CHARS, RAG_BPS_SCALE,
+};
 pub use aop_interceptor_chain::{
     AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
     PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
@@ -620,6 +634,13 @@ pub use token_dpop::{DpopProofClaims, DpopRequestExpectation, DpopValidationPoli
 pub use typed_state_machine::{
     FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
     FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
+};
+pub use distributed_session_vault::{
+    BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
+};
+pub use versioned_config_epoch::{
+    CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
+    ConfigPropertyDelta, VersionedConfigLedger,
 };
 pub use wal_group_commit::{
     crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,

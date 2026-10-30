@@ -3805,3 +3805,126 @@ fn generates_ada2022_spark_sdk_and_state_machine_instances_six_engine_migration(
         assert!(sql.contains("chain_digest_hex"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_ai_rag_gateway_guardrail_bundle_surpassing_spring_ai() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("rag-gateway-app");
+    super::project::create_project_command(&[
+        "rag-gateway-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "ai-gateway".to_string(),
+        "--name".to_string(),
+        "rag-gateway-app".to_string(),
+        "--max-tokens".to_string(),
+        "500000".to_string(),
+        "--mmr-lambda-bps".to_string(),
+        "7000".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate AI/RAG gateway + Win10 EcoQoS bundle");
+
+    let policy_toml =
+        std::fs::read_to_string(dest.join("ai/rag-gateway-policy.toml")).expect("policy toml");
+    let pipeline_rs =
+        std::fs::read_to_string(dest.join("ai/rag_guardrail_pipeline.rs")).expect("pipeline rs");
+    let ps1 = std::fs::read_to_string(dest.join("ai/Test-AiGatewayWin10EcoQos.ps1"))
+        .expect("win10 ecoqos ps1");
+
+    assert!(policy_toml.contains("tenant_max_tokens = 500000"));
+    assert!(policy_toml.contains("mmr_lambda_bps = 7000"));
+    assert!(pipeline_rs.contains("PromptInjectionFirewall"));
+    assert!(pipeline_rs.contains("RagContextAssembler"));
+    assert!(ps1.is_ascii());
+    assert!(ps1.contains("THREAD_POWER_THROTTLING_EXECUTION_SPEED"));
+
+    assert!(super::codegen::generate_command(&[
+        "ai-gateway".to_string(),
+        "--mmr-lambda-bps".to_string(),
+        "20000".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+        "--force".to_string(),
+    ])
+    .is_err());
+}
+
+#[test]
+fn generates_fortran2023_hpc_sdk_and_distributed_sessions_six_engine_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("fortran-session-app");
+    super::project::create_project_command(&[
+        "fortran-session-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "fortran".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Fortran 2023 iso_c_binding HPC SDK");
+    let f90_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.f90")).unwrap();
+    assert!(
+        f90_sdk.contains("module linda_api_client")
+            && f90_sdk.contains("use, intrinsic :: iso_c_binding")
+            && f90_sdk.contains("x-linda-ai-tokens-remaining")
+            && f90_sdk.contains("new_traceparent"),
+        "{f90_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "distributed_sessions".to_string(),
+        "--template".to_string(),
+        "distributed-sessions".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add distributed-sessions migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including distributed-sessions");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("distributed-sessions")
+                .expect("distributed-sessions template"),
+            backend,
+        );
+        assert!(
+            sql.contains("linda_distributed_sessions"),
+            "{backend:?}: {sql}"
+        );
+        assert!(sql.contains("rotation_generation"), "{backend:?}: {sql}");
+        assert!(sql.contains("client_fingerprint_hex"), "{backend:?}: {sql}");
+    }
+}

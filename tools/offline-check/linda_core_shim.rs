@@ -16,6 +16,8 @@ pub mod adaptive_concurrency;
 pub mod adaptive_radix_tree;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
+#[path = "../../crates/linda-core/src/agentic_rag_pipeline.rs"]
+pub mod agentic_rag_pipeline;
 #[path = "../../crates/linda-core/src/aop_interceptor_chain.rs"]
 pub mod aop_interceptor_chain;
 #[path = "../../crates/linda-core/src/architecture.rs"]
@@ -72,6 +74,8 @@ pub mod differential_privacy;
 pub mod disruptor_ring;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
+#[path = "../../crates/linda-core/src/distributed_session_vault.rs"]
+pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/eip_message_router.rs"]
@@ -184,6 +188,8 @@ pub mod token_dpop;
 pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/typed_state_machine.rs"]
 pub mod typed_state_machine;
+#[path = "../../crates/linda-core/src/versioned_config_epoch.rs"]
+pub mod versioned_config_epoch;
 #[path = "../../crates/linda-core/src/wal_group_commit.rs"]
 pub mod wal_group_commit;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]
@@ -202,6 +208,11 @@ pub mod wtinylfu_cache;
 pub mod xor_ribbon_filter;
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
+pub use agentic_rag_pipeline::{
+    PromptInjectionFirewall, PromptThreatVerdict, RagContextAssembler, RagPipelineError,
+    ScoredCandidatePassage, SemanticSentenceChunk, SemanticSentenceChunker, TenantAiBudgetSnapshot,
+    TokenCostBudgetLedger, APPROX_CHARS_PER_TOKEN, DEFAULT_MAX_PROMPT_CHARS, RAG_BPS_SCALE,
+};
 pub use aop_interceptor_chain::{
     AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
     PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
@@ -230,6 +241,9 @@ pub use credit_backpressure_stream::{
 pub use cuckoo_filter::{CuckooFilter, CUCKOO_BUCKET_WAYS};
 pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_TABLE_WAYS};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
+pub use distributed_session_vault::{
+    BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
+};
 pub use eip_message_router::{
     AggregationStepOutcome, BoundedCorrelationAggregator, CompletedCorrelationBatch,
     ContentBasedRouteRule, CorrelationEvictionReason, EipContentRouter, EipRouterError,
@@ -275,13 +289,19 @@ pub use tapir_inconsistent_replication::{
 };
 pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
 pub use theta_kll_sketch::{KllQuantileSketch, ThetaSketch};
+pub use versioned_config_epoch::{
+    CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
+    ConfigPropertyDelta, VersionedConfigLedger,
+};
 pub use windows_ipc::{
-    Windows10AlpcFastIpcPortPlan, Windows10FibersUmsCooperativePlan,
-    Windows10LargePagesWorkingSetPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan, WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan, Windows10FibersUmsCooperativePlan,
+    Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WinsockUdpUsoUroPlan, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
+    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

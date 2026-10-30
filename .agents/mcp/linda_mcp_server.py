@@ -1368,6 +1368,38 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "ai_rag_config_epoch_session_and_ecoqos_helper",
+        "description": "Plans Agentic RAG & Prompt-Firewall budgets (`SemanticSentenceChunker`, `TokenCostBudgetLedger`), MVCC Epoch-Versioned Configuration (`VersionedConfigLedger`), Bounded Distributed Sessions (`BoundedSessionVault`), and Windows 10 RS3+ `SetProcessDefaultCpuSets` + `SetThreadInformation` (`EcoQoS`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "rag_chunk_max_chars": {"type": "integer", "default": 1024},
+                "rag_chunk_overlap_chars": {"type": "integer", "default": 128},
+                "tenant_max_tokens": {"type": "integer", "default": 1000000},
+                "config_max_epochs": {"type": "integer", "default": 32},
+                "session_idle_ttl_secs": {"type": "integer", "default": 1800},
+                "session_abs_ttl_secs": {"type": "integer", "default": 43200},
+            },
+        },
+    },
+    {
+        "name": "session_sql_ai_gateway_and_fortran_helper",
+        "description": "Emits 6-engine `linda_distributed_sessions` zero-join active session SQL, `distributed-sessions` migration command, `generate ai-gateway` zero-JVM Agentic RAG command surpassing Spring AI, and Modern Fortran 2023 (`sdk/linda_api_client.f90`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "principal_id": {"type": "string", "default": "user-42"},
+                "app_name": {"type": "string", "default": "linda-ai-app"},
+                "mmr_lambda_bps": {"type": "integer", "default": 6500},
+            },
+        },
+    },
 ]
 
 
@@ -3236,6 +3268,64 @@ class LindaMcpServer:
                 ),
                 "ada_sdk_command": "cargo linda generate sdk --target ada --force",
             }
+        elif name == "ai_rag_config_epoch_session_and_ecoqos_helper":
+            max_chars = max(16, int(args.get("rag_chunk_max_chars", 1024)))
+            overlap = max(0, min(max_chars - 1, int(args.get("rag_chunk_overlap_chars", 128))))
+            max_tokens = max(1, int(args.get("tenant_max_tokens", 1000000)))
+            max_epochs = max(2, int(args.get("config_max_epochs", 32)))
+            idle_ttl = max(1, int(args.get("session_idle_ttl_secs", 1800)))
+            abs_ttl = max(idle_ttl, int(args.get("session_abs_ttl_secs", 43200)))
+            payload = {
+                "rag_chunk_max_chars": max_chars,
+                "rag_chunk_overlap_chars": overlap,
+                "tenant_max_tokens": max_tokens,
+                "config_max_epochs": max_epochs,
+                "session_idle_ttl_secs": idle_ttl,
+                "session_abs_ttl_secs": abs_ttl,
+                "ai_tokens_remaining_header": "x-linda-ai-tokens-remaining",
+                "config_epoch_header": "x-linda-config-epoch",
+                "session_rotated_header": "x-linda-session-rotated",
+                "autoconfigure_toml": (
+                    "[linda.enterprise.ai_session]\n"
+                    f"rag-chunk-max-chars = {max_chars}\n"
+                    f"rag-chunk-overlap-chars = {overlap}\n"
+                    f"tenant-max-tokens = {max_tokens}\n"
+                    f"config-max-epochs = {max_epochs}\n"
+                    f"session-idle-ttl-secs = {idle_ttl}\n"
+                    f"session-abs-ttl-secs = {abs_ttl}\n"
+                ),
+                "windows10_ecoqos_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    "# Windows 10 RS3+ SetProcessDefaultCpuSets + SetThreadInformation(ThreadPowerThrottling)\n"
+                    "Write-Output '[Linda Win10 CpuSet+EcoQoS] Foreground=HighQoS Background=EcoQoS Flag=THREAD_POWER_THROTTLING_EXECUTION_SPEED'"
+                ),
+            }
+        elif name == "session_sql_ai_gateway_and_fortran_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            pid = str(args.get("principal_id", "user-42")).strip() or "user-42"
+            app_slug = str(args.get("app_name", "linda-ai-app")).strip() or "linda-ai-app"
+            lambda_bps = max(0, min(10000, int(args.get("mmr_lambda_bps", 6500))))
+            sql_map = {
+                "sqlite": f'SELECT session_id, rotation_generation, abs_expires_secs FROM "linda_distributed_sessions" WHERE principal_id = \'{pid}\' AND revoked = 0 ORDER BY last_touched_secs ASC LIMIT 10;',
+                "postgres": f'SELECT session_id, rotation_generation, abs_expires_secs FROM "linda_distributed_sessions" WHERE principal_id = \'{pid}\' AND revoked = 0 ORDER BY last_touched_secs ASC LIMIT 10;',
+                "mysql": f"SELECT session_id, rotation_generation, abs_expires_secs FROM `linda_distributed_sessions` WHERE principal_id = '{pid}' AND revoked = 0 ORDER BY last_touched_secs ASC LIMIT 10;",
+                "mariadb": f"SELECT session_id, rotation_generation, abs_expires_secs FROM `linda_distributed_sessions` WHERE principal_id = '{pid}' AND revoked = 0 ORDER BY last_touched_secs ASC LIMIT 10;",
+                "mssql": f"SELECT session_id, rotation_generation, abs_expires_secs FROM [linda_distributed_sessions] WHERE principal_id = N'{pid}' AND revoked = 0 ORDER BY last_touched_secs ASC OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY;",
+                "oracle": f'SELECT session_id, rotation_generation, abs_expires_secs FROM "linda_distributed_sessions" WHERE principal_id = \'{pid}\' AND revoked = 0 ORDER BY last_touched_secs ASC OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY;',
+            }
+            payload = {
+                "engine": eng,
+                "active_sessions_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add distributed_sessions --template distributed-sessions --db {eng}"
+                ),
+                "ai_gateway_command": (
+                    f"cargo linda generate ai-gateway --name {app_slug} "
+                    f"--mmr-lambda-bps {lambda_bps} --force"
+                ),
+                "fortran_sdk_command": "cargo linda generate sdk --target fortran --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3356,8 +3446,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 80
+        assert tools_res and len(tools_res["result"]["tools"]) == 82
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (80 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (82 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

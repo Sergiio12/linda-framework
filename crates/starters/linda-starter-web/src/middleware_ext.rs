@@ -25,17 +25,18 @@ use linda_core::{
     PasskeyCeremonyPort, PasskeyCredentialRecord, PhasedParallelStartupPlanner, PolicyDecision,
     PolicyEnginePort, PolicyEnvironment, PredicateDslLimits, PredicateEvalContext,
     PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner, PrivacyBudgetAccountant,
-    PrivacyGovernancePort, ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric,
-    RaftQuorumPort, RaftRole, ReciprocalRankFusion, ReplicaProjectionTarget, RequestPriority,
-    ResourceDescriptor, SafePredicateAst, ScalableBloomFilter, ScimUserResource,
-    SealedEnvelopeBlob, SelectedBackend, ShardedS3FifoCache, ShardedSieveCache, SloTracker,
-    SsiConflictManager, StartupWave, StreamSubscriberSnapshot, SuccinctRangeFilter,
-    SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision, TailLatencyHedgePort,
-    TapirCoordinatorEngine, TapirQuorumOutcome, ThetaSketch, ThompsonBetaRouter, TieredCachePort,
-    TotpAuthenticator, VerifiedMtlsPeer, WatermarkSignal, WebhookKeyMatch, WebhookVerifier,
-    ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER,
-    SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
-    WEBSOCKET_VERSION,
+    PrivacyGovernancePort, ProcessingPurpose, PromptInjectionFirewall, QuotaDecision,
+    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, RagPipelineError,
+    ReciprocalRankFusion, ReplicaProjectionTarget, RequestPriority, ResourceDescriptor,
+    SafePredicateAst, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob, SelectedBackend,
+    ShardedS3FifoCache, ShardedSieveCache, SloTracker, SsiConflictManager, StartupWave,
+    StreamSubscriberSnapshot, SuccinctRangeFilter, SwimGossipEngine, SystemClock, TDigestSummary,
+    TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome,
+    TenantAiBudgetSnapshot, ThetaSketch, ThompsonBetaRouter, TieredCachePort,
+    TokenCostBudgetLedger, TotpAuthenticator, VerifiedMtlsPeer, WatermarkSignal, WebhookKeyMatch,
+    WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
+    DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
+    WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1453,6 +1454,51 @@ pub fn evaluate_stream_admission_window<T>(
         ))));
     }
     Ok(snap)
+}
+
+/// Response telemetry header advertising remaining AI token quota for the authenticated tenant.
+pub const X_AI_TOKEN_REMAINING_HEADER: &str = "x-linda-ai-tokens-remaining";
+
+/// Response telemetry header advertising the active MVCC configuration epoch (`VersionedConfigLedger`).
+pub const X_CONFIG_EPOCH_HEADER: &str = "x-linda-config-epoch";
+
+/// Response header indicating post-authentication session-fixation ID rotation (`BoundedSessionVault`).
+pub const X_SESSION_ROTATED_HEADER: &str = "x-linda-session-rotated";
+
+/// Enforces `PromptInjectionFirewall` and atomically debits `TokenCostBudgetLedger` before
+/// dispatching an AI/RAG model request, mapping prompt threats to `403 Forbidden` and quota
+/// exhaustion to `429 Too Many Requests` (`RFC 9457 ProblemDetails`).
+pub fn evaluate_ai_prompt_admission(
+    firewall: &PromptInjectionFirewall,
+    ledger: &TokenCostBudgetLedger,
+    tenant_id: &str,
+    prompt: &str,
+    estimated_tokens: u64,
+    estimated_micro_usd: u64,
+) -> Result<TenantAiBudgetSnapshot, ApiError> {
+    firewall.enforce(prompt).map_err(|err| match err {
+        RagPipelineError::PromptBlocked { rule_id, risk_bps } => {
+            ApiError::new(DomainError::forbidden(format!(
+                "Prompt blocked by guardrail `{rule_id}` (risk={risk_bps} bps)"
+            )))
+        }
+        other => ApiError::new(DomainError::validation(
+            "ai.guardrail_error",
+            other.to_string(),
+        )),
+    })?;
+    ledger
+        .try_debit(tenant_id, estimated_tokens, estimated_micro_usd)
+        .map_err(|err| match err {
+            RagPipelineError::TokenBudgetExceeded { .. }
+            | RagPipelineError::CostBudgetExceeded { .. } => {
+                ApiError::new(DomainError::rate_limited(err.to_string()))
+            }
+            other => ApiError::new(DomainError::validation(
+                "ai.invalid_tenant_budget",
+                other.to_string(),
+            )),
+        })
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

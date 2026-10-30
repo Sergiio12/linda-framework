@@ -9,6 +9,8 @@ pub mod adaptive_concurrency;
 pub mod adaptive_radix_tree;
 /// Pure-`std` RFC 8439 `ChaCha20-Poly1305` AEAD & Envelope KMS Key-Rotation Vault.
 pub mod aead_envelope_kms;
+/// Zero-reflection Agentic RAG, Prompt-Injection Firewall, Token/Cost Budget & MMR Context Assembler.
+pub mod agentic_rag_pipeline;
 /// Zero-reflection Around-Advice AOP interceptor pipeline & phased parallel IoC startup waves.
 pub mod aop_interceptor_chain;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
@@ -73,6 +75,8 @@ pub mod differential_privacy;
 pub mod disruptor_ring;
 /// Distributed cache, cluster rate-limiting, fencing locks, Redis/Valkey RESP codec & SQL advisory locks.
 pub mod distributed;
+/// Zero-reflection bounded distributed session vault with fixation-safe rotation & dual TTLs.
+pub mod distributed_session_vault;
 /// `.env` files read as variables that are not exported.
 pub mod dotenv;
 /// Immutable Pacioli double-entry financial ledger (`ISO 4217` minor units & reversals).
@@ -207,6 +211,8 @@ pub mod token_dpop;
 pub mod totp_mfa;
 /// Zero-reflection Guarded Finite State Machine (`GuardedStateMachine`) with static reachability proofs.
 pub mod typed_state_machine;
+/// MVCC atomic epoch-versioned configuration ledger with `FNV-1a` proofs & automatic canary rollback.
+pub mod versioned_config_epoch;
 /// Castagnoli CRC32C Write-Ahead Log (`WAL`) framing & group-commit coalescer.
 pub mod wal_group_commit;
 /// Pure-`std` W3C WebAuthn Level 3 / FIDO2 Passkey ceremony & clone-detection verifier.
@@ -234,6 +240,11 @@ pub use adaptive_concurrency::{
 };
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
+pub use agentic_rag_pipeline::{
+    PromptInjectionFirewall, PromptThreatVerdict, RagContextAssembler, RagPipelineError,
+    ScoredCandidatePassage, SemanticSentenceChunk, SemanticSentenceChunker, TenantAiBudgetSnapshot,
+    TokenCostBudgetLedger, APPROX_CHARS_PER_TOKEN, DEFAULT_MAX_PROMPT_CHARS, RAG_BPS_SCALE,
+};
 pub use aop_interceptor_chain::{
     AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
     PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
@@ -317,6 +328,9 @@ pub use disruptor_ring::{
 pub use distributed::{
     DistributedCachePort, DistributedLockPort, DistributedRateLimiter, InMemoryDistributedCache,
     InMemoryDistributedLock, LockLease, RespCommand, RespError, RespFrame, SqlAdvisoryLockCatalog,
+};
+pub use distributed_session_vault::{
+    BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
 };
 pub use dotenv::DotEnvError;
 pub use double_entry_ledger::{
@@ -526,6 +540,10 @@ pub use typed_state_machine::{
     FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
     FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
 };
+pub use versioned_config_epoch::{
+    CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
+    ConfigPropertyDelta, VersionedConfigLedger,
+};
 pub use wal_group_commit::{
     crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,
     WAL_FRAME_HEADER_BYTES, WAL_FRAME_MAGIC,
@@ -546,19 +564,22 @@ pub use websocket_frame::{
     WEBSOCKET_VERSION,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CredentialManagerPlan,
-    Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiScope,
-    Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan,
-    Windows10FirewallRulePlan, Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
-    Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan,
-    Windows10NumaAffinityPlan, Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
-    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan,
+    Windows10CredentialManagerPlan, Windows10CredentialPersist, Windows10DirectStorageIoRingPlan,
+    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
+    Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
+    Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
+    Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
+    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
+    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
+    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

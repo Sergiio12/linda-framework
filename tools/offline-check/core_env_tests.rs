@@ -21,6 +21,8 @@ pub mod adaptive_concurrency;
 pub mod adaptive_radix_tree;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
+#[path = "../../crates/linda-core/src/agentic_rag_pipeline.rs"]
+pub mod agentic_rag_pipeline;
 #[path = "../../crates/linda-core/src/aop_interceptor_chain.rs"]
 pub mod aop_interceptor_chain;
 #[path = "../../crates/linda-core/src/architecture.rs"]
@@ -79,6 +81,8 @@ pub mod differential_privacy;
 pub mod disruptor_ring;
 #[path = "../../crates/linda-core/src/distributed.rs"]
 pub mod distributed;
+#[path = "../../crates/linda-core/src/distributed_session_vault.rs"]
+pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/eip_message_router.rs"]
@@ -193,6 +197,8 @@ pub mod token_dpop;
 pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/typed_state_machine.rs"]
 pub mod typed_state_machine;
+#[path = "../../crates/linda-core/src/versioned_config_epoch.rs"]
+pub mod versioned_config_epoch;
 #[path = "../../crates/linda-core/src/wal_group_commit.rs"]
 pub mod wal_group_commit;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]

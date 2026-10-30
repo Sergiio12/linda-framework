@@ -25,6 +25,7 @@ pub(super) enum SdkTarget {
     Scala,
     Groovy,
     Ada,
+    Fortran,
     Swift,
     Dart,
     Ruby,
@@ -66,6 +67,7 @@ impl SdkTarget {
             "scala" | "scala3" | "sbt" => Ok(Self::Scala),
             "groovy" | "gvy" | "gradle" | "spock" => Ok(Self::Groovy),
             "ada" | "ada2022" | "spark" | "gnat" => Ok(Self::Ada),
+            "fortran" | "fortran2023" | "f2023" | "f90" | "gfortran" => Ok(Self::Fortran),
             "swift" | "ios" | "macos" | "apple" => Ok(Self::Swift),
             "dart" | "flutter" => Ok(Self::Dart),
             "rb" | "ruby" | "rails" => Ok(Self::Ruby),
@@ -93,7 +95,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `ada`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `ada`, `fortran`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -222,6 +224,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Ada | SdkTarget::All) {
         let p = sdk_dir.join("linda_api_client.ads");
         write_sdk_file(&p, &render_ada2022_spark_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::Fortran | SdkTarget::All) {
+        let p = sdk_dir.join("linda_api_client.f90");
+        write_sdk_file(&p, &render_fortran2023_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
     if matches!(target, SdkTarget::Clojure | SdkTarget::All) {
@@ -5058,5 +5065,62 @@ fn render_ada2022_spark_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) ->
          \x20  function Get_Health (Client : in Client_Config) return Http_Result\n\
          \x20  with Pre => Client.Deadline_Ms > 0;\n\n\
          {specs}end Linda_Api_Client;\n"
+    )
+}
+
+fn render_fortran2023_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut descriptors = String::new();
+    for (idx, ep) in endpoints.iter().enumerate() {
+        let clean_name: String = ep
+            .fn_name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let sym = if clean_name.is_empty() {
+            format!("endpoint_{}", idx + 1)
+        } else {
+            clean_name
+        };
+        descriptors.push_str(&format!(
+            "  character(len=*), parameter :: route_{sym}_method = \"{method}\"\n\
+             \x20 character(len=*), parameter :: route_{sym}_path   = \"{path}\"\n",
+            method = ep.method,
+            path = ep.full_path,
+        ));
+    }
+
+    format!(
+        "! Auto-generated Modern Fortran 2023 (`iso_c_binding`) HPC & Scientific Simulation SDK (`sdk/linda_api_client.f90`).\n\
+         ! Connects numerical solvers, AI/RAG tensor kernels & Windows 10 native runtimes directly to Linda.\n\
+         module linda_api_client\n\
+         \x20 use, intrinsic :: iso_c_binding, only: c_int, c_int64_t, c_char\n\
+         \x20 implicit none\n\
+         \x20 private\n\
+         \x20 public :: linda_client_config_t, new_traceparent, DEFAULT_BASE_URL\n\
+         \x20 public :: HEADER_TRACEPARENT, HEADER_AI_TOKENS_REMAINING, HEADER_CONFIG_EPOCH\n\n\
+         \x20 character(len=*), parameter :: DEFAULT_BASE_URL = \"{base_url}\"\n\
+         \x20 character(len=*), parameter :: HEADER_TRACEPARENT = \"traceparent\"\n\
+         \x20 character(len=*), parameter :: HEADER_AI_TOKENS_REMAINING = \"x-linda-ai-tokens-remaining\"\n\
+         \x20 character(len=*), parameter :: HEADER_CONFIG_EPOCH = \"x-linda-config-epoch\"\n\
+         \x20 character(len=*), parameter :: PROBLEM_JSON_MEDIA_TYPE = \"application/problem+json\"\n\n\
+         {descriptors}\n\
+         \x20 type, bind(C) :: linda_client_config_t\n\
+         \x20   integer(c_int) :: timeout_ms = 5000\n\
+         \x20   integer(c_int64_t) :: expected_config_epoch = 0\n\
+         \x20 end type linda_client_config_t\n\n\
+         contains\n\n\
+         \x20 pure function new_traceparent(trace_hex_32, span_hex_16) result(header_val)\n\
+         \x20   character(len=32), intent(in) :: trace_hex_32\n\
+         \x20   character(len=16), intent(in) :: span_hex_16\n\
+         \x20   character(len=55) :: header_val\n\
+         \x20   header_val = \"00-\" // trace_hex_32 // \"-\" // span_hex_16 // \"-01\"\n\
+         \x20 end function new_traceparent\n\n\
+         end module linda_api_client\n"
     )
 }

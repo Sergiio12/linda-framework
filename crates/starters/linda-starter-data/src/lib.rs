@@ -3,6 +3,7 @@
 //! exporter, and native adapters for SQLite, PostgreSQL, MySQL, MariaDB,
 //! Microsoft SQL Server (MSSQL), and Oracle Database.
 
+pub mod ai_rag_session_sql;
 pub mod analytics_window_sql;
 mod any_database;
 pub mod audit_sql;
@@ -57,6 +58,9 @@ pub mod timeseries_rollup_sql;
 pub mod vector_similarity_sql;
 pub mod xa_two_phase_sql;
 
+pub use ai_rag_session_sql::{
+    AiSessionAndConfigSqlCatalog, PersistedSessionRow, DEFAULT_DISTRIBUTED_SESSIONS_TABLE,
+};
 pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};

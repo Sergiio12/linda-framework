@@ -957,6 +957,36 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 72,
+                "method": "tools/call",
+                "params": {
+                    "name": "ai_rag_config_epoch_session_and_ecoqos_helper",
+                    "arguments": {
+                        "rag_chunk_max_chars": 1024,
+                        "rag_chunk_overlap_chars": 128,
+                        "tenant_max_tokens": 500000,
+                        "config_max_epochs": 16,
+                        "session_idle_ttl_secs": 900,
+                        "session_abs_ttl_secs": 28800,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 73,
+                "method": "tools/call",
+                "params": {
+                    "name": "session_sql_ai_gateway_and_fortran_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "principal_id": "user-42",
+                        "app_name": "rag-gateway-app",
+                        "mmr_lambda_bps": 7000,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -966,9 +996,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 72)  # notification yields no response
+        self.assertEqual(len(responses), 74)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 80)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 82)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1274,6 +1304,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_state_machine_instances", fsm_cdc_ada["fsm_stalled_sweep_sql"])
         self.assertIn("generate contract-tests", fsm_cdc_ada["contract_tests_command"])
         self.assertIn("--target ada", fsm_cdc_ada["ada_sdk_command"])
+
+        ai_cfg_sess = json.loads(responses[72]["result"]["content"][0]["text"])
+        self.assertEqual(ai_cfg_sess["ai_tokens_remaining_header"], "x-linda-ai-tokens-remaining")
+        self.assertEqual(ai_cfg_sess["config_epoch_header"], "x-linda-config-epoch")
+        self.assertEqual(ai_cfg_sess["session_rotated_header"], "x-linda-session-rotated")
+        self.assertIn("THREAD_POWER_THROTTLING_EXECUTION_SPEED", ai_cfg_sess["windows10_ecoqos_ps1"])
+
+        sess_ai_f90 = json.loads(responses[73]["result"]["content"][0]["text"])
+        self.assertIn("linda_distributed_sessions", sess_ai_f90["active_sessions_sql"])
+        self.assertIn("generate ai-gateway", sess_ai_f90["ai_gateway_command"])
+        self.assertIn("--target fortran", sess_ai_f90["fortran_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

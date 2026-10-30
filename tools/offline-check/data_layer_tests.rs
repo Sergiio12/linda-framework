@@ -28,6 +28,8 @@ pub use hardware::{
 
 #[path = "../../crates/starters/linda-starter-data/src/analytics_window_sql.rs"]
 pub mod analytics_window_sql;
+#[path = "../../crates/starters/linda-starter-data/src/ai_rag_session_sql.rs"]
+pub mod ai_rag_session_sql;
 #[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
 pub mod audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bandit_experiment_sql.rs"]

@@ -30,8 +30,8 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition,
     BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, Bm25InvertedIndex,
-    BoundedCorrelationAggregator, BoundedMpmcRing, BwTreeMappingEngine, CacheManager,
-    CacheProperties, CalvinSequencer, ChainReplicationTopology, ChunkBatchEngine,
+    BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine,
+    CacheManager, CacheProperties, CalvinSequencer, ChainReplicationTopology, ChunkBatchEngine,
     ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
     ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
     ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter,
@@ -46,17 +46,19 @@ use linda_core::{
     LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MonkeyLsmBudgetPlanner,
     MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PhasedParallelStartupPlanner,
     PidAutoscalerConfig, PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler,
-    PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
-    ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
-    ScalableBloomFilter, ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache,
-    SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator,
-    SnowflakeGenerator, SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine,
-    TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter,
-    Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall, QuotaLimitSpec,
+    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy,
+    RuntimeTuningPlan, ScalableBloomFilter, SemanticSentenceChunker, SessionConcurrencyPolicy,
+    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator, SnowflakeGenerator,
+    SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
+    TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger,
+    Tracer, VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy,
+    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -4440,6 +4442,163 @@ impl AutoConfiguration for StateMachineEipAndBackpressureAutoConfiguration {
     }
 }
 
+fn parse_runtime_u64_prop(
+    env: &Environment,
+    key: &'static str,
+    default_value: u64,
+    expected: &'static str,
+) -> Result<u64, linda_core::ContextError> {
+    match env.get(key) {
+        Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: key.into(),
+                    value: raw.into(),
+                    expected,
+                },
+            )
+        }),
+        None => Ok(default_value),
+    }
+}
+
+/// Auto-configuration for Agentic RAG & Guardrail pipelines (`SemanticSentenceChunker`,
+/// `PromptInjectionFirewall`, `TokenCostBudgetLedger`), MVCC Epoch-Versioned Configuration
+/// (`VersionedConfigLedger`), and Bounded Distributed Sessions (`BoundedSessionVault`)
+/// (`linda.enterprise.ai_session.*`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AiRagConfigEpochAndSessionAutoConfiguration;
+
+impl AutoConfiguration for AiRagConfigEpochAndSessionAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.ai_session"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.ai_session.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<SemanticSentenceChunker>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if !context.contains::<SemanticSentenceChunker>() {
+            let max_chars = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.ai_session.rag-chunk-max-chars",
+                1_024,
+                "usize >= 16",
+            )?;
+            let overlap_chars = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.ai_session.rag-chunk-overlap-chars",
+                128,
+                "usize < rag-chunk-max-chars",
+            )?;
+            let chunker = SemanticSentenceChunker::new(max_chars, overlap_chars).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.ai_session.rag-chunk-overlap-chars".into(),
+                        value: format!("max={max_chars},overlap={overlap_chars}"),
+                        expected: "max_chars >= 16 and overlap_chars < max_chars",
+                    },
+                )
+            })?;
+            context.register(chunker)?;
+        }
+
+        if !context.contains::<PromptInjectionFirewall>() {
+            context.register(PromptInjectionFirewall::default_strict())?;
+        }
+
+        if !context.contains::<TokenCostBudgetLedger>() {
+            let max_tokens = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.ai_session.tenant-max-tokens",
+                1_000_000,
+                "u64 >= 1",
+            )?;
+            let max_micro_usd = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.ai_session.tenant-max-micro-usd",
+                10_000_000,
+                "u64 >= 1",
+            )?;
+            context.register(TokenCostBudgetLedger::new(max_tokens, max_micro_usd))?;
+        }
+
+        if !context.contains::<VersionedConfigLedger>() {
+            let max_epochs = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.ai_session.config-max-epochs",
+                32,
+                "usize >= 2",
+            )?;
+            let ledger = VersionedConfigLedger::new(max_epochs).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.ai_session.config-max-epochs".into(),
+                        value: max_epochs.to_string(),
+                        expected: "usize >= 2",
+                    },
+                )
+            })?;
+            context.register(ledger)?;
+        }
+
+        if !context.contains::<BoundedSessionVault>() {
+            let max_total = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.ai_session.session-max-total",
+                16_384,
+                "usize >= 1",
+            )?;
+            let max_per_principal = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.ai_session.session-max-per-principal",
+                5,
+                "usize in 1..=session-max-total",
+            )?;
+            let idle_ttl = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.ai_session.session-idle-ttl-secs",
+                1_800,
+                "u64 in 1..=session-abs-ttl-secs",
+            )?;
+            let abs_ttl = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.ai_session.session-abs-ttl-secs",
+                43_200,
+                "u64 >= session-idle-ttl-secs",
+            )?;
+            let vault = BoundedSessionVault::new(
+                max_total,
+                max_per_principal,
+                idle_ttl,
+                abs_ttl,
+                SessionConcurrencyPolicy::EvictOldest,
+            )
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.ai_session.session-idle-ttl-secs".into(),
+                        value: format!(
+                            "total={max_total},per_principal={max_per_principal},idle={idle_ttl},abs={abs_ttl}"
+                        ),
+                        expected: "0 < per_principal <= total and 0 < idle_ttl <= abs_ttl",
+                    },
+                )
+            })?;
+            context.register(vault)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -4457,7 +4616,7 @@ impl AutoConfiguration for StateMachineEipAndBackpressureAutoConfiguration {
 /// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`CraqMonkeyAndS3FifoAutoConfiguration`],
 /// [`CorfuMasstreeAndCuckooTableAutoConfiguration`], [`FasterBwTreeAndThetaKllAutoConfiguration`],
 /// [`BatchAopAndPredicateAutoConfiguration`], [`StateMachineEipAndBackpressureAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`AiRagConfigEpochAndSessionAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -4493,6 +4652,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(FasterBwTreeAndThetaKllAutoConfiguration));
     all.push(Box::new(BatchAopAndPredicateAutoConfiguration));
     all.push(Box::new(StateMachineEipAndBackpressureAutoConfiguration));
+    all.push(Box::new(AiRagConfigEpochAndSessionAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -5413,7 +5573,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -6558,6 +6718,62 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.enterprise.integration.stream-high-watermark"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn ai_rag_config_epoch_and_session_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.ai_session.rag-chunk-max-chars", "512")
+                .property("linda.enterprise.ai_session.rag-chunk-overlap-chars", "64")
+                .property("linda.enterprise.ai_session.tenant-max-tokens", "250000")
+                .property(
+                    "linda.enterprise.ai_session.tenant-max-micro-usd",
+                    "5000000",
+                )
+                .property("linda.enterprise.ai_session.config-max-epochs", "16")
+                .property("linda.enterprise.ai_session.session-max-total", "8192")
+                .property("linda.enterprise.ai_session.session-max-per-principal", "4")
+                .property("linda.enterprise.ai_session.session-idle-ttl-secs", "900")
+                .property("linda.enterprise.ai_session.session-abs-ttl-secs", "28800")
+                .build(),
+        );
+        assert!(
+            apply(&AiRagConfigEpochAndSessionAutoConfiguration, &context)
+                .expect("valid AI/RAG + ConfigEpoch + Session autoconfig")
+        );
+        let chunker = context
+            .get::<SemanticSentenceChunker>()
+            .expect("RAG chunker bean");
+        assert_eq!(chunker.max_chars(), 512);
+        assert_eq!(chunker.overlap_chars(), 64);
+        assert!(context.contains::<PromptInjectionFirewall>());
+        let ledger = context
+            .get::<TokenCostBudgetLedger>()
+            .expect("AI token budget ledger bean");
+        assert_eq!(ledger.default_max_tokens(), 250_000);
+        let cfg_epochs = context
+            .get::<VersionedConfigLedger>()
+            .expect("VersionedConfigLedger bean");
+        assert_eq!(cfg_epochs.max_retained_epochs(), 16);
+        let vault = context
+            .get::<BoundedSessionVault>()
+            .expect("BoundedSessionVault bean");
+        assert_eq!(vault.max_per_principal(), 4);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.ai_session.session-idle-ttl-secs", "7200")
+                .property("linda.enterprise.ai_session.session-abs-ttl-secs", "1800")
+                .build(),
+        );
+        let err = apply(&AiRagConfigEpochAndSessionAutoConfiguration, &bad_ctx)
+            .expect_err("idle_ttl > abs_ttl must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.enterprise.ai_session.session-idle-ttl-secs"),
             "{err}"
         );
     }

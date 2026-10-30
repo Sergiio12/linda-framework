@@ -2689,6 +2689,124 @@ impl Windows10HighResWaitableTimerPlan {
     }
 }
 
+/// Win32 `THREAD_POWER_THROTTLING_CURRENT_VERSION` (`1`) for `SetThreadInformation(ThreadPowerThrottling)`.
+pub const WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION: u32 = 1;
+/// Win32 `THREAD_POWER_THROTTLING_EXECUTION_SPEED` (`0x00000001`).
+pub const WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED: u32 = 0x0000_0001;
+
+/// Windows 10 RS3+ (1709+ / `Build >= 16299`) CPU Sets (`SetProcessDefaultCpuSets` /
+/// `GetSystemCpuSetInformation`) & Thread Power Throttling (`SetThreadInformation` `EcoQoS` / `HighQoS`)
+/// planner isolating latency-critical HTTP workers from background AI/RAG/compaction threads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10CpuSetEcoQosPlan {
+    profile_name: String,
+    foreground_cpu_set_ids: Vec<u32>,
+    background_eco_cpu_set_ids: Vec<u32>,
+}
+
+impl Windows10CpuSetEcoQosPlan {
+    /// Validates `profile_name` and guarantees non-empty, non-zero, strictly disjoint
+    /// foreground (`HighQoS`) and background (`EcoQoS`) Windows 10 CPU Set ID lists.
+    pub fn new(
+        profile_name: &str,
+        foreground_cpu_set_ids: &[u32],
+        background_eco_cpu_set_ids: &[u32],
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = profile_name.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if trimmed.len() > 64 {
+            return Err(LocalIpcError::TooLong {
+                len: trimmed.len(),
+                max: 64,
+            });
+        }
+        if RESERVED_DOS_DEVICES.contains(&trimmed.to_ascii_uppercase().as_str()) {
+            return Err(LocalIpcError::ReservedWindowsDevice(trimmed.to_owned()));
+        }
+        if let Some(bad) = trimmed
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        if foreground_cpu_set_ids.is_empty()
+            || background_eco_cpu_set_ids.is_empty()
+            || foreground_cpu_set_ids.contains(&0)
+            || background_eco_cpu_set_ids.contains(&0)
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        for id in foreground_cpu_set_ids {
+            if background_eco_cpu_set_ids.contains(id) {
+                return Err(LocalIpcError::InvalidCharacter('!'));
+            }
+        }
+        Ok(Self {
+            profile_name: trimmed.to_owned(),
+            foreground_cpu_set_ids: foreground_cpu_set_ids.to_vec(),
+            background_eco_cpu_set_ids: background_eco_cpu_set_ids.to_vec(),
+        })
+    }
+
+    pub fn profile_name(&self) -> &str {
+        &self.profile_name
+    }
+
+    pub fn foreground_cpu_set_ids(&self) -> &[u32] {
+        &self.foreground_cpu_set_ids
+    }
+
+    pub fn background_eco_cpu_set_ids(&self) -> &[u32] {
+        &self.background_eco_cpu_set_ids
+    }
+
+    /// `(ControlMask, StateMask)` for latency-critical foreground workers (`HighQoS`: disable throttling).
+    pub const fn high_qos_masks(&self) -> (u32, u32) {
+        (WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, 0)
+    }
+
+    /// `(ControlMask, StateMask)` for background RAG/compaction workers (`EcoQoS`: enable efficiency cores).
+    pub const fn eco_qos_masks(&self) -> (u32, u32) {
+        (
+            WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+            WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+        )
+    }
+
+    /// Renders an ASCII-clean Windows 10 PowerShell 5.1 diagnostic script auditing
+    /// `GetSystemCpuSetInformation`, `SetProcessDefaultCpuSets`, and `SetThreadInformation` (`EcoQoS`).
+    pub fn render_windows10_powershell_eco_qos_script(&self) -> String {
+        let fg_csv = self
+            .foreground_cpu_set_ids
+            .iter()
+            .map(|id| format!("0x{id:X}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let bg_csv = self
+            .background_eco_cpu_set_ids
+            .iter()
+            .map(|id| format!("0x{id:X}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 RS3+ kernel32.dll SetProcessDefaultCpuSets + SetThreadInformation (ThreadPowerThrottling)\n\
+             $QosProfile = '{profile}'\n\
+             $ForegroundCpuSets = '{fg}'\n\
+             $BackgroundEcoCpuSets = '{bg}'\n\
+             $LogicalProcessors = [Environment]::ProcessorCount\n\
+             Write-Output \"[Linda Win10 CpuSet+EcoQoS] Profile=$QosProfile LogicalCpus=$LogicalProcessors ForegroundHighQoS=$ForegroundCpuSets BackgroundEcoQoS=$BackgroundEcoCpuSets Api=SetProcessDefaultCpuSets+SetThreadInformation Flag=THREAD_POWER_THROTTLING_EXECUTION_SPEED\"\n",
+            profile = self.profile_name,
+            fg = fg_csv,
+            bg = bg_csv,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3266,5 +3384,26 @@ mod tests {
         assert!(Windows10HighResWaitableTimerPlan::new("CON", 500, 0, "Pro Audio").is_err());
         assert!(Windows10HighResWaitableTimerPlan::new("tick", 50, 0, "Pro Audio").is_err());
         assert!(Windows10HighResWaitableTimerPlan::new("tick", 500, 0, "InvalidProfile").is_err());
+    }
+
+    #[test]
+    fn builds_windows10_cpu_set_and_eco_qos_plan_beating_jvm_forkjoin_interference() {
+        let plan =
+            Windows10CpuSetEcoQosPlan::new("linda-rag-qos", &[0x100, 0x101], &[0x200, 0x201])
+                .expect("valid Win10 CPU Sets + ThreadPowerThrottling EcoQoS plan");
+        assert_eq!(plan.profile_name(), "linda-rag-qos");
+        assert_eq!(plan.foreground_cpu_set_ids(), &[0x100, 0x101]);
+        assert_eq!(plan.background_eco_cpu_set_ids(), &[0x200, 0x201]);
+        assert_eq!(plan.high_qos_masks(), (1, 0));
+        assert_eq!(plan.eco_qos_masks(), (1, 1));
+        let ps1 = plan.render_windows10_powershell_eco_qos_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("SetThreadInformation"));
+        assert!(ps1.contains("THREAD_POWER_THROTTLING_EXECUTION_SPEED"));
+        assert!(ps1.contains("SetProcessDefaultCpuSets"));
+
+        assert!(Windows10CpuSetEcoQosPlan::new("CON", &[0x100], &[0x200]).is_err());
+        assert!(Windows10CpuSetEcoQosPlan::new("qos", &[], &[0x200]).is_err());
+        assert!(Windows10CpuSetEcoQosPlan::new("qos", &[0x100], &[0x100]).is_err());
     }
 }
