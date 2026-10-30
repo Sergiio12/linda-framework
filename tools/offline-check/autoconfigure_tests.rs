@@ -487,6 +487,15 @@ pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
 pub mod dmn_hit_policy_engine;
 
+#[path = "../../crates/linda-core/src/ldap_saml_spnego_auth.rs"]
+pub mod ldap_saml_spnego_auth;
+
+#[path = "../../crates/linda-core/src/amqp_quorum_dedup_broker.rs"]
+pub mod amqp_quorum_dedup_broker;
+
+#[path = "../../crates/linda-core/src/hal_hateoas_affordances.rs"]
+pub mod hal_hateoas_affordances;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -509,6 +518,9 @@ pub use agentic_rag_pipeline::{
     PromptInjectionFirewall, PromptThreatVerdict, RagContextAssembler, RagPipelineError,
     ScoredCandidatePassage, SemanticSentenceChunk, SemanticSentenceChunker, TenantAiBudgetSnapshot,
     TokenCostBudgetLedger, APPROX_CHARS_PER_TOKEN, DEFAULT_MAX_PROMPT_CHARS, RAG_BPS_SCALE,
+};
+pub use amqp_quorum_dedup_broker::{
+    AmqpBrokerError, AmqpExchangeKind, AmqpQuorumBroker, QuorumMessageEnvelope, QuorumNackOutcome,
 };
 pub use aop_interceptor_chain::{
     AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
@@ -548,6 +560,10 @@ pub use chunk_batch_engine::{
 pub use columnar_bitpack::{
     ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
 };
+pub use config_bus_encryption::{
+    AtomicEpochConfigBus, CipherPropertyResolver, ConfigBusError, ConfigRefreshDiff,
+    ConfigSnapshotPort, MvccCipherConfigSnapshot, CIPHER_VALUE_PREFIX,
+};
 pub use consistent_sharding::{
     hash64_deterministic, jump_consistent_hash, ConsistentHashRing, ShardNode, ShardRoutePlan,
     ShardRouterPort, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_VNODES_PER_WEIGHT, SHARD_LOAD_BPS_SCALE,
@@ -575,24 +591,9 @@ pub use distributed_scheduler_lock::{
 pub use distributed_session_vault::{
     BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
 };
-pub use graphql_federation_dataloader::{
-    BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
-    QueryInspectionReport,
-};
-pub use oidc_jwk_federation::{
-    JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
-};
-pub use config_bus_encryption::{
-    AtomicEpochConfigBus, CipherPropertyResolver, ConfigBusError, ConfigRefreshDiff,
-    ConfigSnapshotPort, MvccCipherConfigSnapshot, CIPHER_VALUE_PREFIX,
-};
 pub use dmn_hit_policy_engine::{
     DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
     FeelCondition,
-};
-pub use rsocket_stomp_broker::{
-    RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
-    StompNackOutcome, StompTopicBroker,
 };
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
@@ -639,6 +640,14 @@ pub use gdpr_privacy::{
 pub use geo_federation::{
     GeoFederationPort, GeoFederationRouter, GeoRoutePlan, RegionEndpoint, RegionHealthState,
 };
+pub use graphql_federation_dataloader::{
+    BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
+    QueryInspectionReport,
+};
+pub use hal_hateoas_affordances::{
+    percent_encode_rfc3986, AssembledHalResource, HalAffordanceRule, HalLink, HalResourceAssembler,
+    HypermediaError, UriTemplateRfc6570,
+};
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
@@ -656,6 +665,12 @@ pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, I
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
+};
+pub use ldap_saml_spnego_auth::{
+    compute_saml_assertion_mac_hex, escape_rfc4514_dn_value, escape_rfc4515_filter_value,
+    EnterpriseIdentityError, LdapSafeQueryBuilder, Saml2AssertionVerifier, SamlAssertionClaims,
+    SamlVerifiedPrincipal, SpnegoServiceTicket, SpnegoTicketValidator,
+    AD_MATCHING_RULE_IN_CHAIN_OID, MAX_ALLOWED_CLOCK_SKEW_SECS,
 };
 pub use lsm_memtable::{
     LsmStoragePort, MvccEntry, MvccMemTable, SsTableBlockMeta, SsTableSparseIndex,
@@ -679,6 +694,9 @@ pub use modulith_event_publication::{
 };
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
+pub use oidc_jwk_federation::{
+    JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
+};
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
@@ -693,6 +711,10 @@ pub use reactive_gateway_filter::{
     X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
 };
 pub use reed_solomon_ec::ReedSolomonCodec;
+pub use rsocket_stomp_broker::{
+    RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
+    StompNackOutcome, StompTopicBroker,
+};
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};

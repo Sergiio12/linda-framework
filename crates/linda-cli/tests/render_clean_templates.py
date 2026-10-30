@@ -128,6 +128,9 @@ mod shedlock_federation_gen;
 #[path = "{root}/crates/linda-cli/src/config_rsocket_dmn_gen.rs"]
 #[allow(dead_code)]
 mod config_rsocket_dmn_gen;
+#[path = "{root}/crates/linda-cli/src/identity_amqp_hal_gen.rs"]
+#[allow(dead_code)]
+mod identity_amqp_hal_gen;
 #[path = "{root}/crates/linda-cli/src/terraform_gen.rs"]
 #[allow(dead_code)]
 mod terraform_gen;
@@ -371,6 +374,7 @@ def main() -> None:
             assert (variant / "sdk/linda_api_client.f90").is_file()
             assert (variant / "sdk/linda_api_client.tcl").is_file()
             assert (variant / "sdk/linda_api_client.pro").is_file()
+            assert (variant / "sdk/linda-api-client.lisp").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

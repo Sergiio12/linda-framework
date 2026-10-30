@@ -4303,3 +4303,82 @@ fn generates_config_rsocket_dmn_win10_dpapi_tpm_prolog_sdk_and_migrations_across
         .expect("verify config-epochs-dmn migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_identity_amqp_hal_common_lisp_sdk_and_saml_amqp_directory_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("identity-amqp-app");
+    super::project::create_project_command(&[
+        "identity-amqp-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("create clean project");
+
+    super::codegen::generate_command(&[
+        "identity-amqp-hal".to_string(),
+        "--poison-limit".to_string(),
+        "4".to_string(),
+        "--max-unconfirmed".to_string(),
+        "8192".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate identity-amqp-hal bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("identity-amqp/identity-amqp-hateoas-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("1.2.840.113556.1.4.1941")
+            && toml_cfg.contains("linda_saml_assertion_replay")
+            && toml_cfg.contains("poison_delivery_limit = 4")
+            && toml_cfg.contains("max_unconfirmed_publishes = 8192"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("identity-amqp/Configure-Win10SspiKerberosEpa.ps1"))
+            .unwrap();
+    assert!(ps1.is_ascii() && ps1.contains("0x0000000E"), "{ps1}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "lisp".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Common Lisp SBCL 2.4+ SDK");
+    let lisp_sdk = std::fs::read_to_string(dest.join("sdk/linda-api-client.lisp")).unwrap();
+    assert!(
+        lisp_sdk.contains("(defpackage #:linda-api-client")
+            && lisp_sdk.contains("(defun new-traceparent ()")
+            && lisp_sdk.contains("application/prs.hal-forms+json")
+            && lisp_sdk.contains("linda-problem-error"),
+        "{lisp_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("saml_amqp_directory_{idx}"),
+            "--template".to_string(),
+            "saml-amqp-directory".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add saml-amqp-directory migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify saml-amqp-directory migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

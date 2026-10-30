@@ -13,6 +13,8 @@ pub mod adaptive_radix_tree;
 pub mod aead_envelope_kms;
 /// Zero-reflection Agentic RAG, Prompt-Injection Firewall, Token/Cost Budget & MMR Context Assembler.
 pub mod agentic_rag_pipeline;
+/// Deterministic AMQP Quorum Queue poison-pill guard & out-of-order Publisher Confirms broker.
+pub mod amqp_quorum_dedup_broker;
 /// Zero-reflection Around-Advice AOP interceptor pipeline & phased parallel IoC startup waves.
 pub mod aop_interceptor_chain;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
@@ -121,6 +123,8 @@ pub mod gdpr_privacy;
 pub mod geo_federation;
 /// Request-scoped DataLoader (`N+1` eliminator), APQ allowlist & GraphQL complexity firewall.
 pub mod graphql_federation_dataloader;
+/// Zero-reflection RFC 6570 URI Templates, RFC 8288 Web Linking & security-trimmed `HAL-FORMS`.
+pub mod hal_hateoas_affordances;
 /// Software-firmware-hardware topology, `CachePadded<T>`, and runtime pool sizing.
 pub mod hardware;
 /// Health groups behind `/actuator/health/<name>` (`management.endpoint.health.*`).
@@ -143,6 +147,8 @@ pub mod iblt_set_reconciliation;
 pub mod job_queue;
 /// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
 pub mod jwt_compact;
+/// Injection-proof RFC 4515/4514 LDAP builder, XSW-safe SAML 2.0 & Kerberos/SPNEGO validator.
+pub mod ldap_saml_spnego_auth;
 mod logging;
 /// LSM-Tree MVCC MemTable & SSTable sparse fence-pointer block index.
 pub mod lsm_memtable;
@@ -273,6 +279,9 @@ pub use agentic_rag_pipeline::{
     PromptInjectionFirewall, PromptThreatVerdict, RagContextAssembler, RagPipelineError,
     ScoredCandidatePassage, SemanticSentenceChunk, SemanticSentenceChunker, TenantAiBudgetSnapshot,
     TokenCostBudgetLedger, APPROX_CHARS_PER_TOKEN, DEFAULT_MAX_PROMPT_CHARS, RAG_BPS_SCALE,
+};
+pub use amqp_quorum_dedup_broker::{
+    AmqpBrokerError, AmqpExchangeKind, AmqpQuorumBroker, QuorumMessageEnvelope, QuorumNackOutcome,
 };
 pub use aop_interceptor_chain::{
     AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
@@ -446,6 +455,10 @@ pub use graphql_federation_dataloader::{
     BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
     QueryInspectionReport,
 };
+pub use hal_hateoas_affordances::{
+    percent_encode_rfc3986, AssembledHalResource, HalAffordanceRule, HalLink, HalResourceAssembler,
+    HypermediaError, UriTemplateRfc6570,
+};
 pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
@@ -477,6 +490,12 @@ pub use job_queue::{
 pub use jwt_compact::{
     base64url_decode, base64url_encode, CompactJwtClaims, Hs256JwtCodec, JwtCompactError,
     MIN_HS256_SECRET_BYTES,
+};
+pub use ldap_saml_spnego_auth::{
+    compute_saml_assertion_mac_hex, escape_rfc4514_dn_value, escape_rfc4515_filter_value,
+    EnterpriseIdentityError, LdapSafeQueryBuilder, Saml2AssertionVerifier, SamlAssertionClaims,
+    SamlVerifiedPrincipal, SpnegoServiceTicket, SpnegoTicketValidator,
+    AD_MATCHING_RULE_IN_CHAIN_OID, MAX_ALLOWED_CLOCK_SKEW_SECS,
 };
 pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
@@ -650,15 +669,16 @@ pub use windows_ipc::{
     Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
     Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
     Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
-    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TRANSMITFILE_MAX_BYTES,
 };

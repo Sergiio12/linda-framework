@@ -5,10 +5,10 @@ Laboratorio web interactivo de pila completa diseñado para probar en profundida
 ## Arquitectura del Laboratorio
 
 1. **Motor Nativo Rust (`engine.rs` + `autoconfig_probe.rs`)**:
-   - Compilado directamente con `rustc 1.88+` contra los módulos reales de `linda-core`, `linda-autoconfigure` (`43` autoconfiguraciones `enterprise()`), `linda-starter-data` (`6` dialectos SQL + `QueryBuilder` + catálogos bitemporales/durables/ShedLock/Config-Epochs-DMN), `linda-starter-validation` (`rules.rs` + RFC 9457) y `linda-cli` (auditor Clean Architecture, scaffolder `cargo linda new`, `40` SDKs políglotas y `41` plantillas de migración DDL).
+   - Compilado directamente con `rustc 1.88+` contra los módulos reales de `linda-core`, `linda-autoconfigure` (`44` autoconfiguraciones `enterprise()`), `linda-starter-data` (`6` dialectos SQL + `QueryBuilder` + catálogos bitemporales/durables/ShedLock/Config-Epochs-DMN/SAML-AMQP-Directory), `linda-starter-validation` (`rules.rs` + RFC 9457) y `linda-cli` (auditor Clean Architecture, scaffolder `cargo linda new`, `41` SDKs políglotas y `42` plantillas de migración DDL).
 2. **Servidor HTTP/1.1 Multi-Hilo (`server.py`)**:
    - Escucha en `0.0.0.0:4321` con soporte nativo para vistas previas embebidas (`iframe`) y cabeceras `Host` dinámicas.
-   - Expone los **18 endpoints `/actuator/*`** (incluyendo `/actuator/prometheus`, `/actuator/conditions`, `/actuator/health/liveness` y `/actuator/health/readiness`), las **90 herramientas MCP** de `.agents/mcp/linda_mcp_server.py` y el **Grafo de Conocimiento SQLite** (`.agents/graph/knowledge_graph.sqlite`).
+   - Expone los **18 endpoints `/actuator/*`** (incluyendo `/actuator/prometheus`, `/actuator/conditions`, `/actuator/health/liveness` y `/actuator/health/readiness`), las **92 herramientas MCP** de `.agents/mcp/linda_mcp_server.py` y el **Grafo de Conocimiento SQLite** (`.agents/graph/knowledge_graph.sqlite`).
 3. **Interfaz Web Interactiva (`static/index.html`, `styles.css`, `app.js`)**:
    - Cero dependencias externas de CDN (100 % funcional offline) y rutas API estrictamente relativas (`/api/workbench/*`, `/actuator/*`).
 

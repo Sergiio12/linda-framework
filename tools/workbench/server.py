@@ -61,6 +61,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "matlab", "label": "MATLAB R2024b / GNU Octave (Quantitative & Control)"},
     {"id": "tcl", "label": "Tcl 9.0 (Semiconductor EDA & Network Automation)"},
     {"id": "prolog", "label": "SWI-Prolog 9.2+ / ISO Prolog (Logic & DMN Inference)"},
+    {"id": "lisp", "label": "ANSI Common Lisp / SBCL 2.4+ (Symbolic AI & HAL-FORMS)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -125,6 +126,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "durable-inbox-acl",
     "scheduler-locks-jwk",
     "config-epochs-dmn",
+    "saml-amqp-directory",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -219,8 +221,6 @@ def _rust_env() -> dict[str, str]:
 def ensure_rust_binaries() -> tuple[Path, Path]:
     engine_bin = OUT_DIR / "linda_workbench_engine"
     autoconfig_bin = OUT_DIR / "linda_autoconfig_probe"
-    if engine_bin.is_file() and autoconfig_bin.is_file():
-        return engine_bin, autoconfig_bin
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     env = _rust_env()
@@ -231,7 +231,13 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
             env=env,
             check=True,
         )
-    if not (OUT_DIR / "libautoconfig_lib.rlib").is_file():
+    autoconfig_lib_rlib = OUT_DIR / "libautoconfig_lib.rlib"
+    autoconfig_src = REPO_ROOT / "tools/offline-check/autoconfigure_tests.rs"
+    core_lib_src = REPO_ROOT / "crates/linda-autoconfigure/src/lib.rs"
+    if (
+        not autoconfig_lib_rlib.is_file()
+        or autoconfig_lib_rlib.stat().st_mtime < max(autoconfig_src.stat().st_mtime, core_lib_src.stat().st_mtime)
+    ):
         subprocess.run(
             [
                 "rustc",
@@ -240,7 +246,7 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
                 "rlib",
                 "--crate-name",
                 "autoconfig_lib",
-                str(REPO_ROOT / "tools/offline-check/autoconfigure_tests.rs"),
+                str(autoconfig_src),
                 "-L",
                 f"dependency={OUT_DIR}",
                 "--extern",
@@ -250,22 +256,26 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
                 "-A",
                 "warnings",
                 "-o",
-                str(OUT_DIR / "libautoconfig_lib.rlib"),
+                str(autoconfig_lib_rlib),
             ],
             cwd=str(REPO_ROOT),
             env=env,
             check=True,
         )
-    if not autoconfig_bin.is_file():
+    probe_src = WORKBENCH_DIR / "autoconfig_probe.rs"
+    if (
+        not autoconfig_bin.is_file()
+        or autoconfig_bin.stat().st_mtime < max(probe_src.stat().st_mtime, autoconfig_lib_rlib.stat().st_mtime)
+    ):
         subprocess.run(
             [
                 "rustc",
                 "--edition=2021",
-                str(WORKBENCH_DIR / "autoconfig_probe.rs"),
+                str(probe_src),
                 "-L",
                 f"dependency={OUT_DIR}",
                 "--extern",
-                f"autoconfig_lib={OUT_DIR}/libautoconfig_lib.rlib",
+                f"autoconfig_lib={autoconfig_lib_rlib}",
                 "--extern",
                 f"thiserror={OUT_DIR}/libthiserror_shim.so",
                 "--extern",
@@ -277,18 +287,23 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
             env=env,
             check=True,
         )
-    if not engine_bin.is_file():
+    engine_src = WORKBENCH_DIR / "engine.rs"
+    core_shim_rlib = OUT_DIR / "liblinda_core_shim.rlib"
+    if (
+        not engine_bin.is_file()
+        or engine_bin.stat().st_mtime < max(engine_src.stat().st_mtime, core_shim_rlib.stat().st_mtime)
+    ):
         subprocess.run(
             [
                 "rustc",
                 "--edition=2021",
-                str(WORKBENCH_DIR / "engine.rs"),
+                str(engine_src),
                 "-L",
                 f"dependency={OUT_DIR}",
                 "--extern",
                 f"thiserror={OUT_DIR}/libthiserror_shim.so",
                 "--extern",
-                f"linda_core={OUT_DIR}/liblinda_core_shim.rlib",
+                f"linda_core={core_shim_rlib}",
                 "--extern",
                 f"tempfile={OUT_DIR}/libtempfile_shim.rlib",
                 "--extern",
@@ -446,10 +461,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 43,
+                "enterprise_autoconfigs": 44,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 41,
+                "cli_generators": 42,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -469,13 +484,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 43 modules
+        # 1. Autoconfiguration 44 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-43",
-                "title": "Autoconfiguración Spring-Grade (43 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 43 and ac.get("matched_modules", 0) >= 39),
+                "id": "autoconfig-enterprise-44",
+                "title": "Autoconfiguración Spring-Grade (44 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 44 and ac.get("matched_modules", 0) >= 40),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -615,8 +630,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 90-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "prolog"})
+        # 8. Polyglot SDK Generator + 92-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "lisp"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -624,7 +639,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (SWI-Prolog 9.2 / 40 SDKs) + Servidor MCP (90 Tools)",
+                "title": "Generador Políglota (Common Lisp SBCL / 41 SDKs) + Servidor MCP (92 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -738,6 +753,31 @@ class WorkbenchRuntime:
                 ),
                 "latency_ms": round(crd_ok["rust_latency_ms"] + crd_ov["rust_latency_ms"], 2),
                 "detail": f"MVCC rollback epoch {crd_ok.get('mvcc_rollback_epoch')} · STOMP DLQ `{crd_ok.get('stomp_dlq_destination')}` · DMN `{crd_ok.get('dmn_selected_label')}` · Win10 TPM 2.0",
+            }
+        )
+
+        # 14. LDAP RFC 4515 + SAML 2.0 XSW/SPNEGO + AMQP Quorum Confirms/DLQ + HAL-FORMS + Win10 SSPI EPA
+        iah_ok = self.run_engine("identity-amqp-hateoas", {"inject_saml_xsw": "false"})
+        iah_xsw = self.run_engine("identity-amqp-hateoas", {"inject_saml_xsw": "true"})
+        checks.append(
+            {
+                "id": "identity-amqp-hateoas-sspi",
+                "title": "LDAP RFC 4515 + SAML 2.0 XSW/SPNEGO + AMQP Quorum + HAL-FORMS + Win10 SSPI",
+                "passed": bool(
+                    iah_ok.get("ok")
+                    and iah_ok.get("ldap_injection_neutralized") is True
+                    and iah_ok.get("saml_valid") is True
+                    and iah_ok.get("saml_replay_blocked") is True
+                    and iah_xsw.get("saml_valid") is False
+                    and iah_ok.get("spnego_epa_verified") is True
+                    and iah_ok.get("amqp_dedup_blocked") is True
+                    and iah_ok.get("amqp_confirm_watermark") == 2
+                    and iah_ok.get("amqp_poison_dlq") == "q.sepa.dlq"
+                    and iah_ok.get("hal_affordances_count") == 1
+                    and iah_ok.get("win10_sspi_valid") is True
+                ),
+                "latency_ms": round(iah_ok["rust_latency_ms"] + iah_xsw["rust_latency_ms"], 2),
+                "detail": f"LDAP/XSW bloqueados · AMQP watermark {iah_ok.get('amqp_confirm_watermark')} / DLQ `{iah_ok.get('amqp_poison_dlq')}` · HAL-FORMS + Win10 SSPI EPA",
             }
         )
 
@@ -1079,6 +1119,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/stream-workflow-acl",
                     "/api/workbench/scheduler-graphql-oidc",
                     "/api/workbench/config-rsocket-dmn",
+                    "/api/workbench/identity-amqp-hateoas",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

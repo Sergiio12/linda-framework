@@ -24,6 +24,7 @@ mod ffi_gen;
 mod gateway_gen;
 mod graphql_gen;
 mod helm_gen;
+mod identity_amqp_hal_gen;
 mod infra_gen;
 mod k8s_gen;
 mod karpenter_vpa_gen;

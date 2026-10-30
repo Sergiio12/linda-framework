@@ -320,6 +320,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "matlab",
                         "tcl",
                         "prolog",
+                        "lisp",
                         "swift",
                         "dart",
                         "ruby",
@@ -359,7 +360,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 40 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 42 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -407,6 +408,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "durable-inbox-acl",
                         "scheduler-locks-jwk",
                         "config-epochs-dmn",
+                        "saml-amqp-directory",
                     ],
                     "default": "outbox",
                 },
@@ -1597,6 +1599,39 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "ldap_saml_spnego_amqp_and_sspi_helper",
+        "description": "Plans RFC 4515/4514 injection-proof LDAP & Active Directory `1.2.840.113556.1.4.1941` queries (`LdapSafeQueryBuilder`), XSW-safe SAML 2.0 & Kerberos/SPNEGO verification (`Saml2AssertionVerifier` + `SpnegoTicketValidator`), AMQP Quorum Queues & Publisher Confirms (`AmqpQuorumBroker`), `HAL-FORMS` hypermedia (`HalResourceAssembler`), and Windows 10 SSPI `secur32.dll` Negotiate/EPA (`Windows10SspiKerberosSpnegoPlan`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "s_am_account_name": {"type": "string", "default": "jdoe"},
+                "service_principal": {
+                    "type": "string",
+                    "default": "HTTP/api.linda.internal@CORP.LINDA.INTERNAL",
+                },
+                "amqp_poison_delivery_limit": {"type": "integer", "default": 5},
+                "hal_base_uri": {"type": "string", "default": "https://api.linda.internal"},
+            },
+        },
+    },
+    {
+        "name": "saml_amqp_sql_hateoas_and_lisp_helper",
+        "description": "Emits 6-engine `linda_saml_assertion_replay`, `linda_amqp_publisher_confirms` & `linda_ldap_group_cache` SQL (`DirectorySamlAndAmqpSqlCatalog`), `saml-amqp-directory` migration command, `generate identity-amqp-hal` CLI command, and ANSI Common Lisp / SBCL 2.4+ (`sdk/linda-api-client.lisp`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "stale_before_ms": {"type": "integer", "default": 1730000000000},
+                "max_delivery_count": {"type": "integer", "default": 5},
+                "app_name": {"type": "string", "default": "linda-identity-amqp-svc"},
+            },
+        },
+    },
 ]
 
 
@@ -1874,6 +1909,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.m",
                     "sdk/linda_api_client.tcl",
                     "sdk/linda_api_client.pro",
+                    "sdk/linda-api-client.lisp",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -1968,6 +2004,7 @@ class LindaMcpServer:
                 "durable-inbox-acl": "linda_durable_journal",
                 "scheduler-locks-jwk": "linda_shedlock_fenced",
                 "config-epochs-dmn": "linda_config_epoch_revisions",
+                "saml-amqp-directory": "linda_saml_assertion_replay",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -3809,6 +3846,76 @@ class LindaMcpServer:
                 ),
                 "prolog_sdk_command": "cargo linda generate sdk --target prolog --force",
             }
+        elif name == "ldap_saml_spnego_amqp_and_sspi_helper":
+            raw_sam = str(args.get("s_am_account_name", "jdoe")).strip() or "jdoe"
+            escaped_sam = (
+                raw_sam.replace("\\", "\\5c")
+                .replace("*", "\\2a")
+                .replace("(", "\\28")
+                .replace(")", "\\29")
+            )
+            spn = (
+                str(
+                    args.get(
+                        "service_principal",
+                        "HTTP/api.linda.internal@CORP.LINDA.INTERNAL",
+                    )
+                ).strip()
+                or "HTTP/api.linda.internal@CORP.LINDA.INTERNAL"
+            )
+            poison = max(1, min(64, int(args.get("amqp_poison_delivery_limit", 5))))
+            hal_uri = (
+                str(args.get("hal_base_uri", "https://api.linda.internal")).strip()
+                or "https://api.linda.internal"
+            )
+            payload = {
+                "escaped_ldap_filter": f"(&(objectCategory=person)(objectClass=user)(sAMAccountName={escaped_sam}))",
+                "ad_in_chain_oid": "1.2.840.113556.1.4.1941",
+                "saml_xsw_strict_binding": True,
+                "service_principal": spn,
+                "amqp_poison_delivery_limit": poison,
+                "hal_forms_media_type": "application/prs.hal-forms+json",
+                "hal_base_uri": hal_uri,
+                "sspi_security_package": "Negotiate",
+                "sspi_asc_flags_hex": "0x0000000E",
+                "secbuffer_channel_bindings": 14,
+                "windows10_sspi_epa_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    "$ErrorActionPreference = 'Stop'\n"
+                    f"$Spn = '{spn}'\n"
+                    "Write-Output \"[Linda Win10 SSPI-EPA] Package=Negotiate SPN=$Spn AscFlags=0x0000000E SecBufferCbt=14\""
+                ),
+            }
+        elif name == "saml_amqp_sql_hateoas_and_lisp_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            stale_ms = int(args.get("stale_before_ms", 1730000000000))
+            max_dc = max(1, int(args.get("max_delivery_count", 5)))
+            app_slug = (
+                _sql_str(str(args.get("app_name", "linda-identity-amqp-svc")).strip())
+                or "linda-identity-amqp-svc"
+            )
+            sql_map = {
+                "sqlite": f'SELECT "confirm_seq", "exchange_name", "routing_key", "delivery_count" FROM "linda_amqp_publisher_confirms" WHERE "confirm_state" = \'PENDING\' AND "updated_at_ms" <= {stale_ms} AND "delivery_count" <= {max_dc} ORDER BY "confirm_seq" ASC; -- app={app_slug}',
+                "postgres": f'SELECT "confirm_seq", "exchange_name", "routing_key", "delivery_count" FROM "linda_amqp_publisher_confirms" WHERE "confirm_state" = \'PENDING\' AND "updated_at_ms" <= {stale_ms} AND "delivery_count" <= {max_dc} ORDER BY "confirm_seq" ASC; -- app={app_slug}',
+                "mysql": f"SELECT `confirm_seq`, `exchange_name`, `routing_key`, `delivery_count` FROM `linda_amqp_publisher_confirms` WHERE `confirm_state` = 'PENDING' AND `updated_at_ms` <= {stale_ms} AND `delivery_count` <= {max_dc} ORDER BY `confirm_seq` ASC; -- app={app_slug}",
+                "mariadb": f"SELECT `confirm_seq`, `exchange_name`, `routing_key`, `delivery_count` FROM `linda_amqp_publisher_confirms` WHERE `confirm_state` = 'PENDING' AND `updated_at_ms` <= {stale_ms} AND `delivery_count` <= {max_dc} ORDER BY `confirm_seq` ASC; -- app={app_slug}",
+                "mssql": f"SELECT [confirm_seq], [exchange_name], [routing_key], [delivery_count] FROM [linda_amqp_publisher_confirms] WHERE [confirm_state] = 'PENDING' AND [updated_at_ms] <= {stale_ms} AND [delivery_count] <= {max_dc} ORDER BY [confirm_seq] ASC; -- app={app_slug}",
+                "oracle": f'SELECT "confirm_seq", "exchange_name", "routing_key", "delivery_count" FROM "linda_amqp_publisher_confirms" WHERE "confirm_state" = \'PENDING\' AND "updated_at_ms" <= {stale_ms} AND "delivery_count" <= {max_dc} ORDER BY "confirm_seq" ASC /* app={app_slug} */',
+            }
+            payload = {
+                "engine": eng,
+                "stale_before_ms": stale_ms,
+                "max_delivery_count": max_dc,
+                "amqp_unconfirmed_scan_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add saml_amqp_directory --template saml-amqp-directory --db {eng}"
+                ),
+                "identity_amqp_hal_command": (
+                    f"cargo linda generate identity-amqp-hal --name {app_slug} --poison-limit {max_dc} --max-unconfirmed 4096 --force"
+                ),
+                "lisp_sdk_command": "cargo linda generate sdk --target lisp --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3929,8 +4036,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 90
+        assert tools_res and len(tools_res["result"]["tools"]) == 92
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (90 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (92 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

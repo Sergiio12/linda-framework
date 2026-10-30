@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (12 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (14 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">43</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">44</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">40</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">41</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">90</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">41</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">42</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">92</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,16 +65,17 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (43)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (44)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 41 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 42 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 40 SDKs, MCP (90) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 41 SDKs, MCP (92) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
         <button class="tab-btn" data-tab="tab-shedlock-oidc" type="button">10. ShedLock, GraphQL &amp; OIDC/WFP</button>
         <button class="tab-btn" data-tab="tab-config-dmn" type="button">11. Config MVCC, RSocket &amp; DMN/TPM</button>
+        <button class="tab-btn" data-tab="tab-identity-amqp" type="button">12. LDAP/SAML2, AMQP Quorum &amp; HAL/SSPI</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -682,6 +683,55 @@ impl PetController {
             <button class="btn btn-warn" id="preset-crd-overlap-btn" type="button">Simular Conflicto de Reglas Solapadas en HitPolicy::Unique</button>
           </div>
           <div class="output-box" id="crd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 12: LDAP RFC 4515 / SAML 2.0 XSW / SPNEGO, AMQP QUORUM, HAL-FORMS & WIN10 SSPI EPA -->
+      <section class="tab-panel" id="tab-identity-amqp">
+        <div class="card">
+          <div class="card-header">
+            <h2>LDAP/AD RFC 4515 + SAML 2.0 XSW/SPNEGO + AMQP Quorum Confirms + HAL-FORMS + Win10 SSPI EPA</h2>
+            <span class="badge badge-pass" id="iah-verdict">IDENTITY, AMQP &amp; HAL OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el generador anti-inyección <code>LdapSafeQueryBuilder</code> (RFC 4515/4514 + Active Directory <code>1.2.840.113556.1.4.1941</code>), el verificador <code>Saml2AssertionVerifier</code> resistente a <em>XML Signature Wrapping</em> (<code>XSW</code>) + <code>SpnegoTicketValidator</code> EPA, el broker <code>AmqpQuorumBroker</code> (colas Quorum con <code>x-delivery-count</code> DLQ + Publisher Confirms), el ensamblador hipermédia <code>HalResourceAssembler</code> (<code>HAL-FORMS</code> + RFC 8288 <code>Link</code>) y el plan <code>Windows 10 SSPI Negotiate/Kerberos EPA (secur32.dll)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="iah-sam">Cuenta AD <code>sAMAccountName</code> (Prueba Inyección RFC 4515)</label>
+              <input class="mono" type="text" id="iah-sam" value="jdoe*)(uid=*" />
+            </div>
+            <div class="field">
+              <label for="iah-state">Estado de Recurso para Affordances <code>HAL-FORMS</code></label>
+              <select id="iah-state">
+                <option value="PENDING" selected>PENDING (Affordance `approve` habilitada)</option>
+                <option value="SETTLED">SETTLED (Affordance `approve` recortada por estado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iah-sql">Motor SQL SAML Replay / AMQP Confirms</label>
+              <select id="iah-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="iah-xsw">Modo Defensa XML Signature Wrapping (XSW) en SAML 2.0</label>
+            <select id="iah-xsw">
+              <option value="false" selected>Aserción SAML 2.0 Legítima (`AssertionID == Reference URI`)</option>
+              <option value="true">Inyectar Ataque XML Signature Wrapping (`XSW`) — Bloqueo SamlXswReferenceMismatch</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-iah-btn" type="button">Ejecutar LDAP/SAML2/SPNEGO + AMQP Quorum + HAL-FORMS + Win10 SSPI</button>
+            <button class="btn btn-warn" id="preset-iah-xsw-btn" type="button">Simular Ataque SAML 2.0 XML Signature Wrapping (XSW)</button>
+          </div>
+          <div class="output-box" id="iah-output"></div>
         </div>
       </section>
     </main>

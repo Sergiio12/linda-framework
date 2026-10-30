@@ -473,6 +473,31 @@
     runConfigRsocketDmn();
   });
 
+  // 13. LDAP RFC 4515 + SAML 2.0 XSW/SPNEGO + AMQP Quorum + HAL-FORMS + Win10 SSPI EPA
+  async function runIdentityAmqpHateoas() {
+    $('iah-output').textContent = 'Ejecutando LDAP/SAML2/SPNEGO + AMQP Quorum + HAL-FORMS + Win10 SSPI en Rust…';
+    const { body } = await apiPost('/api/workbench/identity-amqp-hateoas', {
+      sam_account: $('iah-sam').value,
+      order_state: $('iah-state').value,
+      sql_engine: $('iah-sql').value,
+      inject_saml_xsw: $('iah-xsw').value,
+    });
+    const verdict = $('iah-verdict');
+    verdict.textContent = body.saml_valid
+      ? `IDENTITY, AMQP & HAL OK · ${body.rust_latency_ms} ms`
+      : 'ATAQUE SAML XSW BLOQUEADO';
+    verdict.className = `badge ${body.saml_valid ? 'badge-pass' : 'badge-fail'}`;
+    $('iah-output').textContent = pretty(body);
+  }
+  $('run-iah-btn').addEventListener('click', runIdentityAmqpHateoas);
+  $('iah-state').addEventListener('change', runIdentityAmqpHateoas);
+  $('iah-sql').addEventListener('change', runIdentityAmqpHateoas);
+  $('iah-xsw').addEventListener('change', runIdentityAmqpHateoas);
+  $('preset-iah-xsw-btn').addEventListener('click', () => {
+    $('iah-xsw').value = 'true';
+    runIdentityAmqpHateoas();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -572,6 +597,7 @@
         runStreamWorkflowAcl(),
         runSchedulerGraphqlOidc(),
         runConfigRsocketDmn(),
+        runIdentityAmqpHateoas(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

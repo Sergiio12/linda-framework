@@ -27,6 +27,7 @@ pub mod faster_checkpoint_sql;
 pub mod fts_catalog;
 pub mod geo_spatial_sql;
 pub mod graph_cte;
+pub mod identity_amqp_hal_sql;
 pub mod job_queue_sql;
 pub mod json_doc_sql;
 pub mod kms_envelope_sql;
@@ -121,6 +122,11 @@ pub use geo_spatial_sql::{
 };
 pub use graph_cte::{
     HierarchyGraphSqlCatalog, DEFAULT_HIERARCHY_NODES_TABLE, MAX_RECURSIVE_CTE_DEPTH,
+};
+pub use identity_amqp_hal_sql::{
+    DirectorySamlAndAmqpSqlCatalog, PersistedAmqpConfirmRow, PersistedSamlReplayRow,
+    DEFAULT_AMQP_PUBLISHER_CONFIRMS_TABLE, DEFAULT_LDAP_GROUP_CACHE_TABLE,
+    DEFAULT_SAML_ASSERTION_REPLAY_TABLE,
 };
 pub use job_queue_sql::{JobQueueSqlCatalog, DEFAULT_JOB_QUEUE_TABLE};
 pub use json_doc_sql::{JsonDocumentSqlCatalog, MAX_JSON_PATH_SEGMENTS};

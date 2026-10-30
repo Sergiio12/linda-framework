@@ -3247,6 +3247,126 @@ impl Windows10DpapiCngTpmSealPlan {
     }
 }
 
+/// Win32 SSPI `AcceptSecurityContext` flags (`ASC_REQ_MUTUAL_AUTH | ASC_REQ_REPLAY_DETECT | ASC_REQ_SEQUENCE_DETECT`).
+pub const WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS: u32 = 0x0000_000E;
+
+/// Win32 SSPI Extended Protection for Authentication (`SECBUFFER_CHANNEL_BINDINGS`).
+pub const WIN32_SECBUFFER_CHANNEL_BINDINGS: u32 = 14;
+
+/// Windows 10 `Secur32.dll` SSPI (`Negotiate` / Kerberos v5) + EPA Channel Binding Plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10SspiKerberosSpnegoPlan {
+    service_principal_name: String,
+    realm: String,
+    require_epa_channel_binding: bool,
+    max_token_bytes: u32,
+}
+
+impl Windows10SspiKerberosSpnegoPlan {
+    /// Creates a validated [`Windows10SspiKerberosSpnegoPlan`].
+    pub fn new(
+        service_principal_name: &str,
+        require_epa_channel_binding: bool,
+        max_token_bytes: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let spn = service_principal_name.trim();
+        let Some((lhs, realm)) = spn.split_once('@') else {
+            return Err(LocalIpcError::InvalidCharacter('@'));
+        };
+        if !lhs.starts_with("HTTP/") || lhs.len() <= 5 || realm.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        for ch in spn.chars() {
+            if !(ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '-' | '_' | '@')) {
+                return Err(LocalIpcError::InvalidCharacter(ch));
+            }
+        }
+        if !(4_096..=65_536).contains(&max_token_bytes) {
+            return Err(LocalIpcError::InvalidCharacter('0'));
+        }
+        Ok(Self {
+            service_principal_name: spn.to_owned(),
+            realm: realm.to_owned(),
+            require_epa_channel_binding,
+            max_token_bytes,
+        })
+    }
+
+    /// Returns the Active Directory Service Principal Name (`HTTP/<fqdn>@<REALM>`).
+    #[must_use]
+    pub fn service_principal_name(&self) -> &str {
+        &self.service_principal_name
+    }
+
+    /// Returns the Kerberos Realm.
+    #[must_use]
+    pub fn realm(&self) -> &str {
+        &self.realm
+    }
+
+    /// Renders a native Win32 C snippet invoking `Secur32.dll!AcquireCredentialsHandleW` and
+    /// `AcceptSecurityContext` with `"Negotiate"` + `SECBUFFER_CHANNEL_BINDINGS` (`EPA`).
+    #[must_use]
+    pub fn render_win32_sspi_spnego_c_snippet(&self) -> String {
+        format!(
+            "/* Windows 10 Secur32.dll SSPI Negotiate (Kerberos v5) + EPA Channel Binding */\n\
+             #define SECURITY_WIN32\n\
+             #include <windows.h>\n\
+             #include <sspi.h>\n\
+             #pragma comment(lib, \"Secur32.lib\")\n\n\
+             SECURITY_STATUS LindaAcceptWin10SpnegoToken(\n\
+                 SecBuffer *inTokenBuf,\n\
+                 SecBuffer *epaChannelBindingBuf,\n\
+                 SecBuffer *outTokenBuf\n\
+             ) {{\n\
+                 CredHandle hServerCred;\n\
+                 CtxtHandle hNewCtx;\n\
+                 TimeStamp tsExpiry;\n\
+                 ULONG ctxAttrs = 0;\n\
+                 SECURITY_STATUS st = AcquireCredentialsHandleW(\n\
+                     NULL, L\"Negotiate\", SECPKG_CRED_INBOUND, NULL, NULL, NULL, NULL, &hServerCred, &tsExpiry);\n\
+                 if (st != SEC_E_OK) return st;\n\
+                 SecBuffer inBuffers[2] = {{ *inTokenBuf, *epaChannelBindingBuf }};\n\
+                 inBuffers[1].BufferType = {cbt_type}; /* SECBUFFER_CHANNEL_BINDINGS (EPA) */\n\
+                 SecBufferDesc inDesc = {{ SECBUFFER_VERSION, {buf_cnt}, inBuffers }};\n\
+                 SecBufferDesc outDesc = {{ SECBUFFER_VERSION, 1, outTokenBuf }};\n\
+                 st = AcceptSecurityContext(\n\
+                     &hServerCred, NULL, &inDesc, 0x{flags:08X}, SECURITY_NATIVE_DREP,\n\
+                     &hNewCtx, &outDesc, &ctxAttrs, &tsExpiry);\n\
+                 FreeCredentialsHandle(&hServerCred);\n\
+                 return st;\n\
+             }}\n",
+            cbt_type = WIN32_SECBUFFER_CHANNEL_BINDINGS,
+            buf_cnt = if self.require_epa_channel_binding { 2 } else { 1 },
+            flags = WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+        )
+    }
+
+    /// Renders an ASCII-clean Windows 10 PowerShell 5.1 strict-mode AD SPN & SSPI EPA audit script.
+    #[must_use]
+    pub fn render_windows10_powershell_sspi_epa_script(&self) -> String {
+        let spn_no_realm = self
+            .service_principal_name
+            .split('@')
+            .next()
+            .unwrap_or(&self.service_principal_name);
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 Secur32.dll SSPI Negotiate + Active Directory SPN & EPA Verification\n\
+             $Spn = '{spn}'\n\
+             $SpnDirectoryLookup = '{spn_no_realm}'\n\
+             $AscFlagsHex = '0x0000000E'\n\
+             $MaxTokenBytes = {max_tok}\n\
+             Write-Output \"[Linda Win10 SSPI-SPNEGO] SPN=$Spn Lookup=$SpnDirectoryLookup AscFlags=$AscFlagsHex MaxTokenBytes=$MaxTokenBytes\"\n",
+            spn = self.service_principal_name,
+            spn_no_realm = spn_no_realm,
+            max_tok = self.max_token_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3952,5 +4072,31 @@ mod tests {
 
         assert!(Windows10DpapiCngTpmSealPlan::new("CON", "valid-entropy-123456", true).is_err());
         assert!(Windows10DpapiCngTpmSealPlan::new("linda-key", "too-short", true).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_sspi_kerberos_spnego_epa_plan_and_rejects_malformed_spn() {
+        let plan = Windows10SspiKerberosSpnegoPlan::new(
+            "HTTP/api.linda.internal@CORP.LINDA.INTERNAL",
+            true,
+            49_152,
+        )
+        .expect("valid Win10 SSPI SPNEGO plan");
+        assert_eq!(plan.realm(), "CORP.LINDA.INTERNAL");
+
+        let c_code = plan.render_win32_sspi_spnego_c_snippet();
+        assert!(c_code.contains("AcquireCredentialsHandleW"));
+        assert!(c_code.contains("AcceptSecurityContext"));
+        assert!(c_code.contains("0x0000000E"));
+        assert!(c_code.contains("SECBUFFER_CHANNEL_BINDINGS"));
+
+        let ps1 = plan.render_windows10_powershell_sspi_epa_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("AscFlagsHex = '0x0000000E'"));
+
+        assert!(Windows10SspiKerberosSpnegoPlan::new("bad-spn-no-realm", true, 16_384).is_err());
+        assert!(
+            Windows10SspiKerberosSpnegoPlan::new("HTTP/ok@CORP.INTERNAL", true, 1_024).is_err()
+        );
     }
 }

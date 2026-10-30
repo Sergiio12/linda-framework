@@ -119,6 +119,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("config-rsocket-dmn" | "cipher-config-bus" | "dmn-rsocket-stomp") => {
             super::config_rsocket_dmn_gen::generate_config_rsocket_dmn(&arguments[1..])
         }
+        Some("identity-amqp-hal" | "ldap-saml-spnego" | "amqp-quorum-hateoas") => {
+            super::identity_amqp_hal_gen::generate_identity_amqp_hal(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

@@ -25,6 +25,8 @@ pub mod adaptive_radix_tree;
 pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/agentic_rag_pipeline.rs"]
 pub mod agentic_rag_pipeline;
+#[path = "../../crates/linda-core/src/amqp_quorum_dedup_broker.rs"]
+pub mod amqp_quorum_dedup_broker;
 #[path = "../../crates/linda-core/src/aop_interceptor_chain.rs"]
 pub mod aop_interceptor_chain;
 #[path = "../../crates/linda-core/src/architecture.rs"]
@@ -93,8 +95,6 @@ pub mod distributed_scheduler_lock;
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
 pub mod dmn_hit_policy_engine;
-#[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
-pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
@@ -121,6 +121,8 @@ pub mod gdpr_privacy;
 pub mod geo_federation;
 #[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
 pub mod graphql_federation_dataloader;
+#[path = "../../crates/linda-core/src/hal_hateoas_affordances.rs"]
+pub mod hal_hateoas_affordances;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/hedged_request.rs"]
@@ -141,6 +143,8 @@ pub mod iblt_set_reconciliation;
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
 pub mod jwt_compact;
+#[path = "../../crates/linda-core/src/ldap_saml_spnego_auth.rs"]
+pub mod ldap_saml_spnego_auth;
 #[path = "../../crates/linda-core/src/lsm_memtable.rs"]
 pub mod lsm_memtable;
 #[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
@@ -179,6 +183,8 @@ pub mod reed_solomon_ec;
 pub mod resilience;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
 pub mod rfc6902_json_patch;
+#[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
+pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/s3_fifo_cache.rs"]
 pub mod s3_fifo_cache;
 #[path = "../../crates/linda-core/src/saga.rs"]

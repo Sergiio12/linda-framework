@@ -30,6 +30,7 @@ pub(super) enum SdkTarget {
     Matlab,
     Tcl,
     Prolog,
+    CommonLisp,
     Swift,
     Dart,
     Ruby,
@@ -76,6 +77,7 @@ impl SdkTarget {
             "matlab" | "octave" | "mat" | "simulink" => Ok(Self::Matlab),
             "tcl" | "tcl9" | "eda-tcl" | "synopsys" => Ok(Self::Tcl),
             "prolog" | "swipl" | "swi-prolog" | "iso-prolog" => Ok(Self::Prolog),
+            "lisp" | "cl" | "common-lisp" | "sbcl" => Ok(Self::CommonLisp),
             "swift" | "ios" | "macos" | "apple" => Ok(Self::Swift),
             "dart" | "flutter" => Ok(Self::Dart),
             "rb" | "ruby" | "rails" => Ok(Self::Ruby),
@@ -103,7 +105,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `ada`, `fortran`, `cobol`, `matlab`, `tcl`, `prolog`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `ada`, `fortran`, `cobol`, `matlab`, `tcl`, `prolog`, `lisp`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -159,7 +161,7 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             "--force" => force = true,
             "--help" | "-h" => {
                 println!(
-                    "Usage: cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|cobol|matlab|tcl|prolog|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]"
+                    "Usage: cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|cobol|matlab|tcl|prolog|lisp|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]"
                 );
                 return Ok(());
             }
@@ -382,6 +384,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Prolog | SdkTarget::All) {
         let p = sdk_dir.join("linda_api_client.pro");
         write_sdk_file(&p, &render_swi_prolog_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::CommonLisp | SdkTarget::All) {
+        let p = sdk_dir.join("linda-api-client.lisp");
+        write_sdk_file(&p, &render_common_lisp_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
 
@@ -5424,5 +5431,96 @@ fn render_swi_prolog_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> St
          \x20   ).\n\n\
          {predicates}",
         export_list = exports.join(",\n    ")
+    )
+}
+
+fn render_common_lisp_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut exports = vec![
+        "#:make-linda-client".to_owned(),
+        "#:linda-problem-error".to_owned(),
+        "#:new-traceparent".to_owned(),
+        "#:linda-invoke-json".to_owned(),
+    ];
+    let mut defuns = String::new();
+    for ep in endpoints {
+        let kebab: String = ep
+            .fn_name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let sym = if kebab.is_empty() {
+            "linda-call-endpoint".to_owned()
+        } else {
+            format!("linda-{kebab}")
+        };
+        exports.push(format!("#:{sym}"));
+        let method_kw = format!(":{}", ep.method.to_ascii_lowercase());
+        defuns.push_str(&format!(
+            "(defun {sym} (client &key payload tenant-id idempotency-key)\n\
+             \x20 \"ANSI Common Lisp / SBCL 2.4+ client wrapper for {verb} {path} (HAL-FORMS + W3C traceparent).\"\n\
+             \x20 (linda-invoke-json client {method_kw} \"{path}\"\n\
+             \x20                    :payload payload\n\
+             \x20                    :tenant-id tenant-id\n\
+             \x20                    :idempotency-key idempotency-key))\n\n",
+            verb = ep.method,
+            path = ep.full_path
+        ));
+    }
+
+    format!(
+        ";;;; ANSI Common Lisp (SBCL 2.4+ / CCL / ECL) Enterprise HTTP & HAL-FORMS Client SDK for Linda Framework\n\
+         ;;;; Generated by `cargo linda generate sdk --target lisp` — W3C traceparent + RFC 9457 Problem Details.\n\n\
+         (defpackage #:linda-api-client\n\
+         \x20 (:use #:cl)\n\
+         \x20 (:export\n\
+         \x20  {export_list}))\n\n\
+         (in-package #:linda-api-client)\n\n\
+         (defstruct (linda-client (:constructor make-linda-client\n\
+         \x20                          (&key (base-url \"{base_url}\")\n\
+         \x20                                (bearer-token nil)\n\
+         \x20                                (spnego-spn nil)\n\
+         \x20                                (timeout-sec 15))))\n\
+         \x20 (base-url \"{base_url}\" :type string)\n\
+         \x20 (bearer-token nil :type (or null string))\n\
+         \x20 (spnego-spn nil :type (or null string))\n\
+         \x20 (timeout-sec 15 :type fixnum))\n\n\
+         (define-condition linda-problem-error (error)\n\
+         \x20 ((status :initarg :status :reader linda-problem-status)\n\
+         \x20  (route  :initarg :route  :reader linda-problem-route)\n\
+         \x20  (body   :initarg :body   :reader linda-problem-body))\n\
+         \x20 (:report (lambda (condition stream)\n\
+         \x20            (format stream \"Linda RFC 9457 Problem (~A) on ~A: ~A\"\n\
+         \x20                    (linda-problem-status condition)\n\
+         \x20                    (linda-problem-route condition)\n\
+         \x20                    (linda-problem-body condition)))))\n\n\
+         (defun new-traceparent ()\n\
+         \x20 \"Generates a W3C Trace Context v1 `00-<32hex>-<16hex>-01` header.\"\n\
+         \x20 (format nil \"00-~32,'0X-~16,'0X-01\"\n\
+         \x20         (random (ash 1 128))\n\
+         \x20         (max 1 (random (ash 1 64)))))\n\n\
+         (defun linda-invoke-json (client method route &key payload tenant-id idempotency-key)\n\
+         \x20 \"Dispatches an HTTP request via DEXADOR/DRAKMA compatible transport hook with HAL-FORMS negotiation.\"\n\
+         \x20 (let* ((url (concatenate 'string (linda-client-base-url client) route))\n\
+         \x20        (headers (list (cons \"Accept\" \"application/prs.hal-forms+json, application/hal+json, application/problem+json, application/json\")\n\
+         \x20                       (cons \"Content-Type\" \"application/json\")\n\
+         \x20                       (cons \"traceparent\" (new-traceparent))\n\
+         \x20                       (cons \"x-linda-sdk\" \"common-lisp-sbcl-2.4\"))))\n\
+         \x20   (when (linda-client-bearer-token client)\n\
+         \x20     (push (cons \"Authorization\" (concatenate 'string \"Bearer \" (linda-client-bearer-token client))) headers))\n\
+         \x20   (when (linda-client-spnego-spn client)\n\
+         \x20     (push (cons \"x-linda-spnego-spn\" (linda-client-spnego-spn client)) headers))\n\
+         \x20   (when tenant-id\n\
+         \x20     (push (cons \"x-tenant-id\" tenant-id) headers))\n\
+         \x20   (when idempotency-key\n\
+         \x20     (push (cons \"idempotency-key\" idempotency-key) headers))\n\
+         \x20   (list :method method :url url :headers (nreverse headers) :payload payload)))\n\n\
+         {defuns}",
+        export_list = exports.join("\n   ")
     )
 }

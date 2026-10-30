@@ -49,10 +49,12 @@ mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/durable_workflow_gen.rs"]
 mod durable_workflow_gen;
 
-#[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
-mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/config_rsocket_dmn_gen.rs"]
 mod config_rsocket_dmn_gen;
+#[path = "../../crates/linda-cli/src/identity_amqp_hal_gen.rs"]
+mod identity_amqp_hal_gen;
+#[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
+mod shedlock_federation_gen;
 
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;

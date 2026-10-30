@@ -28,37 +28,38 @@
 
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
-    AdaptiveConcurrencyPolicy, ApplicationContext, AtomicEpochConfigBus, AttributeCondition,
-    BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, BitemporalLedger,
-    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
-    BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer, ChainReplicationTopology,
-    ChunkBatchEngine, CipherPropertyResolver, CompiledApiGateway, ConcurrentArtIndex,
-    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
-    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
-    CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter, CurrencyCode,
-    DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DmnDecisionTable, DmnHitPolicy,
-    DpopValidationPolicy, DpopVerifier, DurableExecutionJournal, EnvelopeKmsVault, Environment,
-    EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
-    FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
-    FsmRuntimeLimits, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    Ipv4Cidr, JobTiming, JwkKeySetCache, KllQuantileSketch, LogRegistry, LoggingError,
-    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
-    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
-    OidcMultiIssuerVerifier, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
-    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
-    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
-    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
-    ReedSolomonCodec, RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan,
+    AdaptiveConcurrencyPolicy, AmqpQuorumBroker, ApplicationContext, AtomicEpochConfigBus,
+    AttributeCondition, BackpressureOverflowStrategy, BatcherConfig, BbrPacingController,
+    BitemporalLedger, Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing,
+    BoundedSessionVault, BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer,
+    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CompiledApiGateway,
+    ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
+    ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
+    ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter,
+    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DmnDecisionTable,
+    DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DurableExecutionJournal, EnvelopeKmsVault,
+    Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
+    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
+    FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
+    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, JwkKeySetCache, KllQuantileSketch,
+    LdapSafeQueryBuilder, LogRegistry, LoggingError, LsmMergePolicy, MerkleAntiEntropyTree,
+    MetricSettings, MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
+    MtlsTrustVerifier, MvccMemTable, ObjectAclEngine, OidcMultiIssuerVerifier, P2cPeakEwmaBalancer,
+    PartitionedStreamBroker, PersistedQueryVault, PhasedParallelStartupPlanner,
+    PidAutoscalerConfig, PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler,
+    PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall, QueryComplexityFirewall,
+    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
+    RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
     ScalableBloomFilter, SchemaCompatibilityGate, SemanticSentenceChunker,
     SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
     ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnapshotCutCoordinator, SnowflakeGenerator, SsiConflictManager, StompTopicBroker,
-    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
-    TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
-    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
+    SnapshotCutCoordinator, SnowflakeGenerator, SpnegoTicketValidator, SsiConflictManager,
+    StompTopicBroker, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
+    TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger,
+    Tracer, TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
     VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
     WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
     DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
@@ -5232,6 +5233,178 @@ impl AutoConfiguration for EnterpriseConfigBusRsocketAndDmnAutoConfiguration {
     }
 }
 
+/// Auto-configuration registering injection-proof LDAP (`LdapSafeQueryBuilder`), XSW-safe SAML 2.0
+/// (`Saml2AssertionVerifier`), Kerberos/SPNEGO (`SpnegoTicketValidator`), AMQP Quorum Queues &
+/// Publisher Confirms (`AmqpQuorumBroker`), and `HAL-FORMS` Hypermedia (`HalResourceAssembler`).
+pub struct EnterpriseIdentityAmqpAndHateoasAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseIdentityAmqpAndHateoasAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.identity_amqp_hateoas"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.identity_amqp_hateoas.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<Saml2AssertionVerifier>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        if !context.contains::<LdapSafeQueryBuilder>() {
+            let base_dn = env
+                .get("linda.enterprise.identity_amqp_hateoas.ldap-base-dn")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("DC=corp,DC=linda,DC=internal");
+            let ldap = LdapSafeQueryBuilder::new(base_dn).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.identity_amqp_hateoas.ldap-base-dn".into(),
+                        value: base_dn.to_owned(),
+                        expected: "valid RFC 4514 Distinguished Name (e.g. DC=corp,DC=internal)",
+                    },
+                )
+            })?;
+            context.register(ldap)?;
+        }
+
+        let saml_issuer = env
+            .get("linda.enterprise.identity_amqp_hateoas.saml-trusted-issuer")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("https://adfs.corp.linda.internal/adfs/services/trust");
+        let saml_audience = env
+            .get("linda.enterprise.identity_amqp_hateoas.saml-expected-audience")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("spn:linda-enterprise-api");
+        let saml_acs = env
+            .get("linda.enterprise.identity_amqp_hateoas.saml-acs-url")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("https://api.linda.internal/login/saml2/sso");
+        let saml_skew = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.identity_amqp_hateoas.saml-clock-skew-secs",
+            60,
+            "0..=300",
+        )?;
+        let saml_replay_cap = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.identity_amqp_hateoas.saml-replay-cache-capacity",
+            16_384,
+            "usize >= 16",
+        )?;
+        let idp_secret = env
+            .get("linda.enterprise.identity_amqp_hateoas.saml-idp-signing-secret")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("linda-default-dev-saml2-signing-secret");
+        let saml = Saml2AssertionVerifier::new(
+            saml_issuer,
+            saml_audience,
+            saml_acs,
+            idp_secret.as_bytes(),
+            saml_skew,
+            saml_replay_cap,
+        )
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.identity_amqp_hateoas.saml-idp-signing-secret".into(),
+                    value: "****".into(),
+                    expected:
+                        "saml-idp-signing-secret >= 16 bytes, saml-clock-skew-secs <= 300, and saml-replay-cache-capacity >= 16",
+                },
+            )
+        })?;
+        context.register(saml)?;
+
+        if !context.contains::<SpnegoTicketValidator>() {
+            let spn = env
+                .get("linda.enterprise.identity_amqp_hateoas.spnego-service-principal")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("HTTP/api.linda.internal@CORP.LINDA.INTERNAL");
+            let min_kvno_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.identity_amqp_hateoas.spnego-min-kvno",
+                1,
+                "u32 >= 1",
+            )?;
+            let min_kvno = u32::try_from(min_kvno_u64).unwrap_or(1);
+            let cbt = env
+                .get("linda.enterprise.identity_amqp_hateoas.spnego-epa-cbt-hex")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            let spnego = SpnegoTicketValidator::new(spn, min_kvno, cbt).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.identity_amqp_hateoas.spnego-service-principal"
+                            .into(),
+                        value: spn.to_owned(),
+                        expected: "canonical SPN `HTTP/<fqdn>@<REALM>` and spnego-min-kvno >= 1",
+                    },
+                )
+            })?;
+            context.register(spnego)?;
+        }
+
+        if !context.contains::<AmqpQuorumBroker>() {
+            let max_unconfirmed = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.identity_amqp_hateoas.amqp-max-unconfirmed",
+                4_096,
+                "1..=262144",
+            )?;
+            let poison_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.identity_amqp_hateoas.amqp-poison-delivery-limit",
+                5,
+                "1..=64",
+            )?;
+            let poison = u32::try_from(poison_u64).unwrap_or(65);
+            let amqp = AmqpQuorumBroker::new(max_unconfirmed, poison).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.identity_amqp_hateoas.amqp-max-unconfirmed".into(),
+                        value: max_unconfirmed.to_string(),
+                        expected: "amqp-max-unconfirmed in 1..=262144 and amqp-poison-delivery-limit in 1..=64",
+                    },
+                )
+            })?;
+            context.register(amqp)?;
+        }
+
+        if !context.contains::<HalResourceAssembler>() {
+            let base_uri = env
+                .get("linda.enterprise.identity_amqp_hateoas.hal-base-uri")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("https://api.linda.internal");
+            let hal = HalResourceAssembler::new(base_uri).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.identity_amqp_hateoas.hal-base-uri".into(),
+                        value: base_uri.to_owned(),
+                        expected: "http:// or https:// base URI",
+                    },
+                )
+            })?;
+            context.register(hal)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -5290,6 +5463,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(EnterpriseStreamWorkflowAndAclAutoConfiguration));
     all.push(Box::new(EnterpriseSchedulerGraphqlAndOidcAutoConfiguration));
     all.push(Box::new(EnterpriseConfigBusRsocketAndDmnAutoConfiguration));
+    all.push(Box::new(EnterpriseIdentityAmqpAndHateoasAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -6210,7 +6384,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 false, false
             ]
         );
@@ -7628,6 +7802,57 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.config_rsocket_dmn.cipher-master-secret"));
         assert!(!err.to_string().contains("raw-leak-99"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn identity_amqp_and_hateoas_auto_configuration_registers_beans_and_masks_saml_secret() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.identity_amqp_hateoas.ldap-base-dn",
+                    "DC=extremadura,DC=linda,DC=internal",
+                )
+                .property(
+                    "linda.enterprise.identity_amqp_hateoas.saml-idp-signing-secret",
+                    "win10-adfs-enterprise-signing-key-32b",
+                )
+                .property(
+                    "linda.enterprise.identity_amqp_hateoas.amqp-max-unconfirmed",
+                    "2048",
+                )
+                .property(
+                    "linda.enterprise.identity_amqp_hateoas.amqp-poison-delivery-limit",
+                    "3",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseIdentityAmqpAndHateoasAutoConfiguration, &ctx)
+            .expect("apply identity+amqp+hateoas");
+        assert!(applied);
+        assert!(ctx.contains::<LdapSafeQueryBuilder>());
+        assert!(ctx.contains::<Saml2AssertionVerifier>());
+        assert!(ctx.contains::<SpnegoTicketValidator>());
+        assert!(ctx.contains::<AmqpQuorumBroker>());
+        assert!(ctx.contains::<HalResourceAssembler>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.identity_amqp_hateoas.saml-idp-signing-secret",
+                    "short-leak-77",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseIdentityAmqpAndHateoasAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short saml-idp-signing-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.identity_amqp_hateoas.saml-idp-signing-secret"));
+        assert!(!err.to_string().contains("short-leak-77"));
         assert!(err.to_string().contains("****"));
     }
 }

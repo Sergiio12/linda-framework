@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_13_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_14_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 13)
-        self.assertEqual(body["total_count"], 13)
+        self.assertEqual(body["passed_count"], 14)
+        self.assertEqual(body["total_count"], 14)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 43)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 40)
-        self.assertEqual(ov["stats"]["cli_generators"], 41)
-        self.assertEqual(ov["stats"]["migration_templates"], 41)
-        self.assertEqual(ov["stats"]["mcp_tools"], 90)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 44)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 41)
+        self.assertEqual(ov["stats"]["cli_generators"], 42)
+        self.assertEqual(ov["stats"]["migration_templates"], 42)
+        self.assertEqual(ov["stats"]["mcp_tools"], 92)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -154,8 +154,9 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(ac["ok"])
         self.assertIn("linda.quotas.soft-warn-bps", ac["error"])
 
-        # 3. Polyglot SDK generation for Prolog + Tcl 9.0 + MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
+        # 3. Polyglot SDK generation for Common Lisp + Prolog + Tcl 9.0 + MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
         for lang, expected_ext in [
+            ("lisp", ".lisp"),
             ("prolog", ".pro"),
             ("tcl", ".tcl"),
             ("matlab", ".m"),
@@ -246,8 +247,35 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(crd_ovl["dmn_valid"])
         self.assertTrue(len(crd_ovl["dmn_error"]) > 0)
 
-        # 7. Knowledge Graph search + 90 MCP tools
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=DmnDecisionTable")
+        # 7. LDAP RFC 4515 + SAML 2.0 XSW/SPNEGO + AMQP Quorum + HAL-FORMS + Win10 SSPI EPA
+        st_iah, _, iah = self._post_json(
+            "/api/workbench/identity-amqp-hateoas",
+            {"sql_engine": "oracle", "inject_saml_xsw": "false", "order_state": "PENDING"},
+        )
+        self.assertEqual(st_iah, 200)
+        self.assertTrue(iah["ok"])
+        self.assertTrue(iah["ldap_injection_neutralized"])
+        self.assertTrue(iah["saml_valid"])
+        self.assertTrue(iah["saml_replay_blocked"])
+        self.assertTrue(iah["spnego_epa_verified"])
+        self.assertTrue(iah["amqp_dedup_blocked"])
+        self.assertEqual(iah["amqp_confirm_watermark"], 2)
+        self.assertEqual(iah["amqp_poison_dlq"], "q.sepa.dlq")
+        self.assertEqual(iah["hal_affordances_count"], 1)
+        self.assertIn(":3", iah["dialect_amqp_scan_sql"])
+        self.assertEqual(iah["win10_sspi_flags_hex"], "0x0000000E")
+        self.assertEqual(iah["win10_secbuffer_cbt"], 14)
+
+        st_xsw, _, iah_xsw = self._post_json(
+            "/api/workbench/identity-amqp-hateoas",
+            {"inject_saml_xsw": "true"},
+        )
+        self.assertEqual(st_xsw, 200)
+        self.assertFalse(iah_xsw["saml_valid"])
+        self.assertTrue(len(iah_xsw["saml_error"]) > 0)
+
+        # 8. Knowledge Graph search + 92 MCP tools
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=AmqpQuorumBroker")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

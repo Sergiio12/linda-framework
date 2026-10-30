@@ -44,6 +44,9 @@ pub mod scheduler_lock_oidc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/config_bus_dmn_sql.rs"]
 pub mod config_bus_dmn_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/identity_amqp_hal_sql.rs"]
+pub mod identity_amqp_hal_sql;
+
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
@@ -71,6 +74,8 @@ mod clean_scaffold;
 mod codegen;
 #[path = "../../crates/linda-cli/src/config.rs"]
 mod config;
+#[path = "../../crates/linda-cli/src/config_rsocket_dmn_gen.rs"]
+mod config_rsocket_dmn_gen;
 #[path = "../../crates/linda-cli/src/contract_verifier_gen.rs"]
 mod contract_verifier_gen;
 #[path = "../../crates/linda-cli/src/doctor.rs"]
@@ -93,6 +98,8 @@ mod gateway_gen;
 mod graphql_gen;
 #[path = "../../crates/linda-cli/src/helm_gen.rs"]
 mod helm_gen;
+#[path = "../../crates/linda-cli/src/identity_amqp_hal_gen.rs"]
+mod identity_amqp_hal_gen;
 #[path = "../../crates/linda-cli/src/infra_gen.rs"]
 mod infra_gen;
 #[path = "../../crates/linda-cli/src/k8s_gen.rs"]
@@ -129,8 +136,6 @@ mod sbom_gen;
 mod sdk_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
-#[path = "../../crates/linda-cli/src/config_rsocket_dmn_gen.rs"]
-mod config_rsocket_dmn_gen;
 #[path = "../../crates/linda-cli/src/spiffe_spire_gen.rs"]
 mod spiffe_spire_gen;
 #[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
@@ -1689,9 +1694,7 @@ fn handle_scheduler_graphql_oidc(params: &HashMap<String, String>) -> String {
 }
 
 fn handle_config_rsocket_dmn(params: &HashMap<String, String>) -> String {
-    use config_bus_dmn_sql::{
-        ConfigEpochRsocketAndDmnSqlCatalog, DEFAULT_STOMP_ACK_JOURNAL_TABLE,
-    };
+    use config_bus_dmn_sql::{ConfigEpochRsocketAndDmnSqlCatalog, DEFAULT_STOMP_ACK_JOURNAL_TABLE};
     use dialect::SqlDialect;
     use linda_core::config_bus_encryption::{
         AtomicEpochConfigBus, CipherPropertyResolver, ConfigSnapshotPort,
@@ -1837,11 +1840,7 @@ fn handle_config_rsocket_dmn(params: &HashMap<String, String>) -> String {
     let mut dmn = match DmnDecisionTable::new(
         "credit-underwriting",
         DmnHitPolicy::Unique,
-        vec![
-            "score".to_owned(),
-            "country".to_owned(),
-            "kyc".to_owned(),
-        ],
+        vec!["score".to_owned(), "country".to_owned(), "kyc".to_owned()],
     ) {
         Ok(t) => t,
         Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
@@ -1963,6 +1962,262 @@ fn handle_config_rsocket_dmn(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_identity_amqp_hateoas(params: &HashMap<String, String>) -> String {
+    use crate::dialect::SqlDialect;
+    use crate::identity_amqp_hal_sql::{
+        DirectorySamlAndAmqpSqlCatalog, DEFAULT_AMQP_PUBLISHER_CONFIRMS_TABLE,
+    };
+    use linda_core::amqp_quorum_dedup_broker::{
+        AmqpExchangeKind, AmqpQuorumBroker, QuorumNackOutcome,
+    };
+    use linda_core::hal_hateoas_affordances::{HalAffordanceRule, HalResourceAssembler};
+    use linda_core::ldap_saml_spnego_auth::{
+        compute_saml_assertion_mac_hex, LdapSafeQueryBuilder, Saml2AssertionVerifier,
+        SamlAssertionClaims, SpnegoServiceTicket, SpnegoTicketValidator,
+    };
+    use linda_core::windows_ipc::Windows10SspiKerberosSpnegoPlan;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let sam_account = params
+        .get("sam_account")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("jdoe*)(uid=*");
+    let order_state = params
+        .get("order_state")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("PENDING");
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let inject_xsw = params
+        .get("inject_saml_xsw")
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+
+    // 1. RFC 4515/4514 Injection-Proof LDAP & AD 1.2.840.113556.1.4.1941 Filter
+    let ldap = match LdapSafeQueryBuilder::new("DC=corp,DC=linda,DC=internal") {
+        Ok(b) => b,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let ldap_filter = ldap
+        .build_ad_nested_group_filter(
+            sam_account,
+            "CN=Domain Admins,OU=Security,DC=corp,DC=linda,DC=internal",
+        )
+        .unwrap_or_default();
+    let ldap_injection_neutralized =
+        !ldap_filter.contains("*)(uid=*") && ldap_filter.contains("1.2.840.113556.1.4.1941");
+
+    // 2. SAML 2.0 XSW-Safe Verifier + Anti-Replay + SPNEGO EPA Ticket Validator
+    let saml_secret = b"adfs-corp-enterprise-signing-key-2026";
+    let mut saml = match Saml2AssertionVerifier::new(
+        "https://adfs.corp.linda.internal/adfs/services/trust",
+        "spn:linda-enterprise-api",
+        "https://api.linda.internal/login/saml2/sso",
+        saml_secret,
+        60,
+        512,
+    ) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let signed_id = "_saml_assert_2026_881";
+    let sig_hex = compute_saml_assertion_mac_hex(
+        saml_secret,
+        signed_id,
+        "https://adfs.corp.linda.internal/adfs/services/trust",
+        "alice@corp.linda.internal",
+        "spn:linda-enterprise-api",
+        "https://api.linda.internal/login/saml2/sso",
+        1_730_000_300,
+    );
+    let claims = SamlAssertionClaims {
+        assertion_id: if inject_xsw {
+            "_wrapped_evil_id_999".to_owned()
+        } else {
+            signed_id.to_owned()
+        },
+        issuer_entity_id: "https://adfs.corp.linda.internal/adfs/services/trust".to_owned(),
+        in_response_to: Some("_req_sso_44".to_owned()),
+        subject_name_id: "alice@corp.linda.internal".to_owned(),
+        audience: "spn:linda-enterprise-api".to_owned(),
+        recipient_acs_url: "https://api.linda.internal/login/saml2/sso".to_owned(),
+        not_before_epoch_s: 1_730_000_000,
+        not_on_or_after_epoch_s: 1_730_000_300,
+        groups: vec!["FINANCE_APPROVERS".to_owned()],
+        signed_reference_assertion_id: signed_id.to_owned(),
+        unsigned_sibling_assertions: if inject_xsw { 1 } else { 0 },
+        idp_signature_hex: sig_hex,
+    };
+
+    let (saml_valid, saml_principal, saml_error, saml_replay_blocked) =
+        match saml.verify_assertion(&claims, Some("_req_sso_44"), 1_730_000_100) {
+            Ok(p) => {
+                let replay_rejected = saml
+                    .verify_assertion(&claims, Some("_req_sso_44"), 1_730_000_101)
+                    .is_err();
+                (true, p.subject_name_id, String::new(), replay_rejected)
+            }
+            Err(err) => (false, String::new(), err.to_string(), false),
+        };
+
+    let cbt_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let spnego_epa_verified = SpnegoTicketValidator::new(
+        "HTTP/api.linda.internal@CORP.LINDA.INTERNAL",
+        3,
+        Some(cbt_hex.to_owned()),
+    )
+    .and_then(|mut v| {
+        v.validate_ticket(
+            &SpnegoServiceTicket {
+                authenticator_nonce: "nonce-2026-44".to_owned(),
+                client_principal: "alice@CORP.LINDA.INTERNAL".to_owned(),
+                target_spn: "HTTP/api.linda.internal@CORP.LINDA.INTERNAL".to_owned(),
+                kvno: 4,
+                channel_binding_token_hex: cbt_hex.to_owned(),
+                expires_at_epoch_s: 1_730_003_600,
+            },
+            1_730_000_100,
+        )
+    })
+    .is_ok();
+
+    // 3. AMQP Quorum Queues (`x-delivery-count` Poison DLQ) + Publisher Confirms Watermark
+    let mut amqp = match AmqpQuorumBroker::new(1, 2) {
+        Ok(b) => b,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    amqp.declare_exchange("payments.topic", AmqpExchangeKind::Topic);
+    amqp.declare_quorum_queue("q.sepa", "q.sepa.dlq");
+    amqp.declare_quorum_queue("q.sepa.dlq", "");
+    let _ = amqp.bind_queue(
+        "payments.topic",
+        "q.sepa",
+        "sepa.*.settled",
+        BTreeMap::new(),
+    );
+
+    let seq1 = amqp
+        .publish(
+            "payments.topic",
+            "sepa.es.settled",
+            BTreeMap::new(),
+            "{\"iban\":\"ES91\"}",
+        )
+        .map(|(s, _)| s)
+        .unwrap_or(0);
+    // Max unconfirmed = 1 -> backpressure blocks 2nd unconfirmed publish until seq1 is ACKed!
+    let amqp_backpressure_blocked = amqp
+        .publish(
+            "payments.topic",
+            "sepa.es.settled",
+            BTreeMap::new(),
+            "{\"iban\":\"ES92\"}",
+        )
+        .is_err();
+    let _ = amqp.confirm_publish(seq1, false);
+    let seq2 = amqp
+        .publish(
+            "payments.topic",
+            "sepa.pt.initiated",
+            BTreeMap::new(),
+            "{\"iban\":\"PT50\"}",
+        )
+        .map(|(s, _)| s)
+        .unwrap_or(0);
+    let _ = amqp.confirm_publish(seq2, false);
+    let confirm_watermark = amqp.highest_contiguous_confirmed();
+
+    if let Some(m1) = amqp.poll_quorum_queue("q.sepa") {
+        let _ = amqp.nack_quorum_delivery("q.sepa", m1.delivery_tag);
+    }
+    let poison_dlq = if let Some(m2) = amqp.poll_quorum_queue("q.sepa") {
+        match amqp.nack_quorum_delivery("q.sepa", m2.delivery_tag) {
+            Ok(QuorumNackOutcome::DeadLettered { dlq_name, .. }) => dlq_name,
+            _ => String::new(),
+        }
+    } else {
+        String::new()
+    };
+
+    // 4. HAL + HAL-FORMS Security-Trimmed Affordances & RFC 8288 Link Header
+    let mut hal = match HalResourceAssembler::new("https://api.linda.internal") {
+        Ok(h) => h,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = hal.register_affordance(HalAffordanceRule {
+        rel: "approve".to_owned(),
+        http_method: "POST".to_owned(),
+        path_template: "/api/v1/orders/{order_id}/approve".to_owned(),
+        required_permission: "orders:approve".to_owned(),
+        allowed_states: vec!["PENDING".to_owned()],
+        required_properties: vec!["reason".to_owned()],
+    });
+    let mut vars = BTreeMap::new();
+    vars.insert("order_id".to_owned(), "ord-2026-44".to_owned());
+    let mut scopes = BTreeSet::new();
+    scopes.insert("orders:approve".to_owned());
+    let (hal_affordances_count, rfc8288_link) =
+        match hal.assemble("/api/v1/orders/{order_id}", &vars, order_state, &scopes) {
+            Ok(res) => (res.authorized_affordances.len(), res.rfc8288_link_header),
+            Err(_) => (0, String::new()),
+        };
+
+    // 5. 6-Dialect AMQP Unconfirmed Scan SQL + Windows 10 SSPI Negotiate/EPA Plan
+    let dialect = match sql_engine.trim().to_ascii_lowercase().as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" | "sqlserver" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let amqp_sql = DirectorySamlAndAmqpSqlCatalog::build_scan_unconfirmed_amqp_publishes_query(
+        dialect,
+        DEFAULT_AMQP_PUBLISHER_CONFIRMS_TABLE,
+        1_730_000_000_000,
+        5,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (sspi_valid, sspi_c, sspi_ps1) = match Windows10SspiKerberosSpnegoPlan::new(
+        "HTTP/api.linda.internal@CORP.LINDA.INTERNAL",
+        true,
+        16_384,
+    ) {
+        Ok(plan) => (
+            true,
+            plan.render_win32_sspi_spnego_c_snippet(),
+            plan.render_windows10_powershell_sspi_epa_script(),
+        ),
+        Err(err) => (false, String::new(), err.to_string()),
+    };
+
+    format!(
+        "{{\"ok\":true,\"ldap_escaped_filter\":{},\"ldap_injection_neutralized\":{},\"saml_valid\":{},\"saml_principal\":{},\"saml_error\":{},\"saml_replay_blocked\":{},\"spnego_epa_verified\":{},\"amqp_dedup_blocked\":{},\"amqp_confirm_watermark\":{},\"amqp_poison_dlq\":{},\"hal_affordances_count\":{},\"rfc8288_link_header\":{},\"dialect_amqp_scan_sql\":{},\"win10_sspi_valid\":{},\"win10_sspi_flags_hex\":\"0x0000000E\",\"win10_secbuffer_cbt\":14,\"win10_sspi_c_snippet\":{},\"win10_sspi_ps1\":{}}}",
+        json_str(&ldap_filter),
+        ldap_injection_neutralized,
+        saml_valid,
+        json_str(&saml_principal),
+        json_str(&saml_error),
+        saml_replay_blocked,
+        spnego_epa_verified,
+        amqp_backpressure_blocked,
+        confirm_watermark,
+        json_str(&poison_dlq),
+        hal_affordances_count,
+        json_str(&rfc8288_link),
+        json_str(&amqp_sql),
+        sspi_valid,
+        json_str(&sspi_c),
+        json_str(&sspi_ps1)
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -1979,6 +2234,7 @@ fn main() {
         "stream-workflow-acl" => handle_stream_workflow_acl(&params),
         "scheduler-graphql-oidc" => handle_scheduler_graphql_oidc(&params),
         "config-rsocket-dmn" => handle_config_rsocket_dmn(&params),
+        "identity-amqp-hateoas" => handle_identity_amqp_hateoas(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

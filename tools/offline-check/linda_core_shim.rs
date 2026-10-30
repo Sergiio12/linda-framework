@@ -20,6 +20,8 @@ pub mod adaptive_radix_tree;
 pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/agentic_rag_pipeline.rs"]
 pub mod agentic_rag_pipeline;
+#[path = "../../crates/linda-core/src/amqp_quorum_dedup_broker.rs"]
+pub mod amqp_quorum_dedup_broker;
 #[path = "../../crates/linda-core/src/aop_interceptor_chain.rs"]
 pub mod aop_interceptor_chain;
 #[path = "../../crates/linda-core/src/architecture.rs"]
@@ -86,8 +88,6 @@ pub mod distributed_scheduler_lock;
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
 pub mod dmn_hit_policy_engine;
-#[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
-pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
@@ -114,6 +114,8 @@ pub mod gdpr_privacy;
 pub mod geo_federation;
 #[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
 pub mod graphql_federation_dataloader;
+#[path = "../../crates/linda-core/src/hal_hateoas_affordances.rs"]
+pub mod hal_hateoas_affordances;
 #[path = "../../crates/linda-core/src/hardware.rs"]
 pub mod hardware;
 #[path = "../../crates/linda-core/src/hedged_request.rs"]
@@ -134,6 +136,8 @@ pub mod iblt_set_reconciliation;
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
 pub mod jwt_compact;
+#[path = "../../crates/linda-core/src/ldap_saml_spnego_auth.rs"]
+pub mod ldap_saml_spnego_auth;
 #[path = "../../crates/linda-core/src/lsm_memtable.rs"]
 pub mod lsm_memtable;
 #[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
@@ -172,6 +176,8 @@ pub mod reed_solomon_ec;
 pub mod resilience;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
 pub mod rfc6902_json_patch;
+#[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
+pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/s3_fifo_cache.rs"]
 pub mod s3_fifo_cache;
 #[path = "../../crates/linda-core/src/saga.rs"]
@@ -242,6 +248,9 @@ pub use agentic_rag_pipeline::{
     ScoredCandidatePassage, SemanticSentenceChunk, SemanticSentenceChunker, TenantAiBudgetSnapshot,
     TokenCostBudgetLedger, APPROX_CHARS_PER_TOKEN, DEFAULT_MAX_PROMPT_CHARS, RAG_BPS_SCALE,
 };
+pub use amqp_quorum_dedup_broker::{
+    AmqpBrokerError, AmqpExchangeKind, AmqpQuorumBroker, QuorumMessageEnvelope, QuorumNackOutcome,
+};
 pub use aop_interceptor_chain::{
     AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
     PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
@@ -257,18 +266,6 @@ pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, Reciproca
 pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
-pub use config_bus_encryption::{
-    AtomicEpochConfigBus, CipherPropertyResolver, ConfigBusError, ConfigRefreshDiff,
-    ConfigSnapshotPort, MvccCipherConfigSnapshot, CIPHER_VALUE_PREFIX,
-};
-pub use dmn_hit_policy_engine::{
-    DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
-    FeelCondition,
-};
-pub use rsocket_stomp_broker::{
-    RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
-    StompNackOutcome, StompTopicBroker,
-};
 pub use chandy_lamport_cut::{
     GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
 };
@@ -276,6 +273,10 @@ pub use chunk_batch_engine::{
     BatchExecutionCheckpoint, BatchItemProcessor, BatchItemReader, BatchItemWriter,
     BatchStepStatus, ChunkBatchEngine, FaultTolerantChunkPolicy, QuarantinedBatchItem,
     StepExecutionSummary,
+};
+pub use config_bus_encryption::{
+    AtomicEpochConfigBus, CipherPropertyResolver, ConfigBusError, ConfigRefreshDiff,
+    ConfigSnapshotPort, MvccCipherConfigSnapshot, CIPHER_VALUE_PREFIX,
 };
 pub use corfu_shared_log::{CorfuSharedLogEngine, LogSlotStatus, ReplicaProjectionTarget};
 pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
@@ -293,12 +294,9 @@ pub use distributed_scheduler_lock::{
 pub use distributed_session_vault::{
     BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
 };
-pub use graphql_federation_dataloader::{
-    BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
-    QueryInspectionReport,
-};
-pub use oidc_jwk_federation::{
-    JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
+pub use dmn_hit_policy_engine::{
+    DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
+    FeelCondition,
 };
 pub use durable_workflow_timer::{
     DurableExecutionJournal, DurableWorkflowError, InboxDedupVerdict, JournalEntry,
@@ -326,9 +324,23 @@ pub use faster_hybrid_log::{
     EpochProtectionTable, FasterHybridLogEngine, FasterReadStatus, FasterUpsertPath,
     HybridLogRegion,
 };
+pub use graphql_federation_dataloader::{
+    BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
+    QueryInspectionReport,
+};
+pub use hal_hateoas_affordances::{
+    percent_encode_rfc3986, AssembledHalResource, HalAffordanceRule, HalLink, HalResourceAssembler,
+    HypermediaError, UriTemplateRfc6570,
+};
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
+pub use ldap_saml_spnego_auth::{
+    compute_saml_assertion_mac_hex, escape_rfc4514_dn_value, escape_rfc4515_filter_value,
+    EnterpriseIdentityError, LdapSafeQueryBuilder, Saml2AssertionVerifier, SamlAssertionClaims,
+    SamlVerifiedPrincipal, SpnegoServiceTicket, SpnegoTicketValidator,
+    AD_MATCHING_RULE_IN_CHAIN_OID, MAX_ALLOWED_CLOCK_SKEW_SECS,
+};
 pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };
@@ -339,6 +351,9 @@ pub use modulith_event_publication::{
     DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, MAX_MODULITH_MODULES,
 };
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
+pub use oidc_jwk_federation::{
+    JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
+};
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
 };
@@ -351,6 +366,10 @@ pub use reactive_gateway_filter::{
     X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
 };
 pub use reed_solomon_ec::ReedSolomonCodec;
+pub use rsocket_stomp_broker::{
+    RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
+    StompNackOutcome, StompTopicBroker,
+};
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
