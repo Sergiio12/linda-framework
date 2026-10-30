@@ -9,6 +9,8 @@ pub mod adaptive_concurrency;
 pub mod adaptive_radix_tree;
 /// Pure-`std` RFC 8439 `ChaCha20-Poly1305` AEAD & Envelope KMS Key-Rotation Vault.
 pub mod aead_envelope_kms;
+/// Zero-reflection Around-Advice AOP interceptor pipeline & phased parallel IoC startup waves.
+pub mod aop_interceptor_chain;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
 pub mod architecture;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
@@ -33,6 +35,8 @@ pub mod calvin_deterministic_tx;
 pub mod cedar_rebac;
 /// Chandy & Lamport (TOCS 1985) Asynchronous Distributed Consistent Global Snapshot & Barrier Aligner.
 pub mod chandy_lamport_cut;
+/// Deterministic chunk-oriented batch engine with cursor checkpointing & quarantine.
+pub mod chunk_batch_engine;
 /// CNCF CloudEvents v1.0.2 Structured/Binary HTTP envelopes & schema compatibility registry.
 pub mod cloud_events;
 /// Columnar Roaring-style hybrid bitmap index, ZoneMap pruning & FoR delta bit-packing.
@@ -140,6 +144,8 @@ pub mod openapi;
 pub mod p2c_balancer;
 /// GDPR / PCI-DSS PII masking and deterministic HMAC-SHA256 blind indexing.
 pub mod pii_redaction;
+/// Safe, non-Turing-complete RCE-impossible boolean predicate & routing AST compiler.
+pub mod predicate_dsl;
 mod property_sources;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
@@ -222,6 +228,10 @@ pub use adaptive_concurrency::{
 };
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
+pub use aop_interceptor_chain::{
+    AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
+    PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
+};
 pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
     DomainErrorKind, DomainEventPort, EntityId, EventBusPortAdapter, ExecutionContext, FieldIssue,
@@ -250,6 +260,11 @@ pub use cache::{
 };
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
+pub use chunk_batch_engine::{
+    BatchExecutionCheckpoint, BatchItemProcessor, BatchItemReader, BatchItemWriter,
+    BatchStepStatus, ChunkBatchEngine, FaultTolerantChunkPolicy, QuarantinedBatchItem,
+    StepExecutionSummary,
+};
 pub use cloud_events::{
     CloudEventEnvelope, CloudEventType, EventSchemaVersion, InMemoryEventSchemaRegistry,
     SchemaCompatibilityMode, CLOUDEVENTS_SPEC_VERSION,
@@ -409,6 +424,9 @@ pub use pii_redaction::{
     mask_email, mask_iban, mask_payment_card, mask_phone, redact_sensitive_json_fields,
     BlindIndexHasher, MIN_BLIND_INDEX_KEY_BYTES,
 };
+pub use predicate_dsl::{
+    ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
+};
 pub use property_sources::{
     collect as collect_property_sources, is_sensitive, json_string_literal, masked_value,
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE,
@@ -518,9 +536,9 @@ pub use windows_ipc::{
     Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
     Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN32_NAMED_PIPE_CHARS, WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

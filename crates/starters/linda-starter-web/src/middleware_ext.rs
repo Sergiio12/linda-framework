@@ -20,19 +20,21 @@ use linda_core::{
     FairQueuePort, FasterHybridLogEngine, FasterUpsertPath, GeoFederationPort, GeoRoutePlan,
     HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
     HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
-    LegalBasis, LoadBalancerPort, MasstreeKeyValue, MemberLifecycleState, MfaReplayGuard,
-    MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord,
-    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote,
-    PresignedBlobSigner, PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose,
-    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
+    LegalBasis, LifecycleComponentSpec, LoadBalancerPort, MasstreeKeyValue, MemberLifecycleState,
+    MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort,
+    PasskeyCredentialRecord, PhasedParallelStartupPlanner, PolicyDecision, PolicyEnginePort,
+    PolicyEnvironment, PredicateDslLimits, PredicateEvalContext, PredictivePidAutoscaler,
+    PrepareVote, PresignedBlobSigner, PrivacyBudgetAccountant, PrivacyGovernancePort,
+    ProcessingPurpose, QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
     ReciprocalRankFusion, ReplicaProjectionTarget, RequestPriority, ResourceDescriptor,
-    ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob, SelectedBackend, ShardedS3FifoCache,
-    ShardedSieveCache, SloTracker, SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine,
-    SystemClock, TDigestSummary, TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine,
-    TapirQuorumOutcome, ThetaSketch, ThompsonBetaRouter, TieredCachePort, TotpAuthenticator,
-    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
-    APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
-    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    SafePredicateAst, ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob, SelectedBackend,
+    ShardedS3FifoCache, ShardedSieveCache, SloTracker, SsiConflictManager, StartupWave,
+    SuccinctRangeFilter, SwimGossipEngine, SystemClock, TDigestSummary, TailHedgeDecision,
+    TailLatencyHedgePort, TapirCoordinatorEngine, TapirQuorumOutcome, ThetaSketch,
+    ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer, WebhookKeyMatch,
+    WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
+    DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
+    WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1398,6 +1400,34 @@ pub fn upsert_faster_hybrid_log_record(
 /// Estimates sub-linear set intersection $|A \cap B|$ across two DataSketches [`ThetaSketch`] summaries.
 pub fn estimate_theta_set_intersection(left: &ThetaSketch, right: &ThetaSketch) -> f64 {
     left.estimate_intersection(right)
+}
+
+/// Response telemetry header reporting executed zero-reflection Around AOP advice hops.
+pub const X_AOP_ADVICE_HOPS_HEADER: &str = "x-linda-aop-advice-hops";
+
+/// Response telemetry header reporting safe non-RCE predicate DSL evaluation verdict.
+pub const X_PREDICATE_GUARD_HEADER: &str = "x-linda-predicate-guard";
+
+/// Compiles and evaluates a safe, RCE-impossible [`SafePredicateAst`] route/bean guard
+/// (surpassing Spring `SpEL` `@ConditionalOnExpression` without reflection).
+pub fn evaluate_route_predicate_guard(
+    expression: &str,
+    limits: PredicateDslLimits,
+    context: &PredicateEvalContext,
+) -> Result<bool, ApiError> {
+    let ast = SafePredicateAst::compile_with_limits(expression, limits).map_err(ApiError::new)?;
+    Ok(ast.evaluate(context))
+}
+
+/// Computes deterministic parallel topological startup waves for registered lifecycle components.
+pub fn plan_phased_startup_waves(
+    specs: Vec<LifecycleComponentSpec>,
+) -> Result<Vec<StartupWave>, ApiError> {
+    let mut planner = PhasedParallelStartupPlanner::new();
+    for spec in specs {
+        planner.register(spec).map_err(ApiError::new)?;
+    }
+    planner.plan_startup_waves().map_err(ApiError::new)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

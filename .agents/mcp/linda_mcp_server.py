@@ -1299,6 +1299,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "aop_batch_predicate_and_prefetch_helper",
+        "description": "Plans zero-reflection Around AOP (`TypedAroundChain`), parallel Kahn startup waves (`PhasedParallelStartupPlanner`), chunk-oriented batch fault-tolerance (`ChunkBatchEngine`), RCE-impossible predicate AST (`SafePredicateAst`), and Windows 10 `PrefetchVirtualMemory` + `DiscardVirtualMemory` warm boot.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "batch_chunk_size": {"type": "integer", "default": 256},
+                "batch_max_item_retries": {"type": "integer", "default": 2},
+                "batch_max_skips": {"type": "integer", "default": 16},
+                "predicate_max_ast_nodes": {"type": "integer", "default": 64},
+                "prefetch_ranges": {"type": "integer", "default": 16},
+                "warm_bytes_per_range": {"type": "integer", "default": 65536},
+            },
+        },
+    },
+    {
+        "name": "batch_sql_spring_migrator_and_groovy_helper",
+        "description": "Emits 6-engine `linda_batch_step_executions` resumable cursor checkpoint SQL, `batch-checkpoints` migration command, `generate spring-migrator` Spring-to-Linda Clean Architecture + Modulith command, and Apache Groovy 4+ (`@CompileStatic`) `sdk/LindaApiClient.groovy` SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "job_name": {"type": "string", "default": "nightly-settlement"},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "bounded_contexts": {
+                    "type": "string",
+                    "default": "orders,billing,inventory",
+                },
+            },
+        },
+    },
 ]
 
 
@@ -3054,6 +3089,60 @@ class LindaMcpServer:
                 ),
                 "vlang_sdk_command": "cargo linda generate sdk --target vlang --force",
             }
+        elif name == "aop_batch_predicate_and_prefetch_helper":
+            chunk_sz = max(1, min(65536, int(args.get("batch_chunk_size", 256))))
+            max_retries = max(0, min(32, int(args.get("batch_max_item_retries", 2))))
+            max_skips = max(0, int(args.get("batch_max_skips", 16)))
+            max_nodes = max(1, min(1024, int(args.get("predicate_max_ast_nodes", 64))))
+            ranges = max(1, min(4096, int(args.get("prefetch_ranges", 16))))
+            warm_per = max(4096, (int(args.get("warm_bytes_per_range", 65536)) // 4096) * 4096)
+            payload = {
+                "batch_chunk_size": chunk_sz,
+                "batch_max_item_retries": max_retries,
+                "batch_max_skips": max_skips,
+                "predicate_max_ast_nodes": max_nodes,
+                "total_prefetched_bytes": ranges * warm_per,
+                "aop_advice_hops_header": "x-linda-aop-advice-hops",
+                "predicate_guard_header": "x-linda-predicate-guard",
+                "autoconfigure_toml": (
+                    "[linda.enterprise.runtime]\n"
+                    f"batch-chunk-size = {chunk_sz}\n"
+                    f"batch-max-item-retries = {max_retries}\n"
+                    f"batch-max-skips = {max_skips}\n"
+                    f"predicate-max-ast-nodes = {max_nodes}\n"
+                ),
+                "windows10_prefetch_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    "# Windows 10 kernel32.dll!PrefetchVirtualMemory + DiscardVirtualMemory\n"
+                    f"Write-Output '[Linda Win10 PrefetchVirtualMemory] Ranges={ranges} WarmBytes={ranges * warm_per}'"
+                ),
+            }
+        elif name == "batch_sql_spring_migrator_and_groovy_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            job = str(args.get("job_name", "nightly-settlement")).strip() or "nightly-settlement"
+            app_slug = str(args.get("app_name", "linda-app")).strip() or "linda-app"
+            b_ctx = str(args.get("bounded_contexts", "orders,billing,inventory")).strip()
+            sql_map = {
+                "sqlite": f'SELECT execution_key, partition_key, read_offset FROM "linda_batch_step_executions" WHERE job_name = \'{job}\' AND step_status IN (\'STARTED\', \'FAILED\') ORDER BY partition_key ASC LIMIT 50;',
+                "postgres": f'SELECT execution_key, partition_key, read_offset FROM "linda_batch_step_executions" WHERE job_name = \'{job}\' AND step_status IN (\'STARTED\', \'FAILED\') ORDER BY partition_key ASC LIMIT 50;',
+                "mysql": f"SELECT execution_key, partition_key, read_offset FROM `linda_batch_step_executions` WHERE job_name = '{job}' AND step_status IN ('STARTED', 'FAILED') ORDER BY partition_key ASC LIMIT 50;",
+                "mariadb": f"SELECT execution_key, partition_key, read_offset FROM `linda_batch_step_executions` WHERE job_name = '{job}' AND step_status IN ('STARTED', 'FAILED') ORDER BY partition_key ASC LIMIT 50;",
+                "mssql": f"SELECT execution_key, partition_key, read_offset FROM [linda_batch_step_executions] WHERE job_name = N'{job}' AND step_status IN (N'STARTED', N'FAILED') ORDER BY partition_key ASC OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY;",
+                "oracle": f'SELECT execution_key, partition_key, read_offset FROM "linda_batch_step_executions" WHERE job_name = \'{job}\' AND step_status IN (\'STARTED\', \'FAILED\') ORDER BY partition_key ASC OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY;',
+            }
+            payload = {
+                "engine": eng,
+                "batch_resumable_steps_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add batch_checkpoints --template batch-checkpoints --db {eng}"
+                ),
+                "spring_migrator_command": (
+                    f"cargo linda generate spring-migrator --name {app_slug} "
+                    f"--bounded-contexts {b_ctx} --force"
+                ),
+                "groovy_sdk_command": "cargo linda generate sdk --target groovy --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3174,8 +3263,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 76
+        assert tools_res and len(tools_res["result"]["tools"]) == 78
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (76 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (78 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

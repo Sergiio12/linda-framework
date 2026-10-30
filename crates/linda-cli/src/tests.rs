@@ -3569,3 +3569,124 @@ fn generates_vlang_sdk_and_faster_cpr_checkpoints_six_engine_migration() {
         assert!(sql.contains("cpr_phase"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_spring_migrator_modulith_contract_and_win10_jvm_rss_benchmark_bundle() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("spring-migrator-app");
+    super::project::create_project_command(&[
+        "spring-migrator-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "spring-migrator".to_string(),
+        "--name".to_string(),
+        "spring-migrator-app".to_string(),
+        "--bounded-contexts".to_string(),
+        "orders,billing,settlement".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Spring-to-Linda migration & Modulith bundle");
+
+    let mapping_toml = std::fs::read_to_string(
+        dest.join("deploy/spring-migrator/spring-to-linda-equivalence.toml"),
+    )
+    .expect("mapping toml");
+    assert!(mapping_toml.contains("TypedAroundChain"));
+    assert!(mapping_toml.contains("ChunkBatchEngine"));
+    assert!(mapping_toml.contains("SafePredicateAst"));
+    assert!(mapping_toml.contains("PhasedParallelStartupPlanner"));
+
+    let modulith_yaml =
+        std::fs::read_to_string(dest.join("deploy/spring-migrator/modulith-bounded-contexts.yaml"))
+            .expect("modulith yaml");
+    assert!(modulith_yaml.contains("orders"));
+    assert!(modulith_yaml.contains("settlement"));
+    assert!(modulith_yaml.contains("forbid_cycles: true"));
+
+    let win10_ps1 = std::fs::read_to_string(
+        dest.join("deploy/spring-migrator/Measure-LindaVsSpringWin10Footprint.ps1"),
+    )
+    .expect("win10 footprint ps1");
+    assert!(win10_ps1.is_ascii());
+    assert!(win10_ps1.contains("WorkingSet64"));
+    assert!(win10_ps1.contains("PrefetchVirtualMemory"));
+}
+
+#[test]
+fn generates_groovy4_compile_static_sdk_and_batch_step_checkpoints_six_engine_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("groovy-batch-app");
+    super::project::create_project_command(&[
+        "groovy-batch-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "groovy".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Apache Groovy 4 @CompileStatic SDK");
+    let groovy_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.groovy")).unwrap();
+    assert!(
+        groovy_sdk.contains("@CompileStatic")
+            && groovy_sdk.contains("java.net.http.HttpClient")
+            && groovy_sdk.contains("x-linda-aop-advice-hops")
+            && groovy_sdk.contains("newTraceparent"),
+        "{groovy_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "batch_checkpoints".to_string(),
+        "--template".to_string(),
+        "batch-checkpoints".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add batch-checkpoints migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including batch-checkpoints");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("batch-checkpoints")
+                .expect("batch-checkpoints template"),
+            backend,
+        );
+        assert!(
+            sql.contains("linda_batch_step_executions"),
+            "{backend:?}: {sql}"
+        );
+        assert!(sql.contains("read_offset"), "{backend:?}: {sql}");
+        assert!(sql.contains("optimistic_version"), "{backend:?}: {sql}");
+    }
+}

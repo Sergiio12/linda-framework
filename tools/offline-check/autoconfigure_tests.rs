@@ -253,6 +253,15 @@ pub mod token_dpop;
 #[path = "../../crates/linda-core/src/bbr_pacing.rs"]
 pub mod bbr_pacing;
 
+#[path = "../../crates/linda-core/src/aop_interceptor_chain.rs"]
+pub mod aop_interceptor_chain;
+
+#[path = "../../crates/linda-core/src/chunk_batch_engine.rs"]
+pub mod chunk_batch_engine;
+
+#[path = "../../crates/linda-core/src/predicate_dsl.rs"]
+pub mod predicate_dsl;
+
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
 pub mod cedar_rebac;
 
@@ -437,6 +446,10 @@ pub use adaptive_concurrency::{
 };
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
+pub use aop_interceptor_chain::{
+    AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
+    PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
+};
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
     AuditRecordDraft, ChainedAuditEntry, InMemoryAuditLedger, GENESIS_AUDIT_HASH,
@@ -458,6 +471,11 @@ pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, Epoch
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use chandy_lamport_cut::{
     GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
+};
+pub use chunk_batch_engine::{
+    BatchExecutionCheckpoint, BatchItemProcessor, BatchItemReader, BatchItemWriter,
+    BatchStepStatus, ChunkBatchEngine, FaultTolerantChunkPolicy, QuarantinedBatchItem,
+    StepExecutionSummary,
 };
 pub use columnar_bitpack::{
     ContainerBitmap, ForDeltaCodec, PackedColumnStripe, ZoneMapSummary, BITMAP_ARRAY_MAX_LEN,
@@ -544,6 +562,9 @@ pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
+};
+pub use predicate_dsl::{
+    ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
 };
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
 pub use reed_solomon_ec::ReedSolomonCodec;

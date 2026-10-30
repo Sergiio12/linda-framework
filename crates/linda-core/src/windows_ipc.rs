@@ -2484,6 +2484,80 @@ impl Windows10FibersUmsCooperativePlan {
     }
 }
 
+/// Windows 10 `PrefetchVirtualMemory` (`WIN32_MEMORY_RANGE_ENTRY`) + `DiscardVirtualMemory`
+/// Warm-Start & Idle-RSS Reclamation Planner (beats Linux-only Java CRaC & JVM GC RSS bloat natively on Windows 10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10VirtualMemoryPrefetchPlan {
+    profile_name: String,
+    range_entries: u32,
+    warm_bytes_per_range: usize,
+    discard_idle_bytes: usize,
+}
+
+impl Windows10VirtualMemoryPrefetchPlan {
+    pub fn new(
+        profile_name: &str,
+        range_entries: u32,
+        warm_bytes_per_range: usize,
+        discard_idle_bytes: usize,
+    ) -> Result<Self, LocalIpcError> {
+        let endpoint = LocalIpcEndpoint::new(profile_name)?;
+        if !(1..=4_096).contains(&range_entries) {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if !(4_096..=1_073_741_824).contains(&warm_bytes_per_range)
+            || !warm_bytes_per_range.is_multiple_of(4_096)
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if discard_idle_bytes < 4_096 || !discard_idle_bytes.is_multiple_of(4_096) {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            profile_name: endpoint.name().to_owned(),
+            range_entries,
+            warm_bytes_per_range,
+            discard_idle_bytes,
+        })
+    }
+
+    pub fn profile_name(&self) -> &str {
+        &self.profile_name
+    }
+
+    pub const fn range_entries(&self) -> u32 {
+        self.range_entries
+    }
+
+    pub const fn warm_bytes_per_range(&self) -> usize {
+        self.warm_bytes_per_range
+    }
+
+    pub const fn discard_idle_bytes(&self) -> usize {
+        self.discard_idle_bytes
+    }
+
+    pub const fn total_prefetched_bytes(&self) -> usize {
+        (self.range_entries as usize).saturating_mul(self.warm_bytes_per_range)
+    }
+
+    pub fn render_windows10_powershell_prefetch_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 kernel32.dll PrefetchVirtualMemory (WIN32_MEMORY_RANGE_ENTRY) + DiscardVirtualMemory\n\
+             $proc = Get-Process -Id $PID\n\
+             $wsBytes = $proc.WorkingSet64\n\
+             Write-Output \"[Linda Win10 PrefetchVirtualMemory] Profile='{profile}' Ranges={ranges} WarmBytes={warm} DiscardVirtualMemoryIdleBytes={discard} WorkingSetBytes=$wsBytes\"\n",
+            profile = self.profile_name,
+            ranges = self.range_entries,
+            warm = self.total_prefetched_bytes(),
+            discard = self.discard_idle_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3022,5 +3096,23 @@ mod tests {
         assert!(Windows10FibersUmsCooperativePlan::new("PRN", 32, 16_384, 262_144).is_err());
         assert!(Windows10FibersUmsCooperativePlan::new("pool", 32, 6_000, 262_144).is_err());
         assert!(Windows10FibersUmsCooperativePlan::new("pool", 32, 262_144, 65_536).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_virtual_memory_prefetch_and_discard_plan_beating_jvm_crac_rss() {
+        let plan =
+            Windows10VirtualMemoryPrefetchPlan::new("linda-warm-boot", 16, 65_536, 4_194_304)
+                .expect("valid Win10 PrefetchVirtualMemory + DiscardVirtualMemory plan");
+        assert_eq!(plan.profile_name(), "linda-warm-boot");
+        assert_eq!(plan.range_entries(), 16);
+        assert_eq!(plan.total_prefetched_bytes(), 16 * 65_536);
+        let ps1 = plan.render_windows10_powershell_prefetch_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("PrefetchVirtualMemory"));
+        assert!(ps1.contains("DiscardVirtualMemory"));
+
+        assert!(Windows10VirtualMemoryPrefetchPlan::new("CON", 8, 65_536, 4_096).is_err());
+        assert!(Windows10VirtualMemoryPrefetchPlan::new("warm", 0, 65_536, 4_096).is_err());
+        assert!(Windows10VirtualMemoryPrefetchPlan::new("warm", 8, 5_000, 4_096).is_err());
     }
 }

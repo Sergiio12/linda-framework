@@ -23,6 +23,7 @@ pub(super) enum SdkTarget {
     Java,
     Kotlin,
     Scala,
+    Groovy,
     Swift,
     Dart,
     Ruby,
@@ -62,6 +63,7 @@ impl SdkTarget {
             "java" | "jvm" => Ok(Self::Java),
             "kt" | "kotlin" | "jvm-kotlin" => Ok(Self::Kotlin),
             "scala" | "scala3" | "sbt" => Ok(Self::Scala),
+            "groovy" | "gvy" | "gradle" | "spock" => Ok(Self::Groovy),
             "swift" | "ios" | "macos" | "apple" => Ok(Self::Swift),
             "dart" | "flutter" => Ok(Self::Dart),
             "rb" | "ruby" | "rails" => Ok(Self::Ruby),
@@ -89,7 +91,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -208,6 +210,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Scala | SdkTarget::All) {
         let p = sdk_dir.join("LindaApiClient.scala");
         write_sdk_file(&p, &render_scala3_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::Groovy | SdkTarget::All) {
+        let p = sdk_dir.join("LindaApiClient.groovy");
+        write_sdk_file(&p, &render_groovy4_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
     if matches!(target, SdkTarget::Clojure | SdkTarget::All) {
@@ -4806,5 +4813,168 @@ pub fn (c &LindaApiClient) get_health(extra_headers map[string]string) !string {
 }}
 
 {methods}"#
+    )
+}
+
+fn render_groovy4_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut methods = String::new();
+    let mut used = std::collections::BTreeSet::new();
+    for (idx, ep) in endpoints.iter().enumerate() {
+        let mut fn_name = to_camel_case(&ep.fn_name);
+        if fn_name.is_empty() {
+            fn_name = format!("callEndpoint{idx}");
+        }
+        if !used.insert(fn_name.clone()) {
+            fn_name = format!("{fn_name}{idx}");
+            used.insert(fn_name.clone());
+        }
+        let mut params = Vec::new();
+        let mut path_parts = Vec::new();
+        for seg in ep.full_path.split('/') {
+            if seg.is_empty() {
+                continue;
+            }
+            if let Some(p) = seg
+                .strip_prefix(':')
+                .or_else(|| seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
+            {
+                let clean = to_camel_case(p);
+                params.push(format!("String {clean}"));
+                path_parts.push(format!(
+                    "'/' + URLEncoder.encode({clean}, StandardCharsets.UTF_8)"
+                ));
+            } else {
+                path_parts.push(format!("'/{seg}'"));
+            }
+        }
+        let path_expr = if path_parts.is_empty() {
+            "'/'".to_owned()
+        } else {
+            path_parts.join(" + ")
+        };
+        let has_body = matches!(ep.method.as_str(), "POST" | "PUT" | "PATCH");
+        if has_body {
+            params.push("String jsonBody".to_owned());
+        }
+        params.push("Map<String, String> extraHeaders = [:]".to_owned());
+        let body_arg = if has_body { "jsonBody" } else { "null" };
+        methods.push_str(&format!(
+            "    String {fn_name}({params_sig}) {{\n        \
+               return request('{http_method}', {path_expr}, {body_arg}, extraHeaders)\n    \
+             }}\n\n",
+            params_sig = params.join(", "),
+            http_method = ep.method,
+        ));
+    }
+
+    format!(
+        r#"// Auto-generated Apache Groovy 4+ (@CompileStatic) HTTP client for Linda (`sdk/LindaApiClient.groovy`).
+// Zero external dependencies — uses JDK 11+ `java.net.http.HttpClient` for Gradle/Spock/JVM migration.
+package io.linda.sdk
+
+import groovy.transform.CompileStatic
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets
+import java.time.Duration
+import java.util.UUID
+
+@CompileStatic
+class LindaProblemException extends RuntimeException {{
+    final int statusCode
+    final String responseBody
+
+    LindaProblemException(int statusCode, String responseBody, String detail) {{
+        super(detail)
+        this.statusCode = statusCode
+        this.responseBody = responseBody
+    }}
+}}
+
+@CompileStatic
+class LindaApiClient {{
+    final String baseUrl
+    final String bearerToken
+    final String tenantId
+    final long deadlineMillis
+    private final HttpClient httpClient
+
+    LindaApiClient(
+        String baseUrl = '{base_url}',
+        String bearerToken = '',
+        String tenantId = '',
+        long deadlineMillis = 5000L
+    ) {{
+        this.baseUrl = baseUrl.replaceAll('/+$', '')
+        this.bearerToken = bearerToken
+        this.tenantId = tenantId
+        this.deadlineMillis = deadlineMillis
+        this.httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofMillis(deadlineMillis))
+            .build()
+    }}
+
+    static String newTraceparent() {{
+        String traceId = UUID.randomUUID().toString().replace('-', '')
+        String spanId = UUID.randomUUID().toString().replace('-', '').substring(0, 16)
+        return '00-' + traceId + '-' + spanId + '-01'
+    }}
+
+    String request(
+        String method,
+        String relativePath,
+        String jsonBody = null,
+        Map<String, String> extraHeaders = [:]
+    ) {{
+        HttpRequest.BodyPublisher publisher = (jsonBody != null && !jsonBody.isEmpty())
+            ? HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8)
+            : HttpRequest.BodyPublishers.noBody()
+
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+            .uri(URI.create(this.baseUrl + relativePath))
+            .timeout(Duration.ofMillis(this.deadlineMillis))
+            .header('Accept', 'application/json, application/problem+json')
+            .header('traceparent', newTraceparent())
+            .header('x-linda-deadline-ms', Long.toString(this.deadlineMillis))
+            .header('x-linda-aop-advice-hops', 'observed')
+            .method(method, publisher)
+
+        if (this.bearerToken != null && !this.bearerToken.isEmpty()) {{
+            builder.header('Authorization', 'Bearer ' + this.bearerToken)
+        }}
+        if (this.tenantId != null && !this.tenantId.isEmpty()) {{
+            builder.header('x-tenant-id', this.tenantId)
+        }}
+        if (jsonBody != null && !jsonBody.isEmpty()) {{
+            builder.header('Content-Type', 'application/json')
+        }}
+        for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {{
+            builder.header(entry.getKey(), entry.getValue())
+        }}
+
+        HttpResponse<String> response = this.httpClient.send(
+            builder.build(),
+            HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+        )
+        int code = response.statusCode()
+        if (code < 200 || code >= 300) {{
+            throw new LindaProblemException(
+                code,
+                response.body(),
+                'Linda HTTP ' + Integer.toString(code) + ' on ' + relativePath
+            )
+        }}
+        return response.body()
+    }}
+
+    String getHealth(Map<String, String> extraHeaders = [:]) {{
+        return request('GET', '/actuator/health', null, extraHeaders)
+    }}
+
+{methods}}}
+"#
     )
 }

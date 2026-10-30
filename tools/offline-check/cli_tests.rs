@@ -34,6 +34,9 @@ mod bench_gen;
 #[path = "../../crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
 mod cell_shuffle_shard_gen;
 
+#[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
+mod spring_migrator_gen;
+
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;
 

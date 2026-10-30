@@ -98,6 +98,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("cell-architecture" | "cell-router" | "shuffle-sharding" | "blast-radius") => {
             super::cell_shuffle_shard_gen::generate_cell_architecture(&arguments[1..])
         }
+        Some("spring-migrator" | "spring-to-linda" | "modulith") => {
+            super::spring_migrator_gen::generate_spring_migrator(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
@@ -134,12 +137,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate dataplane [--name <app>] [--port 8080] [--maglev-table-size 65537] [--rss-queues 8] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate node-autoscaler [--name <app>] [--namespace default] [--max-cpu-cores 64] [--max-memory-gi 256] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate oci-distribution [--name <app>] [--namespace default] [--seed-replicas 3] [--cache-size-gi 32] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate cell-architecture [--name <app>] [--namespace default] [--cells 8] [--shuffle-k 2] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate cell-architecture [--name <app>] [--namespace default] [--cells 8] [--shuffle-k 2] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate spring-migrator [--name <app>] [--bounded-contexts orders,billing,inventory] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, `runtime-sec`, `policy-as-code`, `zero-trust-id`, `dataplane`, `node-autoscaler`, `oci-distribution`, or `cell-architecture`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, `runtime-sec`, `policy-as-code`, `zero-trust-id`, `dataplane`, `node-autoscaler`, `oci-distribution`, `cell-architecture`, or `spring-migrator`)"
         ))),
     }
 }

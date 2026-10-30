@@ -32,6 +32,8 @@ pub mod analytics_window_sql;
 pub mod audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bandit_experiment_sql.rs"]
 pub mod bandit_experiment_sql;
+#[path = "../../crates/starters/linda-starter-data/src/batch_checkpoint_sql.rs"]
+pub mod batch_checkpoint_sql;
 #[path = "../../crates/starters/linda-starter-data/src/blob_sql.rs"]
 pub mod blob_sql;
 #[path = "../../crates/starters/linda-starter-data/src/cdc_replication_sql.rs"]

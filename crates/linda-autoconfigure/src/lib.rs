@@ -30,31 +30,32 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
     BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, BwTreeMappingEngine, CacheManager,
-    CacheProperties, CalvinSequencer, ChainReplicationTopology, ConcurrentArtIndex,
-    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
-    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
-    CorfuSharedLogEngine, CountMinSketch, CuckooFilter, CurrencyCode, DdSketchQuantile,
-    DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier,
-    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
-    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
-    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError,
-    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MonkeyLsmBudgetPlanner,
-    MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PidAutoscalerConfig, PolicyEffect,
-    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec,
-    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy,
-    RuntimeTuningPlan, ScalableBloomFilter, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
-    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnapshotCutCoordinator, SnowflakeGenerator, SsiConflictManager, SuccinctRangeFilter,
-    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch,
-    ThompsonBetaRouter, Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy,
-    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    CacheProperties, CalvinSequencer, ChainReplicationTopology, ChunkBatchEngine,
+    ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
+    ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
+    ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CuckooFilter, CurrencyCode,
+    DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy,
+    DpopVerifier, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
+    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
+    FileSinkOptions, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError, LsmMergePolicy,
+    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MonkeyLsmBudgetPlanner,
+    MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PhasedParallelStartupPlanner,
+    PidAutoscalerConfig, PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler,
+    PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
+    ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan,
+    ScalableBloomFilter, ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache,
+    SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator,
+    SnowflakeGenerator, SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine,
+    TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter,
+    Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
+    WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -4196,6 +4197,134 @@ impl AutoConfiguration for FasterBwTreeAndThetaKllAutoConfiguration {
     }
 }
 
+fn parse_runtime_usize_prop(
+    env: &Environment,
+    key: &'static str,
+    default_value: usize,
+    expected: &'static str,
+) -> Result<usize, linda_core::ContextError> {
+    match env.get(key) {
+        Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: key.into(),
+                    value: raw.into(),
+                    expected,
+                },
+            )
+        }),
+        None => Ok(default_value),
+    }
+}
+
+fn parse_runtime_u32_prop(
+    env: &Environment,
+    key: &'static str,
+    default_value: u32,
+    expected: &'static str,
+) -> Result<u32, linda_core::ContextError> {
+    match env.get(key) {
+        Some(raw) => raw.trim().parse::<u32>().map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: key.into(),
+                    value: raw.into(),
+                    expected,
+                },
+            )
+        }),
+        None => Ok(default_value),
+    }
+}
+
+/// Auto-configuration for zero-reflection Around AOP, chunk-oriented batch processing,
+/// phased parallel IoC startup waves, and safe non-RCE predicate DSL limits (`linda.enterprise.runtime.*`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BatchAopAndPredicateAutoConfiguration;
+
+impl AutoConfiguration for BatchAopAndPredicateAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.runtime"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.runtime.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<ChunkBatchEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if !context.contains::<ChunkBatchEngine>() {
+            let chunk_size = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.runtime.batch-chunk-size",
+                256,
+                "usize in 1..=65536",
+            )?;
+            let max_retries = parse_runtime_u32_prop(
+                &env,
+                "linda.enterprise.runtime.batch-max-item-retries",
+                2,
+                "u32 in 0..=32",
+            )?;
+            let max_skips = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.runtime.batch-max-skips",
+                16,
+                "usize >= 0",
+            )?;
+            let policy = FaultTolerantChunkPolicy::new(chunk_size, max_retries, max_skips)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.runtime.batch-chunk-size".into(),
+                            value: format!(
+                                "chunk_size={chunk_size},max_retries={max_retries},max_skips={max_skips}"
+                            ),
+                            expected: "chunk_size in 1..=65536 and max_retries <= 32",
+                        },
+                    )
+                })?;
+            context.register(ChunkBatchEngine::new(policy))?;
+        }
+
+        if !context.contains::<PredicateDslLimits>() {
+            let max_tokens = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.runtime.predicate-max-tokens",
+                256,
+                "usize in 4..=4096",
+            )?;
+            let max_nodes = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.runtime.predicate-max-ast-nodes",
+                64,
+                "usize in 1..=1024",
+            )?;
+            let limits = PredicateDslLimits::new(max_tokens, max_nodes).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.runtime.predicate-max-ast-nodes".into(),
+                        value: format!("max_tokens={max_tokens},max_nodes={max_nodes}"),
+                        expected: "max_tokens in 4..=4096 and max_ast_nodes in 1..=1024",
+                    },
+                )
+            })?;
+            context.register(limits)?;
+        }
+
+        if !context.contains::<std::sync::Mutex<PhasedParallelStartupPlanner>>() {
+            context.register(std::sync::Mutex::new(PhasedParallelStartupPlanner::new()))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -4212,7 +4341,7 @@ impl AutoConfiguration for FasterBwTreeAndThetaKllAutoConfiguration {
 /// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`EpaxosTDigestAndSieveCacheAutoConfiguration`],
 /// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`CraqMonkeyAndS3FifoAutoConfiguration`],
 /// [`CorfuMasstreeAndCuckooTableAutoConfiguration`], [`FasterBwTreeAndThetaKllAutoConfiguration`],
-/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`BatchAopAndPredicateAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -4246,6 +4375,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(CraqMonkeyAndS3FifoAutoConfiguration));
     all.push(Box::new(CorfuMasstreeAndCuckooTableAutoConfiguration));
     all.push(Box::new(FasterBwTreeAndThetaKllAutoConfiguration));
+    all.push(Box::new(BatchAopAndPredicateAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -5166,7 +5296,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -6218,6 +6348,46 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.hybrid_log.theta-nominal-entries"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn batch_aop_and_predicate_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.runtime.batch-chunk-size", "512")
+                .property("linda.enterprise.runtime.batch-max-item-retries", "4")
+                .property("linda.enterprise.runtime.batch-max-skips", "25")
+                .property("linda.enterprise.runtime.predicate-max-tokens", "512")
+                .property("linda.enterprise.runtime.predicate-max-ast-nodes", "96")
+                .build(),
+        );
+        assert!(apply(&BatchAopAndPredicateAutoConfiguration, &context)
+            .expect("valid batch/aop/predicate autoconfig"));
+        let batch = context
+            .get::<ChunkBatchEngine>()
+            .expect("chunk batch engine bean");
+        assert_eq!(batch.policy().chunk_size(), 512);
+        assert_eq!(batch.policy().max_item_retries(), 4);
+        assert_eq!(batch.policy().max_skips(), 25);
+        let dsl_limits = context
+            .get::<PredicateDslLimits>()
+            .expect("predicate DSL limits bean");
+        assert_eq!(dsl_limits.max_tokens(), 512);
+        assert_eq!(dsl_limits.max_ast_nodes(), 96);
+        assert!(context.contains::<std::sync::Mutex<PhasedParallelStartupPlanner>>());
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.runtime.batch-chunk-size", "0")
+                .build(),
+        );
+        let err = apply(&BatchAopAndPredicateAutoConfiguration, &bad_ctx)
+            .expect_err("zero chunk size must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.enterprise.runtime.batch-chunk-size"),
             "{err}"
         );
     }

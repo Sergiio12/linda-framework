@@ -21,6 +21,8 @@ pub mod adaptive_concurrency;
 pub mod adaptive_radix_tree;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
+#[path = "../../crates/linda-core/src/aop_interceptor_chain.rs"]
+pub mod aop_interceptor_chain;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
@@ -43,6 +45,8 @@ pub mod calvin_deterministic_tx;
 pub mod cedar_rebac;
 #[path = "../../crates/linda-core/src/chandy_lamport_cut.rs"]
 pub mod chandy_lamport_cut;
+#[path = "../../crates/linda-core/src/chunk_batch_engine.rs"]
+pub mod chunk_batch_engine;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
@@ -131,6 +135,8 @@ pub mod openapi;
 pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
 pub mod pii_redaction;
+#[path = "../../crates/linda-core/src/predicate_dsl.rs"]
+pub mod predicate_dsl;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]

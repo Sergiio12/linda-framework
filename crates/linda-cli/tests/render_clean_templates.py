@@ -107,6 +107,9 @@ mod sdk_gen;
 #[path = "{root}/crates/linda-cli/src/spiffe_spire_gen.rs"]
 #[allow(dead_code)]
 mod spiffe_spire_gen;
+#[path = "{root}/crates/linda-cli/src/spring_migrator_gen.rs"]
+#[allow(dead_code)]
+mod spring_migrator_gen;
 #[path = "{root}/crates/linda-cli/src/terraform_gen.rs"]
 #[allow(dead_code)]
 mod terraform_gen;
@@ -345,6 +348,7 @@ def main() -> None:
 
             assert (variant / "sdk/linda_api_client.dart").is_file()
             assert (variant / "sdk/linda_api_client.rb").is_file()
+            assert (variant / "sdk/LindaApiClient.groovy").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

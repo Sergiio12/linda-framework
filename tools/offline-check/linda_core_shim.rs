@@ -16,6 +16,8 @@ pub mod adaptive_concurrency;
 pub mod adaptive_radix_tree;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
+#[path = "../../crates/linda-core/src/aop_interceptor_chain.rs"]
+pub mod aop_interceptor_chain;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
@@ -38,6 +40,8 @@ pub mod calvin_deterministic_tx;
 pub mod cedar_rebac;
 #[path = "../../crates/linda-core/src/chandy_lamport_cut.rs"]
 pub mod chandy_lamport_cut;
+#[path = "../../crates/linda-core/src/chunk_batch_engine.rs"]
+pub mod chunk_batch_engine;
 #[path = "../../crates/linda-core/src/cloud_events.rs"]
 pub mod cloud_events;
 #[path = "../../crates/linda-core/src/columnar_bitpack.rs"]
@@ -124,6 +128,8 @@ pub mod openapi;
 pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
 pub mod pii_redaction;
+#[path = "../../crates/linda-core/src/predicate_dsl.rs"]
+pub mod predicate_dsl;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
@@ -190,6 +196,10 @@ pub mod wtinylfu_cache;
 pub mod xor_ribbon_filter;
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
+pub use aop_interceptor_chain::{
+    AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
+    PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
+};
 pub use architecture::redact_connection_url;
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
@@ -199,6 +209,11 @@ pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, Epoch
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use chandy_lamport_cut::{
     GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
+};
+pub use chunk_batch_engine::{
+    BatchExecutionCheckpoint, BatchItemProcessor, BatchItemReader, BatchItemWriter,
+    BatchStepStatus, ChunkBatchEngine, FaultTolerantChunkPolicy, QuarantinedBatchItem,
+    StepExecutionSummary,
 };
 pub use corfu_shared_log::{CorfuSharedLogEngine, LogSlotStatus, ReplicaProjectionTarget};
 pub use cr_chain_replication::{ApportionedReadDecision, ChainReplicationTopology, ChainRole};
@@ -222,6 +237,9 @@ pub use maglev_consistent_table::{
 };
 pub use masstree_trie_btree::{ConcurrentMasstreeIndex, MasstreeIndex, MasstreeKeyValue};
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
+pub use predicate_dsl::{
+    ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
+};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
@@ -242,8 +260,8 @@ pub use windows_ipc::{
     Windows10LargePagesWorkingSetPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
     Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WinsockUdpUsoUroPlan, WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

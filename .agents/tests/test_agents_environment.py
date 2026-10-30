@@ -895,6 +895,36 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 68,
+                "method": "tools/call",
+                "params": {
+                    "name": "aop_batch_predicate_and_prefetch_helper",
+                    "arguments": {
+                        "batch_chunk_size": 512,
+                        "batch_max_item_retries": 3,
+                        "batch_max_skips": 20,
+                        "predicate_max_ast_nodes": 96,
+                        "prefetch_ranges": 16,
+                        "warm_bytes_per_range": 65536,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 69,
+                "method": "tools/call",
+                "params": {
+                    "name": "batch_sql_spring_migrator_and_groovy_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "job_name": "nightly-settlement",
+                        "app_name": "orders-platform",
+                        "bounded_contexts": "orders,billing,settlement",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -904,9 +934,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 68)  # notification yields no response
+        self.assertEqual(len(responses), 70)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 76)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 78)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1190,6 +1220,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_faster_checkpoints", cell_vlang["faster_cpr_recovery_sql"])
         self.assertIn("generate cell-architecture", cell_vlang["cell_architecture_command"])
         self.assertIn("--target vlang", cell_vlang["vlang_sdk_command"])
+
+        aop_batch = json.loads(responses[68]["result"]["content"][0]["text"])
+        self.assertEqual(aop_batch["total_prefetched_bytes"], 1048576)
+        self.assertEqual(aop_batch["aop_advice_hops_header"], "x-linda-aop-advice-hops")
+        self.assertEqual(aop_batch["predicate_guard_header"], "x-linda-predicate-guard")
+        self.assertIn("PrefetchVirtualMemory", aop_batch["windows10_prefetch_ps1"])
+
+        spring_groovy = json.loads(responses[69]["result"]["content"][0]["text"])
+        self.assertIn("linda_batch_step_executions", spring_groovy["batch_resumable_steps_sql"])
+        self.assertIn("generate spring-migrator", spring_groovy["spring_migrator_command"])
+        self.assertIn("--target groovy", spring_groovy["groovy_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
