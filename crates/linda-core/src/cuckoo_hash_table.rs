@@ -197,9 +197,9 @@ impl<V: Clone> BucketizedCuckooMap<V> {
         while let Some(curr_node_idx) = queue.pop_front() {
             let curr_bucket = nodes[curr_node_idx].bucket;
             for way in 0..CUCKOO_TABLE_WAYS {
-                let occupant = self.buckets[curr_bucket].slots[way]
-                    .as_ref()
-                    .expect("occupied during BFS");
+                let Some(occupant) = self.buckets[curr_bucket].slots[way].as_ref() else {
+                    continue;
+                };
                 let (ob1, ob2) = hash_pair(&occupant.key, self.mask);
                 let alt_bucket = if curr_bucket == ob1 { ob2 } else { ob1 };
                 if let Some(free_way) = self.buckets[alt_bucket]

@@ -373,7 +373,7 @@ where
         }
         let stamp = self.next_sequence();
         let value = {
-            let entry = entries.get_mut(key).expect("the entry was just seen");
+            let entry = entries.get_mut(key)?;
             entry.last_used = stamp;
             entry.value.clone()
         };

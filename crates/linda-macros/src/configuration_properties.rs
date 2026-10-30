@@ -77,10 +77,14 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
             .into();
         };
         for field in fields.named.iter_mut() {
-            let field_name = field
-                .ident
-                .clone()
-                .expect("named fields always carry an identifier");
+            let Some(field_name) = field.ident.clone() else {
+                return syn::Error::new_spanned(
+                    &field.ty,
+                    "expected named struct field identifier",
+                )
+                .to_compile_error()
+                .into();
+            };
             if field_name.to_string().starts_with(RESERVED_PREFIX) {
                 return syn::Error::new_spanned(
                     &field_name,
@@ -141,10 +145,12 @@ pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream 
 
 /// Generates `let <field> = <expression>;` and removes the `#[property]` helper.
 fn expand_field(field: &mut Field) -> syn::Result<TokenStream2> {
-    let field_name = field
-        .ident
-        .clone()
-        .expect("named fields always carry an identifier");
+    let Some(field_name) = field.ident.clone() else {
+        return Err(syn::Error::new_spanned(
+            &field.ty,
+            "expected named struct field identifier",
+        ));
+    };
     let options = parse_field_options(&field.attrs)?;
     field
         .attrs

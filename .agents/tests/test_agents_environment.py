@@ -988,6 +988,34 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 75,
+                "method": "tools/call",
+                "params": {
+                    "name": "stream_binder_acl_transit_and_pipe_sddl_helper",
+                    "arguments": {
+                        "partition_key": "order-eu-991",
+                        "partitions": 12,
+                        "pipe_leaf": "linda-workflow-ipc",
+                        "max_journal_steps": 2048,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 76,
+                "method": "tools/call",
+                "params": {
+                    "name": "durable_workflow_sql_and_matlab_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "workflow_id": "wf-order-77",
+                        "now_ms": 1700005000,
+                        "app_name": "linda-workflow-svc",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -997,9 +1025,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 74)  # notification yields no response
+        self.assertEqual(len(responses), 76)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 84)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 86)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1317,6 +1345,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate ai-gateway", sess_ai_f90["ai_gateway_command"])
         self.assertIn("--target fortran", sess_ai_f90["fortran_sdk_command"])
 
+        stream_acl_sddl = json.loads(responses[74]["result"]["content"][0]["text"])
+        self.assertEqual(stream_acl_sddl["pipe_mode_flag"], "0x00000008")
+        self.assertEqual(stream_acl_sddl["pipe_mode_symbol"], "PIPE_REJECT_REMOTE_CLIENTS")
+        self.assertIn("S:(ML;;NW;;;HI)", stream_acl_sddl["sddl"])
+
+        dur_matlab = json.loads(responses[75]["result"]["content"][0]["text"])
+        self.assertIn("linda_durable_journal", dur_matlab["replay_journal_sql"])
+        self.assertIn("generate durable-workflow", dur_matlab["durable_workflow_command"])
+        self.assertIn("--target matlab", dur_matlab["matlab_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1358,12 +1396,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 37 SDK files must appear in polyglot_sdk_preview and all 37+all in enum
+        # 1. All 38 SDK files must appear in polyglot_sdk_preview and all 38+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 38)  # 37 languages + "all"
-        for lang in ("cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 39)  # 38 languages + "all"
+        for lang in ("matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1372,20 +1410,22 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "cobol", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "matlab", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 37)
+        self.assertEqual(len(sdk_files), 38)
+        self.assertIn("sdk/LindaApiClient.m", sdk_files)
         self.assertIn("sdk/LINDA-API-CLIENT.cbl", sdk_files)
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 38 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 39 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 38)
+        self.assertEqual(len(mig_enum), 39)
         for tmpl, expected_table in [
+            ("durable-inbox-acl", "linda_durable_journal"),
             ("event-publications", "linda_event_publications"),
             ("distributed-sessions", "linda_distributed_sessions"),
             ("state-machine", "linda_state_machine_instances"),
@@ -1420,6 +1460,51 @@ class AgentsEnvironmentTests(unittest.TestCase):
             )["result"]["content"][0]["text"]
         )
         self.assertIn("O''Reilly''; DROP TABLE users;--", sess_inj["active_sessions_sql"])
+
+    def test_zero_panic_workspace_production_code_guard(self) -> None:
+        """AUD-07: Enforce 0 non-test .unwrap(), .expect(), or panic!() across all 12 crates."""
+        import tree_sitter_rust as tsrust
+        from tree_sitter import Language, Parser
+
+        parser = Parser(Language(tsrust.language()))
+
+        def is_cfg_test(node) -> bool:
+            prev = node.prev_sibling
+            while prev is not None and prev.type in ("attribute_item", "line_comment", "block_comment"):
+                if prev.type == "attribute_item":
+                    txt = prev.text.decode("utf-8", errors="ignore").replace(" ", "")
+                    if "cfg(test)" in txt or txt == "#[test]" or "tokio::test" in txt:
+                        return True
+                prev = prev.prev_sibling
+            return False
+
+        violations = []
+
+        def walk(node, rel: str, in_test: bool) -> None:
+            if node.type in ("mod_item", "function_item", "impl_item") and is_cfg_test(node):
+                in_test = True
+            if not in_test:
+                if node.type == "call_expression":
+                    fn = node.child_by_field_name("function")
+                    if fn and fn.type == "field_expression":
+                        field = fn.child_by_field_name("field")
+                        if field and field.text in (b"unwrap", b"expect"):
+                            violations.append(f"{rel}:{node.start_point[0] + 1}:{field.text.decode()}")
+                elif node.type == "macro_invocation":
+                    mac = node.child_by_field_name("macro")
+                    if mac and mac.text in (b"panic", b"todo", b"unimplemented"):
+                        violations.append(f"{rel}:{node.start_point[0] + 1}:{mac.text.decode()}!")
+            for ch in node.children:
+                walk(ch, rel, in_test)
+
+        for rs_file in sorted((REPO_ROOT / "crates").rglob("*.rs")):
+            rel = str(rs_file.relative_to(REPO_ROOT))
+            if rel.endswith("/tests.rs") or "/tests/" in rel or "/examples/" in rel:
+                continue
+            tree = parser.parse(rs_file.read_bytes())
+            walk(tree.root_node, rel, False)
+
+        self.assertEqual(violations, [], f"Production code panic/unwrap/expect sites found: {violations}")
 
 
 if __name__ == "__main__":

@@ -206,11 +206,12 @@ impl<V> ArtChildren<V> {
                 count,
             } => {
                 let n = usize::from(*count);
-                if n < 48 {
-                    let free_slot = children
-                        .iter()
-                        .position(Option::is_none)
-                        .expect("Node48 has free slot when count < 48");
+                let free_slot = if n < 48 {
+                    children.iter().position(Option::is_none)
+                } else {
+                    None
+                };
+                if let Some(free_slot) = free_slot {
                     children[free_slot] = Some(child);
                     index[usize::from(byte)] = (free_slot as u8) + 1;
                     *count += 1;

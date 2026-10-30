@@ -3943,6 +3943,7 @@ fn cli_usage_migration_errors_and_initializr_html_preserve_full_catalog_parity()
         "state-machine",
         "distributed-sessions",
         "event-publications",
+        "durable-inbox-acl",
     ] {
         assert!(
             migrate_err.contains(tmpl),
@@ -3965,6 +3966,7 @@ fn cli_usage_migration_errors_and_initializr_html_preserve_full_catalog_parity()
         "ada",
         "fortran",
         "cobol",
+        "matlab",
         "erlang",
         "racket",
         "vlang",
@@ -4064,5 +4066,83 @@ fn generates_bitemporal_audit_bundle_cobol_sdk_and_event_publications_six_engine
     }
     let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
         .expect("verify event-publications migrations across 6 engines");
+    assert_eq!(verified, 7);
+}
+
+#[test]
+fn generates_durable_workflow_bundle_matlab_sdk_and_durable_inbox_acl_six_engine_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("workflow-core");
+    super::project::create_project_command(&[
+        "workflow-core".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "durable-workflow".to_string(),
+        "--partitions".to_string(),
+        "16".to_string(),
+        "--max-steps".to_string(),
+        "4096".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate durable-workflow bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("workflows/durable-stream-acl-policy.toml")).unwrap();
+    assert!(
+        toml_cfg.contains("linda_durable_journal")
+            && toml_cfg.contains("PIPE_REJECT_REMOTE_CLIENTS")
+            && toml_cfg.contains("partitions = 16"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("workflows/Verify-DurablePipeSddlWin10.ps1")).unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("0x00000008") && ps1.contains("0x00110000"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "matlab".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate MATLAB R2024b / GNU Octave SDK");
+    let matlab_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.m")).unwrap();
+    assert!(
+        matlab_sdk.contains("classdef LindaApiClient")
+            && matlab_sdk.contains("buildTraceparent")
+            && matlab_sdk.contains("weboptions"),
+        "{matlab_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("durable_acl_{idx}"),
+            "--template".to_string(),
+            "durable-inbox-acl".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add durable-inbox-acl migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify durable-inbox-acl migrations across 6 engines");
     assert_eq!(verified, 7);
 }

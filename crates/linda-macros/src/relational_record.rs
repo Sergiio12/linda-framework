@@ -180,7 +180,12 @@ fn expand_impl(input: DeriveInput) -> syn::Result<TokenStream2> {
         }
     }
 
-    let pk_ident = pk_field.ident.as_ref().expect("named struct field");
+    let Some(pk_ident) = pk_field.ident.as_ref() else {
+        return Err(syn::Error::new_spanned(
+            &pk_field.ty,
+            "expected named struct field identifier",
+        ));
+    };
     let pk_col_name = parse_column_name(&pk_ident.to_string(), &pk_field.attrs)?;
     let (pk_scalar, pk_optional) = classify_type(&pk_field.ty)?;
     if pk_optional {
@@ -199,7 +204,12 @@ fn expand_impl(input: DeriveInput) -> syn::Result<TokenStream2> {
     decode_inits.push(quote!(#pk_ident: #pk_decode));
 
     for field in non_id_fields {
-        let ident = field.ident.as_ref().expect("named struct field");
+        let Some(ident) = field.ident.as_ref() else {
+            return Err(syn::Error::new_spanned(
+                &field.ty,
+                "expected named struct field identifier",
+            ));
+        };
         let col_name = parse_column_name(&ident.to_string(), &field.attrs)?;
         let (scalar, optional) = classify_type(&field.ty)?;
         let kind_tokens = scalar.sql_column_kind_tokens();

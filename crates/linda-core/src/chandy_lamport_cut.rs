@@ -137,10 +137,9 @@ impl SnapshotCutCoordinator {
             return Ok(None);
         }
 
-        let finished = guard
-            .active_cuts
-            .remove(&epoch)
-            .expect("active cut present");
+        let Some(finished) = guard.active_cuts.remove(&epoch) else {
+            return Ok(None);
+        };
         let digest = compute_cut_sha256_hex(
             epoch,
             &finished.local_state_bytes,

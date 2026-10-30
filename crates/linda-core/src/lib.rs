@@ -3,6 +3,8 @@
 
 /// Enterprise Attribute-Based Access Control (ABAC) & Zero-Trust Policy Decision Point.
 pub mod abac_policy;
+/// Object-level hierarchical bitmask ACLs & versioned Transit envelope key-ring.
+pub mod acl_bitmask_vault;
 /// Adaptive AIMD / Vegas concurrency control & multi-tier priority load shedding.
 pub mod adaptive_concurrency;
 /// Leis, Kemper & Neumann (ICDE 2013) Adaptive Radix Tree (`ART`) with Path Compression.
@@ -83,6 +85,8 @@ pub mod distributed_session_vault;
 pub mod dotenv;
 /// Immutable Pacioli double-entry financial ledger (`ISO 4217` minor units & reversals).
 pub mod double_entry_ledger;
+/// Deterministic durable execution replay journal, persistent timers & transactional inbox dedup.
+pub mod durable_workflow_timer;
 mod duration;
 /// Zero-reflection Enterprise Integration Patterns (`EipContentRouter` & `BoundedCorrelationAggregator`).
 pub mod eip_message_router;
@@ -93,6 +97,8 @@ pub mod epaxos_leaderless;
 mod event;
 /// Clean Architecture Event Sourcing contracts, optimistic concurrency, and snapshots.
 pub mod event_sourcing;
+/// Typed partitioned event stream binder, Cooperative-Sticky rebalancer, DLQ & schema gate.
+pub mod event_stream_binder;
 /// Control-theoretic anti-windup PID + Little's Law (`L = lambda * W`) predictive autoscaler.
 pub mod ewma_pid_autoscaler;
 /// The bounded record of served HTTP exchanges behind `/actuator/httpexchanges`.
@@ -240,6 +246,11 @@ pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
 };
+pub use acl_bitmask_vault::{
+    AccessControlEntry, AclDecision, AclVaultError, ObjectAclEngine, ObjectIdentity,
+    SecurityIdentity, TransitKeyRing, ACL_PERM_ADMINISTRATION, ACL_PERM_APPROVE, ACL_PERM_CREATE,
+    ACL_PERM_DELETE, ACL_PERM_READ, ACL_PERM_WRITE, MAX_ACL_INHERITANCE_DEPTH,
+};
 pub use adaptive_concurrency::{
     AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
     AdaptivePermit, LoadShedderPort, RequestPriority,
@@ -347,6 +358,11 @@ pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
     LedgerPort, LedgerPosting,
 };
+pub use durable_workflow_timer::{
+    DurableExecutionJournal, DurableWorkflowError, InboxDedupVerdict, JournalEntry,
+    StepExecutionMode, TimerBarrierStatus, TransactionalInboxDeduplicator, DEFAULT_INBOX_CAPACITY,
+    DEFAULT_MAX_JOURNAL_STEPS,
+};
 pub use duration::{format_duration, parse_duration};
 pub use eip_message_router::{
     AggregationStepOutcome, BoundedCorrelationAggregator, CompletedCorrelationBatch,
@@ -371,6 +387,12 @@ pub use event::{
 pub use event_sourcing::{
     rehydrate_aggregate, AggregateSnapshot, EventSourcedAggregate, ExpectedVersion,
     InMemoryEventStore, StoredEvent,
+};
+pub use event_stream_binder::{
+    CooperativeRebalancePlan, DeadLetterEnvelope, EventStreamBinderPort, PartitionedStreamBroker,
+    SchemaCompatibilityGate, SchemaFieldSpec, SchemaWireKind, StreamBinderError,
+    StreamCompatibilityMode, StreamRecord, DEFAULT_MAX_DELIVERY_ATTEMPTS,
+    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_STREAM_PARTITIONS, MAX_STREAM_PARTITIONS,
 };
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use exchange::{
@@ -589,16 +611,17 @@ pub use windows_ipc::{
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
-    Windows10PerCoreSocketShardingPlan, Windows10PerfCounterPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_SIO_CPU_AFFINITY,
+    Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
+    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
+    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
+    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
+    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
+    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TRANSMITFILE_MAX_BYTES,
 };

@@ -118,7 +118,12 @@ impl<T> SlabObjectPool<T> {
                 "SlabHandle generation mismatch or already released",
             ));
         }
-        let val = guard.entries[idx].value.as_mut().expect("verified Some");
+        let Some(val) = guard.entries[idx].value.as_mut() else {
+            return Err(DomainError::conflict(
+                "slab.stale_handle",
+                "SlabHandle slot value already vacant",
+            ));
+        };
         Ok(f(val))
     }
 }
@@ -166,7 +171,12 @@ impl<T: Send> ObjectPoolPort<T> for SlabObjectPool<T> {
             ));
         }
         let entry = &mut guard.entries[idx];
-        let val = entry.value.take().expect("verified Some");
+        let Some(val) = entry.value.take() else {
+            return Err(DomainError::conflict(
+                "slab.stale_handle",
+                "SlabHandle slot value already released",
+            ));
+        };
         entry.generation = entry.generation.wrapping_add(1).max(1);
         guard.in_use -= 1;
         guard.free_stack.push(handle.slot_idx);

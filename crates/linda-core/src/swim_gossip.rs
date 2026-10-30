@@ -203,15 +203,14 @@ impl SwimGossipEngine {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         if pid == self.local_node_id {
-            let slot = guard
-                .get_mut(pid)
-                .expect("local_node_id always seeded in SwimGossipEngine");
-            if state != MemberLifecycleState::Alive && incarnation >= slot.record.incarnation {
-                slot.record.incarnation = incarnation.saturating_add(1);
-                slot.record.state = MemberLifecycleState::Alive;
-                slot.record.last_seen_ms = now_ms;
+            if let Some(slot) = guard.get_mut(pid) {
+                if state != MemberLifecycleState::Alive && incarnation >= slot.record.incarnation {
+                    slot.record.incarnation = incarnation.saturating_add(1);
+                    slot.record.state = MemberLifecycleState::Alive;
+                    slot.record.last_seen_ms = now_ms;
+                }
+                return Ok(slot.record.clone());
             }
-            return Ok(slot.record.clone());
         }
 
         if let Some(slot) = guard.get_mut(pid) {

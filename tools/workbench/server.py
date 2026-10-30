@@ -58,6 +58,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "ada", "label": "Ada 2022 (SPARK-friendly AWS.Client)"},
     {"id": "fortran", "label": "Modern Fortran 2023 (iso_c_binding HPC)"},
     {"id": "cobol", "label": "ISO COBOL 2023 (Mainframe & Core-Banking)"},
+    {"id": "matlab", "label": "MATLAB R2024b / GNU Octave (Quantitative & Control)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -119,6 +120,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "state-machine",
     "distributed-sessions",
     "event-publications",
+    "durable-inbox-acl",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -184,6 +186,13 @@ AUDIT_FINDINGS_FIXED: list[dict[str, str]] = [
         "component": "linda-autoconfigure + linda-starter-data + linda-starter-actuator + linda-core/resilience.rs",
         "issue": "Segunda pasada Zero-Panic: 10 llamadas `.expect(...)` remanentes en rutas no-test (`mariadb_support.rs`, `timeseries_rollup_sql.rs`, `actuator.rs`, `info.rs`, `resilience.rs` y `CurrencyCode::parse`).",
         "fix": "Eliminadas al 100% mediante API `Entry`, propagación tipada `Result` (`?`) y fallbacks deterministas sin pánicos.",
+    },
+    {
+        "id": "AUD-07",
+        "severity": "ALTO",
+        "component": "Workspace Completo (12 Crates: linda-core, linda-macros, linda-cli, starters)",
+        "issue": "Tercera y última pasada Zero-Panic: 25 llamadas `.expect(...)` remanentes en rutas de producción (`linda-macros` proc-macro AST, `ffi_gen.rs`, `project.rs` y constructores `SystemTime`/locks en `linda-core`).",
+        "fix": "100% erradicadas (`syn::Error::new_spanned` en macros, `Result` tipado y guardia AST `tree-sitter-rust` en CI que garantiza 0 `.unwrap()`, `.expect()` o `panic!()` en código no-test de los 12 crates).",
     },
 ]
 
@@ -433,10 +442,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 40,
+                "enterprise_autoconfigs": 41,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 38,
+                "cli_generators": 39,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -456,13 +465,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 40 modules
+        # 1. Autoconfiguration 41 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-40",
-                "title": "Autoconfiguración Spring-Grade (40 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 40 and ac.get("matched_modules", 0) >= 36),
+                "id": "autoconfig-enterprise-41",
+                "title": "Autoconfiguración Spring-Grade (41 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 41 and ac.get("matched_modules", 0) >= 37),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -602,8 +611,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 84-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "cobol"})
+        # 8. Polyglot SDK Generator + 86-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "matlab"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -611,7 +620,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (COBOL 2023 / 37 SDKs) + Servidor MCP (84 Tools)",
+                "title": "Generador Políglota (MATLAB R2024b / 38 SDKs) + Servidor MCP (86 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -655,6 +664,28 @@ class WorkbenchRuntime:
                 "passed": bool(init_res.get("ok") and init_res.get("file_count", 0) >= 12),
                 "latency_ms": init_res["rust_latency_ms"],
                 "detail": f"{init_res.get('file_count')} archivos Rust/TOML/DBeaver/MCP generados para PostgreSQL",
+            }
+        )
+
+        # 11. Stream Binder Cooperative-Sticky + Durable Replay + Object ACL/Transit + Win10 Pipe SDDL
+        swa_ok = self.run_engine("stream-workflow-acl", {"inject_nondeterminism": "false"})
+        swa_nd = self.run_engine("stream-workflow-acl", {"inject_nondeterminism": "true"})
+        checks.append(
+            {
+                "id": "stream-durable-acl-win10-sddl",
+                "title": "Stream Sticky + Durable Replay + Object ACL/Transit + Win10 Pipe SDDL",
+                "passed": bool(
+                    swa_ok.get("ok")
+                    and swa_ok.get("replay_deterministic") is True
+                    and swa_ok.get("side_effect_invocations") == 1
+                    and swa_nd.get("replay_deterministic") is False
+                    and swa_ok.get("acl_doctor_rw_allowed") is True
+                    and swa_ok.get("acl_doctor_delete_denied") is True
+                    and swa_ok.get("transit_decrypted_verified") is True
+                    and swa_ok.get("win10_pipe_valid") is True
+                ),
+                "latency_ms": round(swa_ok["rust_latency_ms"] + swa_nd["rust_latency_ms"], 2),
+                "detail": f"Replay determinista (1 ejecución) · Transit `{swa_ok.get('transit_rewrapped_prefix')}` · Win10 `PIPE_REJECT_REMOTE_CLIENTS` SDDL",
             }
         )
 
@@ -775,6 +806,9 @@ class WorkbenchRuntime:
                 "/api/workbench/sql-lab",
                 "/api/workbench/validate",
                 "/api/workbench/sdk-gen",
+                "/api/workbench/modulith-gateway-bitemporal",
+                "/api/workbench/initializr-preview",
+                "/api/workbench/stream-workflow-acl",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -794,6 +828,8 @@ class WorkbenchRuntime:
                         "linda.privacy",
                         "linda.enterprise.integration",
                         "linda.enterprise.ai_session",
+                        "linda.enterprise.modulith_gateway",
+                        "linda.enterprise.stream_workflow_acl",
                     ]
                 },
             )
@@ -988,6 +1024,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/sdk-gen",
                     "/api/workbench/modulith-gateway-bitemporal",
                     "/api/workbench/initializr-preview",
+                    "/api/workbench/stream-workflow-acl",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

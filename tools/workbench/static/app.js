@@ -42,7 +42,7 @@
   async function runSmokeSuite() {
     const btn = $('run-smoke-btn');
     btn.disabled = true;
-    btn.textContent = '⏳ Ejecutando 10 subsistemas en Rust…';
+    btn.textContent = '⏳ Ejecutando 11 subsistemas en Rust…';
     try {
       const { body } = await apiPost('/api/workbench/smoke-suite', {});
       lastSmokeResult = body;
@@ -79,7 +79,7 @@
       alert(`Error ejecutando Smoke Suite: ${err}`);
     } finally {
       btn.disabled = false;
-      btn.textContent = '⚡ Ejecutar Autodiagnóstico E2E (10 Subsistemas)';
+      btn.textContent = '⚡ Ejecutar Autodiagnóstico E2E (11 Subsistemas)';
     }
   }
   $('run-smoke-btn').addEventListener('click', runSmokeSuite);
@@ -131,9 +131,9 @@
     runPiiAudit();
   });
 
-  // 3. Autoconfig 39 Modules
+  // 3. Autoconfig 41 Modules
   async function runAutoconfig() {
-    $('autoconfig-output').textContent = 'Evaluando 39 autoconfiguraciones en Rust…';
+    $('autoconfig-output').textContent = 'Evaluando 41 autoconfiguraciones en Rust…';
     const { body } = await apiPost('/api/workbench/autoconfig', {
       properties: $('autoconfig-props').value,
     });
@@ -397,6 +397,31 @@
   $('init-arch').addEventListener('change', runInitializrPreview);
   $('init-db').addEventListener('change', runInitializrPreview);
 
+  // 10. Stream Binder + Durable Replay + Object ACL/Transit + Win10 Named-Pipe SDDL
+  async function runStreamWorkflowAcl() {
+    $('swa-output').textContent = 'Ejecutando Stream Binder + Durable Replay + Object ACL + Win10 SDDL en Rust…';
+    const { body } = await apiPost('/api/workbench/stream-workflow-acl', {
+      partition_key: $('swa-pkey').value,
+      partitions: $('swa-parts').value,
+      sql_engine: $('swa-sql').value,
+      pipe_leaf: $('swa-pipe').value,
+      inject_nondeterminism: $('swa-nondet').value,
+    });
+    const verdict = $('swa-verdict');
+    verdict.textContent = body.replay_deterministic
+      ? `REPLAY OK · ${body.rust_latency_ms} ms`
+      : 'NO-DETERMINISMO BLOQUEADO';
+    verdict.className = `badge ${body.replay_deterministic ? 'badge-pass' : 'badge-fail'}`;
+    $('swa-output').textContent = pretty(body);
+  }
+  $('run-swa-btn').addEventListener('click', runStreamWorkflowAcl);
+  $('swa-sql').addEventListener('change', runStreamWorkflowAcl);
+  $('swa-nondet').addEventListener('change', runStreamWorkflowAcl);
+  $('preset-swa-nondet-btn').addEventListener('click', () => {
+    $('swa-nondet').value = 'true';
+    runStreamWorkflowAcl();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -467,7 +492,7 @@
         chipsWrap.append(btn);
       }
 
-      // Populate 82 MCP Tools
+      // Populate 86 MCP Tools
       mcpToolsCatalog = mcpData.tools || [];
       const mcpSel = $('mcp-tool-select');
       for (const t of mcpToolsCatalog) {
@@ -493,6 +518,7 @@
         runGraphSearch(),
         runModulithGatewayBitemporal(),
         runInitializrPreview(),
+        runStreamWorkflowAcl(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

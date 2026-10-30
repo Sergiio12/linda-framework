@@ -37,31 +37,34 @@ use linda_core::{
     ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine,
     CountMinSketch, CreditFlowController, CuckooFilter, CurrencyCode, DdSketchQuantile,
     DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier,
-    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
-    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions,
-    FsmRuntimeLimits, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
+    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
+    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
+    FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
     HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
     IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
     InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
     Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError, LsmMergePolicy,
     MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
-    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer,
-    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
-    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
-    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
-    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, SemanticSentenceChunker,
-    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
-    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SnapshotCutCoordinator, SnowflakeGenerator, SsiConflictManager, SuccinctRangeFilter,
-    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch,
-    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
+    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine, P2cPeakEwmaBalancer,
+    PartitionedStreamBroker, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
+    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
+    PromptInjectionFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
+    ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
+    SchemaCompatibilityGate, SemanticSentenceChunker, SessionConcurrencyPolicy,
+    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator, SnowflakeGenerator,
+    SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
+    TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger,
+    Tracer, TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
     VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
     WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
+    DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
+    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -4730,6 +4733,161 @@ impl AutoConfiguration for EnterpriseModulithGatewayAutoConfiguration {
     }
 }
 
+/// Auto-configures [`PartitionedStreamBroker`] + [`SchemaCompatibilityGate`],
+/// [`ObjectAclEngine`] (+ optional [`TransitKeyRing`] when secret is present), and
+/// [`DurableExecutionJournal`] + [`TransactionalInboxDeduplicator`] (`linda.enterprise.stream_workflow_acl.*`).
+pub struct EnterpriseStreamWorkflowAndAclAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseStreamWorkflowAndAclAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.stream_workflow_acl"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.stream_workflow_acl.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<PartitionedStreamBroker>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        if !context.contains::<PartitionedStreamBroker>() {
+            let partitions = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.stream_workflow_acl.default-partitions",
+                usize::from(DEFAULT_STREAM_PARTITIONS),
+                "u16 in 1..=1024",
+            )?;
+            let max_attempts = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.stream_workflow_acl.max-delivery-attempts",
+                usize::from(DEFAULT_MAX_DELIVERY_ATTEMPTS),
+                "u8 in 1..=255",
+            )?;
+            let max_dlq = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.stream_workflow_acl.max-dlq-retention",
+                DEFAULT_MAX_DLQ_RETENTION,
+                "usize >= 1",
+            )?;
+            let Ok(parts_u16) = u16::try_from(partitions) else {
+                return Err(linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.stream_workflow_acl.default-partitions".into(),
+                        value: partitions.to_string(),
+                        expected: "u16 in 1..=1024",
+                    },
+                ));
+            };
+            let Ok(attempts_u8) = u8::try_from(max_attempts) else {
+                return Err(linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.stream_workflow_acl.max-delivery-attempts".into(),
+                        value: max_attempts.to_string(),
+                        expected: "u8 in 1..=255",
+                    },
+                ));
+            };
+            let mut broker = PartitionedStreamBroker::new();
+            broker
+                .create_topic("linda.domain.events", parts_u16, attempts_u8, max_dlq)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.stream_workflow_acl.default-partitions".into(),
+                            value: format!(
+                                "partitions={partitions},attempts={max_attempts},dlq={max_dlq}"
+                            ),
+                            expected:
+                                "default-partitions in 1..=1024, max-delivery-attempts >= 1, max-dlq-retention >= 1",
+                        },
+                    )
+                })?;
+            context.register(broker)?;
+        }
+
+        if !context.contains::<SchemaCompatibilityGate>() {
+            context.register(SchemaCompatibilityGate::new())?;
+        }
+
+        if !context.contains::<ObjectAclEngine>() {
+            context.register(ObjectAclEngine::new())?;
+        }
+
+        if !context.contains::<TransitKeyRing>() {
+            if let Some(secret) = env.get("linda.enterprise.stream_workflow_acl.transit-secret") {
+                if !secret.trim().is_empty() {
+                    let ring = TransitKeyRing::new("linda-default-transit", secret.as_bytes())
+                        .map_err(|_| {
+                            linda_core::ContextError::ConfigurationProperties(
+                                ConfigurationPropertiesError::InvalidValue {
+                                    key: "linda.enterprise.stream_workflow_acl.transit-secret"
+                                        .into(),
+                                    value: "****".into(),
+                                    expected: "secret string of at least 16 UTF-8 bytes",
+                                },
+                            )
+                        })?;
+                    context.register(ring)?;
+                }
+            }
+        }
+
+        if !context.contains::<DurableExecutionJournal>() {
+            let max_steps = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.stream_workflow_acl.max-journal-steps",
+                DEFAULT_MAX_JOURNAL_STEPS,
+                "usize >= 1",
+            )?;
+            let journal = DurableExecutionJournal::new("linda-bootstrap-journal", max_steps)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.stream_workflow_acl.max-journal-steps".into(),
+                            value: max_steps.to_string(),
+                            expected: "usize >= 1",
+                        },
+                    )
+                })?;
+            context.register(journal)?;
+        }
+
+        if !context.contains::<TransactionalInboxDeduplicator>() {
+            let inbox_cap = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.stream_workflow_acl.inbox-capacity",
+                DEFAULT_INBOX_CAPACITY,
+                "usize >= 1",
+            )?;
+            let inbox_ttl_ms = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.stream_workflow_acl.inbox-ttl-ms",
+                86_400_000,
+                "u64 >= 1",
+            )?;
+            let inbox =
+                TransactionalInboxDeduplicator::new(inbox_cap, inbox_ttl_ms).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.stream_workflow_acl.inbox-capacity".into(),
+                            value: format!("cap={inbox_cap},ttl={inbox_ttl_ms}"),
+                            expected: "inbox-capacity >= 1 and inbox-ttl-ms >= 1",
+                        },
+                    )
+                })?;
+            context.register(inbox)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -4785,6 +4943,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(StateMachineEipAndBackpressureAutoConfiguration));
     all.push(Box::new(AiRagConfigEpochAndSessionAutoConfiguration));
     all.push(Box::new(EnterpriseModulithGatewayAutoConfiguration));
+    all.push(Box::new(EnterpriseStreamWorkflowAndAclAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -5705,7 +5864,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -6946,5 +7105,81 @@ mod tests {
                 .contains("linda.enterprise.modulith_gateway.max-routes"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn stream_workflow_and_acl_auto_configuration_registers_broker_acl_transit_journal_and_inbox() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.stream_workflow_acl.default-partitions",
+                    "12",
+                )
+                .property(
+                    "linda.enterprise.stream_workflow_acl.max-delivery-attempts",
+                    "4",
+                )
+                .property(
+                    "linda.enterprise.stream_workflow_acl.transit-secret",
+                    "0123456789abcdef-transit-key!",
+                )
+                .property(
+                    "linda.enterprise.stream_workflow_acl.max-journal-steps",
+                    "256",
+                )
+                .property(
+                    "linda.enterprise.stream_workflow_acl.inbox-capacity",
+                    "2048",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseStreamWorkflowAndAclAutoConfiguration, &ctx)
+            .expect("apply stream+workflow+acl autoconfig");
+        assert!(applied);
+        assert!(ctx.contains::<PartitionedStreamBroker>());
+        assert!(ctx.contains::<SchemaCompatibilityGate>());
+        assert!(ctx.contains::<ObjectAclEngine>());
+        assert!(ctx.contains::<TransitKeyRing>());
+        assert!(ctx.contains::<DurableExecutionJournal>());
+        assert!(ctx.contains::<TransactionalInboxDeduplicator>());
+    }
+
+    #[test]
+    fn stream_workflow_and_acl_auto_configuration_rejects_invalid_partitions_and_short_secret() {
+        let bad_parts = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.stream_workflow_acl.default-partitions",
+                    "0",
+                )
+                .build(),
+        );
+        let err = apply(&EnterpriseStreamWorkflowAndAclAutoConfiguration, &bad_parts)
+            .expect_err("zero partitions must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.enterprise.stream_workflow_acl.default-partitions"),
+            "{err}"
+        );
+
+        let short_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.stream_workflow_acl.transit-secret",
+                    "too-short",
+                )
+                .build(),
+        );
+        let err2 = apply(
+            &EnterpriseStreamWorkflowAndAclAutoConfiguration,
+            &short_secret,
+        )
+        .expect_err("short transit secret must fail");
+        assert!(
+            err2.to_string()
+                .contains("linda.enterprise.stream_workflow_acl.transit-secret"),
+            "{err2}"
+        );
+        assert!(!err2.to_string().contains("too-short"));
     }
 }

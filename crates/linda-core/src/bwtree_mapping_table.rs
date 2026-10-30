@@ -202,11 +202,9 @@ impl BwTreeMappingEngine {
             ));
         }
         let mid_idx = materialized.len() / 2;
-        let sep_key = materialized
-            .keys()
-            .nth(mid_idx)
-            .cloned()
-            .expect("separator key");
+        let sep_key = materialized.keys().nth(mid_idx).cloned().ok_or_else(|| {
+            DomainError::validation("bwtree_split", "Bw-Tree page separator key missing")
+        })?;
         let right_entries = materialized.split_off(&sep_key);
         let prev_sibling = left_page.right_sibling_pid;
 

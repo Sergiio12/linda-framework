@@ -191,7 +191,9 @@ impl ChainReplicationTopology {
             .filter_map(|(&v, s)| if !s.clean { Some(v) } else { None })
             .collect();
         if dirty_versions.is_empty() {
-            let (&ver, slot) = versions.iter().next_back().expect("non-empty versions");
+            let Some((&ver, slot)) = versions.iter().next_back() else {
+                return Ok(ApportionedReadDecision::KeyNotFound);
+            };
             return Ok(ApportionedReadDecision::ServeLocalClean {
                 version: ver,
                 value: slot.value.clone(),

@@ -5,10 +5,10 @@ Laboratorio web interactivo de pila completa diseñado para probar en profundida
 ## Arquitectura del Laboratorio
 
 1. **Motor Nativo Rust (`engine.rs` + `autoconfig_probe.rs`)**:
-   - Compilado directamente con `rustc 1.88+` contra los módulos reales de `linda-core`, `linda-autoconfigure` (`39` autoconfiguraciones `enterprise()`), `linda-starter-data` (`6` dialectos SQL + `QueryBuilder`), `linda-starter-validation` (`rules.rs` + RFC 9457) y `linda-cli` (auditor Clean Architecture, `36` SDKs políglotas y `37` plantillas de migración DDL).
+   - Compilado directamente con `rustc 1.88+` contra los módulos reales de `linda-core`, `linda-autoconfigure` (`41` autoconfiguraciones `enterprise()`), `linda-starter-data` (`6` dialectos SQL + `QueryBuilder` + catálogos bitemporales/durables), `linda-starter-validation` (`rules.rs` + RFC 9457) y `linda-cli` (auditor Clean Architecture, scaffolder `cargo linda new`, `38` SDKs políglotas y `39` plantillas de migración DDL).
 2. **Servidor HTTP/1.1 Multi-Hilo (`server.py`)**:
    - Escucha en `0.0.0.0:4321` con soporte nativo para vistas previas embebidas (`iframe`) y cabeceras `Host` dinámicas.
-   - Expone los **18 endpoints `/actuator/*`** (incluyendo `/actuator/prometheus`, `/actuator/conditions`, `/actuator/health/liveness` y `/actuator/health/readiness`), las **82 herramientas MCP** de `.agents/mcp/linda_mcp_server.py` y el **Grafo de Conocimiento SQLite** (`.agents/graph/knowledge_graph.sqlite`).
+   - Expone los **18 endpoints `/actuator/*`** (incluyendo `/actuator/prometheus`, `/actuator/conditions`, `/actuator/health/liveness` y `/actuator/health/readiness`), las **86 herramientas MCP** de `.agents/mcp/linda_mcp_server.py` y el **Grafo de Conocimiento SQLite** (`.agents/graph/knowledge_graph.sqlite`).
 3. **Interfaz Web Interactiva (`static/index.html`, `styles.css`, `app.js`)**:
    - Cero dependencias externas de CDN (100 % funcional offline) y rutas API estrictamente relativas (`/api/workbench/*`, `/actuator/*`).
 

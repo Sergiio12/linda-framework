@@ -18,6 +18,7 @@ pub mod cursor;
 pub mod dbeaver;
 pub mod dedup_chunk_sql;
 pub mod dialect;
+pub mod durable_inbox_acl_sql;
 pub mod epaxos_journal_sql;
 pub mod erasure_shard_sql;
 pub mod event_store;
@@ -94,6 +95,10 @@ pub use dedup_chunk_sql::{
     DedupChunkManifestRecord, DedupChunkSqlCatalog, DEFAULT_DEDUP_CHUNKS_TABLE,
 };
 pub use dialect::{DialectError, SqlDialect};
+pub use durable_inbox_acl_sql::{
+    DurableWorkflowInboxAndAclSqlCatalog, PersistedJournalStepRow, DEFAULT_DURABLE_JOURNAL_TABLE,
+    DEFAULT_INBOX_DEDUP_TABLE, DEFAULT_OBJECT_ACL_TABLE,
+};
 pub use epaxos_journal_sql::{
     EpaxosCommandSlotRecord, EpaxosInstanceSqlCatalog, DEFAULT_EPAXOS_INSTANCES_TABLE,
 };

@@ -183,7 +183,10 @@ impl HttpMessageSigner {
             self.active_key_id
         );
         let sig_base = build_signature_base(&components, &sig_params);
-        let secret = self.keys.get(&self.active_key_id).expect("active key");
+        let secret = self
+            .keys
+            .get(&self.active_key_id)
+            .map_or(&[][..], Vec::as_slice);
         let mac = hmac_sha256(secret, sig_base.as_bytes());
         let b64_sig = base64_std_encode(&mac);
 

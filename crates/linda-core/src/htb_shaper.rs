@@ -174,7 +174,9 @@ impl HierarchicalShaperPort for HierarchicalTokenBucket {
         let root_avail = guard.root_tokens_milli;
         let root_rate = u128::from(self.root_ceil_tokens_per_sec);
 
-        let bucket = guard.classes.get_mut(class_name).expect("verified key");
+        let Some(bucket) = guard.classes.get_mut(class_name) else {
+            return Err(DomainError::not_found("htb.class", class_name));
+        };
         if let Some(prev_ms) = bucket.last_refill_ms {
             let elapsed = u128::from(now_ms.saturating_sub(prev_ms));
             let cir_added = elapsed.saturating_mul(u128::from(bucket.spec.cir_tokens_per_sec));

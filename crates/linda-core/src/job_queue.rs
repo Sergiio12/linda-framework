@@ -372,7 +372,9 @@ impl JobQueuePort for InMemoryJobQueue {
         let Some(id) = candidate_id else {
             return Ok(None);
         };
-        let job = guard.get_mut(&id).expect("selected job exists");
+        let Some(job) = guard.get_mut(&id) else {
+            return Ok(None);
+        };
         job.attempts = job.attempts.saturating_add(1);
         if job.attempts > job.max_attempts {
             job.state = JobRunState::DeadLettered;

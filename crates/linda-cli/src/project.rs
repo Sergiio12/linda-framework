@@ -570,8 +570,6 @@ fn linda_dependency_source_for(local_path: Option<&Path>) -> String {
 }
 
 pub(super) fn toml_string(value: &str) -> String {
-    use std::fmt::Write as _;
-
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         match character {
@@ -583,8 +581,7 @@ pub(super) fn toml_string(value: &str) -> String {
             '\u{000C}' => escaped.push_str("\\f"),
             '\r' => escaped.push_str("\\r"),
             '\u{0000}'..='\u{001F}' | '\u{007F}' => {
-                write!(&mut escaped, "\\u{:04X}", character as u32)
-                    .expect("writing to a String cannot fail");
+                escaped.push_str(&format!("\\u{:04X}", character as u32));
             }
             character => escaped.push(character),
         }

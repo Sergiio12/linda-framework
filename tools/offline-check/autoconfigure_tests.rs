@@ -460,12 +460,26 @@ pub mod modulith_event_publication;
 #[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
 pub mod reactive_gateway_filter;
 
+#[path = "../../crates/linda-core/src/acl_bitmask_vault.rs"]
+pub mod acl_bitmask_vault;
+
+#[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
+pub mod durable_workflow_timer;
+
+#[path = "../../crates/linda-core/src/event_stream_binder.rs"]
+pub mod event_stream_binder;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
+};
+pub use acl_bitmask_vault::{
+    AccessControlEntry, AclDecision, AclVaultError, ObjectAclEngine, ObjectIdentity,
+    SecurityIdentity, TransitKeyRing, ACL_PERM_ADMINISTRATION, ACL_PERM_APPROVE, ACL_PERM_CREATE,
+    ACL_PERM_DELETE, ACL_PERM_READ, ACL_PERM_WRITE, MAX_ACL_INHERITANCE_DEPTH,
 };
 pub use adaptive_concurrency::{
     AdaptiveConcurrencyLimiter, AdaptiveConcurrencyPolicy, AdaptiveConcurrencySnapshot,
@@ -543,6 +557,11 @@ pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
     LedgerPort, LedgerPosting,
 };
+pub use durable_workflow_timer::{
+    DurableExecutionJournal, DurableWorkflowError, InboxDedupVerdict, JournalEntry,
+    StepExecutionMode, TimerBarrierStatus, TransactionalInboxDeduplicator, DEFAULT_INBOX_CAPACITY,
+    DEFAULT_MAX_JOURNAL_STEPS,
+};
 pub use eip_message_router::{
     AggregationStepOutcome, BoundedCorrelationAggregator, CompletedCorrelationBatch,
     ContentBasedRouteRule, CorrelationEvictionReason, EipContentRouter, EipRouterError,
@@ -552,6 +571,12 @@ pub use eip_message_router::{
 pub use epaxos_leaderless::{
     CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
     EpaxosReplicaEngine,
+};
+pub use event_stream_binder::{
+    CooperativeRebalancePlan, DeadLetterEnvelope, EventStreamBinderPort, PartitionedStreamBroker,
+    SchemaCompatibilityGate, SchemaFieldSpec, SchemaWireKind, StreamBinderError,
+    StreamCompatibilityMode, StreamRecord, DEFAULT_MAX_DELIVERY_ATTEMPTS,
+    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_STREAM_PARTITIONS, MAX_STREAM_PARTITIONS,
 };
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use fair_scheduler::{

@@ -199,9 +199,12 @@ impl ReedSolomonCodec {
                 if coeff == 0 {
                     continue;
                 }
-                let src_shard = shards[surviving_indices[col]]
-                    .as_ref()
-                    .expect("surviving shard verified");
+                let Some(src_shard) = shards[surviving_indices[col]].as_ref() else {
+                    return Err(DomainError::validation(
+                        "ec.missing_shard",
+                        "surviving shard missing during Reed-Solomon decode",
+                    ));
+                };
                 for (dst, &src) in recovered_data_shard.iter_mut().zip(src_shard.iter()) {
                     *dst ^= gf_mul(coeff, src);
                 }

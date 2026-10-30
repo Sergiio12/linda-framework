@@ -79,12 +79,12 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_10_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_11_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 10)
-        self.assertEqual(body["total_count"], 10)
+        self.assertEqual(body["passed_count"], 11)
+        self.assertEqual(body["total_count"], 11)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -145,15 +145,46 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(ac["ok"])
         self.assertIn("linda.quotas.soft-warn-bps", ac["error"])
 
-        # 3. Polyglot SDK generation for COBOL 2023 + Fortran 2023 + Rust + Zig
-        for lang, expected_ext in [("cobol", ".cbl"), ("fortran", ".f90"), ("zig", ".zig"), ("rust", ".rs")]:
+        # 3. Polyglot SDK generation for MATLAB R2024b + COBOL 2023 + Fortran 2023 + Rust + Zig
+        for lang, expected_ext in [
+            ("matlab", ".m"),
+            ("cobol", ".cbl"),
+            ("fortran", ".f90"),
+            ("zig", ".zig"),
+            ("rust", ".rs"),
+        ]:
             st_sdk, _, sdk = self._post_json("/api/workbench/sdk-gen", {"target": lang})
             self.assertEqual(st_sdk, 200)
             self.assertTrue(sdk["ok"])
             self.assertTrue(sdk["files"][0]["filename"].endswith(expected_ext))
 
-        # 4. Knowledge Graph search + 82 MCP tools
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Session")
+        # 4. Stream Binder + Durable Replay + Object ACL/Transit + Win10 Named-Pipe SDDL
+        st_swa, _, swa = self._post_json(
+            "/api/workbench/stream-workflow-acl",
+            {"sql_engine": "oracle", "inject_nondeterminism": "false"},
+        )
+        self.assertEqual(st_swa, 200)
+        self.assertTrue(swa["ok"])
+        self.assertTrue(swa["replay_deterministic"])
+        self.assertEqual(swa["side_effect_invocations"], 1)
+        self.assertTrue(swa["acl_doctor_rw_allowed"])
+        self.assertTrue(swa["acl_doctor_delete_denied"])
+        self.assertEqual(swa["transit_rewrapped_prefix"], "vault:v2")
+        self.assertTrue(swa["transit_decrypted_verified"])
+        self.assertIn(":1", swa["dialect_insert_journal_sql"])
+        self.assertEqual(swa["win10_pipe_mode_hex"], "0x00000008")
+        self.assertIn("S:(ML;;NW;;;HI)", swa["win10_pipe_sddl"])
+
+        st_nd, _, swa_nd = self._post_json(
+            "/api/workbench/stream-workflow-acl",
+            {"inject_nondeterminism": "true"},
+        )
+        self.assertEqual(st_nd, 200)
+        self.assertFalse(swa_nd["replay_deterministic"])
+        self.assertTrue(len(swa_nd["replay_error"]) > 0)
+
+        # 5. Knowledge Graph search + 86 MCP tools
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Durable")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

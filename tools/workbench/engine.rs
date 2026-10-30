@@ -35,6 +35,9 @@ pub mod dialect;
 #[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
 pub mod query_builder;
 
+#[path = "../../crates/starters/linda-starter-data/src/durable_inbox_acl_sql.rs"]
+pub mod durable_inbox_acl_sql;
+
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
@@ -68,6 +71,8 @@ mod contract_verifier_gen;
 mod doctor;
 #[path = "../../crates/linda-cli/src/dragonfly_p2p_oci_gen.rs"]
 mod dragonfly_p2p_oci_gen;
+#[path = "../../crates/linda-cli/src/durable_workflow_gen.rs"]
+mod durable_workflow_gen;
 #[path = "../../crates/linda-cli/src/envoy_xdp_dataplane_gen.rs"]
 mod envoy_xdp_dataplane_gen;
 #[path = "../../crates/linda-cli/src/error.rs"]
@@ -1199,6 +1204,259 @@ fn handle_initializr_preview(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_stream_workflow_acl(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use durable_inbox_acl_sql::{
+        DurableWorkflowInboxAndAclSqlCatalog, PersistedJournalStepRow,
+        DEFAULT_DURABLE_JOURNAL_TABLE,
+    };
+    use linda_core::acl_bitmask_vault::{
+        AccessControlEntry, ObjectAclEngine, ObjectIdentity, SecurityIdentity, TransitKeyRing,
+        ACL_PERM_DELETE, ACL_PERM_READ, ACL_PERM_WRITE,
+    };
+    use linda_core::durable_workflow_timer::{
+        DurableExecutionJournal, InboxDedupVerdict, StepExecutionMode,
+        TransactionalInboxDeduplicator,
+    };
+    use linda_core::event_stream_binder::{EventStreamBinderPort, PartitionedStreamBroker};
+    use linda_core::windows_ipc::Windows10NamedPipeSddlSecurityPlan;
+
+    let partition_key = params
+        .get("partition_key")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("order-extremadura-2026");
+    let partitions = params
+        .get("partitions")
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(8)
+        .clamp(2, 64);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let pipe_leaf = params
+        .get("pipe_leaf")
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("linda-workflow-ipc");
+    let inject_nondeterminism = params
+        .get("inject_nondeterminism")
+        .map(|s| s.trim() == "true" || s.trim() == "1")
+        .unwrap_or(false);
+
+    // 1. Partitioned Stream Broker + Cooperative-Sticky Rebalance + DLQ
+    let mut broker = PartitionedStreamBroker::new();
+    if let Err(e) = broker.create_topic("orders.events.v1", partitions, 2, 128) {
+        return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string()));
+    }
+    let (assigned_part, assigned_offset) = match broker.publish(
+        "orders.events.v1",
+        partition_key,
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        1,
+        br#"{"orderId":"ord-2026","amountCents":14900}"#.to_vec(),
+    ) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    if let Err(e) = broker.rebalance_cooperative_sticky(
+        "orders.events.v1",
+        "billing-cg",
+        &["worker-a".to_owned(), "worker-b".to_owned()],
+    ) {
+        return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string()));
+    }
+    let expanded_plan = match broker.rebalance_cooperative_sticky(
+        "orders.events.v1",
+        "billing-cg",
+        &[
+            "worker-a".to_owned(),
+            "worker-b".to_owned(),
+            "worker-c".to_owned(),
+        ],
+    ) {
+        Ok(p) => p,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let retained_sticky = expanded_plan.retained_partitions;
+
+    // 2. Durable Workflow Replay + Transactional Inbox Deduplicator
+    let mut inbox = match TransactionalInboxDeduplicator::new(256, 60_000) {
+        Ok(i) => i,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let first_inbox = inbox
+        .check_and_record("msg-2026-01", b"charge=14900", 1_000)
+        .ok();
+    let dup_inbox = inbox
+        .check_and_record("msg-2026-01", b"charge=14900", 1_250)
+        .ok();
+    let inbox_dedup_blocked = matches!(
+        first_inbox,
+        Some(InboxDedupVerdict::AcceptFirstDelivery { .. })
+    ) && matches!(
+        dup_inbox,
+        Some(InboxDedupVerdict::SkipDuplicateDelivery { .. })
+    );
+
+    let mut journal = match DurableExecutionJournal::new("wf-order-2026", 128) {
+        Ok(j) => j,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let mut side_effect_calls = 0usize;
+    let _ = journal.record_or_replay_side_effect("charge_card", 1_000, || {
+        side_effect_calls += 1;
+        "tx_auth_ok_991".to_owned()
+    });
+    let _ = journal.await_persistent_timer("cooldown_30s", 30_000, 1_500);
+
+    journal.rewind_for_replay();
+    let replay_step_name = if inject_nondeterminism {
+        "mutated_illegal_step"
+    } else {
+        "charge_card"
+    };
+    let replay_result = journal.record_or_replay_side_effect(replay_step_name, 32_000, || {
+        side_effect_calls += 1;
+        "SHOULD_NEVER_EXECUTE".to_owned()
+    });
+    let (replay_deterministic, replay_output, replay_error) = match replay_result {
+        Ok(StepExecutionMode::ReplayedFromJournal(out)) => (true, out, String::new()),
+        Ok(StepExecutionMode::NewlyRecorded(out)) => (false, out, String::new()),
+        Err(err) => (false, String::new(), err.to_string()),
+    };
+
+    // 3. Object Bitmask ACL Inheritance + Vault Transit Key Rotation & Rewrap
+    let mut acl = ObjectAclEngine::new();
+    let folder = match ObjectIdentity::new("folder", "dept-cardiology") {
+        Ok(o) => o,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let record = match ObjectIdentity::new("clinical_record", "rec-2026-88") {
+        Ok(o) => o,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let owner_sid = SecurityIdentity::Principal("admin".to_owned());
+    let doctor_role = SecurityIdentity::GrantedRole("ROLE_DOCTOR".to_owned());
+    let _ = acl.register_object(folder.clone(), owner_sid.clone(), None, true);
+    let _ = acl.append_ace(
+        &folder,
+        AccessControlEntry {
+            sid: doctor_role.clone(),
+            mask: ACL_PERM_READ | ACL_PERM_WRITE | ACL_PERM_DELETE,
+            granting: true,
+            audit_on_match: true,
+        },
+    );
+    let _ = acl.register_object(record.clone(), owner_sid, Some(folder), true);
+    let _ = acl.append_ace(
+        &record,
+        AccessControlEntry {
+            sid: doctor_role.clone(),
+            mask: ACL_PERM_DELETE,
+            granting: false,
+            audit_on_match: true,
+        },
+    );
+
+    let doctor_rw_allowed = acl
+        .evaluate_permission(
+            &record,
+            std::slice::from_ref(&doctor_role),
+            ACL_PERM_READ | ACL_PERM_WRITE,
+        )
+        .map(|d| d.allowed)
+        .unwrap_or(false);
+    let doctor_delete_denied = acl
+        .evaluate_permission(&record, std::slice::from_ref(&doctor_role), ACL_PERM_DELETE)
+        .map(|d| !d.allowed)
+        .unwrap_or(false);
+
+    let mut transit = match TransitKeyRing::new("clinical-pii-key", &[0x42u8; 32]) {
+        Ok(t) => t,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let token_v1 = match transit.encrypt(b"NHC-ES-99887766", b"tenant:extremadura") {
+        Ok(tk) => tk,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = transit.rotate_key(&[0x99u8; 32]);
+    let token_v2 = match transit.rewrap_to_latest(&token_v1, b"tenant:extremadura") {
+        Ok(tk) => tk,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let decrypted_ok = transit
+        .decrypt(&token_v2, b"tenant:extremadura")
+        .map(|pt| pt == b"NHC-ES-99887766")
+        .unwrap_or(false);
+
+    // 4. 6-Dialect Durable SQL + Windows 10 Named Pipe SDDL Security Plan
+    let dialect = match sql_engine.trim().to_ascii_lowercase().as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" | "sqlserver" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let insert_sql = DurableWorkflowInboxAndAclSqlCatalog::build_insert_journal_step(
+        dialect,
+        DEFAULT_DURABLE_JOURNAL_TABLE,
+        &PersistedJournalStepRow {
+            workflow_id: "wf-order-2026".to_owned(),
+            step_seq: 0,
+            entry_kind: "side_effect".to_owned(),
+            step_name: "charge_card".to_owned(),
+            output_or_timer_json: "tx_auth_ok_991".to_owned(),
+            wake_at_ms: None,
+            recorded_at_ms: 1_000,
+        },
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (pipe_valid, pipe_path, pipe_sddl, pipe_ps1, pipe_err) =
+        match Windows10NamedPipeSddlSecurityPlan::new(pipe_leaf, "svc_linda_wf", 16, true) {
+            Ok(plan) => (
+                true,
+                format!("\\\\.\\pipe\\{}", plan.pipe_name()),
+                plan.sddl_descriptor(),
+                plan.render_windows10_powershell_pipe_sddl_script(),
+                String::new(),
+            ),
+            Err(err) => (
+                false,
+                String::new(),
+                String::new(),
+                String::new(),
+                err.to_string(),
+            ),
+        };
+
+    format!(
+        "{{\"ok\":true,\"assigned_partition\":{},\"assigned_offset\":{},\"sticky_retained_partitions\":{},\"inbox_dedup_blocked\":{},\"side_effect_invocations\":{},\"replay_deterministic\":{},\"replay_output\":{},\"replay_error\":{},\"acl_doctor_rw_allowed\":{},\"acl_doctor_delete_denied\":{},\"transit_rewrapped_prefix\":{},\"transit_decrypted_verified\":{},\"dialect_insert_journal_sql\":{},\"win10_pipe_valid\":{},\"win10_pipe_path\":{},\"win10_pipe_mode_hex\":\"0x00000008\",\"win10_client_sqos_hex\":\"0x00110000\",\"win10_pipe_sddl\":{},\"win10_pipe_ps1\":{},\"win10_pipe_error\":{}}}",
+        assigned_part,
+        assigned_offset,
+        retained_sticky,
+        inbox_dedup_blocked,
+        side_effect_calls,
+        replay_deterministic,
+        json_str(&replay_output),
+        json_str(&replay_error),
+        doctor_rw_allowed,
+        doctor_delete_denied,
+        json_str(token_v2.split(':').take(2).collect::<Vec<_>>().join(":").as_str()),
+        decrypted_ok,
+        json_str(&insert_sql),
+        pipe_valid,
+        json_str(&pipe_path),
+        json_str(&pipe_sddl),
+        json_str(&pipe_ps1),
+        json_str(&pipe_err)
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -1212,6 +1470,7 @@ fn main() {
         "sdk-gen" => handle_sdk_gen(&params),
         "modulith-gateway-bitemporal" => handle_modulith_gateway_bitemporal(&params),
         "initializr-preview" => handle_initializr_preview(&params),
+        "stream-workflow-acl" => handle_stream_workflow_acl(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

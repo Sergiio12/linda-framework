@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (10 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (11 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">40</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">41</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">37</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">38</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">84</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">38</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">39</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">86</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,13 +65,14 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (40)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (41)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 38 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 39 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 37 SDKs, MCP (84) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 38 SDKs, MCP (86) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
+        <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -79,7 +80,7 @@
         <div class="card">
           <div class="card-header">
             <h2>Hallazgos Detectados y Corregidos en la Auditoría Profunda (TDD)</h2>
-            <span class="badge badge-pass">0 Violaciones Clean Arch · 0 Unwraps Críticos</span>
+            <span class="badge badge-pass">0 Violaciones Clean Arch · 0 Unwraps/Expects en 12 Crates</span>
           </div>
           <p class="card-desc">
             Resumen verificable de defectos reales localizados en el código fuente y corregidos bajo ciclo estricto <code>RED → GREEN → REFACTOR</code>.
@@ -152,8 +153,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (39 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">39 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (41 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">41 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -169,7 +170,7 @@ linda.quotas.soft-warn-bps = 8000
 linda.privacy.default-retention-days = 365</textarea>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 39 Autoconfiguraciones</button>
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 41 Autoconfiguraciones</button>
               <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
               <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
             </div>
@@ -180,7 +181,7 @@ linda.privacy.default-retention-days = 365</textarea>
               <h3>ConditionEvaluationReport en Vivo</h3>
               <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
             </div>
-            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 39 módulos y sus condiciones.</div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 41 módulos y sus condiciones.</div>
           </div>
         </div>
       </section>
@@ -254,7 +255,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 37 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 39 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -270,7 +271,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (37)</label>
+                <label for="sql-template">Plantilla Empresarial (39)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -368,12 +369,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (36 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (38 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (36)</label>
+                <label for="sdk-target">Lenguaje Destino (38)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -405,11 +406,11 @@ impl PetController {
 
           <div class="card">
             <div class="card-header">
-              <h2>Consola MCP (82 Herramientas) &amp; Grafo SQLite</h2>
+              <h2>Consola MCP (86 Herramientas) &amp; Grafo SQLite</h2>
               <span class="badge badge-info">JSON-RPC 2.0</span>
             </div>
             <div class="field">
-              <label for="mcp-tool-select">Herramienta MCP (82 disponibles)</label>
+              <label for="mcp-tool-select">Herramienta MCP (86 disponibles)</label>
               <select id="mcp-tool-select"></select>
             </div>
             <div class="field">
@@ -519,6 +520,58 @@ impl PetController {
           </div>
           <div class="pill-list" id="init-file-chips" style="margin-bottom: 12px"></div>
           <div class="output-box" id="init-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 9: STREAM BINDER, DURABLE WORKFLOW REPLAY, OBJECT ACL/TRANSIT & WIN10 NAMED PIPE SDDL -->
+      <section class="tab-panel" id="tab-stream-acl">
+        <div class="card">
+          <div class="card-header">
+            <h2>Spring Cloud Stream + Durable Replay + Object ACL/Transit + Win10 Named-Pipe SDDL</h2>
+            <span class="badge badge-pass" id="swa-verdict">REPLAY DETERMINISTA</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el binder particionado Cooperative-Sticky con DLQ (<code>PartitionedStreamBroker</code>), el journal determinista de workflows con deduplicación transaccional de inbox (<code>DurableExecutionJournal</code> + <code>TransactionalInboxDeduplicator</code>), la herencia de máscaras de bits ACL + rotación criptográfica Transit (<code>ObjectAclEngine</code> + <code>TransitKeyRing</code>) y el descriptor SDDL Windows 10 <code>PIPE_REJECT_REMOTE_CLIENTS (0x00000008)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="swa-pkey">Clave de Partición Stream (FNV-1a/Murmur3)</label>
+              <input class="mono" type="text" id="swa-pkey" value="order-extremadura-2026" />
+            </div>
+            <div class="field">
+              <label for="swa-parts">Particiones del Topic (2..64)</label>
+              <input class="mono" type="number" id="swa-parts" value="8" min="2" max="64" />
+            </div>
+            <div class="field">
+              <label for="swa-sql">Motor SQL Journal/Inbox/ACL</label>
+              <select id="swa-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="swa-pipe">Named Pipe Windows 10 (Zero-Trust SDDL + MIC High)</label>
+              <input class="mono" type="text" id="swa-pipe" value="linda-workflow-ipc" />
+            </div>
+            <div class="field">
+              <label for="swa-nondet">Verificador de Determinismo en Replay</label>
+              <select id="swa-nondet">
+                <option value="false" selected>Replay Determinista Limpio (0 re-ejecuciones de efectos laterales)</option>
+                <option value="true">Inyectar Mutación No-Determinista — Bloqueo DurableExecutionJournal</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-swa-btn" type="button">Ejecutar Stream + Durable Replay + ACL/Transit + Win10 SDDL</button>
+            <button class="btn btn-warn" id="preset-swa-nondet-btn" type="button">Probar Bloqueo de Replay No-Determinista</button>
+          </div>
+          <div class="output-box" id="swa-output"></div>
         </div>
       </section>
     </main>

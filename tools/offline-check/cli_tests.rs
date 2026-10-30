@@ -46,6 +46,9 @@ mod ai_gateway_gen;
 #[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
 mod bitemporal_audit_gen;
 
+#[path = "../../crates/linda-cli/src/durable_workflow_gen.rs"]
+mod durable_workflow_gen;
+
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;
 

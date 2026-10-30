@@ -54,6 +54,8 @@ pub mod dbeaver;
 pub mod dedup_chunk_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
 pub mod dialect;
+#[path = "../../crates/starters/linda-starter-data/src/durable_inbox_acl_sql.rs"]
+pub mod durable_inbox_acl_sql;
 #[path = "../../crates/starters/linda-starter-data/src/epaxos_journal_sql.rs"]
 pub mod epaxos_journal_sql;
 #[path = "../../crates/starters/linda-starter-data/src/erasure_shard_sql.rs"]

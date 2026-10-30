@@ -10,6 +10,8 @@
 
 #[path = "../../crates/linda-core/src/abac_policy.rs"]
 pub mod abac_policy;
+#[path = "../../crates/linda-core/src/acl_bitmask_vault.rs"]
+pub mod acl_bitmask_vault;
 #[path = "../../crates/linda-core/src/adaptive_concurrency.rs"]
 pub mod adaptive_concurrency;
 #[path = "../../crates/linda-core/src/adaptive_radix_tree.rs"]
@@ -80,12 +82,16 @@ pub mod distributed;
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
+#[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
+pub mod durable_workflow_timer;
 #[path = "../../crates/linda-core/src/eip_message_router.rs"]
 pub mod eip_message_router;
 #[path = "../../crates/linda-core/src/epaxos_leaderless.rs"]
 pub mod epaxos_leaderless;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
+#[path = "../../crates/linda-core/src/event_stream_binder.rs"]
+pub mod event_stream_binder;
 #[path = "../../crates/linda-core/src/ewma_pid_autoscaler.rs"]
 pub mod ewma_pid_autoscaler;
 #[path = "../../crates/linda-core/src/fair_scheduler.rs"]
@@ -212,6 +218,11 @@ pub mod write_batcher;
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
+pub use acl_bitmask_vault::{
+    AccessControlEntry, AclDecision, AclVaultError, ObjectAclEngine, ObjectIdentity,
+    SecurityIdentity, TransitKeyRing, ACL_PERM_ADMINISTRATION, ACL_PERM_APPROVE, ACL_PERM_CREATE,
+    ACL_PERM_DELETE, ACL_PERM_READ, ACL_PERM_WRITE, MAX_ACL_INHERITANCE_DEPTH,
+};
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use agentic_rag_pipeline::{
@@ -254,6 +265,11 @@ pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use distributed_session_vault::{
     BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
 };
+pub use durable_workflow_timer::{
+    DurableExecutionJournal, DurableWorkflowError, InboxDedupVerdict, JournalEntry,
+    StepExecutionMode, TimerBarrierStatus, TransactionalInboxDeduplicator, DEFAULT_INBOX_CAPACITY,
+    DEFAULT_MAX_JOURNAL_STEPS,
+};
 pub use eip_message_router::{
     AggregationStepOutcome, BoundedCorrelationAggregator, CompletedCorrelationBatch,
     ContentBasedRouteRule, CorrelationEvictionReason, EipContentRouter, EipRouterError,
@@ -263,6 +279,12 @@ pub use eip_message_router::{
 pub use epaxos_leaderless::{
     CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
     EpaxosReplicaEngine,
+};
+pub use event_stream_binder::{
+    CooperativeRebalancePlan, DeadLetterEnvelope, EventStreamBinderPort, PartitionedStreamBroker,
+    SchemaCompatibilityGate, SchemaFieldSpec, SchemaWireKind, StreamBinderError,
+    StreamCompatibilityMode, StreamRecord, DEFAULT_MAX_DELIVERY_ATTEMPTS,
+    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_STREAM_PARTITIONS, MAX_STREAM_PARTITIONS,
 };
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use faster_hybrid_log::{
@@ -316,13 +338,15 @@ pub use versioned_config_epoch::{
 pub use windows_ipc::{
     Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan, Windows10FibersUmsCooperativePlan,
     Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
-    Windows10PerCoreSocketShardingPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS,
-    WIN32_SIO_CPU_AFFINITY, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
-    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10NamedPipeSddlSecurityPlan, Windows10PerCoreSocketShardingPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

@@ -1155,14 +1155,17 @@ fn bit_length(value: u32) -> u32 {
 
 /// Mask chosen by the penalty heuristic; lower is better.
 fn best_mask(version: u8, level: ErrorCorrection, codewords: &[u8]) -> u8 {
-    (0..8)
-        .map(|mask| {
-            let code = build_matrix(version, level, mask, codewords);
-            (mask, mask_penalty(&code))
-        })
-        .min_by_key(|(_, penalty)| *penalty)
-        .expect("eight masks")
-        .0
+    let mut chosen = 0u8;
+    let mut best_penalty = u32::MAX;
+    for mask in 0..8 {
+        let code = build_matrix(version, level, mask, codewords);
+        let penalty = mask_penalty(&code);
+        if penalty < best_penalty {
+            best_penalty = penalty;
+            chosen = mask;
+        }
+    }
+    chosen
 }
 
 /// Penalty score of a finished matrix.

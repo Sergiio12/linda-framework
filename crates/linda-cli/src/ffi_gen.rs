@@ -186,7 +186,11 @@ pub unsafe extern "C" fn linda_invoke_json(input_utf8: *const c_char) -> *mut c_
 
     let json = outcome.unwrap_or_else(|_| r#"{{"ok":false,"code":"FFI_PANIC_CAUGHT"}}"#.to_owned());
     CString::new(json)
-        .unwrap_or_else(|_| CString::new(r#"{{"ok":false}}"#).expect("static cstring"))
+        .unwrap_or_else(|_| {{
+            std::ffi::CStr::from_bytes_with_nul(b"{{\"ok\":false}}\0")
+                .unwrap_or_default()
+                .to_owned()
+        }})
         .into_raw()
 }}
 

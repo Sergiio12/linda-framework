@@ -110,11 +110,14 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("bitemporal-audit" | "bitemporal" | "envers-migrator" | "temporal-ledger") => {
             super::bitemporal_audit_gen::generate_bitemporal_audit(&arguments[1..])
         }
+        Some("durable-workflow" | "stream-acl-workflow" | "temporal-workflow" | "restate") => {
+            super::durable_workflow_gen::generate_durable_workflow(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\
                  \x20 cargo linda generate slice <PascalName> [--fields field:Type,...] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|cobol|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|cobol|matlab|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate infra [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--port 8080] [--no-otel] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate dbeaver [--db sqlite|postgres|mysql|mariadb|mssql|oracle] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -149,12 +152,14 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
                  \x20 cargo linda generate cell-architecture [--name <app>] [--namespace default] [--cells 8] [--shuffle-k 2] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate spring-migrator [--name <app>] [--bounded-contexts orders,billing,inventory] [--out <dir>] [--path <dir>] [--force]\n\
                  \x20 cargo linda generate contract-tests [--name <app>] [--consumers web-spa,partner-gateway] [--max-p99-ms 50] [--out <dir>] [--path <dir>] [--force]\n\
-                 \x20 cargo linda generate ai-gateway [--name <app>] [--max-tokens 1000000] [--mmr-lambda-bps 6500] [--out <dir>] [--path <dir>] [--force]"
+                 \x20 cargo linda generate ai-gateway [--name <app>] [--max-tokens 1000000] [--mmr-lambda-bps 6500] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate bitemporal-audit [--name <app>] [--max-revisions 32768] [--rss-shards 8] [--out <dir>] [--path <dir>] [--force]\n\
+                 \x20 cargo linda generate durable-workflow [--name <app>] [--partitions 12] [--max-steps 2048] [--out <dir>] [--path <dir>] [--force]"
             );
             Ok(())
         }
         Some(other) => Err(input_error(format!(
-            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, `runtime-sec`, `policy-as-code`, `zero-trust-id`, `dataplane`, `node-autoscaler`, `oci-distribution`, `cell-architecture`, `spring-migrator`, `contract-tests`, or `ai-gateway`)"
+            "unknown `generate` target `{other}` (expected `slice`, `sdk`, `infra`, `openapi`, `dbeaver`, `ci`, `ffi`, `grpc`, `loadtest`, `k8s`, `observability`, `sbom`, `winget`, `graphql`, `asyncapi`, `terraform`, `helm`, `keda`, `rollout`, `mesh`, `cilium`, `backup`, `chaos`, `wasm-plugin`, `otel-collector`, `gateway`, `gitops`, `runtime-sec`, `policy-as-code`, `zero-trust-id`, `dataplane`, `node-autoscaler`, `oci-distribution`, `cell-architecture`, `spring-migrator`, `contract-tests`, `ai-gateway`, `bitemporal-audit`, or `durable-workflow`)"
         ))),
     }
 }

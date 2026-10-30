@@ -2,29 +2,29 @@
   "project": "linda-framework",
   "schema_version": "1.0.0",
   "summary": {
-    "total_nodes": 7603,
-    "total_edges": 7896,
+    "total_nodes": 7725,
+    "total_edges": 8021,
     "layer_violations": 0,
     "nodes_by_kind": {
       "angular_service": 14,
       "crate": 13,
       "endpoint": 13,
-      "enum": 184,
-      "function": 5985,
+      "enum": 194,
+      "function": 6070,
       "macro": 20,
       "migration": 1,
-      "module": 303,
-      "struct": 941,
-      "trait": 75,
+      "module": 308,
+      "struct": 962,
+      "trait": 76,
       "type_alias": 54
     },
     "nodes_by_layer": {
       "application": 13,
-      "cli": 833,
+      "cli": 845,
       "composition-root": 43,
       "domain": 6,
-      "framework-core": 4393,
-      "framework-starter": 2080,
+      "framework-core": 4491,
+      "framework-starter": 2092,
       "frontend": 14,
       "infrastructure": 21,
       "presentation": 26,
@@ -32,12 +32,12 @@
     },
     "edges_by_relation": {
       "CALLS_ENDPOINT": 6,
-      "CONTAINS": 303,
-      "DEFINES": 7259,
+      "CONTAINS": 308,
+      "DEFINES": 7376,
       "DEPENDS_ON": 27,
       "EXPOSES_ENDPOINT": 16,
-      "IMPLEMENTS_TRAIT": 161,
-      "IMPORTS": 115,
+      "IMPLEMENTS_TRAIT": 163,
+      "IMPORTS": 116,
       "INJECTS": 8,
       "MIGRATES_TABLE": 1
     }
@@ -224,14 +224,14 @@
       "id": "endpoint:cargo-linda:GET:/api/v1/{plural}",
       "name": "GET /api/v1/{plural}",
       "crate": "cargo-linda",
-      "file": "crates/linda-cli/src/codegen.rs:586",
+      "file": "crates/linda-cli/src/codegen.rs:591",
       "handler": "GET /api/v1/{plural} -> list"
     },
     {
       "id": "endpoint:cargo-linda:GET:/api/v1/{plural}/:id",
       "name": "GET /api/v1/{plural}/:id",
       "crate": "cargo-linda",
-      "file": "crates/linda-cli/src/codegen.rs:591",
+      "file": "crates/linda-cli/src/codegen.rs:596",
       "handler": "GET /api/v1/{plural}/:id -> get"
     },
     {
@@ -259,7 +259,7 @@
       "id": "endpoint:cargo-linda:POST:/api/v1/{plural}",
       "name": "POST /api/v1/{plural}",
       "crate": "cargo-linda",
-      "file": "crates/linda-cli/src/codegen.rs:596",
+      "file": "crates/linda-cli/src/codegen.rs:601",
       "handler": "POST /api/v1/{plural} -> create"
     },
     {

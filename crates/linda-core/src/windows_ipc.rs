@@ -2911,6 +2911,123 @@ impl Windows10PerCoreSocketShardingPlan {
     }
 }
 
+/// Win32 `CreateNamedPipeW` `dwPipeMode` flag rejecting SMB remote network clients (`0x00000008`).
+pub const WIN32_PIPE_REJECT_REMOTE_CLIENTS: u32 = 0x0000_0008;
+/// Win32 `CreateFileW` SQOS flag restricting pipe server impersonation to `SecurityIdentification`
+/// (`SECURITY_SQOS_PRESENT | (SecurityIdentification << 16) = 0x00110000`) to block token-theft EoP.
+pub const WIN32_SECURITY_SQOS_IDENTIFICATION: u32 = 0x0011_0000;
+
+/// Zero-Trust Windows 10 Named-Pipe SDDL ACL, Mandatory Integrity Control (`MIC`), and
+/// Anti-Impersonation Elevation Guard (`PIPE_REJECT_REMOTE_CLIENTS` + `SECURITY_IDENTIFICATION`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10NamedPipeSddlSecurityPlan {
+    pipe_name: String,
+    service_sid_or_account: String,
+    max_instances: u8,
+    require_high_integrity: bool,
+}
+
+impl Windows10NamedPipeSddlSecurityPlan {
+    /// Creates a validated [`Windows10NamedPipeSddlSecurityPlan`] for a Windows 10 local IPC pipe.
+    pub fn new(
+        pipe_name: &str,
+        service_sid_or_account: &str,
+        max_instances: u8,
+        require_high_integrity: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(pipe_name)?;
+        let acct = service_sid_or_account.trim();
+        if acct.is_empty()
+            || acct.len() > 96
+            || !acct
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+            || max_instances == 0
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            pipe_name: ep.name().to_owned(),
+            service_sid_or_account: acct.to_owned(),
+            max_instances,
+            require_high_integrity,
+        })
+    }
+
+    /// Validated Windows 10 pipe leaf name (`\\.\pipe\<pipe_name>`).
+    #[must_use]
+    pub fn pipe_name(&self) -> &str {
+        &self.pipe_name
+    }
+
+    /// Hardened Win32 SDDL string granting `GA` only to `SYSTEM` (`SY`) and `Administrators` (`BA`),
+    /// explicitly denying `Network` (`NU`) and `Anonymous` (`AN`), and attaching a Mandatory Label (`S:`).
+    #[must_use]
+    pub fn sddl_descriptor(&self) -> String {
+        let mic_level = if self.require_high_integrity {
+            "HI"
+        } else {
+            "ME"
+        };
+        format!(
+            "D:PAI(D;;GA;;;AN)(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)S:(ML;;NW;;;{mic_level})"
+        )
+    }
+
+    /// Renders a native Win32 C snippet invoking `ConvertStringSecurityDescriptorToSecurityDescriptorW`
+    /// + `CreateNamedPipeW(..., PIPE_REJECT_REMOTE_CLIENTS, ...)`.
+    #[must_use]
+    pub fn render_win32_sddl_pipe_c_snippet(&self) -> String {
+        let sddl = self.sddl_descriptor();
+        format!(
+            "/* Linda Win10 Zero-Trust Named Pipe SDDL + PIPE_REJECT_REMOTE_CLIENTS (0x{reject:08X}) */\n\
+             #include <windows.h>\n\
+             #include <sddl.h>\n\n\
+             HANDLE linda_create_hardened_win10_pipe(void) {{\n\
+                 SECURITY_ATTRIBUTES sa;\n\
+                 ZeroMemory(&sa, sizeof(sa));\n\
+                 sa.nLength = sizeof(sa);\n\
+                 if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(\n\
+                         L\"{sddl}\", SDDL_REVISION_1, &sa.lpSecurityDescriptor, NULL)) {{\n\
+                     return INVALID_HANDLE_VALUE;\n\
+                 }}\n\
+                 HANDLE hPipe = CreateNamedPipeW(\n\
+                     L\"\\\\\\\\.\\\\pipe\\\\{pipe}\",\n\
+                     PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,\n\
+                     PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | 0x{reject:08X}u,\n\
+                     {max_inst}u, 65536u, 65536u, 0u, &sa);\n\
+                 LocalFree(sa.lpSecurityDescriptor);\n\
+                 return hPipe;\n\
+             }}\n",
+            reject = WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+            sddl = sddl,
+            pipe = self.pipe_name,
+            max_inst = self.max_instances,
+        )
+    }
+
+    /// Renders an ASCII-clean Windows 10 PowerShell 5.1 strict-mode `PipeSecurity` SDDL verifier script.
+    #[must_use]
+    pub fn render_windows10_powershell_pipe_sddl_script(&self) -> String {
+        let sddl = self.sddl_descriptor();
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 Zero-Trust Named-Pipe SDDL + PIPE_REJECT_REMOTE_CLIENTS (0x00000008)\n\
+             $PipeName = '{pipe}'\n\
+             $ServiceAccount = '{acct}'\n\
+             $Sddl = '{sddl}'\n\
+             $MaxInstances = {max_inst}\n\
+             Write-Output \"[Linda Win10 PipeSDDL] Pipe=\\\\.\\pipe\\$PipeName Account=$ServiceAccount MaxInstances=$MaxInstances Mode=0x00000008 ClientSqos=0x00110000 SDDL=$Sddl\"\n",
+            pipe = self.pipe_name,
+            acct = self.service_sid_or_account,
+            sddl = sddl,
+            max_inst = self.max_instances,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3532,5 +3649,29 @@ mod tests {
         assert!(Windows10PerCoreSocketShardingPlan::new("CON", 8443, 8, 256).is_err());
         assert!(Windows10PerCoreSocketShardingPlan::new("gw", 0, 8, 256).is_err());
         assert!(Windows10PerCoreSocketShardingPlan::new("gw", 8443, 0, 256).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_named_pipe_sddl_security_plan_blocking_remote_and_anonymous_tokens() {
+        let plan =
+            Windows10NamedPipeSddlSecurityPlan::new("linda-vault-ipc", "svc-linda-vault", 4, true)
+                .expect("valid Win10 SDDL pipe plan");
+        assert_eq!(plan.pipe_name(), "linda-vault-ipc");
+        let sddl = plan.sddl_descriptor();
+        assert!(sddl.contains("(D;;GA;;;AN)"));
+        assert!(sddl.contains("(D;;GA;;;NU)"));
+        assert!(sddl.contains("S:(ML;;NW;;;HI)"));
+
+        let c_code = plan.render_win32_sddl_pipe_c_snippet();
+        assert!(c_code.contains("0x00000008"));
+        assert!(c_code.contains("FILE_FLAG_FIRST_PIPE_INSTANCE"));
+
+        let ps1 = plan.render_windows10_powershell_pipe_sddl_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("ClientSqos=0x00110000"));
+
+        assert!(Windows10NamedPipeSddlSecurityPlan::new("CON", "svc", 4, true).is_err());
+        assert!(Windows10NamedPipeSddlSecurityPlan::new("ok", "bad;acct", 4, true).is_err());
+        assert!(Windows10NamedPipeSddlSecurityPlan::new("ok", "svc", 0, true).is_err());
     }
 }

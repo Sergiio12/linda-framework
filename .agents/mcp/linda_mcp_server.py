@@ -317,6 +317,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "ada",
                         "fortran",
                         "cobol",
+                        "matlab",
                         "swift",
                         "dart",
                         "ruby",
@@ -356,7 +357,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 38 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 39 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -401,6 +402,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "state-machine",
                         "distributed-sessions",
                         "event-publications",
+                        "durable-inbox-acl",
                     ],
                     "default": "outbox",
                 },
@@ -1497,6 +1499,36 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "stream_binder_acl_transit_and_pipe_sddl_helper",
+        "description": "Computes Cooperative-Sticky stream partition hashing (`PartitionedStreamBroker`), Spring Security-grade bitmask ACL inheritance + Transit key-ring policy (`ObjectAclEngine`, `TransitKeyRing`), `linda.enterprise.stream_workflow_acl.*` TOML, and Windows 10 `PIPE_REJECT_REMOTE_CLIENTS` (`0x00000008`) + `SECURITY_SQOS_IDENTIFICATION` (`0x00110000`) SDDL PowerShell verifier.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "partition_key": {"type": "string", "default": "order-eu-991"},
+                "partitions": {"type": "integer", "default": 12},
+                "pipe_leaf": {"type": "string", "default": "linda-workflow-ipc"},
+                "max_journal_steps": {"type": "integer", "default": 2048},
+            },
+        },
+    },
+    {
+        "name": "durable_workflow_sql_and_matlab_helper",
+        "description": "Emits 6-engine `linda_durable_journal`, `linda_inbox_dedup` & `linda_object_acl_entries` SQL (`DurableWorkflowInboxAndAclSqlCatalog`), `durable-inbox-acl` migration command, `generate durable-workflow` CLI command, and MATLAB R2024b / GNU Octave (`sdk/LindaApiClient.m`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "workflow_id": {"type": "string", "default": "wf-order-77"},
+                "now_ms": {"type": "integer", "default": 1700005000},
+                "app_name": {"type": "string", "default": "linda-workflow-svc"},
+            },
+        },
+    },
 ]
 
 
@@ -1771,6 +1803,7 @@ class LindaMcpServer:
                     "sdk/linda_api_client.ads",
                     "sdk/linda_api_client.f90",
                     "sdk/LINDA-API-CLIENT.cbl",
+                    "sdk/LindaApiClient.m",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -1862,6 +1895,7 @@ class LindaMcpServer:
                 "state-machine": "linda_state_machine_instances",
                 "distributed-sessions": "linda_distributed_sessions",
                 "event-publications": "linda_event_publications",
+                "durable-inbox-acl": "linda_durable_journal",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -3533,6 +3567,69 @@ class LindaMcpServer:
                 ),
                 "cobol_sdk_command": "cargo linda generate sdk --target cobol --force",
             }
+        elif name == "stream_binder_acl_transit_and_pipe_sddl_helper":
+            pkey = str(args.get("partition_key", "order-eu-991")).strip() or "order-eu-991"
+            parts = max(1, min(1024, int(args.get("partitions", 12))))
+            leaf = str(args.get("pipe_leaf", "linda-workflow-ipc")).strip() or "linda-workflow-ipc"
+            max_steps = max(4, min(65536, int(args.get("max_journal_steps", 2048))))
+            mask64 = 0xFFFF_FFFF_FFFF_FFFF
+            h = 0xCBF2_9CE4_8422_2325
+            for b in pkey.encode("utf-8"):
+                h = ((h ^ b) * 0x0100_0000_01B3) & mask64
+            h ^= h >> 33
+            h = (h * 0xFF51_AFD7_ED55_8CCD) & mask64
+            h ^= h >> 33
+            h = (h * 0xC4CE_B9FE_1A85_EC53) & mask64
+            h ^= h >> 33
+            assigned_partition = h % parts
+            sddl = "D:PAI(D;;GA;;;AN)(D;;GA;;;NU)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)S:(ML;;NW;;;HI)"
+            payload = {
+                "partition_key": pkey,
+                "partitions": parts,
+                "assigned_partition": assigned_partition,
+                "pipe_mode_flag": "0x00000008",
+                "pipe_mode_symbol": "PIPE_REJECT_REMOTE_CLIENTS",
+                "client_sqos_flag": "0x00110000",
+                "sddl": sddl,
+                "stream_workflow_acl_toml": (
+                    "[linda.enterprise.stream_workflow_acl]\n"
+                    "enabled = true\n"
+                    f"default-partitions = {parts}\n"
+                    f"max-journal-steps = {max_steps}\n"
+                    "inbox-ttl-ms = 86400000\n"
+                    "max-acl-depth = 32\n"
+                ),
+                "windows10_pipe_sddl_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    f"Write-Output '[Linda Win10 NamedPipe SDDL] Pipe=\\\\.\\pipe\\{leaf} Mode=0x00000008 ClientSqos=0x00110000 SDDL={sddl}'"
+                ),
+            }
+        elif name == "durable_workflow_sql_and_matlab_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            wf_id = _sql_str(str(args.get("workflow_id", "wf-order-77")).strip() or "wf-order-77")
+            now_ms = int(args.get("now_ms", 1700005000))
+            app_slug = str(args.get("app_name", "linda-workflow-svc")).strip() or "linda-workflow-svc"
+            sql_map = {
+                "sqlite": f'SELECT "step_seq", "entry_kind", "step_name", "output_or_timer_json" FROM "linda_durable_journal" WHERE "workflow_id" = \'{wf_id}\' ORDER BY "step_seq" ASC;',
+                "postgres": f'SELECT "step_seq", "entry_kind", "step_name", "output_or_timer_json" FROM "linda_durable_journal" WHERE "workflow_id" = \'{wf_id}\' ORDER BY "step_seq" ASC;',
+                "mysql": f"SELECT `step_seq`, `entry_kind`, `step_name`, `output_or_timer_json` FROM `linda_durable_journal` WHERE `workflow_id` = '{wf_id}' ORDER BY `step_seq` ASC;",
+                "mariadb": f"SELECT `step_seq`, `entry_kind`, `step_name`, `output_or_timer_json` FROM `linda_durable_journal` WHERE `workflow_id` = '{wf_id}' ORDER BY `step_seq` ASC;",
+                "mssql": f"SELECT [step_seq], [entry_kind], [step_name], [output_or_timer_json] FROM [linda_durable_journal] WHERE [workflow_id] = N'{wf_id}' ORDER BY [step_seq] ASC;",
+                "oracle": f'SELECT "step_seq", "entry_kind", "step_name", "output_or_timer_json" FROM "linda_durable_journal" WHERE "workflow_id" = \'{wf_id}\' ORDER BY "step_seq" ASC;',
+            }
+            payload = {
+                "engine": eng,
+                "now_ms": now_ms,
+                "replay_journal_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add durable_inbox_acl --template durable-inbox-acl --db {eng}"
+                ),
+                "durable_workflow_command": (
+                    f"cargo linda generate durable-workflow --name {app_slug} --partitions 12 --max-steps 2048 --force"
+                ),
+                "matlab_sdk_command": "cargo linda generate sdk --target matlab --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3653,8 +3750,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 84
+        assert tools_res and len(tools_res["result"]["tools"]) == 86
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (84 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (86 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

@@ -192,12 +192,14 @@ impl LsmStoragePort for MvccMemTable {
 
         let mut blocks = Vec::new();
         for (block_index, chunk) in distinct_keys.chunks(entries_per_block).enumerate() {
-            blocks.push(SsTableBlockMeta {
-                block_index,
-                min_key: chunk.first().expect("non-empty chunk").clone(),
-                max_key: chunk.last().expect("non-empty chunk").clone(),
-                entry_count: chunk.len(),
-            });
+            if let (Some(first), Some(last)) = (chunk.first(), chunk.last()) {
+                blocks.push(SsTableBlockMeta {
+                    block_index,
+                    min_key: first.clone(),
+                    max_key: last.clone(),
+                    entry_count: chunk.len(),
+                });
+            }
         }
         Ok(SsTableSparseIndex { blocks })
     }
