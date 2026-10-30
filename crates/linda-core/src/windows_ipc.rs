@@ -2807,6 +2807,110 @@ impl Windows10CpuSetEcoQosPlan {
     }
 }
 
+/// Winsock2 `SIO_CPU_AFFINITY` (`_WSAIOW(IOC_VENDOR, 21) = 0x98000015`) control code on Windows 10 RS5+.
+pub const WIN32_SIO_CPU_AFFINITY: u32 = 0x9800_0015;
+/// Maximum RSS hardware queues / sharded per-core accept loops modeled in a single plan.
+pub const MAX_WIN10_RSS_SOCKET_SHARDS: u16 = 256;
+
+/// Windows 10 RS5+ Per-Core TCP Socket Sharding & Winsock2 `SIO_CPU_AFFINITY` (`0x98000015`) plan.
+///
+/// Eliminates cross-NUMA / cross-core lock contention found in single-acceptor JVM Netty/Tomcat
+/// listeners by aligning NIC Receive-Side Scaling (RSS) indirection queues 1:1 with Winsock2
+/// `SIO_CPU_AFFINITY` worker sockets and `SO_EXCLUSIVEADDRUSE` anti-hijacking port protection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10PerCoreSocketShardingPlan {
+    listener_name: String,
+    bind_port: u16,
+    rss_core_count: u16,
+    socket_recv_buf_kib: u32,
+}
+
+impl Windows10PerCoreSocketShardingPlan {
+    /// Validates listener identifier, non-privileged/valid TCP port (`1..=65535`),
+    /// RSS core shard count (`1..=256`), and per-socket receive buffer (`16..=16_384 KiB`).
+    pub fn new(
+        listener_name: &str,
+        bind_port: u16,
+        rss_core_count: u16,
+        socket_recv_buf_kib: u32,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(listener_name)?;
+        if bind_port == 0
+            || rss_core_count == 0
+            || rss_core_count > MAX_WIN10_RSS_SOCKET_SHARDS
+            || !(16..=16_384).contains(&socket_recv_buf_kib)
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            listener_name: ep.name().to_string(),
+            bind_port,
+            rss_core_count,
+            socket_recv_buf_kib,
+        })
+    }
+
+    /// Validated listener name.
+    pub fn listener_name(&self) -> &str {
+        &self.listener_name
+    }
+
+    /// Bound TCP port.
+    pub const fn bind_port(&self) -> u16 {
+        self.bind_port
+    }
+
+    /// Number of 1:1 RSS core-pinned worker shards.
+    pub const fn rss_core_count(&self) -> u16 {
+        self.rss_core_count
+    }
+
+    /// Per-socket `SO_RCVBUF` in KiB.
+    pub const fn socket_recv_buf_kib(&self) -> u32 {
+        self.socket_recv_buf_kib
+    }
+
+    /// Renders a C / Winsock2 `WSAIoctl(..., SIO_CPU_AFFINITY, ...)` + `SO_EXCLUSIVEADDRUSE` snippet.
+    pub fn render_winsock2_sio_cpu_affinity_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 Winsock2 SIO_CPU_AFFINITY (0x{ioctl:08X}) + SO_EXCLUSIVEADDRUSE */\n\
+             #include <winsock2.h>\n\
+             #include <mstcpip.h>\n\n\
+             int linda_pin_socket_to_rss_core(SOCKET sock, USHORT processor_index) {{\n\
+                 BOOL exclusive = TRUE;\n\
+                 setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&exclusive, sizeof(exclusive));\n\
+                 int rcvbuf = {rcv_bytes};\n\
+                 setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (const char*)&rcvbuf, sizeof(rcvbuf));\n\
+                 DWORD bytes_returned = 0;\n\
+                 return WSAIoctl(sock, 0x{ioctl:08X}u, &processor_index, sizeof(processor_index),\n\
+                                 NULL, 0, &bytes_returned, NULL, NULL);\n\
+             }}\n",
+            ioctl = WIN32_SIO_CPU_AFFINITY,
+            rcv_bytes = self.socket_recv_buf_kib.saturating_mul(1024),
+        )
+    }
+
+    /// Renders an ASCII-clean Windows 10 PowerShell 5.1 strict-mode RSS + `SIO_CPU_AFFINITY` diagnostic script.
+    pub fn render_windows10_powershell_rss_sharding_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 RS5+ Winsock2 SIO_CPU_AFFINITY (0x98000015) + NIC Receive-Side Scaling (RSS)\n\
+             $ListenerName = '{name}'\n\
+             $BindPort = {port}\n\
+             $RssShards = {cores}\n\
+             $RecvBufKiB = {buf}\n\
+             $HostCores = [Environment]::ProcessorCount\n\
+             Write-Output \"[Linda Win10 SIO_CPU_AFFINITY] Listener=$ListenerName Port=$BindPort RssCoreShards=$RssShards HostLogicalCpus=$HostCores RecvBufKiB=$RecvBufKiB Ioctl=0x98000015 Guard=SO_EXCLUSIVEADDRUSE\"\n",
+            name = self.listener_name,
+            port = self.bind_port,
+            cores = self.rss_core_count,
+            buf = self.socket_recv_buf_kib,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3405,5 +3509,28 @@ mod tests {
         assert!(Windows10CpuSetEcoQosPlan::new("CON", &[0x100], &[0x200]).is_err());
         assert!(Windows10CpuSetEcoQosPlan::new("qos", &[], &[0x200]).is_err());
         assert!(Windows10CpuSetEcoQosPlan::new("qos", &[0x100], &[0x100]).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_per_core_sio_cpu_affinity_socket_sharding_plan() {
+        let plan = Windows10PerCoreSocketShardingPlan::new("linda-gw-http", 8443, 8, 256)
+            .expect("valid Win10 SIO_CPU_AFFINITY socket sharding plan");
+        assert_eq!(plan.listener_name(), "linda-gw-http");
+        assert_eq!(plan.bind_port(), 8443);
+        assert_eq!(plan.rss_core_count(), 8);
+        assert_eq!(plan.socket_recv_buf_kib(), 256);
+
+        let c_code = plan.render_winsock2_sio_cpu_affinity_c_snippet();
+        assert!(c_code.contains("0x98000015"));
+        assert!(c_code.contains("SO_EXCLUSIVEADDRUSE"));
+
+        let ps1 = plan.render_windows10_powershell_rss_sharding_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("SIO_CPU_AFFINITY"));
+        assert!(ps1.contains("SO_EXCLUSIVEADDRUSE"));
+
+        assert!(Windows10PerCoreSocketShardingPlan::new("CON", 8443, 8, 256).is_err());
+        assert!(Windows10PerCoreSocketShardingPlan::new("gw", 0, 8, 256).is_err());
+        assert!(Windows10PerCoreSocketShardingPlan::new("gw", 8443, 0, 256).is_err());
     }
 }

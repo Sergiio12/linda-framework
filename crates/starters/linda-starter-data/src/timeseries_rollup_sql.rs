@@ -63,11 +63,11 @@ impl TimeSeriesRollupSqlCatalog {
         let pts = self
             .dialect
             .quote_identifier(&self.points_table)
-            .expect("validated points_table");
+            .unwrap_or_else(|_| self.points_table.clone());
         let roll = self
             .dialect
             .quote_identifier(&self.rollup_table)
-            .expect("validated rollup_table");
+            .unwrap_or_else(|_| self.rollup_table.clone());
         let idx_name = format!("idx_{}_ts", self.points_table);
         let q_idx = self
             .dialect
@@ -320,11 +320,11 @@ impl TimeSeriesRollupSqlCatalog {
         let pts = self
             .dialect
             .quote_identifier(&self.points_table)
-            .expect("validated points_table");
+            .unwrap_or_else(|_| self.points_table.clone());
         let roll = self
             .dialect
             .quote_identifier(&self.rollup_table)
-            .expect("validated rollup_table");
+            .unwrap_or_else(|_| self.rollup_table.clone());
         match self.dialect {
             SqlDialect::Postgres | SqlDialect::Sqlite => format!(
                 "INSERT INTO {roll} (\"tenant_id\", \"metric_name\", \"bucket_hour_secs\", \"sample_count\", \"sum_value\", \"min_value\", \"max_value\") \

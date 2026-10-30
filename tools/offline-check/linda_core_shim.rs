@@ -28,6 +28,8 @@ pub mod audit_chain;
 pub mod bandit_thompson_router;
 #[path = "../../crates/linda-core/src/bbr_pacing.rs"]
 pub mod bbr_pacing;
+#[path = "../../crates/linda-core/src/bitemporal_audit_ledger.rs"]
+pub mod bitemporal_audit_ledger;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
 pub mod blob_storage;
 #[path = "../../crates/linda-core/src/bloom_hyperloglog.rs"]
@@ -124,6 +126,8 @@ pub mod maglev_consistent_table;
 pub mod masstree_trie_btree;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
+#[path = "../../crates/linda-core/src/modulith_event_publication.rs"]
+pub mod modulith_event_publication;
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
 pub mod monkey_lsm_tuning;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
@@ -142,6 +146,8 @@ pub mod predicate_dsl;
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
 pub mod raft_quorum;
+#[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
+pub mod reactive_gateway_filter;
 #[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
 pub mod reed_solomon_ec;
 #[path = "../../crates/linda-core/src/resilience.rs"]
@@ -220,6 +226,10 @@ pub use aop_interceptor_chain::{
 pub use architecture::redact_connection_url;
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
+pub use bitemporal_audit_ledger::{
+    BitemporalError, BitemporalLedger, BitemporalRevision, BITEMPORAL_OPEN_END_SECS,
+    DEFAULT_MAX_BITEMPORAL_REVISIONS,
+};
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
@@ -262,20 +272,26 @@ pub use faster_hybrid_log::{
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
-pub use typed_state_machine::{
-    FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
-    FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
-};
 pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };
 pub use masstree_trie_btree::{ConcurrentMasstreeIndex, MasstreeIndex, MasstreeKeyValue};
+pub use modulith_event_publication::{
+    fnv1a64_digest, EventPublicationEntry, ModuleBoundaryGraph, ModulithError,
+    ModulithVerificationReport, PublicationStatus, TransactionalEventPublicationRegistry,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, MAX_MODULITH_MODULES,
+};
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
 };
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
+};
+pub use reactive_gateway_filter::{
+    ApiGatewayError, CompiledApiGateway, GatewayDispatchDecision, GatewayInboundRequest,
+    GatewayRouteSpec, DEFAULT_MAX_GATEWAY_ROUTES, GATEWAY_CANARY_BPS_SCALE,
+    X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
 };
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
@@ -289,6 +305,10 @@ pub use tapir_inconsistent_replication::{
 };
 pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
 pub use theta_kll_sketch::{KllQuantileSketch, ThetaSketch};
+pub use typed_state_machine::{
+    FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
+    FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
+};
 pub use versioned_config_epoch::{
     CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
     ConfigPropertyDelta, VersionedConfigLedger,
@@ -296,11 +316,12 @@ pub use versioned_config_epoch::{
 pub use windows_ipc::{
     Windows10AlpcFastIpcPortPlan, Windows10CpuSetEcoQosPlan, Windows10FibersUmsCooperativePlan,
     Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WinsockUdpUsoUroPlan, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
+    Windows10PerCoreSocketShardingPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS,
+    WIN32_SIO_CPU_AFFINITY, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
     WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};

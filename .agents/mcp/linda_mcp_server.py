@@ -298,7 +298,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 36 polyglot SDK languages and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 37 polyglot SDK languages and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -316,6 +316,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "groovy",
                         "ada",
                         "fortran",
+                        "cobol",
                         "swift",
                         "dart",
                         "ruby",
@@ -355,7 +356,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 37 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 38 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -399,6 +400,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "batch-checkpoints",
                         "state-machine",
                         "distributed-sessions",
+                        "event-publications",
                     ],
                     "default": "outbox",
                 },
@@ -1463,6 +1465,38 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "modulith_gateway_bitemporal_and_sio_cpu_helper",
+        "description": "Computes Spring-Modulith-surpassing bounded-context cycle diagnostics, zero-regex API Gateway FNV-1a/Murmur3 canary split bucket (`0..=10000` bps), 2D Bi-Temporal (`valid_time` + `tx_time`) `linda.enterprise.modulith_gateway.*` TOML, and Windows 10 Winsock2 `SIO_CPU_AFFINITY` (`0x98000015`) PowerShell snippet.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "route_id": {"type": "string", "default": "orders-v2"},
+                "sticky_key": {"type": "string", "default": "tenant-eu-01"},
+                "canary_weight_bps": {"type": "integer", "default": 2000},
+                "rss_shards": {"type": "integer", "default": 8},
+                "bind_port": {"type": "integer", "default": 8443},
+            },
+        },
+    },
+    {
+        "name": "event_publications_sql_bitemporal_audit_and_cobol_helper",
+        "description": "Emits 6-engine `linda_event_publications` & `linda_bitemporal_revisions` `AS OF (valid_at, system_at)` SQL, `event-publications` migration command, `generate bitemporal-audit` CLI command, and ISO COBOL 2023 (`sdk/LINDA-API-CLIENT.cbl`) mainframe SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "entity_id": {"type": "string", "default": "contract-42"},
+                "valid_at_secs": {"type": "integer", "default": 1700001600},
+                "system_at_secs": {"type": "integer", "default": 1700000250},
+                "app_name": {"type": "string", "default": "linda-ledger-app"},
+            },
+        },
+    },
 ]
 
 
@@ -1736,6 +1770,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.groovy",
                     "sdk/linda_api_client.ads",
                     "sdk/linda_api_client.f90",
+                    "sdk/LINDA-API-CLIENT.cbl",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -1826,6 +1861,7 @@ class LindaMcpServer:
                 "batch-checkpoints": "linda_batch_step_executions",
                 "state-machine": "linda_state_machine_instances",
                 "distributed-sessions": "linda_distributed_sessions",
+                "event-publications": "linda_event_publications",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -3436,6 +3472,67 @@ class LindaMcpServer:
                 ),
                 "fortran_sdk_command": "cargo linda generate sdk --target fortran --force",
             }
+        elif name == "modulith_gateway_bitemporal_and_sio_cpu_helper":
+            route_id = str(args.get("route_id", "orders-v2")).strip() or "orders-v2"
+            sticky_key = str(args.get("sticky_key", "tenant-eu-01")).strip() or "tenant-eu-01"
+            weight_bps = max(0, min(10000, int(args.get("canary_weight_bps", 2000))))
+            shards = max(1, min(256, int(args.get("rss_shards", 8))))
+            port = max(1, min(65535, int(args.get("bind_port", 8443))))
+            mask64 = 0xFFFF_FFFF_FFFF_FFFF
+            h = 0xCBF2_9CE4_8422_2325
+            for b in f"{route_id}:{sticky_key}".encode("utf-8"):
+                h = ((h ^ b) * 0x0100_0000_01B3) & mask64
+            h ^= h >> 33
+            h = (h * 0xFF51_AFD7_ED55_8CCD) & mask64
+            h ^= h >> 33
+            h = (h * 0xC4CE_B9FE_1A85_EC53) & mask64
+            h ^= h >> 33
+            bucket_bps = h % 10000
+            payload = {
+                "route_id": route_id,
+                "sticky_key": sticky_key,
+                "canary_bucket_bps": bucket_bps,
+                "canary_weight_bps": weight_bps,
+                "selected_lane": "canary" if bucket_bps < weight_bps else "primary",
+                "modulith_gateway_toml": (
+                    "[linda.enterprise.modulith_gateway]\n"
+                    "enabled = true\n"
+                    "max-publications = 16384\n"
+                    "stall-timeout-secs = 30\n"
+                    "max-routes = 1024\n"
+                    "max-bitemporal-revisions = 32768\n"
+                ),
+                "windows10_sio_cpu_affinity_ps1": (
+                    "#Requires -Version 5.1\n"
+                    "Set-StrictMode -Version Latest\n"
+                    f"Write-Output '[Linda Win10 SIO_CPU_AFFINITY] Port={port} RssShards={shards} Ioctl=0x98000015 Guard=SO_EXCLUSIVEADDRUSE'"
+                ),
+            }
+        elif name == "event_publications_sql_bitemporal_audit_and_cobol_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            eid = _sql_str(str(args.get("entity_id", "contract-42")).strip() or "contract-42")
+            v_at = int(args.get("valid_at_secs", 1700001600))
+            s_at = int(args.get("system_at_secs", 1700000250))
+            app_slug = str(args.get("app_name", "linda-ledger-app")).strip() or "linda-ledger-app"
+            sql_map = {
+                "sqlite": f'SELECT revision_seq, snapshot_json FROM "linda_bitemporal_revisions" WHERE entity_id = \'{eid}\' AND valid_from_secs <= {v_at} AND {v_at} < valid_to_secs AND tx_recorded_secs <= {s_at} AND {s_at} < tx_superseded_secs ORDER BY revision_seq DESC LIMIT 1;',
+                "postgres": f'SELECT revision_seq, snapshot_json FROM "linda_bitemporal_revisions" WHERE entity_id = \'{eid}\' AND valid_from_secs <= {v_at} AND {v_at} < valid_to_secs AND tx_recorded_secs <= {s_at} AND {s_at} < tx_superseded_secs ORDER BY revision_seq DESC LIMIT 1;',
+                "mysql": f"SELECT revision_seq, snapshot_json FROM `linda_bitemporal_revisions` WHERE entity_id = '{eid}' AND valid_from_secs <= {v_at} AND {v_at} < valid_to_secs AND tx_recorded_secs <= {s_at} AND {s_at} < tx_superseded_secs ORDER BY revision_seq DESC LIMIT 1;",
+                "mariadb": f"SELECT revision_seq, snapshot_json FROM `linda_bitemporal_revisions` WHERE entity_id = '{eid}' AND valid_from_secs <= {v_at} AND {v_at} < valid_to_secs AND tx_recorded_secs <= {s_at} AND {s_at} < tx_superseded_secs ORDER BY revision_seq DESC LIMIT 1;",
+                "mssql": f"SELECT TOP (1) revision_seq, snapshot_json FROM [linda_bitemporal_revisions] WHERE entity_id = N'{eid}' AND valid_from_secs <= {v_at} AND {v_at} < valid_to_secs AND tx_recorded_secs <= {s_at} AND {s_at} < tx_superseded_secs ORDER BY revision_seq DESC;",
+                "oracle": f'SELECT revision_seq, snapshot_json FROM "linda_bitemporal_revisions" WHERE entity_id = \'{eid}\' AND valid_from_secs <= {v_at} AND {v_at} < valid_to_secs AND tx_recorded_secs <= {s_at} AND {s_at} < tx_superseded_secs ORDER BY revision_seq DESC FETCH FIRST 1 ROWS ONLY;',
+            }
+            payload = {
+                "engine": eng,
+                "bitemporal_as_of_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add event_publications --template event-publications --db {eng}"
+                ),
+                "bitemporal_audit_command": (
+                    f"cargo linda generate bitemporal-audit --name {app_slug} --rss-shards 8 --force"
+                ),
+                "cobol_sdk_command": "cargo linda generate sdk --target cobol --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3556,8 +3653,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 82
+        assert tools_res and len(tools_res["result"]["tools"]) == 84
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (82 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (84 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

@@ -46,6 +46,8 @@ mod asyncapi_gen;
 mod audit;
 #[path = "../../crates/linda-cli/src/bench_gen.rs"]
 mod bench_gen;
+#[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
+mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
 mod cell_shuffle_shard_gen;
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
@@ -918,6 +920,285 @@ fn handle_sdk_gen(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_modulith_gateway_bitemporal(params: &HashMap<String, String>) -> String {
+    use linda_core::bitemporal_audit_ledger::{BitemporalLedger, BITEMPORAL_OPEN_END_SECS};
+    use linda_core::modulith_event_publication::{
+        ModuleBoundaryGraph, TransactionalEventPublicationRegistry,
+    };
+    use linda_core::reactive_gateway_filter::{
+        CompiledApiGateway, GatewayInboundRequest, GatewayRouteSpec,
+    };
+    use linda_core::windows_ipc::Windows10PerCoreSocketShardingPlan;
+    use std::collections::BTreeMap;
+
+    let inject_cycle = params
+        .get("inject_cycle")
+        .map(|s| s.trim() == "true" || s.trim() == "1")
+        .unwrap_or(false);
+    let sticky_key = params
+        .get("sticky_key")
+        .map(String::as_str)
+        .unwrap_or("tenant-extremadura-01");
+    let canary_bps = params
+        .get("canary_weight_bps")
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .unwrap_or(2_500)
+        .min(10_000);
+    let request_path = params
+        .get("request_path")
+        .map(String::as_str)
+        .unwrap_or("/api/v1/orders/ord-2026/confirm");
+    let rss_cores = params
+        .get("rss_cores")
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .unwrap_or(8)
+        .clamp(1, 256);
+
+    // 1. Modulith bounded-context DAG + visibility verification
+    let mut graph = ModuleBoundaryGraph::new();
+    let _ = graph.declare_module("checkout", ["orders", "payments"]);
+    let _ = graph.declare_module("orders", ["inventory"]);
+    let _ = graph.declare_module("payments", ["ledger"]);
+    if inject_cycle {
+        let _ = graph.declare_module("inventory", ["checkout"]);
+    }
+    let forbidden_edge_blocked = graph
+        .assert_dependency_allowed("ledger", "checkout")
+        .is_err();
+    let (acyclic_ok, modulith_verdict, topo_json) = match graph.verify_acyclic() {
+        Ok(rep) => {
+            let items: Vec<String> = rep.topological_order.iter().map(|s| json_str(s)).collect();
+            (
+                true,
+                format!(
+                    "DAG ACÍCLICO ({} módulos, {} aristas explícitas)",
+                    rep.module_count, rep.allowed_edge_count
+                ),
+                format!("[{}]", items.join(",")),
+            )
+        }
+        Err(err) => (false, err.to_string(), "[]".to_owned()),
+    };
+
+    // 2. Transactional Event Publication Registry
+    let mut reg =
+        TransactionalEventPublicationRegistry::new(512, 30).expect("publication registry");
+    let pub_ok = reg
+        .register_publication(
+            "pub-ord-001",
+            "orders",
+            "billing.InvoiceProjectionListener",
+            "orders.OrderConfirmed.v1",
+            br#"{"orderId":"ord-2026","amountMinor":14900}"#,
+            1_700_000_000,
+        )
+        .expect("pub 1");
+    let _ = reg
+        .register_publication(
+            "pub-ord-002",
+            "orders",
+            "shipping.DispatchListener",
+            "orders.OrderConfirmed.v1",
+            br#"{"orderId":"ord-2026","warehouse":"CC-01"}"#,
+            1_700_000_000,
+        )
+        .expect("pub 2");
+    let _ = reg.mark_completed("pub-ord-001", 1_700_000_004);
+    let stalled = reg.claim_stalled_publications(1_700_000_040);
+    let (incomplete_cnt, completed_cnt) = reg.status_counts();
+
+    // 3. Zero-Regex Compiled API Gateway + Canary Splitter
+    let mut gw = CompiledApiGateway::new(32).expect("gateway");
+    let _ = gw.register_route(GatewayRouteSpec {
+        route_id: "orders-enterprise-v2".to_owned(),
+        host_equals: None,
+        allowed_methods: vec!["GET".to_owned(), "POST".to_owned()],
+        path_prefix: "/api/v1/orders".to_owned(),
+        required_headers: BTreeMap::new(),
+        strip_prefix_segments: 2,
+        rewrite_prefix: "/internal".to_owned(),
+        primary_upstream: "orders-stable:8080".to_owned(),
+        canary_upstream: Some("orders-canary:8080".to_owned()),
+        canary_weight_bps: canary_bps,
+    });
+    let gw_decision = gw.evaluate(&GatewayInboundRequest {
+        method: "POST",
+        host: "api.linda.internal",
+        path: request_path,
+        sticky_routing_key: sticky_key,
+        headers: &[],
+    });
+
+    let (gw_matched, selected_upstream, is_canary, bucket_bps, forwarded_path) = match gw_decision {
+        Some(d) => (
+            true,
+            d.selected_upstream,
+            d.is_canary,
+            d.canary_bucket_bps,
+            d.forwarded_path,
+        ),
+        None => (
+            false,
+            "NONE (blocked/unmatched)".to_owned(),
+            false,
+            0,
+            String::new(),
+        ),
+    };
+
+    // 4. Bi-Temporal 2D (`valid_time` + `tx_time`) Ledger
+    let mut ledger = BitemporalLedger::<String>::new(128).expect("bitemporal ledger");
+    let _ = ledger.record_fact(
+        "poliza-extremadura-99",
+        1_000,
+        BITEMPORAL_OPEN_END_SECS,
+        100,
+        "tarificador-v1",
+        "prima_anual=500_EUR".to_owned(),
+    );
+    let _ = ledger.record_fact(
+        "poliza-extremadura-99",
+        1_500,
+        BITEMPORAL_OPEN_END_SECS,
+        200,
+        "auditor-cumplimiento",
+        "prima_anual=425_EUR_bonificada".to_owned(),
+    );
+    let belief_before_amendment = ledger
+        .query_as_of("poliza-extremadura-99", 1_600, 150)
+        .map(|r| r.value.clone())
+        .unwrap_or_default();
+    let belief_after_amendment = ledger
+        .query_as_of("poliza-extremadura-99", 1_600, 250)
+        .map(|r| r.value.clone())
+        .unwrap_or_default();
+    let preserved_historical_slice = ledger
+        .query_as_of("poliza-extremadura-99", 1_200, 250)
+        .map(|r| r.value.clone())
+        .unwrap_or_default();
+
+    // 5. Windows 10 Winsock2 SIO_CPU_AFFINITY (0x98000015) Socket Sharding
+    let win10_plan =
+        Windows10PerCoreSocketShardingPlan::new("linda-gateway-listener", 8443, rss_cores, 256)
+            .expect("win10 sharding plan");
+
+    format!(
+        "{{\"ok\":true,\"modulith_acyclic\":{},\"modulith_verdict\":{},\"forbidden_edge_blocked\":{},\"topological_order\":{},\"publication_digest_fnv1a64\":{},\"publications_completed\":{},\"publications_incomplete\":{},\"stalled_reclaimed\":{},\"gateway_matched\":{},\"selected_upstream\":{},\"is_canary\":{},\"canary_bucket_bps\":{},\"forwarded_path\":{},\"bitemporal_total_revisions\":{},\"as_of_valid1600_tx150\":{},\"as_of_valid1600_tx250\":{},\"as_of_valid1200_tx250\":{},\"win10_sio_cpu_affinity_ps1\":{},\"win10_winsock2_c_snippet\":{}}}",
+        acyclic_ok,
+        json_str(&modulith_verdict),
+        forbidden_edge_blocked,
+        topo_json,
+        json_str(&format!("0x{:016x}", pub_ok.payload_digest_fnv1a64)),
+        completed_cnt,
+        incomplete_cnt,
+        stalled.len(),
+        gw_matched,
+        json_str(&selected_upstream),
+        is_canary,
+        bucket_bps,
+        json_str(&forwarded_path),
+        ledger.total_revisions(),
+        json_str(&belief_before_amendment),
+        json_str(&belief_after_amendment),
+        json_str(&preserved_historical_slice),
+        json_str(&win10_plan.render_windows10_powershell_rss_sharding_script()),
+        json_str(&win10_plan.render_winsock2_sio_cpu_affinity_c_snippet()),
+    )
+}
+
+fn collect_scaffold_files(
+    base: &std::path::Path,
+    dir: &std::path::Path,
+    out: &mut Vec<(String, String)>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_scaffold_files(base, &p, out);
+        } else if let Ok(content) = std::fs::read_to_string(&p) {
+            if let Ok(rel) = p.strip_prefix(base) {
+                out.push((rel.to_string_lossy().replace('\\', "/"), content));
+            }
+        }
+    }
+}
+
+fn handle_initializr_preview(params: &HashMap<String, String>) -> String {
+    let raw_name = params
+        .get("name")
+        .map(String::as_str)
+        .unwrap_or("clinica-extremadura");
+    let arch = params
+        .get("architecture")
+        .map(String::as_str)
+        .unwrap_or("clean");
+    let db = params.get("db").map(String::as_str).unwrap_or("postgres");
+    let with_dbeaver = params
+        .get("with_dbeaver")
+        .map(|s| s.trim() == "true" || s.trim() == "1")
+        .unwrap_or(true);
+    let with_agents = params
+        .get("with_agents")
+        .map(|s| s.trim() == "true" || s.trim() == "1")
+        .unwrap_or(true);
+
+    let tmp = match tempfile::tempdir() {
+        Ok(d) => d,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let dest = tmp.path().join(raw_name);
+    let mut args = vec![
+        raw_name.to_owned(),
+        "--architecture".to_owned(),
+        arch.to_owned(),
+        "--db".to_owned(),
+        db.to_owned(),
+        "--with-env".to_owned(),
+        "--path".to_owned(),
+        dest.to_string_lossy().into_owned(),
+    ];
+    if with_dbeaver {
+        args.push("--dbeaver".to_owned());
+    }
+    if with_agents {
+        args.push("--agents".to_owned());
+    }
+
+    if let Err(err) = project::create_project_command(&args) {
+        return format!("{{\"ok\":false,\"error\":{}}}", json_str(&err.to_string()));
+    }
+
+    let mut files = Vec::new();
+    collect_scaffold_files(&dest, &dest, &mut files);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut files_json = String::from("[");
+    for (idx, (rel_path, content)) in files.iter().enumerate() {
+        if idx > 0 {
+            files_json.push(',');
+        }
+        files_json.push_str(&format!(
+            "{{\"path\":{},\"lines\":{},\"code\":{}}}",
+            json_str(rel_path),
+            content.lines().count(),
+            json_str(content)
+        ));
+    }
+    files_json.push(']');
+
+    format!(
+        "{{\"ok\":true,\"project_name\":{},\"architecture\":{},\"db\":{},\"file_count\":{},\"files\":{}}}",
+        json_str(raw_name),
+        json_str(arch),
+        json_str(db),
+        files.len(),
+        files_json
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -929,6 +1210,8 @@ fn main() {
         "sql-lab" => handle_sql_lab(&params),
         "validate" => handle_validate(&params),
         "sdk-gen" => handle_sdk_gen(&params),
+        "modulith-gateway-bitemporal" => handle_modulith_gateway_bitemporal(&params),
+        "initializr-preview" => handle_initializr_preview(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

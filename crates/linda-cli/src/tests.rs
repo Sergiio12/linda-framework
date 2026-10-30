@@ -3942,6 +3942,7 @@ fn cli_usage_migration_errors_and_initializr_html_preserve_full_catalog_parity()
         "batch-checkpoints",
         "state-machine",
         "distributed-sessions",
+        "event-publications",
     ] {
         assert!(
             migrate_err.contains(tmpl),
@@ -3963,6 +3964,7 @@ fn cli_usage_migration_errors_and_initializr_html_preserve_full_catalog_parity()
         "groovy",
         "ada",
         "fortran",
+        "cobol",
         "erlang",
         "racket",
         "vlang",
@@ -3988,4 +3990,79 @@ fn cli_usage_migration_errors_and_initializr_html_preserve_full_catalog_parity()
             "initializr.html missing `{needle}`"
         );
     }
+}
+
+#[test]
+fn generates_bitemporal_audit_bundle_cobol_sdk_and_event_publications_six_engine_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("ledger-core");
+    super::project::create_project_command(&[
+        "ledger-core".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "bitemporal-audit".to_string(),
+        "--max-revisions".to_string(),
+        "65536".to_string(),
+        "--rss-shards".to_string(),
+        "16".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate bitemporal-audit bundle");
+
+    let toml_cfg = std::fs::read_to_string(dest.join("bitemporal/bitemporal-ledger.toml")).unwrap();
+    assert!(
+        toml_cfg.contains("linda_bitemporal_revisions")
+            && toml_cfg.contains("SIO_CPU_AFFINITY")
+            && toml_cfg.contains("rss_core_shards = 16"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("bitemporal/Verify-BitemporalAuditWin10.ps1")).unwrap();
+    assert!(ps1.is_ascii() && ps1.contains("0x98000015"), "{ps1}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "cobol".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate ISO COBOL 2023 SDK");
+    let cobol_sdk = std::fs::read_to_string(dest.join("sdk/LINDA-API-CLIENT.cbl")).unwrap();
+    assert!(
+        cobol_sdk.contains("IDENTIFICATION DIVISION.")
+            && cobol_sdk.contains("PROGRAM-ID. LINDA-API-CLIENT.")
+            && cobol_sdk.contains("x-linda-gateway-route")
+            && cobol_sdk.contains("BUILD-W3C-TRACEPARENT"),
+        "{cobol_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("event_pubs_{idx}"),
+            "--template".to_string(),
+            "event-publications".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add event-publications migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify event-publications migrations across 6 engines");
+    assert_eq!(verified, 7);
 }

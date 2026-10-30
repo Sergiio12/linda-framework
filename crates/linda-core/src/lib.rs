@@ -21,6 +21,8 @@ pub mod audit_chain;
 pub mod bandit_thompson_router;
 /// Cardwell et al. (ACM Queue 2016) BBR bottleneck-bandwidth & RTT pacing controller.
 pub mod bbr_pacing;
+/// Bi-temporal (`valid_time` + `tx_time`) entity audit & retroactive correction ledger.
+pub mod bitemporal_audit_ledger;
 /// Clean Architecture object/blob storage port, NTFS-safe keys, and presigned URLs.
 pub mod blob_storage;
 /// Sub-linear Bloom filter, Count-Min Sketch, HyperLogLog & SingleFlight coalescer.
@@ -140,6 +142,8 @@ pub mod masstree_trie_btree;
 pub mod merkle_antientropy;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
 pub mod metrics;
+/// Bounded-context architecture verifier and transactional event publication registry.
+pub mod modulith_event_publication;
 /// Dayan, Athanassoulis & Idreos (SIGMOD 2017) `Monkey` Optimal LSM-Tree Bloom Filter Co-Tuner.
 pub mod monkey_lsm_tuning;
 /// Zero-Trust mTLS SPIFFE SVID (`spiffe://`) & RFC 8705 certificate-bound token verifier.
@@ -159,6 +163,8 @@ mod property_sources;
 pub mod qr;
 /// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
 pub mod raft_quorum;
+/// Compiled zero-regex API Gateway route predicate, canary traffic splitter, and path rewrite filter.
+pub mod reactive_gateway_filter;
 /// Systematic Galois Field GF(2^8) Reed-Solomon `(k + m)` erasure coding for cold storage.
 pub mod reed_solomon_ec;
 mod refresh;
@@ -260,6 +266,10 @@ pub use audit_chain::{
 };
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
+pub use bitemporal_audit_ledger::{
+    BitemporalError, BitemporalLedger, BitemporalRevision, BITEMPORAL_OPEN_END_SECS,
+    DEFAULT_MAX_BITEMPORAL_REVISIONS,
+};
 pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
@@ -438,6 +448,11 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use modulith_event_publication::{
+    fnv1a64_digest, EventPublicationEntry, ModuleBoundaryGraph, ModulithError,
+    ModulithVerificationReport, PublicationStatus, TransactionalEventPublicationRegistry,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, MAX_MODULITH_MODULES,
+};
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use oauth_pkce::{
@@ -466,6 +481,11 @@ pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
+pub use reactive_gateway_filter::{
+    ApiGatewayError, CompiledApiGateway, GatewayDispatchDecision, GatewayInboundRequest,
+    GatewayRouteSpec, DEFAULT_MAX_GATEWAY_ROUTES, GATEWAY_CANARY_BPS_SCALE,
+    X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
+};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use refresh::{
     ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,
@@ -570,14 +590,15 @@ pub use windows_ipc::{
     Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
-    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
-    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
-    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10PerCoreSocketShardingPlan, Windows10PerfCounterPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_SIO_CPU_AFFINITY,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TRANSMITFILE_MAX_BYTES,
 };

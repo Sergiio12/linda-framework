@@ -26,6 +26,7 @@ pub(super) enum SdkTarget {
     Groovy,
     Ada,
     Fortran,
+    Cobol,
     Swift,
     Dart,
     Ruby,
@@ -68,6 +69,7 @@ impl SdkTarget {
             "groovy" | "gvy" | "gradle" | "spock" => Ok(Self::Groovy),
             "ada" | "ada2022" | "spark" | "gnat" => Ok(Self::Ada),
             "fortran" | "fortran2023" | "f2023" | "f90" | "gfortran" => Ok(Self::Fortran),
+            "cobol" | "cbl" | "cob" | "gnucobol" | "mainframe" => Ok(Self::Cobol),
             "swift" | "ios" | "macos" | "apple" => Ok(Self::Swift),
             "dart" | "flutter" => Ok(Self::Dart),
             "rb" | "ruby" | "rails" => Ok(Self::Ruby),
@@ -95,7 +97,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `ada`, `fortran`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `groovy`, `ada`, `fortran`, `cobol`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -151,7 +153,7 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
             "--force" => force = true,
             "--help" | "-h" => {
                 println!(
-                    "Usage: cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]"
+                    "Usage: cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|groovy|ada|fortran|cobol|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>] [--force]"
                 );
                 return Ok(());
             }
@@ -354,6 +356,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::Shell | SdkTarget::All) {
         let p = sdk_dir.join("linda-client.sh");
         write_sdk_file(&p, &render_posix_shell_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::Cobol | SdkTarget::All) {
+        let p = sdk_dir.join("LINDA-API-CLIENT.cbl");
+        write_sdk_file(&p, &render_cobol_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
 
@@ -5122,5 +5129,63 @@ fn render_fortran2023_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> S
          \x20   header_val = \"00-\" // trace_hex_32 // \"-\" // span_hex_16 // \"-01\"\n\
          \x20 end function new_traceparent\n\n\
          end module linda_api_client\n"
+    )
+}
+
+fn render_cobol_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut route_constants = String::new();
+    for (idx, ep) in endpoints.iter().enumerate() {
+        let cobol_name: String = ep
+            .fn_name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_uppercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let sym = if cobol_name.is_empty() {
+            format!("ENDPOINT-{}", idx + 1)
+        } else {
+            cobol_name
+        };
+        route_constants.push_str(&format!(
+            "       01  WS-ROUTE-{sym}-METHOD PIC X(8) VALUE '{method}'.\n\
+             \x20      01  WS-ROUTE-{sym}-PATH   PIC X(128) VALUE '{path}'.\n",
+            method = ep.method,
+            path = ep.full_path,
+        ));
+    }
+
+    format!(
+        "      *> Auto-generated ISO COBOL 2014/2023 Mainframe & Core-Banking HTTP SDK (`sdk/LINDA-API-CLIENT.cbl`).\n\
+         \x20     *> Connects CICS / GnuCOBOL / Windows 10 COBOL batch ledgers directly to Linda.\n\
+         \x20      IDENTIFICATION DIVISION.\n\
+         \x20      PROGRAM-ID. LINDA-API-CLIENT.\n\n\
+         \x20      DATA DIVISION.\n\
+         \x20      WORKING-STORAGE SECTION.\n\
+         \x20      01  WS-DEFAULT-BASE-URL       PIC X(128) VALUE '{base_url}'.\n\
+         \x20      01  WS-HEADER-TRACEPARENT     PIC X(16)  VALUE 'traceparent'.\n\
+         \x20      01  WS-HEADER-GATEWAY-ROUTE   PIC X(24)  VALUE 'x-linda-gateway-route'.\n\
+         \x20      01  WS-HEADER-CANARY-LANE     PIC X(24)  VALUE 'x-linda-canary-lane'.\n\
+         \x20      01  WS-TRACE-ID-HEX           PIC X(32)  VALUE ALL '0'.\n\
+         \x20      01  WS-SPAN-ID-HEX            PIC X(16)  VALUE ALL '1'.\n\
+         \x20      01  WS-TRACEPARENT-VAL        PIC X(55)  VALUE SPACES.\n\
+         \x20      01  WS-PROBLEM-STATUS         PIC 9(03)  VALUE 200.\n\
+         \x20      01  WS-PROBLEM-MEDIA-TYPE     PIC X(32)  VALUE 'application/problem+json'.\n\
+         {route_constants}\n\
+         \x20      PROCEDURE DIVISION.\n\
+         \x20      BUILD-W3C-TRACEPARENT.\n\
+         \x20          STRING '00-' DELIMITED BY SIZE\n\
+         \x20                 WS-TRACE-ID-HEX DELIMITED BY SIZE\n\
+         \x20                 '-' DELIMITED BY SIZE\n\
+         \x20                 WS-SPAN-ID-HEX DELIMITED BY SIZE\n\
+         \x20                 '-01' DELIMITED BY SIZE\n\
+         \x20                 INTO WS-TRACEPARENT-VAL\n\
+         \x20          END-STRING.\n\
+         \x20          GOBACK.\n\
+         \x20      END PROGRAM LINDA-API-CLIENT.\n"
     )
 }

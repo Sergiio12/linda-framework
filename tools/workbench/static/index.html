@@ -21,8 +21,11 @@
             <span class="status-dot"></span>
             <span id="engine-status-text">Conectando motor Rust…</span>
           </span>
+          <button class="btn" id="export-report-btn" type="button">
+            📥 Exportar Informe JSON
+          </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (8 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (10 Subsistemas)
           </button>
         </div>
       </div>
@@ -31,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">39</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">40</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">36</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">37</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">82</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">37</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">38</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">84</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -62,11 +65,13 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (39)</button>
-        <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones, Cripto &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 37 DDL)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (40)</button>
+        <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 38 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 36 SDKs, MCP (82) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 37 SDKs, MCP (84) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
+        <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -426,6 +431,94 @@ impl PetController {
             </div>
             <div class="output-box" id="graph-output"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- TAB 7: MODULITH, API GATEWAY, BI-TEMPORAL & WIN10 SIO_CPU_AFFINITY -->
+      <section class="tab-panel" id="tab-modulith">
+        <div class="card">
+          <div class="card-header">
+            <h2>Spring Modulith + Cloud Gateway + Hibernate Envers 2D + Win10 <code>SIO_CPU_AFFINITY</code></h2>
+            <span class="badge badge-pass" id="mgb-verdict">DAG ACÍCLICO</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador topológico de contextos acotados (<code>ModuleBoundaryGraph</code>), el registro transaccional de publicaciones (<code>TransactionalEventPublicationRegistry</code>), el enrutador sin regex con partición Canary FNV-1a/Murmur3 (<code>CompiledApiGateway</code>), el libro mayor bitemporal 2D (<code>AS OF valid_time, tx_time</code>) y Winsock2 <code>SIO_CPU_AFFINITY (0x98000015)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="mgb-path">Ruta HTTP Entrante al API Gateway</label>
+              <input class="mono" type="text" id="mgb-path" value="/api/v1/orders/ord-2026/confirm" />
+            </div>
+            <div class="field">
+              <label for="mgb-sticky">Clave Sticky Tenant / Sesión</label>
+              <input class="mono" type="text" id="mgb-sticky" value="tenant-extremadura-01" />
+            </div>
+            <div class="field">
+              <label for="mgb-canary">Peso Canary (0..10000 bps)</label>
+              <input class="mono" type="number" id="mgb-canary" value="2500" min="0" max="10000" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="mgb-rss">Colas NIC RSS / Shards por Núcleo (Windows 10)</label>
+              <input class="mono" type="number" id="mgb-rss" value="8" min="1" max="256" />
+            </div>
+            <div class="field">
+              <label for="mgb-cycle">Topología de Contextos Acotados</label>
+              <select id="mgb-cycle">
+                <option value="false" selected>Arquitectura Limpia Acíclica (checkout → orders/payments → inventory/ledger)</option>
+                <option value="true">Inyectar Ciclo Ilegal (inventory → checkout) — Bloqueo Modulith</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-mgb-btn" type="button">Ejecutar Motor Modulith + Gateway + Bi-Temporal</button>
+            <button class="btn btn-warn" id="preset-mgb-cycle-btn" type="button">Probar Detección de Ciclo Entre Módulos</button>
+          </div>
+          <div class="output-box" id="mgb-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 8: INITIALIZR CLEAN ARCHITECTURE -->
+      <section class="tab-panel" id="tab-initializr">
+        <div class="card">
+          <div class="card-header">
+            <h2>Linda Initializr en Vivo — Generador Real de Proyectos Clean Architecture (4 Capas)</h2>
+            <span class="badge badge-info" id="init-badge">cargo linda new</span>
+          </div>
+          <p class="card-desc">
+            Invoca el scaffolder real de <code>cargo-linda</code> en Rust para generar las capas <code>domain</code>, <code>application</code>, <code>infrastructure</code> y <code>presentation</code> junto con DBeaver y configuración MCP.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="init-name">Nombre del Microservicio</label>
+              <input class="mono" type="text" id="init-name" value="clinica-extremadura" />
+            </div>
+            <div class="field">
+              <label for="init-arch">Arquitectura</label>
+              <select id="init-arch">
+                <option value="clean" selected>Clean Architecture (4 Capas SOLID)</option>
+                <option value="minimal">Minimal (Prototipo Rápido)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="init-db">Motor SQL</label>
+              <select id="init-db">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+                <option value="none">En Memoria (Sin SQL)</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-init-btn" type="button">Generar Proyecto e Inspeccionar Archivos</button>
+          </div>
+          <div class="pill-list" id="init-file-chips" style="margin-bottom: 12px"></div>
+          <div class="output-box" id="init-output"></div>
         </div>
       </section>
     </main>

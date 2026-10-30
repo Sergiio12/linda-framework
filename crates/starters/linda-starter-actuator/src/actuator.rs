@@ -1941,7 +1941,10 @@ fn job_action(
     match scheduler.description_of(name) {
         Some(description) => (
             StatusCode::OK,
-            Json(serde_json::to_value(job_description(description)).expect("a serializable job")),
+            Json(
+                serde_json::to_value(job_description(description))
+                    .unwrap_or_else(|_| serde_json::json!({ "name": name })),
+            ),
         ),
         // The job was cancelled between the action and the read; `202` is the
         // honest answer, because the action did happen.
@@ -1968,7 +1971,10 @@ async fn job_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>
     match context.scheduler().description_of(&name) {
         Some(description) => (
             StatusCode::OK,
-            Json(serde_json::to_value(job_description(description)).expect("a serializable job")),
+            Json(
+                serde_json::to_value(job_description(description))
+                    .unwrap_or_else(|_| serde_json::json!({ "name": name })),
+            ),
         ),
         None => job_action_error(
             StatusCode::NOT_FOUND,

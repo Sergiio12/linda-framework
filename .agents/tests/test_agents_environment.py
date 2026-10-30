@@ -999,7 +999,7 @@ class AgentsEnvironmentTests(unittest.TestCase):
         responses = decode_framed_stream(proc.stdout)
         self.assertEqual(len(responses), 74)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 82)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 84)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1358,12 +1358,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 36 SDK files must appear in polyglot_sdk_preview and all 36+all in enum
+        # 1. All 37 SDK files must appear in polyglot_sdk_preview and all 37+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 37)  # 36 languages + "all"
-        for lang in ("fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 38)  # 37 languages + "all"
+        for lang in ("cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1372,19 +1372,21 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "fortran", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "cobol", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 36)
+        self.assertEqual(len(sdk_files), 37)
+        self.assertIn("sdk/LINDA-API-CLIENT.cbl", sdk_files)
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 37 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 38 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 37)
+        self.assertEqual(len(mig_enum), 38)
         for tmpl, expected_table in [
+            ("event-publications", "linda_event_publications"),
             ("distributed-sessions", "linda_distributed_sessions"),
             ("state-machine", "linda_state_machine_instances"),
             ("batch-checkpoints", "linda_batch_step_executions"),

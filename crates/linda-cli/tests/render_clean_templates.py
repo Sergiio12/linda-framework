@@ -116,6 +116,9 @@ mod contract_verifier_gen;
 #[path = "{root}/crates/linda-cli/src/ai_gateway_gen.rs"]
 #[allow(dead_code)]
 mod ai_gateway_gen;
+#[path = "{root}/crates/linda-cli/src/bitemporal_audit_gen.rs"]
+#[allow(dead_code)]
+mod bitemporal_audit_gen;
 #[path = "{root}/crates/linda-cli/src/terraform_gen.rs"]
 #[allow(dead_code)]
 mod terraform_gen;

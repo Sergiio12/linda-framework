@@ -35,13 +35,17 @@
     });
   });
 
+  let lastSmokeResult = null;
+  let lastOverviewResult = null;
+
   // 1. Smoke Suite
   async function runSmokeSuite() {
     const btn = $('run-smoke-btn');
     btn.disabled = true;
-    btn.textContent = '⏳ Ejecutando 8 subsistemas en Rust…';
+    btn.textContent = '⏳ Ejecutando 10 subsistemas en Rust…';
     try {
       const { body } = await apiPost('/api/workbench/smoke-suite', {});
+      lastSmokeResult = body;
       const banner = $('smoke-banner');
       banner.classList.add('visible');
       const badge = $('smoke-summary-badge');
@@ -75,10 +79,28 @@
       alert(`Error ejecutando Smoke Suite: ${err}`);
     } finally {
       btn.disabled = false;
-      btn.textContent = '⚡ Ejecutar Autodiagnóstico E2E (8 Subsistemas)';
+      btn.textContent = '⚡ Ejecutar Autodiagnóstico E2E (10 Subsistemas)';
     }
   }
   $('run-smoke-btn').addEventListener('click', runSmokeSuite);
+
+  $('export-report-btn').addEventListener('click', async () => {
+    if (!lastSmokeResult) {
+      await runSmokeSuite();
+    }
+    const report = {
+      generated_at: new Date().toISOString(),
+      overview: lastOverviewResult,
+      smoke_suite: lastSmokeResult,
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'linda-framework-diagnostic-report.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
 
   // 2. PII & Static Clean Architecture Audit
   async function runPiiAudit() {
@@ -314,6 +336,67 @@
   }
   $('run-graph-btn').addEventListener('click', runGraphSearch);
 
+  // 8. Modulith + API Gateway + Bi-Temporal + Win10 SIO_CPU_AFFINITY
+  async function runModulithGatewayBitemporal() {
+    $('mgb-output').textContent = 'Ejecutando motor Modulith + Gateway + Bi-Temporal en Rust…';
+    const { body } = await apiPost('/api/workbench/modulith-gateway-bitemporal', {
+      request_path: $('mgb-path').value,
+      sticky_key: $('mgb-sticky').value,
+      canary_weight_bps: $('mgb-canary').value,
+      rss_cores: $('mgb-rss').value,
+      inject_cycle: $('mgb-cycle').value,
+    });
+    const verdict = $('mgb-verdict');
+    verdict.textContent = body.modulith_acyclic
+      ? `DAG OK · ${body.rust_latency_ms} ms`
+      : 'CICLO BLOQUEADO';
+    verdict.className = `badge ${body.modulith_acyclic ? 'badge-pass' : 'badge-fail'}`;
+    $('mgb-output').textContent = pretty(body);
+  }
+  $('run-mgb-btn').addEventListener('click', runModulithGatewayBitemporal);
+  $('mgb-cycle').addEventListener('change', runModulithGatewayBitemporal);
+  $('preset-mgb-cycle-btn').addEventListener('click', () => {
+    $('mgb-cycle').value = 'true';
+    runModulithGatewayBitemporal();
+  });
+
+  // 9. Live Initializr Clean Architecture Scaffolder
+  async function runInitializrPreview() {
+    $('init-output').textContent = 'Generando proyecto Clean Architecture en Rust…';
+    const { body } = await apiPost('/api/workbench/initializr-preview', {
+      name: $('init-name').value,
+      architecture: $('init-arch').value,
+      db: $('init-db').value,
+      with_dbeaver: 'true',
+      with_agents: 'true',
+    });
+    const chips = $('init-file-chips');
+    chips.replaceChildren();
+    if (body.ok && Array.isArray(body.files) && body.files.length > 0) {
+      $('init-badge').textContent = `${body.file_count} archivos · ${body.rust_latency_ms} ms`;
+      body.files.forEach((f, idx) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `endpoint-chip${idx === 0 ? ' active' : ''}`;
+        chip.textContent = f.path;
+        chip.addEventListener('click', () => {
+          chips.querySelectorAll('.endpoint-chip').forEach((c) => c.classList.remove('active'));
+          chip.classList.add('active');
+          $('init-output').textContent = `// ${f.path} (${f.lines} líneas)\n\n${f.code}`;
+        });
+        chips.append(chip);
+      });
+      const preferred =
+        body.files.find((f) => f.path.includes('domain/')) || body.files[0];
+      $('init-output').textContent = `// ${preferred.path} (${preferred.lines} líneas)\n\n${preferred.code}`;
+    } else {
+      $('init-output').textContent = pretty(body);
+    }
+  }
+  $('run-init-btn').addEventListener('click', runInitializrPreview);
+  $('init-arch').addEventListener('change', runInitializrPreview);
+  $('init-db').addEventListener('change', runInitializrPreview);
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -321,6 +404,7 @@
         apiGet('/api/workbench/overview'),
         apiGet('/api/workbench/mcp-tools'),
       ]);
+      lastOverviewResult = ov;
 
       $('engine-status-text').textContent = `ACTIVO · ${ov.rust_compiler}`;
       $('kpi-crates').textContent = String(ov.stats.publishable_crates);
@@ -407,6 +491,8 @@
         runSdkGen(),
         runMcpCall(),
         runGraphSearch(),
+        runModulithGatewayBitemporal(),
+        runInitializrPreview(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

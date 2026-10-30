@@ -26,10 +26,10 @@ pub use hardware::{
     CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind, CACHE_LINE_BYTES,
 };
 
-#[path = "../../crates/starters/linda-starter-data/src/analytics_window_sql.rs"]
-pub mod analytics_window_sql;
 #[path = "../../crates/starters/linda-starter-data/src/ai_rag_session_sql.rs"]
 pub mod ai_rag_session_sql;
+#[path = "../../crates/starters/linda-starter-data/src/analytics_window_sql.rs"]
+pub mod analytics_window_sql;
 #[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
 pub mod audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bandit_experiment_sql.rs"]
@@ -84,6 +84,8 @@ pub mod materialized_view_sql;
 pub mod mfa_sql;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]
 pub mod migration_engine;
+#[path = "../../crates/starters/linda-starter-data/src/modulith_bitemporal_sql.rs"]
+pub mod modulith_bitemporal_sql;
 #[path = "../../crates/starters/linda-starter-data/src/online_migration_sql.rs"]
 pub mod online_migration_sql;
 #[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]

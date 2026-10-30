@@ -332,7 +332,7 @@ where
         for id in &ids {
             keys.push(canonical_id(id)?);
         }
-        let mut by_key: HashMap<String, T> = HashMap::new();
+        let mut by_key: HashMap<String, String> = HashMap::new();
         for chunk in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
             let ph = anonymous_placeholders(chunk.len());
             let stmt = format!(
@@ -348,18 +348,14 @@ where
                 .await
                 .map_err(map_sqlx_error)?;
             for (k, payload) in rows {
-                let entity = deserialize_json(&payload).map_err(map_repository_error)?;
-                by_key.insert(k, entity);
+                let _ = deserialize_json::<T>(&payload).map_err(map_repository_error)?;
+                by_key.insert(k, payload);
             }
         }
-        Ok(keys
-            .into_iter()
+        keys.into_iter()
             .filter_map(|k| by_key.get(&k))
-            .map(|e| {
-                let json = serialize_json(e).expect("re-serialize cached entity");
-                deserialize_json(&json).expect("clone entity")
-            })
-            .collect())
+            .map(|payload| deserialize_json(payload).map_err(map_repository_error))
+            .collect()
     }
 
     async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {

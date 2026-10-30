@@ -29,36 +29,39 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition,
-    BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, Bm25InvertedIndex,
-    BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine,
-    CacheManager, CacheProperties, CalvinSequencer, ChainReplicationTopology, ChunkBatchEngine,
-    ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
-    ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing,
-    ContainerBitmap, CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CuckooFilter,
-    CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
-    DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
-    FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError,
-    FeatureFlagRegistry, FileSinkOptions, FsmRuntimeLimits, GeoFederationRouter, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
-    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError,
-    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MonkeyLsmBudgetPlanner,
-    MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PhasedParallelStartupPlanner,
-    PidAutoscalerConfig, PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler,
-    PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall, QuotaLimitSpec,
-    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy,
-    RuntimeTuningPlan, ScalableBloomFilter, SemanticSentenceChunker, SessionConcurrencyPolicy,
-    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator, SnowflakeGenerator,
-    SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
-    TapirCoordinatorEngine, TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger,
-    Tracer, VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy,
-    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, BitemporalLedger,
+    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
+    BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer, ChainReplicationTopology,
+    ChunkBatchEngine, CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable,
+    ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry,
+    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine,
+    CountMinSketch, CreditFlowController, CuckooFilter, CurrencyCode, DdSketchQuantile,
+    DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier,
+    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
+    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions,
+    FsmRuntimeLimits, GeoFederationRouter, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    IbltSketch, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError, LsmMergePolicy,
+    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
+    MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer,
+    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
+    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
+    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
+    RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter, SemanticSentenceChunker,
+    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
+    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SnapshotCutCoordinator, SnowflakeGenerator, SsiConflictManager, SuccinctRangeFilter,
+    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch,
+    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
+    VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
+    WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -1570,7 +1573,15 @@ impl AutoConfiguration for FinancialLedgerAutoConfiguration {
                     },
                 )
             })?,
-            None => CurrencyCode::parse("EUR").expect("EUR is valid"),
+            None => CurrencyCode::parse("EUR").map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.ledger.default-currency".to_owned(),
+                        value: "EUR".to_owned(),
+                        expected: "3-letter ISO 4217 currency code",
+                    },
+                )
+            })?,
         };
 
         let strict_idem = match env.get("linda.ledger.strict-idempotency") {
@@ -4615,6 +4626,110 @@ impl AutoConfiguration for AiRagConfigEpochAndSessionAutoConfiguration {
     }
 }
 
+/// Auto-configures Spring-Modulith-grade [`ModuleBoundaryGraph`] + [`TransactionalEventPublicationRegistry`],
+/// zero-regex [`CompiledApiGateway`], and 2D [`BitemporalLedger<String>`] (`linda.enterprise.modulith_gateway.*`).
+pub struct EnterpriseModulithGatewayAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseModulithGatewayAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.modulith_gateway"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.modulith_gateway.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<
+                TransactionalEventPublicationRegistry,
+            >::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        if !context.contains::<ModuleBoundaryGraph>() {
+            context.register(ModuleBoundaryGraph::new())?;
+        }
+
+        if !context.contains::<TransactionalEventPublicationRegistry>() {
+            let max_pubs = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.modulith_gateway.max-publications",
+                DEFAULT_MAX_EVENT_PUBLICATIONS,
+                "usize >= 1",
+            )?;
+            let stall_secs = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.modulith_gateway.stall-timeout-secs",
+                DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS,
+                "u64 >= 1",
+            )?;
+            let registry = TransactionalEventPublicationRegistry::new(max_pubs, stall_secs)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.modulith_gateway.max-publications".into(),
+                            value: format!("max={max_pubs},stall={stall_secs}"),
+                            expected: "max-publications >= 1 and stall-timeout-secs >= 1",
+                        },
+                    )
+                })?;
+            context.register(registry)?;
+        }
+
+        if !context.contains::<CompiledApiGateway>() {
+            let max_routes = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.modulith_gateway.max-routes",
+                DEFAULT_MAX_GATEWAY_ROUTES,
+                "usize >= 1",
+            )?;
+            let gateway = CompiledApiGateway::new(max_routes).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.modulith_gateway.max-routes".into(),
+                        value: max_routes.to_string(),
+                        expected: "usize >= 1",
+                    },
+                )
+            })?;
+            context.register(gateway)?;
+        }
+
+        if !context.contains::<BitemporalLedger<String>>() {
+            let max_revisions = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.modulith_gateway.max-bitemporal-revisions",
+                DEFAULT_MAX_BITEMPORAL_REVISIONS,
+                "usize >= 4",
+            )?;
+            if max_revisions < 4 {
+                return Err(linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.modulith_gateway.max-bitemporal-revisions".into(),
+                        value: max_revisions.to_string(),
+                        expected: "usize >= 4",
+                    },
+                ));
+            }
+            let ledger = BitemporalLedger::<String>::new(max_revisions).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.modulith_gateway.max-bitemporal-revisions".into(),
+                        value: max_revisions.to_string(),
+                        expected: "usize >= 4",
+                    },
+                )
+            })?;
+            context.register(ledger)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -4669,6 +4784,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(BatchAopAndPredicateAutoConfiguration));
     all.push(Box::new(StateMachineEipAndBackpressureAutoConfiguration));
     all.push(Box::new(AiRagConfigEpochAndSessionAutoConfiguration));
+    all.push(Box::new(EnterpriseModulithGatewayAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -5589,7 +5705,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -6790,6 +6906,44 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.enterprise.ai_session.session-idle-ttl-secs"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn modulith_gateway_auto_configuration_registers_graph_publications_gateway_and_bitemporal() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.modulith_gateway.max-publications", "2048")
+                .property("linda.enterprise.modulith_gateway.stall-timeout-secs", "15")
+                .property("linda.enterprise.modulith_gateway.max-routes", "128")
+                .property(
+                    "linda.enterprise.modulith_gateway.max-bitemporal-revisions",
+                    "512",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseModulithGatewayAutoConfiguration, &ctx)
+            .expect("apply modulith gateway autoconfig");
+        assert!(applied);
+        assert!(ctx.contains::<ModuleBoundaryGraph>());
+        assert!(ctx.contains::<TransactionalEventPublicationRegistry>());
+        assert!(ctx.contains::<CompiledApiGateway>());
+        assert!(ctx.contains::<BitemporalLedger<String>>());
+    }
+
+    #[test]
+    fn modulith_gateway_auto_configuration_rejects_zero_or_too_small_capacities() {
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.modulith_gateway.max-routes", "0")
+                .build(),
+        );
+        let err = apply(&EnterpriseModulithGatewayAutoConfiguration, &bad_ctx)
+            .expect_err("zero max-routes must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.enterprise.modulith_gateway.max-routes"),
             "{err}"
         );
     }

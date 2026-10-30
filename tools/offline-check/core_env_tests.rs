@@ -33,6 +33,8 @@ pub mod audit_chain;
 pub mod bandit_thompson_router;
 #[path = "../../crates/linda-core/src/bbr_pacing.rs"]
 pub mod bbr_pacing;
+#[path = "../../crates/linda-core/src/bitemporal_audit_ledger.rs"]
+pub mod bitemporal_audit_ledger;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
 pub mod blob_storage;
 #[path = "../../crates/linda-core/src/bloom_hyperloglog.rs"]
@@ -131,6 +133,8 @@ pub mod maglev_consistent_table;
 pub mod masstree_trie_btree;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
+#[path = "../../crates/linda-core/src/modulith_event_publication.rs"]
+pub mod modulith_event_publication;
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
 pub mod monkey_lsm_tuning;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
@@ -149,6 +153,8 @@ pub mod predicate_dsl;
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
 pub mod raft_quorum;
+#[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
+pub mod reactive_gateway_filter;
 #[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
 pub mod reed_solomon_ec;
 #[path = "../../crates/linda-core/src/resilience.rs"]

@@ -57,6 +57,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "c", "label": "ISO C11 (WinSock2 + POSIX)"},
     {"id": "ada", "label": "Ada 2022 (SPARK-friendly AWS.Client)"},
     {"id": "fortran", "label": "Modern Fortran 2023 (iso_c_binding HPC)"},
+    {"id": "cobol", "label": "ISO COBOL 2023 (Mainframe & Core-Banking)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -117,6 +118,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "batch-checkpoints",
     "state-machine",
     "distributed-sessions",
+    "event-publications",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -174,7 +176,14 @@ AUDIT_FINDINGS_FIXED: list[dict[str, str]] = [
         "severity": "BAJO",
         "component": "crates/linda-cli/src/{main,codegen,sdk_gen,migration}.rs + initializr.html",
         "issue": "Textos `--help`/errores listaban subconjuntos antiguos de SDKs y plantillas; `initializr.html` no exponía selectores individuales para `.env`, `.dbeaver` y `.agents`.",
-        "fix": "Sincronización completa de catálogos CLI (36 SDKs, 37 migraciones) y controles interactivos de arquitectura limpia en Linda Initializr.",
+        "fix": "Sincronización completa de catálogos CLI (37 SDKs incluyendo COBOL 2023, 38 migraciones) y controles interactivos de arquitectura limpia en Linda Initializr.",
+    },
+    {
+        "id": "AUD-06",
+        "severity": "MEDIO",
+        "component": "linda-autoconfigure + linda-starter-data + linda-starter-actuator + linda-core/resilience.rs",
+        "issue": "Segunda pasada Zero-Panic: 10 llamadas `.expect(...)` remanentes en rutas no-test (`mariadb_support.rs`, `timeseries_rollup_sql.rs`, `actuator.rs`, `info.rs`, `resilience.rs` y `CurrencyCode::parse`).",
+        "fix": "Eliminadas al 100% mediante API `Entry`, propagación tipada `Result` (`?`) y fallbacks deterministas sin pánicos.",
     },
 ]
 
@@ -424,10 +433,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 39,
+                "enterprise_autoconfigs": 40,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 37,
+                "cli_generators": 38,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -447,13 +456,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 39 modules
+        # 1. Autoconfiguration 40 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-39",
-                "title": "Autoconfiguración Spring-Grade (39 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 39 and ac.get("matched_modules", 0) >= 35),
+                "id": "autoconfig-enterprise-40",
+                "title": "Autoconfiguración Spring-Grade (40 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 40 and ac.get("matched_modules", 0) >= 36),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -593,8 +602,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 82-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "ada"})
+        # 8. Polyglot SDK Generator + 84-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "cobol"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -602,7 +611,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Ada 2022 / 36 SDKs) + Servidor MCP (82 Tools)",
+                "title": "Generador Políglota (COBOL 2023 / 37 SDKs) + Servidor MCP (84 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -611,6 +620,41 @@ class WorkbenchRuntime:
                 ),
                 "latency_ms": round(sdk["rust_latency_ms"] + mcp["latency_ms"], 2),
                 "detail": f"SDK `{sdk['files'][0]['filename']}` generado · escape SQL MCP verificado",
+            }
+        )
+
+        # 9. Modulith DAG + API Gateway Canary + Bi-Temporal 2D Ledger + Win10 SIO_CPU_AFFINITY
+        mgb_ok = self.run_engine("modulith-gateway-bitemporal", {"inject_cycle": "false"})
+        mgb_cyc = self.run_engine("modulith-gateway-bitemporal", {"inject_cycle": "true"})
+        checks.append(
+            {
+                "id": "modulith-gateway-bitemporal-win10",
+                "title": "Modulith DAG + API Gateway Canary + Bi-Temporal 2D + Win10 SIO_CPU_AFFINITY",
+                "passed": bool(
+                    mgb_ok.get("ok")
+                    and mgb_ok.get("modulith_acyclic") is True
+                    and mgb_cyc.get("modulith_acyclic") is False
+                    and mgb_ok.get("gateway_matched") is True
+                    and mgb_ok.get("as_of_valid1600_tx150") == "prima_anual=500_EUR"
+                    and mgb_ok.get("as_of_valid1600_tx250") == "prima_anual=425_EUR_bonificada"
+                ),
+                "latency_ms": round(mgb_ok["rust_latency_ms"] + mgb_cyc["rust_latency_ms"], 2),
+                "detail": f"Ciclo bloqueado · ruta `{mgb_ok.get('forwarded_path')}` · viaje temporal 2D `AS OF` exacto",
+            }
+        )
+
+        # 10. Live Initializr Clean Architecture 4-Layer Project Scaffolder
+        init_res = self.run_engine(
+            "initializr-preview",
+            {"name": "smoke-clean-svc", "architecture": "clean", "db": "postgres"},
+        )
+        checks.append(
+            {
+                "id": "initializr-clean-scaffold",
+                "title": "Scaffolder Clean Architecture 4 Capas (`cargo linda new` en vivo)",
+                "passed": bool(init_res.get("ok") and init_res.get("file_count", 0) >= 12),
+                "latency_ms": init_res["rust_latency_ms"],
+                "detail": f"{init_res.get('file_count')} archivos Rust/TOML/DBeaver/MCP generados para PostgreSQL",
             }
         )
 
@@ -942,6 +986,8 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/resilience-crypto-win10",
                     "/api/workbench/sql-lab",
                     "/api/workbench/sdk-gen",
+                    "/api/workbench/modulith-gateway-bitemporal",
+                    "/api/workbench/initializr-preview",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

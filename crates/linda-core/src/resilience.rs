@@ -417,16 +417,12 @@ impl KeyedRateLimiter {
                 }
             }
             order.push_back(key.to_owned());
-            map.insert(
-                key.to_owned(),
-                BucketState {
-                    available: self.capacity,
-                    last_refill: now,
-                },
-            );
         }
 
-        let bucket = map.get_mut(key).expect("bucket just inserted");
+        let bucket = map.entry(key.to_owned()).or_insert(BucketState {
+            available: self.capacity,
+            last_refill: now,
+        });
         let elapsed = now
             .saturating_duration_since(bucket.last_refill)
             .as_secs_f64();

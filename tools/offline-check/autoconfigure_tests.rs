@@ -451,6 +451,15 @@ pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/versioned_config_epoch.rs"]
 pub mod versioned_config_epoch;
 
+#[path = "../../crates/linda-core/src/bitemporal_audit_ledger.rs"]
+pub mod bitemporal_audit_ledger;
+
+#[path = "../../crates/linda-core/src/modulith_event_publication.rs"]
+pub mod modulith_event_publication;
+
+#[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
+pub mod reactive_gateway_filter;
+
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
@@ -479,6 +488,10 @@ pub use audit_chain::{
 };
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
+pub use bitemporal_audit_ledger::{
+    BitemporalError, BitemporalLedger, BitemporalRevision, BITEMPORAL_OPEN_END_SECS,
+    DEFAULT_MAX_BITEMPORAL_REVISIONS,
+};
 pub use blob_storage::{
     BlobMetadata, BlobObjectKey, BlobPutRequest, BlobStoragePort, InMemoryBlobStore,
     PresignedBlobSigner, SignedBlobUrlParams, StoredBlob, DEFAULT_MAX_BLOB_OBJECT_BYTES,
@@ -522,6 +535,9 @@ pub use deadline_budget::{
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use disruptor_ring::{
     BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
+};
+pub use distributed_session_vault::{
+    BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
 };
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
@@ -590,16 +606,26 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use modulith_event_publication::{
+    fnv1a64_digest, EventPublicationEntry, ModuleBoundaryGraph, ModulithError,
+    ModulithVerificationReport, PublicationStatus, TransactionalEventPublicationRegistry,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, MAX_MODULITH_MODULES,
+};
 pub use monkey_lsm_tuning::{LevelBloomAllocation, LsmMergePolicy, MonkeyLsmBudgetPlanner};
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
-pub use rabin_cdc_dedup::{
-    ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
-};
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
 };
+pub use rabin_cdc_dedup::{
+    ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
+};
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
+pub use reactive_gateway_filter::{
+    ApiGatewayError, CompiledApiGateway, GatewayDispatchDecision, GatewayInboundRequest,
+    GatewayRouteSpec, DEFAULT_MAX_GATEWAY_ROUTES, GATEWAY_CANARY_BPS_SCALE,
+    X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
+};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
@@ -634,9 +660,6 @@ pub use token_dpop::{DpopProofClaims, DpopRequestExpectation, DpopValidationPoli
 pub use typed_state_machine::{
     FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
     FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
-};
-pub use distributed_session_vault::{
-    BoundedSessionVault, SessionConcurrencyPolicy, SessionRecord, SessionVaultError,
 };
 pub use versioned_config_epoch::{
     CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,

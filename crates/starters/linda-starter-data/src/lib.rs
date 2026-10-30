@@ -33,6 +33,7 @@ pub mod ledger_sql;
 pub mod materialized_view_sql;
 pub mod mfa_sql;
 pub mod migration_engine;
+pub mod modulith_bitemporal_sql;
 pub mod online_migration_sql;
 pub mod outbox;
 pub mod partition_retention_sql;
@@ -126,6 +127,10 @@ pub use migration_engine::{
     fnv1a_64, normalize_line_endings, split_sql_statements, AppliedMigration, ChecksumMismatch,
     MigrationEngineError, MigrationPlan, MigrationScript, MigrationStatusReport,
     DEFAULT_MIGRATION_TABLE,
+};
+pub use modulith_bitemporal_sql::{
+    ModulithAndBitemporalSqlCatalog, PersistedEventPublicationRow,
+    DEFAULT_BITEMPORAL_REVISIONS_TABLE, DEFAULT_EVENT_PUBLICATIONS_TABLE,
 };
 pub use online_migration_sql::{
     BackfillProgressRecord, OnlineMigrationSqlCatalog, DEFAULT_BACKFILL_PROGRESS_TABLE,

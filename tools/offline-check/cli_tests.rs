@@ -43,6 +43,9 @@ mod contract_verifier_gen;
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
 
+#[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
+mod bitemporal_audit_gen;
+
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;
 

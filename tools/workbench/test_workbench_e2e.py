@@ -79,12 +79,45 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_8_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_10_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 8)
-        self.assertEqual(body["total_count"], 8)
+        self.assertEqual(body["passed_count"], 10)
+        self.assertEqual(body["total_count"], 10)
+
+    def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
+        st_mgb, _, mgb = self._post_json(
+            "/api/workbench/modulith-gateway-bitemporal",
+            {"inject_cycle": "false", "canary_weight_bps": "2500"},
+        )
+        self.assertEqual(st_mgb, 200)
+        self.assertTrue(mgb["modulith_acyclic"])
+        self.assertTrue(mgb["forbidden_edge_blocked"])
+        self.assertEqual(mgb["forwarded_path"], "/internal/orders/ord-2026/confirm")
+        self.assertEqual(mgb["as_of_valid1600_tx150"], "prima_anual=500_EUR")
+        self.assertEqual(mgb["as_of_valid1600_tx250"], "prima_anual=425_EUR_bonificada")
+        self.assertIn("0x98000015", mgb["win10_winsock2_c_snippet"])
+
+        st_cyc, _, cyc = self._post_json(
+            "/api/workbench/modulith-gateway-bitemporal",
+            {"inject_cycle": "true"},
+        )
+        self.assertEqual(st_cyc, 200)
+        self.assertFalse(cyc["modulith_acyclic"])
+
+        st_init, _, init = self._post_json(
+            "/api/workbench/initializr-preview",
+            {"name": "demo-clean-api", "architecture": "clean", "db": "oracle"},
+        )
+        self.assertEqual(st_init, 200)
+        self.assertTrue(init["ok"])
+        self.assertGreaterEqual(init["file_count"], 12)
+        paths = [f["path"] for f in init["files"]]
+        self.assertTrue(any(p.startswith("src/domain/") for p in paths))
+        self.assertTrue(any(p.startswith("src/application/") for p in paths))
+        self.assertTrue(any(p.startswith("src/infrastructure/") for p in paths))
+        self.assertTrue(any(p.startswith("src/presentation/") for p in paths))
 
     def test_validation_rfc9457_autoconfig_error_sql_injection_and_polyglot_sdk(self) -> None:
         # 1. Invalid payload returns HTTP 422 + application/problem+json
@@ -112,8 +145,8 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(ac["ok"])
         self.assertIn("linda.quotas.soft-warn-bps", ac["error"])
 
-        # 3. Polyglot SDK generation for Fortran 2023 + Rust + Zig
-        for lang, expected_ext in [("fortran", ".f90"), ("zig", ".zig"), ("rust", ".rs")]:
+        # 3. Polyglot SDK generation for COBOL 2023 + Fortran 2023 + Rust + Zig
+        for lang, expected_ext in [("cobol", ".cbl"), ("fortran", ".f90"), ("zig", ".zig"), ("rust", ".rs")]:
             st_sdk, _, sdk = self._post_json("/api/workbench/sdk-gen", {"target": lang})
             self.assertEqual(st_sdk, 200)
             self.assertTrue(sdk["ok"])
