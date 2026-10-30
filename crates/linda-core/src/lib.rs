@@ -23,6 +23,8 @@ pub mod blob_storage;
 pub mod bloom_hyperloglog;
 /// Okapi BM25 sparse lexical inverted index + Reciprocal Rank Fusion (`RRF`) hybrid retrieval.
 pub mod bm25_rrf_hybrid;
+/// Levandoski, Lomet & Sengupta (ICDE 2013) `Bw-Tree` Latch-Free Delta-Chain Mapping Table.
+pub mod bwtree_mapping_table;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
 /// Thomson-Abadi `Calvin` deterministic transaction sequencer & parallel wave scheduler.
@@ -83,6 +85,8 @@ pub mod ewma_pid_autoscaler;
 pub mod exchange;
 /// Deficit Round-Robin (`DRR`) / Weighted Fair Queuing (`WFQ`) multi-tenant scheduler.
 pub mod fair_scheduler;
+/// Chandramouli et al. (SIGMOD 2018) `FASTER` Epoch-Protected HybridLog Engine.
+pub mod faster_hybrid_log;
 /// Deterministic feature flags, progressive canary rollouts, and time-windowed toggles.
 pub mod feature_flags;
 /// Enterprise GDPR / ISO 27701 privacy consent, legal basis, and Art. 17 Right-to-Erasure governance.
@@ -183,6 +187,8 @@ pub mod tdigest_streaming;
 pub mod telemetry;
 /// Multi-tenant resource quota governance, usage metering, and soft/hard spend thresholds.
 pub mod tenant_quota;
+/// Karnin-Lang-Liberty (FOCS 2016) `KLL` Quantiles + Apache DataSketches `Theta` Set Algebra.
+pub mod theta_kll_sketch;
 /// Varghese-Lauck O(1) Hashed Wheel Timer for high-concurrency deadlines and retries.
 pub mod timing_wheel;
 /// RFC 9449 OAuth 2.0 Demonstrating Proof-of-Possession (`DPoP`) sender-constrained token verifier.
@@ -237,6 +243,7 @@ pub use bloom_hyperloglog::{
     SingleFlightGroup,
 };
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
+pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
@@ -317,6 +324,10 @@ pub use exchange::{
 };
 pub use fair_scheduler::{
     DeficitRoundRobinScheduler, FairDispatchTicket, FairQueuePort, FairSchedulerSnapshot,
+};
+pub use faster_hybrid_log::{
+    EpochProtectionTable, FasterHybridLogEngine, FasterReadStatus, FasterUpsertPath,
+    HybridLogRegion,
 };
 pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
@@ -470,6 +481,7 @@ pub use tenant_quota::{
     InMemoryTenantQuotaEngine, QuotaDecision, QuotaGovernancePort, QuotaLimitSpec, QuotaMetric,
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
+pub use theta_kll_sketch::{KllQuantileSketch, ThetaSketch};
 pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
 pub use token_dpop::{DpopProofClaims, DpopRequestExpectation, DpopValidationPolicy, DpopVerifier};
 pub use totp_mfa::{
@@ -498,16 +510,17 @@ pub use websocket_frame::{
 pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CredentialManagerPlan,
     Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiScope,
-    Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan, Windows10FirewallRulePlan,
-    Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan, Windows10LargePagesWorkingSetPlan,
-    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerfCounterPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan,
+    Windows10FirewallRulePlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
+    Windows10LargePagesWorkingSetPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
+    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
+    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10TaskSchedulerPlan,
+    Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN32_NAMED_PIPE_CHARS, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

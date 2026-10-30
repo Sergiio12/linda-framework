@@ -863,6 +863,38 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 66,
+                "method": "tools/call",
+                "params": {
+                    "name": "faster_bwtree_theta_kll_and_fibers_helper",
+                    "arguments": {
+                        "faster_mutable_bytes": 16777216,
+                        "faster_readonly_bytes": 33554432,
+                        "bwtree_consolidation_threshold": 8,
+                        "theta_nominal_entries": 4096,
+                        "kll_k": 200,
+                        "fibers_per_os_thread": 128,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 67,
+                "method": "tools/call",
+                "params": {
+                    "name": "faster_sql_cell_shuffle_and_vlang_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "namespace_kv": "orders-kv",
+                        "app_name": "cell-arch-app",
+                        "namespace": "production",
+                        "cells": 8,
+                        "shuffle_k": 2,
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -872,9 +904,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 66)  # notification yields no response
+        self.assertEqual(len(responses), 68)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 74)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 76)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1146,6 +1178,18 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_corfu_shared_log", dragonfly_d["corfu_stream_tail_sql"])
         self.assertIn("generate oci-distribution", dragonfly_d["oci_distribution_command"])
         self.assertIn("--target dlang", dragonfly_d["dlang_sdk_command"])
+
+        faster_fibers = json.loads(responses[66]["result"]["content"][0]["text"])
+        self.assertEqual(faster_fibers["faster_total_ram_window_bytes"], 50331648)
+        self.assertEqual(faster_fibers["faster_epoch_header"], "x-linda-faster-epoch")
+        self.assertEqual(faster_fibers["bwtree_consolidations_header"], "x-linda-bwtree-consolidations")
+        self.assertIn("FIBER_FLAG_FLOAT_SWITCH", faster_fibers["windows10_createfiberex_ps1"])
+
+        cell_vlang = json.loads(responses[67]["result"]["content"][0]["text"])
+        self.assertEqual(cell_vlang["virtual_cohorts"], 28)
+        self.assertIn("linda_faster_checkpoints", cell_vlang["faster_cpr_recovery_sql"])
+        self.assertIn("generate cell-architecture", cell_vlang["cell_architecture_command"])
+        self.assertIn("--target vlang", cell_vlang["vlang_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

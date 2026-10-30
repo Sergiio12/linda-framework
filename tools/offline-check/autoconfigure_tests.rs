@@ -262,6 +262,15 @@ pub mod hnsw_ann;
 #[path = "../../crates/linda-core/src/bm25_rrf_hybrid.rs"]
 pub mod bm25_rrf_hybrid;
 
+#[path = "../../crates/linda-core/src/bwtree_mapping_table.rs"]
+pub mod bwtree_mapping_table;
+
+#[path = "../../crates/linda-core/src/faster_hybrid_log.rs"]
+pub mod faster_hybrid_log;
+
+#[path = "../../crates/linda-core/src/theta_kll_sketch.rs"]
+pub mod theta_kll_sketch;
+
 #[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
 pub mod reed_solomon_ec;
 
@@ -444,6 +453,7 @@ pub use bloom_hyperloglog::{
     SingleFlightGroup,
 };
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
+pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use chandy_lamport_cut::{
@@ -479,6 +489,10 @@ pub use epaxos_leaderless::{
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
 pub use fair_scheduler::{
     DeficitRoundRobinScheduler, FairDispatchTicket, FairQueuePort, FairSchedulerSnapshot,
+};
+pub use faster_hybrid_log::{
+    EpochProtectionTable, FasterHybridLogEngine, FasterReadStatus, FasterUpsertPath,
+    HybridLogRegion,
 };
 pub use feature_flags::{
     rollout_bucket_bps, EvaluationReason, FeatureEvaluation, FeatureFlag, FeatureFlagError,
@@ -560,6 +574,7 @@ pub use tenant_quota::{
     InMemoryTenantQuotaEngine, QuotaDecision, QuotaGovernancePort, QuotaLimitSpec, QuotaMetric,
     QuotaStatus, TenantTierPlan, DEFAULT_SOFT_WARN_BPS, QUOTA_BPS_SCALE,
 };
+pub use theta_kll_sketch::{KllQuantileSketch, ThetaSketch};
 pub use timing_wheel::{HashedTimingWheel, TimerSchedulerPort, TimerTaskId};
 pub use token_dpop::{DpopProofClaims, DpopRequestExpectation, DpopValidationPolicy, DpopVerifier};
 pub use wal_group_commit::{

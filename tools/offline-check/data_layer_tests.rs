@@ -56,6 +56,8 @@ pub mod epaxos_journal_sql;
 pub mod erasure_shard_sql;
 #[path = "../../crates/starters/linda-starter-data/src/event_store.rs"]
 pub mod event_store;
+#[path = "../../crates/starters/linda-starter-data/src/faster_checkpoint_sql.rs"]
+pub mod faster_checkpoint_sql;
 #[path = "../../crates/starters/linda-starter-data/src/fts_catalog.rs"]
 pub mod fts_catalog;
 #[path = "../../crates/starters/linda-starter-data/src/geo_spatial_sql.rs"]

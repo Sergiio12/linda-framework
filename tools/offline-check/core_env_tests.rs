@@ -35,6 +35,8 @@ pub mod blob_storage;
 pub mod bloom_hyperloglog;
 #[path = "../../crates/linda-core/src/bm25_rrf_hybrid.rs"]
 pub mod bm25_rrf_hybrid;
+#[path = "../../crates/linda-core/src/bwtree_mapping_table.rs"]
+pub mod bwtree_mapping_table;
 #[path = "../../crates/linda-core/src/calvin_deterministic_tx.rs"]
 pub mod calvin_deterministic_tx;
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
@@ -81,6 +83,8 @@ pub mod event_sourcing;
 pub mod ewma_pid_autoscaler;
 #[path = "../../crates/linda-core/src/fair_scheduler.rs"]
 pub mod fair_scheduler;
+#[path = "../../crates/linda-core/src/faster_hybrid_log.rs"]
+pub mod faster_hybrid_log;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
 #[path = "../../crates/linda-core/src/gdpr_privacy.rs"]
@@ -169,6 +173,8 @@ pub mod tdigest_streaming;
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]
 pub mod tenant_quota;
+#[path = "../../crates/linda-core/src/theta_kll_sketch.rs"]
+pub mod theta_kll_sketch;
 #[path = "../../crates/linda-core/src/timing_wheel.rs"]
 pub mod timing_wheel;
 #[path = "../../crates/linda-core/src/token_dpop.rs"]

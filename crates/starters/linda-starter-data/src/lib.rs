@@ -19,6 +19,7 @@ pub mod dialect;
 pub mod epaxos_journal_sql;
 pub mod erasure_shard_sql;
 pub mod event_store;
+pub mod faster_checkpoint_sql;
 pub mod fts_catalog;
 pub mod geo_spatial_sql;
 pub mod graph_cte;
@@ -90,6 +91,9 @@ pub use erasure_shard_sql::{
     ErasureShardSqlCatalog, ErasureStripeManifestRecord, DEFAULT_ERASURE_SHARDS_TABLE,
 };
 pub use event_store::{EventStoreSqlCatalog, DEFAULT_EVENT_STREAM_TABLE, DEFAULT_SNAPSHOT_TABLE};
+pub use faster_checkpoint_sql::{
+    FasterCheckpointSqlCatalog, FasterCheckpointTokenRecord, DEFAULT_FASTER_CHECKPOINTS_TABLE,
+};
 pub use fts_catalog::FullTextSearchCatalog;
 pub use geo_spatial_sql::{
     GeoBoundingBox, GeoPoint, GeoSpatialSqlCatalog, EARTH_MEAN_RADIUS_METERS,

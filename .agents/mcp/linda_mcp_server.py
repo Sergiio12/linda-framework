@@ -1265,6 +1265,40 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "faster_bwtree_theta_kll_and_fibers_helper",
+        "description": "Computes Microsoft Research SIGMOD 2018 `FASTER` 3-tier HybridLog window sizing, ICDE 2013 `Bw-Tree` delta-chain consolidation diagnostics, DataSketches `Theta` RSE & FOCS 2016 `KLL` quantile capacity (`linda.scale.hybrid_log.*` TOML), and Windows 10 Win32 `CreateFiberEx` (`FIBER_FLAG_FLOAT_SWITCH`) cooperative pool sizing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "faster_mutable_bytes": {"type": "integer", "default": 16777216},
+                "faster_readonly_bytes": {"type": "integer", "default": 33554432},
+                "bwtree_consolidation_threshold": {"type": "integer", "default": 8},
+                "theta_nominal_entries": {"type": "integer", "default": 4096},
+                "kll_k": {"type": "integer", "default": 200},
+                "fibers_per_os_thread": {"type": "integer", "default": 128},
+            },
+        },
+    },
+    {
+        "name": "faster_sql_cell_shuffle_and_vlang_helper",
+        "description": "Emits 6-engine `linda_faster_checkpoints` Concurrent Prefix Recovery (`CPR`) SQL, `faster-checkpoints` migration command, `generate cell-architecture` Combinatorial Shuffle Sharding + Windows 10 NT Job Object Silo command, and V 0.4+ (`vlang`) `sdk/linda_api_client.v` SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "namespace_kv": {"type": "string", "default": "orders-kv"},
+                "app_name": {"type": "string", "default": "linda-app"},
+                "namespace": {"type": "string", "default": "default"},
+                "cells": {"type": "integer", "default": 8},
+                "shuffle_k": {"type": "integer", "default": 2},
+            },
+        },
+    },
 ]
 
 
@@ -2960,6 +2994,66 @@ class LindaMcpServer:
                 ),
                 "dlang_sdk_command": "cargo linda generate sdk --target dlang --force",
             }
+        elif name == "faster_bwtree_theta_kll_and_fibers_helper":
+            mut_b = max(32, min(68719476736, int(args.get("faster_mutable_bytes", 16777216))))
+            ro_b = max(32, min(68719476736, int(args.get("faster_readonly_bytes", 33554432))))
+            bw_thresh = max(2, min(256, int(args.get("bwtree_consolidation_threshold", 8))))
+            theta_k = max(32, min(1048576, int(args.get("theta_nominal_entries", 4096))))
+            kll_k = max(16, min(65536, int(args.get("kll_k", 200))))
+            fibers = max(2, min(4096, int(args.get("fibers_per_os_thread", 128))))
+            payload = {
+                "faster_mutable_bytes": mut_b,
+                "faster_readonly_bytes": ro_b,
+                "faster_total_ram_window_bytes": mut_b + ro_b,
+                "bwtree_consolidation_threshold": bw_thresh,
+                "theta_rse_pct": round(100.0 / math.sqrt(float(theta_k)), 4),
+                "kll_max_retained_items": kll_k * 3,
+                "faster_epoch_header": "x-linda-faster-epoch",
+                "bwtree_consolidations_header": "x-linda-bwtree-consolidations",
+                "windows10_createfiberex_ps1": (
+                    f"# Win32 CreateFiberEx (FIBER_FLAG_FLOAT_SWITCH, fibers_per_thread={fibers})\n"
+                    "Write-Output '[Linda Win10 CreateFiberEx] FIBER_FLAG_FLOAT_SWITCH active'"
+                ),
+                "toml_snippet": (
+                    "[linda.scale.hybrid_log]\n"
+                    "enabled = true\n"
+                    f"faster-mutable-bytes = {mut_b}\n"
+                    f"faster-readonly-bytes = {ro_b}\n"
+                    f"bwtree-consolidation-threshold = {bw_thresh}\n"
+                    f"theta-nominal-entries = {theta_k}\n"
+                    f"kll-k = {kll_k}"
+                ),
+            }
+        elif name == "faster_sql_cell_shuffle_and_vlang_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            ns_kv = str(args.get("namespace_kv", "orders-kv")).strip()
+            app_slug = str(args.get("app_name", "linda-app")).strip()
+            ns = str(args.get("namespace", "default")).strip()
+            cells = max(2, min(256, int(args.get("cells", 8))))
+            shuf_k = max(1, min(min(8, cells), int(args.get("shuffle_k", 2))))
+            cohorts = math.comb(cells, shuf_k)
+            payload = {
+                "engine": eng,
+                "namespace_kv": ns_kv,
+                "cells": cells,
+                "shuffle_k": shuf_k,
+                "virtual_cohorts": cohorts,
+                "blast_radius_pct": round(100.0 / float(max(1, cohorts)), 4),
+                "faster_cpr_recovery_sql": (
+                    'SELECT "cpr_token_uuid", "epoch_id", "head_address", '
+                    '"readonly_address", "tail_address", "snapshot_uri" '
+                    f'FROM "linda_faster_checkpoints" WHERE "namespace" = \'{ns_kv}\' '
+                    'AND "cpr_phase" = \'COMMITTED\' ORDER BY "epoch_id" DESC LIMIT 5'
+                ),
+                "faster_migration_command": (
+                    f"cargo linda migrate add faster_checkpoints --template faster-checkpoints --db {eng}"
+                ),
+                "cell_architecture_command": (
+                    f"cargo linda generate cell-architecture --name {app_slug} --namespace {ns} "
+                    f"--cells {cells} --shuffle-k {shuf_k} --force"
+                ),
+                "vlang_sdk_command": "cargo linda generate sdk --target vlang --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -3080,8 +3174,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 74
+        assert tools_res and len(tools_res["result"]["tools"]) == 76
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (74 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (76 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

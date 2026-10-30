@@ -17,22 +17,22 @@ use linda_core::{
     CorfuSharedLogEngine, CountMinSketch, CuckooFilter, DdSketchQuantile, DdSketchSummary,
     DeadlineBudget, DeterministicTxRequest, DomainError, DpQueryReceipt, DpopProofClaims,
     DpopRequestExpectation, DpopVerifier, EntityTag, EnvelopeKmsVault, ExecutionContext,
-    FairQueuePort, GeoFederationPort, GeoRoutePlan, HierarchicalShaperPort, HlcTimestamp,
-    Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner, HybridFusionHit, HybridLogicalClock,
-    JournalEntryDraft, JsonPatchDocument, LedgerPort, LegalBasis, LoadBalancerPort,
-    MasstreeKeyValue, MemberLifecycleState, MfaReplayGuard, MtlsTrustVerifier, OAuthScopeSet,
-    ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord, PolicyDecision, PolicyEnginePort,
-    PolicyEnvironment, PredictivePidAutoscaler, PrepareVote, PresignedBlobSigner,
-    PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose, QuotaDecision,
-    QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole, ReciprocalRankFusion,
-    ReplicaProjectionTarget, RequestPriority, ResourceDescriptor, ScalableBloomFilter,
-    ScimUserResource, SealedEnvelopeBlob, SelectedBackend, ShardedS3FifoCache, ShardedSieveCache,
-    SloTracker, SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, SystemClock,
-    TDigestSummary, TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine,
-    TapirQuorumOutcome, ThompsonBetaRouter, TieredCachePort, TotpAuthenticator, VerifiedMtlsPeer,
-    WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine, APPLICATION_JSON_PATCH_CONTENT_TYPE,
-    DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE, WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER,
-    WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
+    FairQueuePort, FasterHybridLogEngine, FasterUpsertPath, GeoFederationPort, GeoRoutePlan,
+    HierarchicalShaperPort, HlcTimestamp, Hs256JwtCodec, HtbAdmissionVerdict, HttpMessageSigner,
+    HybridFusionHit, HybridLogicalClock, JournalEntryDraft, JsonPatchDocument, LedgerPort,
+    LegalBasis, LoadBalancerPort, MasstreeKeyValue, MemberLifecycleState, MfaReplayGuard,
+    MtlsTrustVerifier, OAuthScopeSet, ObjectRef, PasskeyCeremonyPort, PasskeyCredentialRecord,
+    PolicyDecision, PolicyEnginePort, PolicyEnvironment, PredictivePidAutoscaler, PrepareVote,
+    PresignedBlobSigner, PrivacyBudgetAccountant, PrivacyGovernancePort, ProcessingPurpose,
+    QuotaDecision, QuotaGovernancePort, QuotaMetric, RaftQuorumPort, RaftRole,
+    ReciprocalRankFusion, ReplicaProjectionTarget, RequestPriority, ResourceDescriptor,
+    ScalableBloomFilter, ScimUserResource, SealedEnvelopeBlob, SelectedBackend, ShardedS3FifoCache,
+    ShardedSieveCache, SloTracker, SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine,
+    SystemClock, TDigestSummary, TailHedgeDecision, TailLatencyHedgePort, TapirCoordinatorEngine,
+    TapirQuorumOutcome, ThetaSketch, ThompsonBetaRouter, TieredCachePort, TotpAuthenticator,
+    VerifiedMtlsPeer, WebhookKeyMatch, WebhookVerifier, ZanzibarRebacEngine,
+    APPLICATION_JSON_PATCH_CONTENT_TYPE, DEADLINE_BUDGET_HEADER, SCIM_JSON_CONTENT_TYPE,
+    WEBHOOK_ID_HEADER, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER, WEBSOCKET_VERSION,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -91,6 +91,12 @@ pub const X_MAGLEV_BACKEND_HEADER: &str = "x-linda-maglev-backend";
 
 /// Request/response header carrying Chandy-Lamport consistent distributed snapshot cut epoch.
 pub const X_SNAPSHOT_EPOCH_HEADER: &str = "x-linda-snapshot-epoch";
+
+/// Response header exposing the active SIGMOD 2018 `FASTER` HybridLog epoch.
+pub const X_FASTER_EPOCH_HEADER: &str = "x-linda-faster-epoch";
+
+/// Response header exposing cumulative ICDE 2013 `Bw-Tree` delta-chain consolidations.
+pub const X_BWTREE_CONSOLIDATIONS_HEADER: &str = "x-linda-bwtree-consolidations";
 
 /// Response header advertising the `CRAQ` replica role (`head`, `middle`, `tail`, `single`) serving the read.
 pub const X_CRAQ_REPLICA_ROLE_HEADER: &str = "x-linda-craq-role";
@@ -1376,6 +1382,22 @@ pub fn scan_masstree_prefix_range(
     masstree
         .scan_range(lower_key.as_bytes(), upper_key.as_bytes(), limit)
         .map_err(ApiError::new)
+}
+
+/// Upserts a record into the SIGMOD 2018 [`FasterHybridLogEngine`] (`InPlaceMutable` vs `AppendedTail`)
+/// and returns `(FasterUpsertPath, current_epoch)`.
+pub fn upsert_faster_hybrid_log_record(
+    faster: &FasterHybridLogEngine,
+    key: &str,
+    value: Vec<u8>,
+) -> Result<(FasterUpsertPath, u64), ApiError> {
+    let path = faster.upsert(key, value).map_err(ApiError::new)?;
+    Ok((path, faster.current_epoch()))
+}
+
+/// Estimates sub-linear set intersection $|A \cap B|$ across two DataSketches [`ThetaSketch`] summaries.
+pub fn estimate_theta_set_intersection(left: &ThetaSketch, right: &ThetaSketch) -> f64 {
+    left.estimate_intersection(right)
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> Result<&'a str, ApiError> {

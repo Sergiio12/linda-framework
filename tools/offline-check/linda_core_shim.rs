@@ -30,6 +30,8 @@ pub mod blob_storage;
 pub mod bloom_hyperloglog;
 #[path = "../../crates/linda-core/src/bm25_rrf_hybrid.rs"]
 pub mod bm25_rrf_hybrid;
+#[path = "../../crates/linda-core/src/bwtree_mapping_table.rs"]
+pub mod bwtree_mapping_table;
 #[path = "../../crates/linda-core/src/calvin_deterministic_tx.rs"]
 pub mod calvin_deterministic_tx;
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
@@ -74,6 +76,8 @@ pub mod event_sourcing;
 pub mod ewma_pid_autoscaler;
 #[path = "../../crates/linda-core/src/fair_scheduler.rs"]
 pub mod fair_scheduler;
+#[path = "../../crates/linda-core/src/faster_hybrid_log.rs"]
+pub mod faster_hybrid_log;
 #[path = "../../crates/linda-core/src/feature_flags.rs"]
 pub mod feature_flags;
 #[path = "../../crates/linda-core/src/gdpr_privacy.rs"]
@@ -160,6 +164,8 @@ pub mod tdigest_streaming;
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]
 pub mod tenant_quota;
+#[path = "../../crates/linda-core/src/theta_kll_sketch.rs"]
+pub mod theta_kll_sketch;
 #[path = "../../crates/linda-core/src/timing_wheel.rs"]
 pub mod timing_wheel;
 #[path = "../../crates/linda-core/src/token_dpop.rs"]
@@ -188,6 +194,7 @@ pub use architecture::redact_connection_url;
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
+pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use chandy_lamport_cut::{
@@ -203,6 +210,10 @@ pub use epaxos_leaderless::{
     EpaxosReplicaEngine,
 };
 pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, PredictivePidAutoscaler};
+pub use faster_hybrid_log::{
+    EpochProtectionTable, FasterHybridLogEngine, FasterReadStatus, FasterUpsertPath,
+    HybridLogRegion,
+};
 pub use hardware::{CachePadded, HardwareProfile, RuntimeTuningPlan, WorkloadKind};
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
@@ -225,12 +236,14 @@ pub use tapir_inconsistent_replication::{
     TapirTransaction,
 };
 pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
+pub use theta_kll_sketch::{KllQuantileSketch, ThetaSketch};
 pub use windows_ipc::{
-    Windows10AlpcFastIpcPortPlan, Windows10LargePagesWorkingSetPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WinsockUdpUsoUroPlan, WIN32_TRANSMITFILE_MAX_BYTES,
+    Windows10AlpcFastIpcPortPlan, Windows10FibersUmsCooperativePlan,
+    Windows10LargePagesWorkingSetPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WinsockUdpUsoUroPlan, WIN32_TRANSMITFILE_MAX_BYTES,
 };
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 

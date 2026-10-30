@@ -2407,6 +2407,83 @@ impl Windows10TransmitFileZeroCopyPlan {
     }
 }
 
+/// Windows 10 Win32 Fibers (`ConvertThreadToFiberEx` / `CreateFiberEx` with `FIBER_FLAG_FLOAT_SWITCH`)
+/// Cooperative User-Mode Stackful Coroutine Planner for Shard-per-Core Runtimes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows10FibersUmsCooperativePlan {
+    pool_name: String,
+    fibers_per_os_thread: u32,
+    stack_commit_bytes: usize,
+    stack_reserve_bytes: usize,
+}
+
+impl Windows10FibersUmsCooperativePlan {
+    pub fn new(
+        pool_name: &str,
+        fibers_per_os_thread: u32,
+        stack_commit_bytes: usize,
+        stack_reserve_bytes: usize,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(pool_name)?;
+        if !(2..=4_096).contains(&fibers_per_os_thread) {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if stack_commit_bytes < 4_096
+            || !stack_commit_bytes.is_multiple_of(4_096)
+            || stack_commit_bytes > stack_reserve_bytes
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        if !(65_536..=67_108_864).contains(&stack_reserve_bytes)
+            || !stack_reserve_bytes.is_multiple_of(65_536)
+        {
+            return Err(LocalIpcError::InvalidCharacter('!'));
+        }
+        Ok(Self {
+            pool_name: ep.name().to_owned(),
+            fibers_per_os_thread,
+            stack_commit_bytes,
+            stack_reserve_bytes,
+        })
+    }
+
+    pub fn pool_name(&self) -> &str {
+        &self.pool_name
+    }
+
+    pub const fn fibers_per_os_thread(&self) -> u32 {
+        self.fibers_per_os_thread
+    }
+
+    pub const fn stack_commit_bytes(&self) -> usize {
+        self.stack_commit_bytes
+    }
+
+    pub const fn stack_reserve_bytes(&self) -> usize {
+        self.stack_reserve_bytes
+    }
+
+    pub const fn total_committed_bytes_per_thread(&self) -> usize {
+        (self.fibers_per_os_thread as usize).saturating_mul(self.stack_commit_bytes)
+    }
+
+    pub fn render_windows10_powershell_fiber_pool_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 Win32 CreateFiberEx (FIBER_FLAG_FLOAT_SWITCH) Cooperative User-Mode Stackful Pool\n\
+             $fiberFlag = 'FIBER_FLAG_FLOAT_SWITCH'\n\
+             $osVer = [System.Environment]::OSVersion.Version\n\
+             Write-Output \"[Linda Win10 CreateFiberEx] Pool='{pool}' Flag=$fiberFlag FibersPerThread={fibers} CommitBytes={commit} ReserveBytes={reserve} Build=$($osVer.Build)\"\n",
+            pool = self.pool_name,
+            fibers = self.fibers_per_os_thread,
+            commit = self.stack_commit_bytes,
+            reserve = self.stack_reserve_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2929,5 +3006,21 @@ mod tests {
         assert!(Windows10TransmitFileZeroCopyPlan::new("CON", 65_536, 4_096).is_err());
         assert!(Windows10TransmitFileZeroCopyPlan::new("cdn", 2_048, 4_096).is_err());
         assert!(Windows10TransmitFileZeroCopyPlan::new("cdn", u32::MAX, 4_096).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_win32_fibers_cooperative_scheduler_plan_and_guards_nt_stack_alignment() {
+        let plan = Windows10FibersUmsCooperativePlan::new("faster-shard-pool", 64, 16_384, 262_144)
+            .expect("valid Win10 CreateFiberEx cooperative pool");
+        assert_eq!(plan.pool_name(), "faster-shard-pool");
+        assert_eq!(plan.total_committed_bytes_per_thread(), 64 * 16_384);
+        let ps1 = plan.render_windows10_powershell_fiber_pool_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("FIBER_FLAG_FLOAT_SWITCH"));
+        assert!(ps1.contains("CreateFiberEx"));
+
+        assert!(Windows10FibersUmsCooperativePlan::new("PRN", 32, 16_384, 262_144).is_err());
+        assert!(Windows10FibersUmsCooperativePlan::new("pool", 32, 6_000, 262_144).is_err());
+        assert!(Windows10FibersUmsCooperativePlan::new("pool", 32, 262_144, 65_536).is_err());
     }
 }

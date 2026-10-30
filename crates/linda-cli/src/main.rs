@@ -2,6 +2,7 @@ mod argocd_gitops_gen;
 mod asyncapi_gen;
 mod audit;
 mod bench_gen;
+mod cell_shuffle_shard_gen;
 mod chaos_gen;
 mod ci_gen;
 mod cilium_gen;
@@ -52,7 +53,7 @@ USAGE:\n\
   cargo linda new <name> [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda init [--name <name>] [--architecture clean|minimal] [--db <engine>] [--db-url <url>] [--source auto|git|crates-io|path] [--git-branch <br>|--git-tag <tag>] [--starters lista] [--port <port>] [--with-env] [--dbeaver] [--agents] [--path <dir>]\n\
   cargo linda generate slice <PascalName> [--fields name:Type,...] [--path <dir>] [--force]\n\
-  cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
+  cargo linda generate sdk [--target typescript|javascript|csharp|fsharp|python|java|kotlin|scala|swift|dart|ruby|elixir|erlang|clojure|racket|nim|crystal|dlang|vlang|haskell|ocaml|lua|r|julia|perl|powershell|php|cpp|go|zig|rust|c|shell|all] [--base-url <url>] [--out <dir>] [--path <dir>]\n\
   cargo linda generate infra [--db <engine>] [--port 8080] [--no-otel] [--path <dir>]\n\
   cargo linda generate openapi [--server <url>] [--out <file>] [--path <dir>] [--force]\n\
   cargo linda generate dbeaver [--db <engine>] [--db-url <url>] [--path <dir>] [--force]\n\
@@ -84,6 +85,7 @@ USAGE:\n\
   cargo linda generate dataplane [--name <app>] [--port 8080] [--maglev-table-size 65537] [--rss-queues 8] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate node-autoscaler [--name <app>] [--namespace default] [--max-cpu-cores 64] [--max-memory-gi 256] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate oci-distribution [--name <app>] [--namespace default] [--seed-replicas 3] [--cache-size-gi 32] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate cell-architecture [--name <app>] [--namespace default] [--cells 8] [--shuffle-k 2] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

@@ -32,6 +32,9 @@ mod clean_scaffold;
 #[path = "{root}/crates/linda-cli/src/bench_gen.rs"]
 #[allow(dead_code)]
 mod bench_gen;
+#[path = "{root}/crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
+#[allow(dead_code)]
+mod cell_shuffle_shard_gen;
 #[path = "{root}/crates/linda-cli/src/chaos_gen.rs"]
 #[allow(dead_code)]
 mod chaos_gen;

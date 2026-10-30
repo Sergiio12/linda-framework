@@ -3437,3 +3437,135 @@ fn generates_dragonfly_oci_p2p_win10_delivery_opt_dlang_sdk_and_corfu_migration(
         assert!(sql.contains("slot_state"), "{backend:?}: {sql}");
     }
 }
+
+#[test]
+fn generates_cell_shuffle_sharding_architecture_and_win10_job_silo_isolation_bundle() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("cell-arch-app");
+    super::project::create_project_command(&[
+        "cell-arch-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "cell-architecture".to_string(),
+        "--name".to_string(),
+        "cell-arch-app".to_string(),
+        "--namespace".to_string(),
+        "production".to_string(),
+        "--cells".to_string(),
+        "8".to_string(),
+        "--shuffle-k".to_string(),
+        "2".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate cell architecture + shuffle sharding + Win10 Job Silo bundle");
+    let gateway_yaml =
+        std::fs::read_to_string(dest.join("deploy/cells/cell-gateway-routing.yaml")).unwrap();
+    let evac_toml =
+        std::fs::read_to_string(dest.join("deploy/cells/cell-failover-evacuation.toml")).unwrap();
+    let ps1 =
+        std::fs::read_to_string(dest.join("deploy/cells/Test-LindaWin10CellIsolationJob.ps1"))
+            .unwrap();
+    assert!(
+        gateway_yaml.contains("HTTPRoute") && gateway_yaml.contains("cell-arch-app"),
+        "{gateway_yaml}"
+    );
+    assert!(
+        evac_toml.contains("virtual_cohorts = 28") && evac_toml.contains("zonal_autoshift"),
+        "{evac_toml}"
+    );
+    assert!(
+        ps1.contains("JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP") && ps1.is_ascii(),
+        "{ps1}"
+    );
+
+    assert!(super::codegen::generate_command(&[
+        "cell-architecture".to_string(),
+        "--cells".to_string(),
+        "4".to_string(),
+        "--shuffle-k".to_string(),
+        "6".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+        "--force".to_string(),
+    ])
+    .is_err());
+}
+
+#[test]
+fn generates_vlang_sdk_and_faster_cpr_checkpoints_six_engine_migration() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("faster-vlang-app");
+    super::project::create_project_command(&[
+        "faster-vlang-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean postgres project");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "vlang".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate V 0.4+ net.http SDK");
+    let v_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.v")).unwrap();
+    assert!(
+        v_sdk.contains("module lindasdk")
+            && v_sdk.contains("import net.http")
+            && v_sdk.contains("x-linda-faster-epoch")
+            && v_sdk.contains("new_traceparent"),
+        "{v_sdk}"
+    );
+
+    super::migration::migrate_command(&[
+        "add".to_string(),
+        "faster_checkpoints".to_string(),
+        "--template".to_string(),
+        "faster-checkpoints".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("add faster-checkpoints migration");
+
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify migrations including faster-checkpoints");
+    assert_eq!(verified, 2);
+
+    for backend in [
+        super::project::DatabaseBackend::Sqlite,
+        super::project::DatabaseBackend::Postgres,
+        super::project::DatabaseBackend::MySql,
+        super::project::DatabaseBackend::MariaDb,
+        super::project::DatabaseBackend::Mssql,
+        super::project::DatabaseBackend::Oracle,
+    ] {
+        let sql = super::migration::render_migration_template(
+            super::migration::MigrationTemplate::parse("faster-checkpoints")
+                .expect("faster-checkpoints template"),
+            backend,
+        );
+        assert!(
+            sql.contains("linda_faster_checkpoints"),
+            "{backend:?}: {sql}"
+        );
+        assert!(sql.contains("readonly_address"), "{backend:?}: {sql}");
+        assert!(sql.contains("cpr_phase"), "{backend:?}: {sql}");
+    }
+}

@@ -29,31 +29,32 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, ApplicationContext, AttributeCondition, BatcherConfig,
-    BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, CacheManager, CacheProperties,
-    CalvinSequencer, ChainReplicationTopology, ConcurrentArtIndex, ConcurrentCuckooTable,
-    ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry,
-    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine,
-    CountMinSketch, CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget,
-    DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier, EnvelopeKmsVault, Environment,
-    EpaxosReplicaEngine, FastCdcChunker, FeatureFlagError, FeatureFlagRegistry, FileSinkOptions,
-    GeoFederationRouter, HardwareProfile, HashedTimingWheel, HierarchicalShaperPort,
-    HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock, IbltSketch,
-    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr,
-    JobTiming, LogRegistry, LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, MonkeyLsmBudgetPlanner, MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer,
-    PidAutoscalerConfig, PolicyEffect, PredictivePidAutoscaler, PresignedBlobSigner,
-    PrivacyBudgetAccountant, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
-    ReedSolomonCodec, RingOverflowStrategy, RuntimeTuningPlan, ScalableBloomFilter,
-    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SnapshotCutCoordinator, SnowflakeGenerator,
-    SsiConflictManager, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
-    TapirCoordinatorEngine, TenantTierPlan, ThompsonBetaRouter, Tracer, WTinyLfuCache,
-    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    BbrPacingController, Bm25InvertedIndex, BoundedMpmcRing, BwTreeMappingEngine, CacheManager,
+    CacheProperties, CalvinSequencer, ChainReplicationTopology, ConcurrentArtIndex,
+    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
+    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
+    CorfuSharedLogEngine, CountMinSketch, CuckooFilter, CurrencyCode, DdSketchQuantile,
+    DeadlineBudget, DeficitRoundRobinScheduler, DpopValidationPolicy, DpopVerifier,
+    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
+    FeatureFlagError, FeatureFlagRegistry, FileSinkOptions, GeoFederationRouter, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
+    HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, Ipv4Cidr, JobTiming, KllQuantileSketch, LogRegistry, LoggingError,
+    LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MonkeyLsmBudgetPlanner,
+    MtlsTrustVerifier, MvccMemTable, P2cPeakEwmaBalancer, PidAutoscalerConfig, PolicyEffect,
+    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, QuotaLimitSpec,
+    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec, RingOverflowStrategy,
+    RuntimeTuningPlan, ScalableBloomFilter, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
+    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SnapshotCutCoordinator, SnowflakeGenerator, SsiConflictManager, SuccinctRangeFilter,
+    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TenantTierPlan, ThetaSketch,
+    ThompsonBetaRouter, Tracer, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy,
+    WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_SOFT_WARN_BPS,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -4058,6 +4059,143 @@ impl AutoConfiguration for CorfuMasstreeAndCuckooTableAutoConfiguration {
     }
 }
 
+/// Auto-configures SIGMOD 2018 [`FasterHybridLogEngine`], ICDE 2013 [`BwTreeMappingEngine`],
+/// DataSketches [`ThetaSketch`], and FOCS 2016 [`KllQuantileSketch`] (`linda.scale.hybrid_log.*`).
+pub struct FasterBwTreeAndThetaKllAutoConfiguration;
+
+impl AutoConfiguration for FasterBwTreeAndThetaKllAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.scale.hybrid_log"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.scale.hybrid_log.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<FasterHybridLogEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+        if !context.contains::<FasterHybridLogEngine>() {
+            let mutable_bytes = match env.get("linda.scale.hybrid_log.faster-mutable-bytes") {
+                Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.hybrid_log.faster-mutable-bytes".into(),
+                            value: raw.into(),
+                            expected: "u64 in 32..=68719476736",
+                        },
+                    )
+                })?,
+                None => 16_777_216_u64,
+            };
+            let readonly_bytes = match env.get("linda.scale.hybrid_log.faster-readonly-bytes") {
+                Some(raw) => raw.trim().parse::<u64>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.hybrid_log.faster-readonly-bytes".into(),
+                            value: raw.into(),
+                            expected: "u64 in 32..=68719476736",
+                        },
+                    )
+                })?,
+                None => 33_554_432_u64,
+            };
+            let faster =
+                FasterHybridLogEngine::new(mutable_bytes, readonly_bytes).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.hybrid_log.faster-mutable-bytes".into(),
+                            value: format!("mutable={mutable_bytes},readonly={readonly_bytes}"),
+                            expected: "mutable and readonly region bytes in 32..=68719476736",
+                        },
+                    )
+                })?;
+            context.register(faster)?;
+        }
+
+        if !context.contains::<BwTreeMappingEngine>() {
+            let threshold = match env.get("linda.scale.hybrid_log.bwtree-consolidation-threshold") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.hybrid_log.bwtree-consolidation-threshold".into(),
+                            value: raw.into(),
+                            expected: "usize in 2..=256",
+                        },
+                    )
+                })?,
+                None => 8_usize,
+            };
+            let bw = BwTreeMappingEngine::new(threshold).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.hybrid_log.bwtree-consolidation-threshold".into(),
+                        value: threshold.to_string(),
+                        expected: "usize in 2..=256",
+                    },
+                )
+            })?;
+            context.register(bw)?;
+        }
+
+        if !context.contains::<std::sync::Mutex<ThetaSketch>>() {
+            let nominal_k = match env.get("linda.scale.hybrid_log.theta-nominal-entries") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.hybrid_log.theta-nominal-entries".into(),
+                            value: raw.into(),
+                            expected: "power-of-two usize in 32..=1048576",
+                        },
+                    )
+                })?,
+                None => 4_096_usize,
+            };
+            let theta = ThetaSketch::new(nominal_k).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.hybrid_log.theta-nominal-entries".into(),
+                        value: nominal_k.to_string(),
+                        expected: "power-of-two usize in 32..=1048576",
+                    },
+                )
+            })?;
+            context.register(std::sync::Mutex::new(theta))?;
+        }
+
+        if !context.contains::<std::sync::Mutex<KllQuantileSketch>>() {
+            let kll_k = match env.get("linda.scale.hybrid_log.kll-k") {
+                Some(raw) => raw.trim().parse::<usize>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.scale.hybrid_log.kll-k".into(),
+                            value: raw.into(),
+                            expected: "usize in 16..=65536",
+                        },
+                    )
+                })?,
+                None => 200_usize,
+            };
+            let kll = KllQuantileSketch::new(kll_k).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.scale.hybrid_log.kll-k".into(),
+                        value: kll_k.to_string(),
+                        expected: "usize in 16..=65536",
+                    },
+                )
+            })?;
+            context.register(std::sync::Mutex::new(kll))?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -4073,8 +4211,8 @@ impl AutoConfiguration for CorfuMasstreeAndCuckooTableAutoConfiguration {
 /// [`TapirBanditAndXorFilterAutoConfiguration`], [`IbltEnvelopeKmsAndPidAutoConfiguration`],
 /// [`ArtCuckooAndThresholdQuorumAutoConfiguration`], [`EpaxosTDigestAndSieveCacheAutoConfiguration`],
 /// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`CraqMonkeyAndS3FifoAutoConfiguration`],
-/// [`CorfuMasstreeAndCuckooTableAutoConfiguration`], [`MtlsTrustAutoConfiguration`],
-/// and [`WebhookAutoConfiguration`].
+/// [`CorfuMasstreeAndCuckooTableAutoConfiguration`], [`FasterBwTreeAndThetaKllAutoConfiguration`],
+/// [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -4107,6 +4245,7 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(MaglevSurfAndSnapshotCutAutoConfiguration));
     all.push(Box::new(CraqMonkeyAndS3FifoAutoConfiguration));
     all.push(Box::new(CorfuMasstreeAndCuckooTableAutoConfiguration));
+    all.push(Box::new(FasterBwTreeAndThetaKllAutoConfiguration));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -5027,7 +5166,7 @@ mod tests {
             vec![
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, false, false
+                true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -6032,6 +6171,53 @@ mod tests {
         assert!(
             err.to_string()
                 .contains("linda.scale.shared_log.cuckoo-buckets-per-shard"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn faster_bwtree_and_theta_kll_auto_configuration_registers_beans_and_validates() {
+        let context = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.hybrid_log.faster-mutable-bytes", "65536")
+                .property("linda.scale.hybrid_log.faster-readonly-bytes", "131072")
+                .property("linda.scale.hybrid_log.bwtree-consolidation-threshold", "8")
+                .property("linda.scale.hybrid_log.theta-nominal-entries", "512")
+                .property("linda.scale.hybrid_log.kll-k", "128")
+                .build(),
+        );
+        assert!(apply(&FasterBwTreeAndThetaKllAutoConfiguration, &context)
+            .expect("valid faster/bwtree/theta/kll autoconfig"));
+        let faster = context
+            .get::<FasterHybridLogEngine>()
+            .expect("faster hybrid log bean");
+        assert_eq!(faster.mutable_region_bytes(), 65_536);
+        assert_eq!(faster.readonly_region_bytes(), 131_072);
+        let bw = context
+            .get::<BwTreeMappingEngine>()
+            .expect("bwtree mapping engine bean");
+        assert_eq!(bw.consolidation_threshold(), 8);
+        let theta = context
+            .get::<std::sync::Mutex<ThetaSketch>>()
+            .expect("theta sketch bean");
+        let theta_k = theta.lock().unwrap().nominal_entries_k();
+        assert_eq!(theta_k, 512);
+        let kll = context
+            .get::<std::sync::Mutex<KllQuantileSketch>>()
+            .expect("kll sketch bean");
+        let kll_k = kll.lock().unwrap().k();
+        assert_eq!(kll_k, 128);
+
+        let bad_ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.scale.hybrid_log.theta-nominal-entries", "300")
+                .build(),
+        );
+        let err = apply(&FasterBwTreeAndThetaKllAutoConfiguration, &bad_ctx)
+            .expect_err("non-power-of-two theta nominal entries must fail");
+        assert!(
+            err.to_string()
+                .contains("linda.scale.hybrid_log.theta-nominal-entries"),
             "{err}"
         );
     }

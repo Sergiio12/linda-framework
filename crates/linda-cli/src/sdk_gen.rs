@@ -33,6 +33,7 @@ pub(super) enum SdkTarget {
     Nim,
     Crystal,
     D,
+    V,
     Haskell,
     OCaml,
     Lua,
@@ -71,6 +72,7 @@ impl SdkTarget {
             "nim" | "nimlang" | "nimble" => Ok(Self::Nim),
             "cr" | "crystal" | "crystal-lang" => Ok(Self::Crystal),
             "d" | "dlang" | "dub" | "phobos" => Ok(Self::D),
+            "v" | "vlang" | "vpm" => Ok(Self::V),
             "hs" | "haskell" | "ghc" | "cabal" | "stack" => Ok(Self::Haskell),
             "ocaml" | "ml" | "opam" => Ok(Self::OCaml),
             "lua" | "luajit" | "openresty" | "kong" => Ok(Self::Lua),
@@ -87,7 +89,7 @@ impl SdkTarget {
             "sh" | "shell" | "bash" | "posix" | "curl" => Ok(Self::Shell),
             "all" => Ok(Self::All),
             other => Err(input_error(format!(
-                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
+                "unknown SDK target `{other}` (expected `typescript`, `javascript`, `csharp`, `fsharp`, `python`, `java`, `kotlin`, `scala`, `swift`, `dart`, `ruby`, `elixir`, `erlang`, `clojure`, `racket`, `nim`, `crystal`, `dlang`, `vlang`, `haskell`, `ocaml`, `lua`, `r`, `julia`, `perl`, `powershell`, `php`, `cpp`, `go`, `zig`, `rust`, `c`, `shell`, or `all`)"
             ))),
         }
     }
@@ -231,6 +233,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     if matches!(target, SdkTarget::D | SdkTarget::All) {
         let p = sdk_dir.join("linda_api_client.d");
         write_sdk_file(&p, &render_dlang_sdk(&base_url, &endpoints), force)?;
+        written.push(p);
+    }
+    if matches!(target, SdkTarget::V | SdkTarget::All) {
+        let p = sdk_dir.join("linda_api_client.v");
+        write_sdk_file(&p, &render_vlang_sdk(&base_url, &endpoints), force)?;
         written.push(p);
     }
     if matches!(target, SdkTarget::Haskell | SdkTarget::All) {
@@ -4658,5 +4665,146 @@ class LindaApiClient {{
 
 {methods}}}
 "#
+    )
+}
+
+fn render_vlang_sdk(base_url: &str, endpoints: &[DiscoveredEndpoint]) -> String {
+    let mut methods = String::new();
+    let mut used = std::collections::BTreeSet::new();
+    for (idx, ep) in endpoints.iter().enumerate() {
+        let mut fn_name: String = ep
+            .fn_name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        if fn_name.is_empty() {
+            fn_name = format!("call_{idx}");
+        }
+        if !used.insert(fn_name.clone()) {
+            fn_name = format!("{fn_name}_{idx}");
+            used.insert(fn_name.clone());
+        }
+        let mut params = Vec::new();
+        let mut v_path_parts = Vec::new();
+        for seg in ep.full_path.split('/') {
+            if seg.is_empty() {
+                continue;
+            }
+            if let Some(p) = seg
+                .strip_prefix(':')
+                .or_else(|| seg.strip_prefix('{').and_then(|s| s.strip_suffix('}')))
+            {
+                let clean: String = p
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                params.push(format!("{clean} string"));
+                v_path_parts.push(format!("'/' + urllib.query_escape({clean})"));
+            } else {
+                v_path_parts.push(format!("'/{seg}'"));
+            }
+        }
+        let path_expr = if v_path_parts.is_empty() {
+            "'/'".to_owned()
+        } else {
+            v_path_parts.join(" + ")
+        };
+        let has_body = matches!(ep.method.as_str(), "POST" | "PUT" | "PATCH");
+        if has_body {
+            params.push("json_body string".to_owned());
+        }
+        params.push("extra_headers map[string]string".to_owned());
+        let http_method = match ep.method.as_str() {
+            "POST" => "http.Method.post",
+            "PUT" => "http.Method.put",
+            "PATCH" => "http.Method.patch",
+            "DELETE" => "http.Method.delete",
+            _ => "http.Method.get",
+        };
+        let body_arg = if has_body { "json_body" } else { "''" };
+        methods.push_str(&format!(
+            "pub fn (c &LindaApiClient) {fn_name}({params_sig}) !string {{\n    \
+               return c.request({http_method}, {path_expr}, {body_arg}, extra_headers)\n\
+             }}\n\n",
+            params_sig = params.join(", "),
+        ));
+    }
+
+    format!(
+        r#"// Auto-generated V 0.4+ (vlang) HTTP client for Linda (`sdk/linda_api_client.v`).
+// Zero external VPM packages — uses standard library `net.http`, `net.urllib`, and `rand`.
+module lindasdk
+
+import net.http
+import net.urllib
+import rand
+
+pub struct LindaProblemError {{
+    Error
+pub:
+    status_code int
+    body        string
+    detail      string
+}}
+
+pub fn (err LindaProblemError) msg() string {{
+    return err.detail
+}}
+
+pub struct LindaApiClient {{
+pub:
+    base_url     string = '{base_url}'
+    bearer_token string
+    tenant_id    string
+    deadline_ms  int = 5000
+}}
+
+pub fn new_traceparent() string {{
+    trace_hi := rand.hex(16)
+    trace_lo := rand.hex(16)
+    span_id := rand.hex(16)
+    return '00-' + trace_hi + trace_lo + '-' + span_id + '-01'
+}}
+
+pub fn (c &LindaApiClient) request(
+    method http.Method,
+    rel_path string,
+    json_body string,
+    extra_headers map[string]string
+) !string {{
+    clean_base := c.base_url.trim_right('/')
+    mut req := http.new_request(method, clean_base + rel_path, json_body)
+    req.add_custom_header('Accept', 'application/json, application/problem+json')!
+    req.add_custom_header('traceparent', new_traceparent())!
+    req.add_custom_header('x-linda-deadline-ms', c.deadline_ms.str())!
+    req.add_custom_header('x-linda-faster-epoch', 'active')!
+    if c.bearer_token.len > 0 {{
+        req.add_custom_header('Authorization', 'Bearer ' + c.bearer_token)!
+    }}
+    if c.tenant_id.len > 0 {{
+        req.add_custom_header('x-tenant-id', c.tenant_id)!
+    }}
+    if json_body.len > 0 {{
+        req.add_custom_header('Content-Type', 'application/json')!
+    }}
+    for k, v in extra_headers {{
+        req.add_custom_header(k, v)!
+    }}
+    resp := req.do()!
+    if resp.status_code < 200 || resp.status_code >= 300 {{
+        return IError(LindaProblemError{{
+            status_code: resp.status_code
+            body: resp.body
+            detail: 'Linda HTTP ' + resp.status_code.str() + ' on ' + rel_path
+        }})
+    }}
+    return resp.body
+}}
+
+pub fn (c &LindaApiClient) get_health(extra_headers map[string]string) !string {{
+    return c.request(http.Method.get, '/actuator/health', '', extra_headers)
+}}
+
+{methods}"#
     )
 }
