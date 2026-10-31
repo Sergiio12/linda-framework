@@ -134,6 +134,9 @@ mod identity_amqp_hal_gen;
 #[path = "{root}/crates/linda-cli/src/iot_edi_pqc_gen.rs"]
 #[allow(dead_code)]
 mod iot_edi_pqc_gen;
+#[path = "{root}/crates/linda-cli/src/payments_attestation_grid_gen.rs"]
+#[allow(dead_code)]
+mod payments_attestation_grid_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -382,6 +385,8 @@ def main() -> None:
             assert (variant / "sdk/linda_api_client.pro").is_file()
             assert (variant / "sdk/linda-api-client.lisp").is_file()
             assert (variant / "sdk/LindaApiClient.st").is_file()
+            assert (variant / "sdk/LindaApiClient.cls").is_file()
+            assert (variant / "sdk/zcl_linda_api_client.clas.abap").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

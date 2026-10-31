@@ -131,9 +131,9 @@
     runPiiAudit();
   });
 
-  // 3. Autoconfig 43 Modules
+  // 3. Autoconfig 47 Modules
   async function runAutoconfig() {
-    $('autoconfig-output').textContent = 'Evaluando 43 autoconfiguraciones en Rust…';
+    $('autoconfig-output').textContent = 'Evaluando 47 autoconfiguraciones en Rust…';
     const { body } = await apiPost('/api/workbench/autoconfig', {
       properties: $('autoconfig-props').value,
     });
@@ -546,6 +546,31 @@
     runIotEdiPqc();
   });
 
+  // 16. Fintech ISO 8583/Diameter + RATS TEE/SD-JWT + OCPP 2.0.1/IEC 61850 GOOSE + Win10 LPAC
+  async function runPaymentsAttestationGrid() {
+    $('pag-output').textContent = 'Ejecutando ISO 8583/Diameter + RATS TEE/SD-JWT + OCPP/GOOSE + Win10 LPAC en Rust…';
+    const { body } = await apiPost('/api/workbench/payments-attestation-grid', {
+      tcb_svn: $('pag-tcb').value,
+      inject_dukpt_replay: $('pag-dukpt').value,
+      sql_engine: $('pag-sql').value,
+    });
+    const verdict = $('pag-verdict');
+    const ok = body.dukpt_accepted && body.tee_attested;
+    verdict.textContent = ok
+      ? `PAGOS, TEE RATS & SMART GRID OK · ${body.rust_latency_ms} ms`
+      : 'REPLAY DUKPT O TCB SVN VULNERABLE BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('pag-output').textContent = pretty(body);
+  }
+  $('run-pag-btn').addEventListener('click', runPaymentsAttestationGrid);
+  $('pag-dukpt').addEventListener('change', runPaymentsAttestationGrid);
+  $('pag-sql').addEventListener('change', runPaymentsAttestationGrid);
+  $('preset-pag-atk-btn').addEventListener('click', () => {
+    $('pag-tcb').value = '4';
+    $('pag-dukpt').value = 'true';
+    runPaymentsAttestationGrid();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -648,6 +673,7 @@
         runIdentityAmqpHateoas(),
         runSoapFixDiscovery(),
         runIotEdiPqc(),
+        runPaymentsAttestationGrid(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

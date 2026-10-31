@@ -3590,6 +3590,118 @@ impl Windows10CngVbsKeyIsolationPlan {
     }
 }
 
+/// Win32 `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` (`0x00020009`) for AppContainer token launch.
+pub const WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES: u32 = 0x0002_0009;
+
+/// Win32 `PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY` (`0x00020012`) enabling Less Privileged AppContainer (`LPAC`).
+pub const WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY: u32 = 0x0002_0012;
+
+/// Win32 `PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT` (`0x00000001`) stripping `S-1-15-2-1` default ACLs.
+pub const WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT: u32 = 0x0000_0001;
+
+/// Windows 10 (`1703+` RS2+) Less Privileged AppContainer (`LPAC`) capability sandbox plan
+/// (`userenv.dll!CreateAppContainerProfile` + `PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY`)
+/// isolating untrusted payment/enclave/SCADA workers with zero ambient filesystem/registry access.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10AppContainerLpacSandboxPlan {
+    package_moniker: String,
+    capability_names: Vec<String>,
+    enable_strict_lpac_opt_out: bool,
+}
+
+impl Windows10AppContainerLpacSandboxPlan {
+    /// Creates a validated [`Windows10AppContainerLpacSandboxPlan`].
+    pub fn new(
+        package_moniker: &str,
+        capability_names: Vec<String>,
+        enable_strict_lpac_opt_out: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(package_moniker)?;
+        let mut normalized = Vec::with_capacity(capability_names.len());
+        for cap in capability_names {
+            let trimmed = cap.trim();
+            if trimmed.is_empty()
+                || !trimmed
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            {
+                return Err(LocalIpcError::InvalidCharacter('!'));
+            }
+            normalized.push(trimmed.to_owned());
+        }
+        Ok(Self {
+            package_moniker: ep.name().to_owned(),
+            capability_names: normalized,
+            enable_strict_lpac_opt_out,
+        })
+    }
+
+    #[must_use]
+    pub fn package_moniker(&self) -> &str {
+        &self.package_moniker
+    }
+
+    #[must_use]
+    pub fn capability_names(&self) -> &[String] {
+        &self.capability_names
+    }
+
+    #[must_use]
+    pub const fn enable_strict_lpac_opt_out(&self) -> bool {
+        self.enable_strict_lpac_opt_out
+    }
+
+    /// Renders a Win32 C snippet launching an isolated worker inside a Windows 10 LPAC sandbox.
+    #[must_use]
+    pub fn render_win32_lpac_sandbox_c_snippet(&self) -> String {
+        let lpac_policy = if self.enable_strict_lpac_opt_out {
+            WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT
+        } else {
+            0
+        };
+        format!(
+            "/* Linda Win10 Less Privileged AppContainer (LPAC) Sandbox (SecCap=0x{sec_attr:08X}, LPAC=0x{lpac_attr:08X}) */\n\
+             #include <windows.h>\n\
+             #include <userenv.h>\n\
+             #pragma comment(lib, \"userenv.lib\")\n\n\
+             HRESULT linda_prepare_win10_lpac_profile(PSID *ppAppContainerSid, DWORD *pOutLpacPolicy) {{\n\
+                 HRESULT hr = CreateAppContainerProfile(\n\
+                     L\"{moniker}\", L\"Linda LPAC Sandbox\", L\"Zero-Trust Worker\", NULL, 0, ppAppContainerSid);\n\
+                 if (HRESULT_CODE(hr) == ERROR_ALREADY_EXISTS) {{\n\
+                     hr = DeriveAppContainerSidFromAppContainerName(L\"{moniker}\", ppAppContainerSid);\n\
+                 }}\n\
+                 *pOutLpacPolicy = 0x{lpac_pol:08X}; /* PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT */\n\
+                 return hr;\n\
+             }}\n",
+            sec_attr = WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+            lpac_attr = WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
+            moniker = self.package_moniker,
+            lpac_pol = lpac_policy,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 strict-mode LPAC verification script.
+    #[must_use]
+    pub fn render_windows10_powershell_lpac_script(&self) -> String {
+        let caps = self.capability_names.join(",");
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 Less Privileged AppContainer (LPAC) Capability Sandbox Audit\n\
+             $PackageMoniker = '{moniker}'\n\
+             $CapabilitiesCsv = '{caps}'\n\
+             $LpacAttributeHex = '0x{lpac_attr:08X}'\n\
+             $OptOutPolicy = {opt_out}\n\
+             Write-Output \"[Linda Win10 LPAC] Moniker=$PackageMoniker Caps=$CapabilitiesCsv Attr=$LpacAttributeHex OptOut=$OptOutPolicy\"\n",
+            moniker = self.package_moniker,
+            caps = caps,
+            lpac_attr = WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
+            opt_out = u32::from(self.enable_strict_lpac_opt_out),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4366,5 +4478,38 @@ mod tests {
 
         assert!(Windows10CngVbsKeyIsolationPlan::new("AUX", "X25519MLKEM768", true).is_err());
         assert!(Windows10CngVbsKeyIsolationPlan::new("linda-key", "bad space!", true).is_err());
+    }
+
+    #[test]
+    fn builds_windows10_appcontainer_lpac_capability_sandbox_plan() {
+        let plan = Windows10AppContainerLpacSandboxPlan::new(
+            "linda-iso8583-worker",
+            vec![
+                "internetClientServer".to_owned(),
+                "privateNetworkClientServer".to_owned(),
+            ],
+            true,
+        )
+        .expect("valid Win10 LPAC plan");
+        assert_eq!(plan.package_moniker(), "linda-iso8583-worker");
+        assert_eq!(plan.capability_names().len(), 2);
+        assert!(plan.enable_strict_lpac_opt_out());
+
+        let c_code = plan.render_win32_lpac_sandbox_c_snippet();
+        assert!(c_code.contains("CreateAppContainerProfile"));
+        assert!(c_code.contains("0x00020012"));
+        assert!(c_code.contains("0x00000001"));
+
+        let ps1 = plan.render_windows10_powershell_lpac_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$LpacAttributeHex = '0x00020012'"));
+
+        assert!(Windows10AppContainerLpacSandboxPlan::new("PRN", Vec::new(), true).is_err());
+        assert!(Windows10AppContainerLpacSandboxPlan::new(
+            "linda-ok",
+            vec!["bad cap!".into()],
+            true
+        )
+        .is_err());
     }
 }

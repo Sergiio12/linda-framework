@@ -517,6 +517,15 @@ pub mod service_discovery_lease_ring;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
 
+#[path = "../../crates/linda-core/src/iso8583_diameter_3gpp.rs"]
+pub mod iso8583_diameter_3gpp;
+
+#[path = "../../crates/linda-core/src/tee_attestation_zkp_bbs.rs"]
+pub mod tee_attestation_zkp_bbs;
+
+#[path = "../../crates/linda-core/src/ocpp201_iec61850_grid.rs"]
+pub mod ocpp201_iec61850_grid;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -689,6 +698,11 @@ pub use iso20022_fix_gateway::{
     FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
     Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
 };
+pub use iso8583_diameter_3gpp::{
+    Diameter3gppRoRfSessionEngine, DiameterCreditSlice, DiameterRequestType, DiameterResultCode,
+    DukptCounterGuard, Iso8583BitmapMessageCodec, Iso8583Message, Iso8583Mti, PanPciSummary,
+    PaymentsTelecomError, DIAMETER_VENDOR_ID_3GPP, DUKPT_MAX_COUNTER,
+};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -726,6 +740,11 @@ pub use mqtt5_coap_opcua_iot::{
     Qos2ExchangeState, MAX_COAP_TOKEN_BYTES, MAX_MQTT5_TOPIC_ALIAS, OPCUA_DEADBAND_BPS_SCALE,
 };
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
+pub use ocpp201_iec61850_grid::{
+    ChargingProfilePurpose, ChargingProfileRule, GooseRelayOutcome, GooseTripFrame,
+    Iec61850GooseProtectionRelay, Ocpp201SmartChargingController, OcppTransactionSnapshot,
+    SmartGridError,
+};
 pub use oidc_jwk_federation::{
     JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
 };
@@ -777,6 +796,11 @@ pub use tapir_inconsistent_replication::{
     TapirTransaction,
 };
 pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
+pub use tee_attestation_zkp_bbs::{
+    AttestationZkpError, RatsEntityAttestationToken, SdJwtClaimDisclosure,
+    SdJwtPresentationReceipt, SelectiveDisclosureSdJwtBbsEngine, TeeArchitecture,
+    TeeAttestationQuoteVerifier, TeeQuoteEvidence,
+};
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,

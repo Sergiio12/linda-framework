@@ -37,41 +37,44 @@ use linda_core::{
     ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError,
     ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
     CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, DdSketchQuantile,
-    DeadlineBudget, DeficitRoundRobinScheduler, DiscoveryRegistryPolicy, DmnDecisionTable,
-    DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DurableExecutionJournal, EnvelopeKmsVault,
-    Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
-    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
-    FileSinkOptions, FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
-    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
-    HtbClassSpec, HybridLogicalClock, IbltSketch, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, Ipv4Cidr, Iso20022SettlementValidator, JobTiming, JwkKeySetCache,
-    KllQuantileSketch, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry,
-    LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
-    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier,
-    MvccMemTable, ObjectAclEngine, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
-    P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
+    DeadlineBudget, DeficitRoundRobinScheduler, Diameter3gppRoRfSessionEngine,
+    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
+    DukptCounterGuard, DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
+    FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError,
+    FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions, FixSessionEngine,
+    FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
+    HybridLogicalClock, IbltSketch, Iec61850GooseProtectionRelay, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr, Iso20022SettlementValidator,
+    Iso8583BitmapMessageCodec, JobTiming, JwkKeySetCache, KllQuantileSketch, LdapSafeQueryBuilder,
+    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
+    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
+    MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
+    ObjectAclEngine, Ocpp201SmartChargingController, OidcMultiIssuerVerifier,
+    OpcUaMonitoredItemFilter, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
     PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
     PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
     QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
     ReedSolomonCodec, RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan,
-    Saml2AssertionVerifier, ScalableBloomFilter, SchemaCompatibilityGate, SemanticSentenceChunker,
-    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
-    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy,
-    SoapWsSecurityVerifier, SpnegoTicketValidator, SsiConflictManager, StompTopicBroker,
-    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
-    TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
-    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
-    VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
-    WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
-    DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
-    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    Saml2AssertionVerifier, ScalableBloomFilter, SchemaCompatibilityGate,
+    SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker, SessionConcurrencyPolicy,
+    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator,
+    SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier, SpnegoTicketValidator,
+    SsiConflictManager, StompTopicBroker, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
+    TapirCoordinatorEngine, TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch,
+    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
+    TransactionalInboxDeduplicator, TransitKeyRing, VersionedConfigLedger, WTinyLfuCache,
+    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, MAX_TRACKED_TASK_LOCKS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER,
+    MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -5720,6 +5723,215 @@ impl AutoConfiguration for EnterpriseIotEdiAndPqcAutoConfiguration {
     }
 }
 
+/// Spring-grade auto-configuration for ISO 8583 Card Payments + 3GPP Diameter OCS,
+/// IETF RFC 9334 RATS TEE Remote Attestation + SD-JWT Selective Disclosure, and
+/// OCPP 2.0.1 EV Smart Charging + IEC 61850-8-1 Substation GOOSE Protection.
+pub struct EnterprisePaymentsAttestationAndGridAutoConfiguration;
+
+impl AutoConfiguration for EnterprisePaymentsAttestationAndGridAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.payments_attestation_grid"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.payments_attestation_grid.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<Iso8583BitmapMessageCodec>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let goose_secret = env
+            .get("linda.enterprise.payments_attestation_grid.goose-iec62351-hmac-secret")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("linda-default-iec62351-substation-hmac-key");
+        if goose_secret.len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.payments_attestation_grid.goose-iec62351-hmac-secret"
+                        .into(),
+                    value: "****".to_owned(),
+                    expected:
+                        "goose-iec62351-hmac-secret >= 16 bytes for IEC 62351-6 GOOSE authentication",
+                },
+            ));
+        }
+
+        let ocmf_secret = env
+            .get("linda.enterprise.payments_attestation_grid.ocmf-signing-secret")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("linda-default-ocmf-fiscal-meter-secret");
+        if ocmf_secret.len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.payments_attestation_grid.ocmf-signing-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "ocmf-signing-secret >= 16 bytes for OCMF fiscal meter verification",
+                },
+            ));
+        }
+
+        let forbid_track2 =
+            match env.get("linda.enterprise.payments_attestation_grid.iso8583-forbid-raw-track2") {
+                Some(raw) => parse_boolean(
+                    "linda.enterprise.payments_attestation_grid.iso8583-forbid-raw-track2",
+                    raw,
+                )
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+                None => true,
+            };
+        context.register(Iso8583BitmapMessageCodec::new(forbid_track2))?;
+
+        if !context.contains::<DukptCounterGuard>() {
+            let dukpt_max_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.payments_attestation_grid.dukpt-max-counter",
+                u64::from(DUKPT_MAX_COUNTER),
+                "1..=2097151",
+            )?;
+            let dukpt_max = u32::try_from(dukpt_max_u64).unwrap_or(0);
+            let dukpt = DukptCounterGuard::new(dukpt_max, 4_096).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.payments_attestation_grid.dukpt-max-counter".into(),
+                        value: dukpt_max_u64.to_string(),
+                        expected: "dukpt-max-counter in 1..=2097151",
+                    },
+                )
+            })?;
+            context.register(dukpt)?;
+        }
+
+        if !context.contains::<Diameter3gppRoRfSessionEngine>() {
+            let slice_units = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.payments_attestation_grid.diameter-max-quota-slice-units",
+                10_000,
+                ">= 1",
+            )?;
+            let diameter = Diameter3gppRoRfSessionEngine::new(slice_units).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.payments_attestation_grid.diameter-max-quota-slice-units"
+                            .into(),
+                        value: slice_units.to_string(),
+                        expected: "diameter-max-quota-slice-units >= 1",
+                    },
+                )
+            })?;
+            context.register(diameter)?;
+        }
+
+        if !context.contains::<TeeAttestationQuoteVerifier>() {
+            let min_svn_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.payments_attestation_grid.rats-min-tcb-svn",
+                16,
+                ">= 1",
+            )?;
+            let min_svn = u32::try_from(min_svn_u64).unwrap_or(0);
+            let quote_age = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.payments_attestation_grid.rats-max-quote-age-secs",
+                300,
+                ">= 1",
+            )?;
+            let meas_csv = env
+                .get("linda.enterprise.payments_attestation_grid.rats-trusted-measurements")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08");
+            let meas_list: Vec<String> = meas_csv
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect();
+            let verifier = TeeAttestationQuoteVerifier::new(min_svn, quote_age, meas_list)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.payments_attestation_grid.rats-min-tcb-svn"
+                                .into(),
+                            value: min_svn_u64.to_string(),
+                            expected:
+                                "rats-min-tcb-svn >= 1, quote-age >= 1, and >=32-hex measurement",
+                        },
+                    )
+                })?;
+            context.register(verifier)?;
+        }
+
+        if !context.contains::<SelectiveDisclosureSdJwtBbsEngine>() {
+            let decoys = parse_runtime_usize_prop(
+                &env,
+                "linda.enterprise.payments_attestation_grid.sd-jwt-decoy-count",
+                4,
+                "0..=64",
+            )?;
+            let sd_jwt = SelectiveDisclosureSdJwtBbsEngine::new(decoys).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.payments_attestation_grid.sd-jwt-decoy-count".into(),
+                        value: decoys.to_string(),
+                        expected: "sd-jwt-decoy-count in 0..=64",
+                    },
+                )
+            })?;
+            context.register(sd_jwt)?;
+        }
+
+        if !context.contains::<Ocpp201SmartChargingController>() {
+            let feeder_u64 = parse_runtime_u64_prop(
+                &env,
+                "linda.enterprise.payments_attestation_grid.ocpp-feeder-max-deci-amps",
+                320,
+                "1..=100000",
+            )?;
+            let feeder_da = i32::try_from(feeder_u64).unwrap_or(0);
+            let ocpp =
+                Ocpp201SmartChargingController::new(feeder_da, ocmf_secret).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.payments_attestation_grid.ocpp-feeder-max-deci-amps"
+                                .into(),
+                            value: feeder_u64.to_string(),
+                            expected: "ocpp-feeder-max-deci-amps in 1..=100000",
+                        },
+                    )
+                })?;
+            context.register(ocpp)?;
+        }
+
+        if !context.contains::<Iec61850GooseProtectionRelay>() {
+            let relay = Iec61850GooseProtectionRelay::new(goose_secret).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key:
+                            "linda.enterprise.payments_attestation_grid.goose-iec62351-hmac-secret"
+                                .into(),
+                        value: "****".to_owned(),
+                        expected: "goose-iec62351-hmac-secret >= 16 bytes",
+                    },
+                )
+            })?;
+            context.register(relay)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -5781,6 +5993,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(EnterpriseIdentityAmqpAndHateoasAutoConfiguration));
     all.push(Box::new(EnterpriseSoapFixAndDiscoveryAutoConfiguration));
     all.push(Box::new(EnterpriseIotEdiAndPqcAutoConfiguration));
+    all.push(Box::new(
+        EnterprisePaymentsAttestationAndGridAutoConfiguration,
+    ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
     all
@@ -6702,7 +6917,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, false, false
+                true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -8265,6 +8480,59 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.iot_edi_pqc.pqc-signing-pepper-secret"));
         assert!(!err.to_string().contains("leak-pqc-99"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn payments_attestation_and_grid_auto_configuration_registers_beans_and_masks_secrets() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.payments_attestation_grid.goose-iec62351-hmac-secret",
+                    "iec62351-substation-hmac-key-2026",
+                )
+                .property(
+                    "linda.enterprise.payments_attestation_grid.ocmf-signing-secret",
+                    "ocmf-fiscal-ev-meter-signing-key-2026",
+                )
+                .property(
+                    "linda.enterprise.payments_attestation_grid.dukpt-max-counter",
+                    "500000",
+                )
+                .property(
+                    "linda.enterprise.payments_attestation_grid.ocpp-feeder-max-deci-amps",
+                    "400",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterprisePaymentsAttestationAndGridAutoConfiguration, &ctx)
+            .expect("apply payments+attestation+grid");
+        assert!(applied);
+        assert!(ctx.contains::<Iso8583BitmapMessageCodec>());
+        assert!(ctx.contains::<DukptCounterGuard>());
+        assert!(ctx.contains::<Diameter3gppRoRfSessionEngine>());
+        assert!(ctx.contains::<TeeAttestationQuoteVerifier>());
+        assert!(ctx.contains::<SelectiveDisclosureSdJwtBbsEngine>());
+        assert!(ctx.contains::<Ocpp201SmartChargingController>());
+        assert!(ctx.contains::<Iec61850GooseProtectionRelay>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.payments_attestation_grid.goose-iec62351-hmac-secret",
+                    "leak-goose-9",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterprisePaymentsAttestationAndGridAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short goose-iec62351-hmac-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.payments_attestation_grid.goose-iec62351-hmac-secret"));
+        assert!(!err.to_string().contains("leak-goose-9"));
         assert!(err.to_string().contains("****"));
     }
 }

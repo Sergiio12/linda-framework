@@ -53,6 +53,9 @@ pub mod soap_fix_discovery_sql;
 #[path = "../../crates/starters/linda-starter-data/src/iot_edi_pqc_sql.rs"]
 pub mod iot_edi_pqc_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
+pub mod payments_attestation_grid_sql;
+
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
 mod ai_gateway_gen;
@@ -128,6 +131,8 @@ mod obs_gen;
 mod openapi_gen;
 #[path = "../../crates/linda-cli/src/otelcol_gen.rs"]
 mod otelcol_gen;
+#[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
+mod payments_attestation_grid_gen;
 #[path = "../../crates/linda-cli/src/pitr_gen.rs"]
 mod pitr_gen;
 #[path = "../../crates/linda-cli/src/project.rs"]
@@ -2749,6 +2754,265 @@ fn handle_iot_edi_pqc(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_payments_attestation_grid(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::iso8583_diameter_3gpp::{
+        Diameter3gppRoRfSessionEngine, DiameterRequestType, DiameterResultCode, DukptCounterGuard,
+        Iso8583BitmapMessageCodec, Iso8583Mti,
+    };
+    use linda_core::ocpp201_iec61850_grid::{
+        ChargingProfilePurpose, ChargingProfileRule, GooseRelayOutcome, GooseTripFrame,
+        Iec61850GooseProtectionRelay, Ocpp201SmartChargingController,
+    };
+    use linda_core::tee_attestation_zkp_bbs::{
+        SdJwtClaimDisclosure, SelectiveDisclosureSdJwtBbsEngine, TeeArchitecture,
+        TeeAttestationQuoteVerifier, TeeQuoteEvidence,
+    };
+    use linda_core::windows_ipc::Windows10AppContainerLpacSandboxPlan;
+    use payments_attestation_grid_sql::{
+        PaymentsAttestationAndGridSqlCatalog, DEFAULT_TEE_ATTESTATION_LEDGER_TABLE,
+    };
+    use std::collections::BTreeMap;
+
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let reported_tcb_svn: u32 = params
+        .get("tcb_svn")
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(21);
+    let inject_dukpt_replay = params
+        .get("inject_dukpt_replay")
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+
+    // 1. ISO 8583 128-bit Bitmap + PCI-DSS v4.0 PAN Mask + ANSI X9.24 DUKPT + 3GPP Diameter OCS
+    let mut codec = Iso8583BitmapMessageCodec::new(true);
+    let mut fields = BTreeMap::new();
+    fields.insert(2, "4532015112830366".to_owned());
+    fields.insert(3, "000000".to_owned());
+    fields.insert(4, "000000012500".to_owned());
+    fields.insert(11, "047119".to_owned());
+    fields.insert(37, "630412047119".to_owned());
+    fields.insert(41, "TERM0047".to_owned());
+    fields.insert(49, "978".to_owned());
+    fields.insert(70, "301".to_owned());
+    let (iso8583_roundtrip_ok, masked_pan) = match codec
+        .pack_message(Iso8583Mti::AuthRequest0100, &fields)
+        .and_then(|(wire, packed)| {
+            let unpacked = codec.unpack_message(&wire)?;
+            let pan = unpacked.fields.get(&2).cloned().unwrap_or_default();
+            Ok((unpacked == packed && packed.bitmap_hex.len() == 32, pan))
+        }) {
+        Ok(pair) => pair,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+
+    let mut dukpt = match DukptCounterGuard::new(100_000, 64) {
+        Ok(g) => g,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = dukpt.verify_and_advance_ksn("FFFF9876543210E0002A");
+    let second_ksn = if inject_dukpt_replay {
+        "FFFF9876543210E0002A"
+    } else {
+        "FFFF9876543210E0002B"
+    };
+    let (dukpt_accepted, dukpt_error) = match dukpt.verify_and_advance_ksn(second_ksn) {
+        Ok(_) => (true, String::new()),
+        Err(e) => (false, e.to_string()),
+    };
+
+    let mut diameter = match Diameter3gppRoRfSessionEngine::new(5_000) {
+        Ok(d) => d,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    diameter.provision_subscriber("214010000047119", 10_000);
+    let _ = diameter.handle_ccr(
+        "ocs.mnc001.mcc214.3gppnetwork.org;47",
+        "214010000047119",
+        DiameterRequestType::InitialRequest,
+        0,
+        0,
+        5_000,
+    );
+    let diameter_fui_redirect = diameter
+        .handle_ccr(
+            "ocs.mnc001.mcc214.3gppnetwork.org;47",
+            "214010000047119",
+            DiameterRequestType::UpdateRequest,
+            1,
+            5_000,
+            8_000,
+        )
+        .map(|g| {
+            g.result_code == DiameterResultCode::Success2001
+                && g.granted_units == 5_000
+                && g.remaining_balance_units == 0
+        })
+        .unwrap_or(false);
+
+    // 2. IETF RFC 9334 RATS TEE Quote Verifier + SD-JWT / BBS+ Selective Disclosure
+    let measurement_hex = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    let tee = match TeeAttestationQuoteVerifier::new(16, 300, vec![measurement_hex.to_owned()]) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let challenge_hex = "a3f10047bc9911223344556677889900";
+    let quote = TeeQuoteEvidence {
+        arch: TeeArchitecture::AmdSevSnp,
+        measurement_hex: measurement_hex.to_owned(),
+        report_data_nonce_hex: challenge_hex.to_owned(),
+        tcb_svn: reported_tcb_svn,
+        vmpl: 0,
+        debug_enabled: false,
+        issued_at_secs: 1_736_000_000,
+    };
+    let (tee_attested, eat_token_id, tee_error) =
+        match tee.verify_quote(&quote, challenge_hex, 1_736_000_030) {
+            Ok(receipt) => (true, receipt.eat_token_id, String::new()),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    let sd_engine = match SelectiveDisclosureSdJwtBbsEngine::new(2) {
+        Ok(s) => s,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let all_claims = vec![
+        SdJwtClaimDisclosure {
+            salt_hex: "a1b2c3d4e5f60718".to_owned(),
+            claim_name: "iban_country".to_owned(),
+            claim_value: "ES".to_owned(),
+        },
+        SdJwtClaimDisclosure {
+            salt_hex: "1122334455667788".to_owned(),
+            claim_name: "net_worth_tier".to_owned(),
+            claim_value: "PLATINUM".to_owned(),
+        },
+    ];
+    let sd_array = sd_engine.issue_sd_commitments(&all_claims, "issuer-seed-47");
+    let subset = vec![all_claims[0].clone()];
+    let holder_secret = "holder-cnf-key-wave47-2026";
+    let (_, kb_tag) = SelectiveDisclosureSdJwtBbsEngine::compute_key_binding_tag(
+        holder_secret,
+        "https://verifier.linda.internal",
+        "nonce-47",
+        &subset,
+    );
+    let sd_jwt_verified = sd_engine
+        .verify_presentation(
+            &sd_array,
+            &subset,
+            holder_secret,
+            "https://verifier.linda.internal",
+            "nonce-47",
+            &kb_tag,
+        )
+        .map(|r| r.verified_claims.len() == 1 && r.hidden_commitment_count == 3)
+        .unwrap_or(false);
+
+    // 3. Smart Grid OCPP 2.0.1 / ISO 15118-20 V2G + IEC 61850 GOOSE Substation Protection Relay
+    let ocmf_secret = "ocmf-fiscal-meter-secret-2026";
+    let mut ocpp = match Ocpp201SmartChargingController::new(500, ocmf_secret) {
+        Ok(c) => c,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    ocpp.set_charging_profile(ChargingProfileRule {
+        profile_id: 1,
+        purpose: ChargingProfilePurpose::ChargingStationMaxProfile,
+        stack_level: 0,
+        limit_deci_amps: 250,
+    });
+    ocpp.set_charging_profile(ChargingProfileRule {
+        profile_id: 2,
+        purpose: ChargingProfilePurpose::TxProfile,
+        stack_level: 10,
+        limit_deci_amps: 480,
+    });
+    let sig1 = ocpp.sign_ocmf_reading("tx-ev-47", 1, 1, 1_500);
+    let ocpp_clamped_deci_amps = ocpp
+        .ingest_transaction_event("tx-ev-47", 1, 1, 1_500, &sig1, false)
+        .map(|r| r.effective_limit_deci_amps)
+        .unwrap_or(0);
+    ocpp.set_charging_profile(ChargingProfileRule {
+        profile_id: 3,
+        purpose: ChargingProfilePurpose::TxProfile,
+        stack_level: 20,
+        limit_deci_amps: -120,
+    });
+    let ocpp_v2g_accepted = ocpp.resolve_composite_limit_deci_amps(true) == Ok(-120)
+        && ocpp.resolve_composite_limit_deci_amps(false).is_err();
+
+    let goose_secret = "iec62351-substation-hmac-key-47";
+    let mut relay = match Iec61850GooseProtectionRelay::new(goose_secret) {
+        Ok(r) => r,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let gocb = "IED_BAY01/LLN0$GO$gcbTrip";
+    let trip_tag = relay.sign_goose_frame(gocb, 1, 0, true, 1_736_000_000_000, 2_000);
+    let goose_trip_accepted = relay.evaluate_goose_frame(
+        &GooseTripFrame {
+            gocb_ref: gocb.to_owned(),
+            st_num: 1,
+            sq_num: 0,
+            breaker_trip_open: true,
+            timestamp_ms: 1_736_000_000_000,
+            time_allowed_to_live_ms: 2_000,
+            iec62351_hmac_hex: trip_tag,
+        },
+        1_736_000_000_002,
+    ) == Ok(GooseRelayOutcome::StateTransitionApplied {
+        breaker_trip_open: true,
+    });
+
+    // 4. Multi-SQL TEE Attestation Query + Windows 10 LPAC AppContainer Sandbox (0x00020012)
+    let dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+    let tee_sql = PaymentsAttestationAndGridSqlCatalog::select_active_tee_attestations_query(
+        dialect,
+        DEFAULT_TEE_ATTESTATION_LEDGER_TABLE,
+        1_736_000_050,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (lpac_valid, lpac_c, lpac_ps1) = match Windows10AppContainerLpacSandboxPlan::new(
+        "linda-lpac-payments-grid",
+        vec![
+            "privateNetworkClientServer".to_owned(),
+            "internetClient".to_owned(),
+        ],
+        true,
+    ) {
+        Ok(plan) => (
+            true,
+            plan.render_win32_lpac_sandbox_c_snippet(),
+            plan.render_windows10_powershell_lpac_script(),
+        ),
+        Err(e) => (false, String::new(), e.to_string()),
+    };
+
+    format!(
+        "{{\"ok\":true,\"iso8583_roundtrip_ok\":{},\"pci_dss_masked_pan\":{},\"dukpt_accepted\":{},\"dukpt_error\":{},\"diameter_fui_redirect\":{},\"tee_attested\":{},\"eat_token_id\":{},\"tee_error\":{},\"sd_jwt_verified\":{},\"ocpp_clamped_deci_amps\":{},\"ocpp_v2g_accepted\":{},\"goose_trip_accepted\":{},\"dialect_tee_attestations_sql\":{},\"win10_lpac_valid\":{},\"win10_lpac_policy_attr_hex\":\"0x00020012\",\"win10_lpac_c_snippet\":{},\"win10_lpac_ps1\":{}}}",
+        iso8583_roundtrip_ok,
+        json_str(&masked_pan),
+        dukpt_accepted,
+        json_str(&dukpt_error),
+        diameter_fui_redirect,
+        tee_attested,
+        json_str(&eat_token_id),
+        json_str(&tee_error),
+        sd_jwt_verified,
+        ocpp_clamped_deci_amps,
+        ocpp_v2g_accepted,
+        goose_trip_accepted,
+        json_str(&tee_sql),
+        lpac_valid,
+        json_str(&lpac_c),
+        json_str(&lpac_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -2768,6 +3032,7 @@ fn main() {
         "identity-amqp-hateoas" => handle_identity_amqp_hateoas(&params),
         "soap-fix-discovery" => handle_soap_fix_discovery(&params),
         "iot-edi-pqc" => handle_iot_edi_pqc(&params),
+        "payments-attestation-grid" => handle_payments_attestation_grid(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

@@ -136,6 +136,8 @@ pub mod http_signature;
 pub mod iblt_set_reconciliation;
 #[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
 pub mod iso20022_fix_gateway;
+#[path = "../../crates/linda-core/src/iso8583_diameter_3gpp.rs"]
+pub mod iso8583_diameter_3gpp;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
@@ -160,6 +162,8 @@ pub mod mqtt5_coap_opcua_iot;
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
 pub mod oauth_pkce;
+#[path = "../../crates/linda-core/src/ocpp201_iec61850_grid.rs"]
+pub mod ocpp201_iec61850_grid;
 #[path = "../../crates/linda-core/src/oidc_jwk_federation.rs"]
 pub mod oidc_jwk_federation;
 #[path = "../../crates/linda-core/src/openapi.rs"]
@@ -214,6 +218,8 @@ pub mod swim_gossip;
 pub mod tapir_inconsistent_replication;
 #[path = "../../crates/linda-core/src/tdigest_streaming.rs"]
 pub mod tdigest_streaming;
+#[path = "../../crates/linda-core/src/tee_attestation_zkp_bbs.rs"]
+pub mod tee_attestation_zkp_bbs;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]
@@ -356,6 +362,11 @@ pub use iso20022_fix_gateway::{
     FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
     Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
 };
+pub use iso8583_diameter_3gpp::{
+    Diameter3gppRoRfSessionEngine, DiameterCreditSlice, DiameterRequestType, DiameterResultCode,
+    DukptCounterGuard, Iso8583BitmapMessageCodec, Iso8583Message, Iso8583Mti, PanPciSummary,
+    PaymentsTelecomError, DIAMETER_VENDOR_ID_3GPP, DUKPT_MAX_COUNTER,
+};
 pub use ldap_saml_spnego_auth::{
     compute_saml_assertion_mac_hex, escape_rfc4514_dn_value, escape_rfc4515_filter_value,
     EnterpriseIdentityError, LdapSafeQueryBuilder, Saml2AssertionVerifier, SamlAssertionClaims,
@@ -376,6 +387,11 @@ pub use mqtt5_coap_opcua_iot::{
     mqtt_topic_matches, CoapExchangeDeduplicator, CoapExchangeOutcome, IndustrialIotError,
     Mqtt5RoutedDelivery, Mqtt5SharedSubscriptionBroker, MqttQos, OpcUaMonitoredItemFilter,
     Qos2ExchangeState, MAX_COAP_TOKEN_BYTES, MAX_MQTT5_TOPIC_ALIAS, OPCUA_DEADBAND_BPS_SCALE,
+};
+pub use ocpp201_iec61850_grid::{
+    ChargingProfilePurpose, ChargingProfileRule, GooseRelayOutcome, GooseTripFrame,
+    Iec61850GooseProtectionRelay, Ocpp201SmartChargingController, OcppTransactionSnapshot,
+    SmartGridError,
 };
 pub use oidc_jwk_federation::{
     JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
@@ -417,6 +433,11 @@ pub use tapir_inconsistent_replication::{
     TapirTransaction,
 };
 pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
+pub use tee_attestation_zkp_bbs::{
+    AttestationZkpError, RatsEntityAttestationToken, SdJwtClaimDisclosure,
+    SdJwtPresentationReceipt, SelectiveDisclosureSdJwtBbsEngine, TeeArchitecture,
+    TeeAttestationQuoteVerifier, TeeQuoteEvidence,
+};
 pub use theta_kll_sketch::{KllQuantileSketch, ThetaSketch};
 pub use typed_state_machine::{
     FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
@@ -427,8 +448,9 @@ pub use versioned_config_epoch::{
     ConfigPropertyDelta, VersionedConfigLedger,
 };
 pub use windows_ipc::{
-    Windows10AlpcFastIpcPortPlan, Windows10CetAcgMitigationPlan, Windows10CngVbsKeyIsolationPlan,
-    Windows10CpuSetEcoQosPlan, Windows10DpapiCngTpmSealPlan, Windows10FibersUmsCooperativePlan,
+    Windows10AlpcFastIpcPortPlan, Windows10AppContainerLpacSandboxPlan,
+    Windows10CetAcgMitigationPlan, Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan,
+    Windows10DpapiCngTpmSealPlan, Windows10FibersUmsCooperativePlan,
     Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
     Windows10NamedPipeSddlSecurityPlan, Windows10PerCoreSocketShardingPlan,
     Windows10ProcessorGroupIdealCpuPlan, Windows10RegisteredIoPlan,
@@ -439,8 +461,10 @@ pub use windows_ipc::{
     Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
     WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
-    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
-    WIN32_PROCESS_USER_SHADOW_STACK_POLICY, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
+    WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
     WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,

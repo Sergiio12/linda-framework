@@ -42,6 +42,7 @@ pub mod online_migration_sql;
 pub mod outbox;
 pub mod partition_retention_sql;
 pub mod passkey_sql;
+pub mod payments_attestation_grid_sql;
 pub mod pool_config;
 pub mod privacy_sql;
 pub mod query_builder;
@@ -167,6 +168,11 @@ pub use partition_retention_sql::{
     PartitionBoundsSpec, RangePartitionRetentionSqlCatalog, DEFAULT_PARTITION_LEDGER_TABLE,
 };
 pub use passkey_sql::{PasskeySqlCatalog, DEFAULT_PASSKEY_CREDENTIALS_TABLE};
+pub use payments_attestation_grid_sql::{
+    PaymentsAttestationAndGridSqlCatalog, PersistedIso8583StanRow, PersistedOcppTransactionRow,
+    PersistedTeeAttestationRow, DEFAULT_ISO8583_STAN_LEDGER_TABLE,
+    DEFAULT_OCPP_CHARGING_TRANSACTIONS_TABLE, DEFAULT_TEE_ATTESTATION_LEDGER_TABLE,
+};
 pub use pool_config::{DatabasePoolConfig, PoolLeaseGuard, PoolMetricsSnapshot, PoolTelemetry};
 pub use privacy_sql::{PrivacyConsentSqlCatalog, DEFAULT_PRIVACY_CONSENTS_TABLE};
 pub use query_builder::{

@@ -64,6 +64,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "lisp", "label": "ANSI Common Lisp / SBCL 2.4+ (Symbolic AI & HAL-FORMS)"},
     {"id": "smalltalk", "label": "Pharo 12 / ANSI Smalltalk-80 (X3J20 ZnClient Capital Markets)"},
     {"id": "apex", "label": "Salesforce Apex v62 (Health Cloud / Named Credentials + PQC)"},
+    {"id": "abap", "label": "SAP S/4HANA & BTP ABAP Cloud 2408 (ZCL_LINDA_API_CLIENT + ISO8583/EAT)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -131,6 +132,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "saml-amqp-directory",
     "wsse-fix-discovery",
     "iot-edi-pqc-keys",
+    "payments-attestation-grid",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -465,10 +467,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 46,
+                "enterprise_autoconfigs": 47,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 44,
+                "cli_generators": 45,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -488,13 +490,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 46 modules
+        # 1. Autoconfiguration 47 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-46",
-                "title": "Autoconfiguración Spring-Grade (46 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 46 and ac.get("matched_modules", 0) >= 42),
+                "id": "autoconfig-enterprise-47",
+                "title": "Autoconfiguración Spring-Grade (47 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 47 and ac.get("matched_modules", 0) >= 43),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -846,6 +848,39 @@ class WorkbenchRuntime:
             }
         )
 
+        # 17. ISO 8583 / 3GPP Diameter OCS + RATS TEE / SD-JWT + OCPP 2.0.1 / IEC 61850 GOOSE + Win10 LPAC
+        pag_ok = self.run_engine(
+            "payments-attestation-grid",
+            {"tcb_svn": "21", "inject_dukpt_replay": "false"},
+        )
+        pag_atk = self.run_engine(
+            "payments-attestation-grid",
+            {"tcb_svn": "4", "inject_dukpt_replay": "true"},
+        )
+        checks.append(
+            {
+                "id": "payments-attestation-grid-lpac",
+                "title": "ISO 8583/Diameter OCS + RATS TEE/SD-JWT + OCPP 2.0.1/IEC 61850 GOOSE + Win10 LPAC",
+                "passed": bool(
+                    pag_ok.get("ok")
+                    and pag_ok.get("iso8583_roundtrip_ok") is True
+                    and pag_ok.get("pci_dss_masked_pan") == "453201******0366"
+                    and pag_ok.get("dukpt_accepted") is True
+                    and pag_atk.get("dukpt_accepted") is False
+                    and pag_ok.get("diameter_fui_redirect") is True
+                    and pag_ok.get("tee_attested") is True
+                    and pag_atk.get("tee_attested") is False
+                    and pag_ok.get("sd_jwt_verified") is True
+                    and pag_ok.get("ocpp_clamped_deci_amps") == 250
+                    and pag_ok.get("ocpp_v2g_accepted") is True
+                    and pag_ok.get("goose_trip_accepted") is True
+                    and pag_ok.get("win10_lpac_valid") is True
+                ),
+                "latency_ms": round(pag_ok["rust_latency_ms"] + pag_atk["rust_latency_ms"], 2),
+                "detail": "ISO 8583 PAN mask + DUKPT replay/TCB downgrade bloqueados · RATS EAT + SD-JWT · OCPP V2G 250dA + GOOSE + Win10 LPAC 0x00020012",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -970,6 +1005,8 @@ class WorkbenchRuntime:
                 "/api/workbench/config-rsocket-dmn",
                 "/api/workbench/identity-amqp-hateoas",
                 "/api/workbench/soap-fix-discovery",
+                "/api/workbench/iot-edi-pqc",
+                "/api/workbench/payments-attestation-grid",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -995,6 +1032,8 @@ class WorkbenchRuntime:
                         "linda.enterprise.config_rsocket_dmn",
                         "linda.enterprise.identity_amqp_hateoas",
                         "linda.enterprise.soap_fix_discovery",
+                        "linda.enterprise.iot_edi_pqc",
+                        "linda.enterprise.payments_attestation_grid",
                     ]
                 },
             )
@@ -1195,6 +1234,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/identity-amqp-hateoas",
                     "/api/workbench/soap-fix-discovery",
                     "/api/workbench/iot-edi-pqc",
+                    "/api/workbench/payments-attestation-grid",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

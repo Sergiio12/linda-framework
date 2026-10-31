@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_16_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_17_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 16)
-        self.assertEqual(body["total_count"], 16)
+        self.assertEqual(body["passed_count"], 17)
+        self.assertEqual(body["total_count"], 17)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 46)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 43)
-        self.assertEqual(ov["stats"]["cli_generators"], 44)
-        self.assertEqual(ov["stats"]["migration_templates"], 44)
-        self.assertEqual(ov["stats"]["mcp_tools"], 96)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 47)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 44)
+        self.assertEqual(ov["stats"]["cli_generators"], 45)
+        self.assertEqual(ov["stats"]["migration_templates"], 45)
+        self.assertEqual(ov["stats"]["mcp_tools"], 98)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -333,8 +333,41 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(iep_bola["fhir_authorized"])
         self.assertFalse(iep_bola["pqc_suite_accepted"])
 
-        # 10. Knowledge Graph search + 96 MCP tools
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Mqtt5SharedSubscriptionBroker")
+        # 10. ISO 8583 / 3GPP Diameter OCS + RATS TEE / SD-JWT + OCPP 2.0.1 / IEC 61850 GOOSE + Win10 LPAC
+        st_pag, _, pag = self._post_json(
+            "/api/workbench/payments-attestation-grid",
+            {"sql_engine": "oracle", "tcb_svn": "21", "inject_dukpt_replay": "false"},
+        )
+        self.assertEqual(st_pag, 200)
+        self.assertTrue(pag["ok"])
+        self.assertTrue(pag["iso8583_roundtrip_ok"])
+        self.assertEqual(pag["pci_dss_masked_pan"], "453201******0366")
+        self.assertTrue(pag["dukpt_accepted"])
+        self.assertTrue(pag["diameter_fui_redirect"])
+        self.assertTrue(pag["tee_attested"])
+        self.assertTrue(pag["eat_token_id"].startswith("eat_"))
+        self.assertTrue(pag["sd_jwt_verified"])
+        self.assertEqual(pag["ocpp_clamped_deci_amps"], 250)
+        self.assertTrue(pag["ocpp_v2g_accepted"])
+        self.assertTrue(pag["goose_trip_accepted"])
+        self.assertIn(":1", pag["dialect_tee_attestations_sql"])
+        self.assertEqual(pag["win10_lpac_policy_attr_hex"], "0x00020012")
+
+        st_pag_atk, _, pag_atk = self._post_json(
+            "/api/workbench/payments-attestation-grid",
+            {"tcb_svn": "4", "inject_dukpt_replay": "true"},
+        )
+        self.assertEqual(st_pag_atk, 200)
+        self.assertFalse(pag_atk["dukpt_accepted"])
+        self.assertFalse(pag_atk["tee_attested"])
+
+        # 11. Knowledge Graph search + 98 MCP tools + SAP ABAP SDK generation
+        st_abap, _, abap_res = self._post_json("/api/workbench/sdk-gen", {"target": "abap"})
+        self.assertEqual(st_abap, 200)
+        self.assertTrue(abap_res["ok"])
+        self.assertIn("CLASS zcl_linda_api_client DEFINITION", abap_res["files"][0]["code"])
+
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Iso8583BitmapMessageCodec")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

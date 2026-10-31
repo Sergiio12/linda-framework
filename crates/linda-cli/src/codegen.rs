@@ -128,6 +128,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("iot-edi-pqc" | "mqtt5-coap-opcua" | "fhir-x12-pqc") => {
             super::iot_edi_pqc_gen::generate_iot_edi_pqc(&arguments[1..])
         }
+        Some("payments-attestation-grid" | "iso8583-diameter-3gpp" | "tee-zkp-ocpp-grid") => {
+            super::payments_attestation_grid_gen::generate_payments_attestation_grid(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

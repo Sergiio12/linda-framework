@@ -323,6 +323,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "lisp",
                         "smalltalk",
                         "apex",
+                        "abap",
                         "swift",
                         "dart",
                         "ruby",
@@ -362,7 +363,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 43 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 45 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -413,6 +414,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "saml-amqp-directory",
                         "wsse-fix-discovery",
                         "iot-edi-pqc-keys",
+                        "payments-attestation-grid",
                     ],
                     "default": "outbox",
                 },
@@ -1702,6 +1704,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "iso8583_diameter_tee_zkp_and_ocpp_grid_helper",
+        "description": "Evaluates ISO 8583 PCI-DSS v4.0 PAN masking + ANSI X9.24 DUKPT KSN counter, 3GPP Diameter Ro/Nchf OCS quota reservation, IETF RFC 9334 RATS TEE attestation + SD-JWT selective disclosure, and OCPP 2.0.1 / IEC 61850 GOOSE substation relay anti-replay.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pan": {"type": "string", "default": "4532015112830366"},
+                "ksn_hex": {"type": "string", "default": "FFFF9876543210E0002A"},
+                "tee_arch": {"type": "string", "default": "amd-sev-snp"},
+                "feeder_max_deci_amps": {"type": "integer", "default": 800},
+                "goose_st_num": {"type": "integer", "default": 5},
+                "goose_sq_num": {"type": "integer", "default": 0},
+            },
+        },
+    },
+    {
+        "name": "payments_tee_grid_sql_lpac_and_abap_helper",
+        "description": "Emits 6-engine `linda_iso8583_stan_ledger`, `linda_tee_attestation_ledger` & `linda_ocpp_charging_transactions` SQL (`PaymentsAttestationAndGridSqlCatalog`), Windows 10 LPAC (`0x00020012`) sandbox snippet, `payments-attestation-grid` migration & CLI commands, and SAP S/4HANA ABAP Cloud (`sdk/zcl_linda_api_client.clas.abap`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "now_epoch_s": {"type": "integer", "default": 1736000050},
+                "app_name": {"type": "string", "default": "linda-payments-tee-grid"},
+            },
+        },
+    },
 ]
 
 
@@ -1982,6 +2015,7 @@ class LindaMcpServer:
                     "sdk/linda-api-client.lisp",
                     "sdk/LindaApiClient.st",
                     "sdk/LindaApiClient.cls",
+                    "sdk/zcl_linda_api_client.clas.abap",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2079,6 +2113,7 @@ class LindaMcpServer:
                 "saml-amqp-directory": "linda_saml_assertion_replay",
                 "wsse-fix-discovery": "linda_wsse_nonce_replay",
                 "iot-edi-pqc-keys": "linda_pqc_key_inventory",
+                "payments-attestation-grid": "linda_iso8583_stan_ledger",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4129,6 +4164,60 @@ class LindaMcpServer:
                 ),
                 "apex_sdk_command": "cargo linda generate sdk --target apex --force",
             }
+        elif name == "iso8583_diameter_tee_zkp_and_ocpp_grid_helper":
+            pan_raw = "".join(c for c in str(args.get("pan", "4532015112830366")) if c.isdigit())
+            masked_pan = (
+                f"{pan_raw[:6]}{'*' * max(1, len(pan_raw) - 10)}{pan_raw[-4:]}"
+                if len(pan_raw) >= 12
+                else "INVALID_PAN"
+            )
+            ksn_hex = str(args.get("ksn_hex", "FFFF9876543210E0002A")).strip().upper()
+            ksn_counter = (int(ksn_hex[-6:], 16) & 0x1F_FFFF) if len(ksn_hex) == 20 else 0
+            tee_arch = str(args.get("tee_arch", "amd-sev-snp")).strip().lower()
+            feeder_cap = max(10, min(50000, int(args.get("feeder_max_deci_amps", 800))))
+            st_num = max(1, int(args.get("goose_st_num", 5)))
+            sq_num = max(0, int(args.get("goose_sq_num", 0)))
+            eat_preview = "eat_" + hashlib.sha256(f"{tee_arch}:{ksn_hex}".encode("utf-8")).hexdigest()[:16]
+            payload = {
+                "pci_dss_masked_pan": masked_pan,
+                "dukpt_ksn_hex": ksn_hex,
+                "dukpt_21bit_counter": ksn_counter,
+                "diameter_ro_credit_control_app_id": 4,
+                "rats_tee_arch": tee_arch,
+                "eat_token_id_preview": eat_preview,
+                "ocpp201_feeder_max_deci_amps": feeder_cap,
+                "iec61850_goose_ethertype_hex": "0x88B8",
+                "iec61850_goose_state_change_trip": sq_num == 0 and st_num >= 1,
+            }
+        elif name == "payments_tee_grid_sql_lpac_and_abap_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            now_s = int(args.get("now_epoch_s", 1736000050))
+            app_slug = (
+                _sql_str(str(args.get("app_name", "linda-payments-tee-grid")).strip())
+                or "linda-payments-tee-grid"
+            )
+            sql_map = {
+                "sqlite": 'SELECT eat_token_id, tee_arch, measurement_hex, tcb_svn, expires_epoch_s FROM "linda_tee_attestation_ledger" WHERE expires_epoch_s > ? ORDER BY expires_epoch_s DESC',
+                "postgres": 'SELECT eat_token_id, tee_arch, measurement_hex, tcb_svn, expires_epoch_s FROM "linda_tee_attestation_ledger" WHERE expires_epoch_s > $1 ORDER BY expires_epoch_s DESC',
+                "mysql": "SELECT eat_token_id, tee_arch, measurement_hex, tcb_svn, expires_epoch_s FROM `linda_tee_attestation_ledger` WHERE expires_epoch_s > ? ORDER BY expires_epoch_s DESC",
+                "mariadb": "SELECT eat_token_id, tee_arch, measurement_hex, tcb_svn, expires_epoch_s FROM `linda_tee_attestation_ledger` WHERE expires_epoch_s > ? ORDER BY expires_epoch_s DESC",
+                "mssql": "SELECT eat_token_id, tee_arch, measurement_hex, tcb_svn, expires_epoch_s FROM [linda_tee_attestation_ledger] WHERE expires_epoch_s > @P1 ORDER BY expires_epoch_s DESC",
+                "oracle": 'SELECT eat_token_id, tee_arch, measurement_hex, tcb_svn, expires_epoch_s FROM "linda_tee_attestation_ledger" WHERE expires_epoch_s > :1 ORDER BY expires_epoch_s DESC',
+            }
+            payload = {
+                "engine": eng,
+                "now_epoch_s": now_s,
+                "active_tee_attestations_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_lpac_all_app_packages_policy_attr_hex": "0x00020012",
+                "win10_lpac_opt_out_flag_hex": "0x00000001",
+                "migration_command": (
+                    f"cargo linda migrate add payments_tee_grid --template payments-attestation-grid --db {eng}"
+                ),
+                "payments_attestation_grid_command": (
+                    f"cargo linda generate payments-attestation-grid --name {app_slug} --feeder-deci-amps 800 --min-tcb-svn 16 --force"
+                ),
+                "abap_sdk_command": "cargo linda generate sdk --target abap --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4249,8 +4338,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 96
+        assert tools_res and len(tools_res["result"]["tools"]) == 98
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (96 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (98 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

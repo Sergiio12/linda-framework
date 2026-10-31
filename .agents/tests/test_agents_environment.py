@@ -1155,6 +1155,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 87,
+                "method": "tools/call",
+                "params": {
+                    "name": "iso8583_diameter_tee_zkp_and_ocpp_grid_helper",
+                    "arguments": {
+                        "pan": "4532015112830366",
+                        "ksn_hex": "FFFF9876543210E0002A",
+                        "tee_arch": "amd-sev-snp",
+                        "feeder_max_deci_amps": 800,
+                        "goose_st_num": 5,
+                        "goose_sq_num": 0,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 88,
+                "method": "tools/call",
+                "params": {
+                    "name": "payments_tee_grid_sql_lpac_and_abap_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "now_epoch_s": 1736000050,
+                        "app_name": "linda-payments-tee-grid",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1164,9 +1193,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 86)  # notification yields no response
+        self.assertEqual(len(responses), 88)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 96)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 98)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1544,6 +1573,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate iot-edi-pqc", pqc_apex["iot_edi_pqc_command"])
         self.assertIn("--target apex", pqc_apex["apex_sdk_command"])
 
+        iso_grid = json.loads(responses[86]["result"]["content"][0]["text"])
+        self.assertEqual(iso_grid["pci_dss_masked_pan"], "453201******0366")
+        self.assertEqual(iso_grid["dukpt_21bit_counter"], 42)
+        self.assertTrue(iso_grid["iec61850_goose_state_change_trip"])
+
+        tee_abap = json.loads(responses[87]["result"]["content"][0]["text"])
+        self.assertIn("linda_tee_attestation_ledger", tee_abap["active_tee_attestations_sql"])
+        self.assertIn("generate payments-attestation-grid", tee_abap["payments_attestation_grid_command"])
+        self.assertIn("--target abap", tee_abap["abap_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1585,12 +1624,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 43 SDK files must appear in polyglot_sdk_preview and all 43+all in enum
+        # 1. All 44 SDK files must appear in polyglot_sdk_preview and all 44+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 44)  # 43 languages + "all"
-        for lang in ("apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 45)  # 44 languages + "all"
+        for lang in ("abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1599,12 +1638,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "apex", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "abap", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 43)
+        self.assertEqual(len(sdk_files), 44)
+        self.assertIn("sdk/zcl_linda_api_client.clas.abap", sdk_files)
         self.assertIn("sdk/LindaApiClient.cls", sdk_files)
         self.assertIn("sdk/LindaApiClient.st", sdk_files)
         self.assertIn("sdk/linda-api-client.lisp", sdk_files)
@@ -1615,10 +1655,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 44 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 45 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 44)
+        self.assertEqual(len(mig_enum), 45)
         for tmpl, expected_table in [
+            ("payments-attestation-grid", "linda_iso8583_stan_ledger"),
             ("iot-edi-pqc-keys", "linda_pqc_key_inventory"),
             ("wsse-fix-discovery", "linda_wsse_nonce_replay"),
             ("saml-amqp-directory", "linda_saml_assertion_replay"),

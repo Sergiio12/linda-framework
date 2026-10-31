@@ -4544,3 +4544,90 @@ fn generates_iot_edi_pqc_bundle_salesforce_apex_sdk_and_pqc_key_inventory_migrat
         .expect("verify iot-edi-pqc-keys migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_payments_attestation_grid_bundle_sap_abap_sdk_and_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("acquirer-grid-svc");
+    super::project::create_project_command(&[
+        "acquirer-grid-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("create clean project");
+
+    super::codegen::generate_command(&[
+        "payments-attestation-grid".to_string(),
+        "--feeder-deci-amps".to_string(),
+        "720".to_string(),
+        "--min-tcb-svn".to_string(),
+        "20".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate payments-attestation-grid bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("payments-attestation-grid/payments-attestation-grid-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("feeder_max_deci_amps = 720")
+            && toml_cfg.contains("min_tcb_svn = 20")
+            && toml_cfg.contains("linda_iso8583_stan_ledger")
+            && toml_cfg.contains("linda_ocpp_charging_transactions"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("payments-attestation-grid/Configure-Win10LpacSandbox.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("$ProcThreadAttrAllAppPackagesPolicyHex = '0x00020012'")
+            && ps1.contains("$LpacAllAppPackagesOptOutHex = '0x00000001'"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "abap".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate SAP S/4HANA ABAP Cloud SDK");
+    let abap_sdk =
+        std::fs::read_to_string(dest.join("sdk/zcl_linda_api_client.clas.abap")).unwrap();
+    assert!(
+        abap_sdk.contains("CLASS zcl_linda_api_client DEFINITION")
+            && abap_sdk.contains("CLASS zcx_linda_problem DEFINITION")
+            && abap_sdk.contains("x-linda-iso8583-stan")
+            && abap_sdk.contains("x-linda-eat-token"),
+        "{abap_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("payments_tee_grid_{idx}"),
+            "--template".to_string(),
+            "payments-attestation-grid".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add payments-attestation-grid migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify payments-attestation-grid migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

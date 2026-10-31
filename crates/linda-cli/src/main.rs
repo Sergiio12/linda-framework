@@ -36,6 +36,7 @@ mod migration;
 mod obs_gen;
 mod openapi_gen;
 mod otelcol_gen;
+mod payments_attestation_grid_gen;
 mod pitr_gen;
 mod project;
 mod proto_gen;

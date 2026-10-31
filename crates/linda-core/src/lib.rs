@@ -147,6 +147,8 @@ pub mod http_signature;
 pub mod iblt_set_reconciliation;
 /// Low-latency `FIX 4.4 / FIXT 1.1` session engine & `ISO 20022` (`pacs.008`, `IBAN`, `LEI`) validator.
 pub mod iso20022_fix_gateway;
+/// Card payments (`ISO 8583` 128-bit bitmap + `DUKPT` KSN + `PCI-DSS v4.0`) & `3GPP Diameter Ro/Nchf` OCS.
+pub mod iso8583_diameter_3gpp;
 /// Priority background job queue, crash-safe visibility leases, backoff retries, and DLQ.
 pub mod job_queue;
 /// Pure-`std` RFC 7519 HS256 compact JWT codec, `kid` key rotation, and `alg: "none"` guard.
@@ -176,6 +178,8 @@ pub mod mqtt5_coap_opcua_iot;
 pub mod mtls_spiffe;
 /// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
 pub mod oauth_pkce;
+/// Smart Grid EV Charging (`OCPP 2.0.1` + `ISO 15118-20` V2G + `OCMF`) & `IEC 61850-8-1 GOOSE` protection.
+pub mod ocpp201_iec61850_grid;
 /// Multi-issuer OIDC discovery, zero-downtime `kid` JWK rotation & RFC 8693 Token Exchange.
 pub mod oidc_jwk_federation;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
@@ -237,6 +241,8 @@ pub mod swim_gossip;
 pub mod tapir_inconsistent_replication;
 /// Dunning & Ertl `t-Digest` streaming tail-quantile ($P_{99.9}$) & CDF sketch.
 pub mod tdigest_streaming;
+/// Confidential Computing Remote Attestation (`IETF RFC 9334 RATS`) & `SD-JWT` Selective Disclosure.
+pub mod tee_attestation_zkp_bbs;
 /// W3C Trace Context (`traceparent`/`tracestate`) and OpenTelemetry OTLP/JSON span exporter.
 pub mod telemetry;
 /// Multi-tenant resource quota governance, usage metering, and soft/hard spend thresholds.
@@ -504,6 +510,11 @@ pub use iso20022_fix_gateway::{
     FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
     Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
 };
+pub use iso8583_diameter_3gpp::{
+    Diameter3gppRoRfSessionEngine, DiameterCreditSlice, DiameterRequestType, DiameterResultCode,
+    DukptCounterGuard, Iso8583BitmapMessageCodec, Iso8583Message, Iso8583Mti, PanPciSummary,
+    PaymentsTelecomError, DIAMETER_VENDOR_ID_3GPP, DUKPT_MAX_COUNTER,
+};
 pub use job_queue::{
     InMemoryJobQueue, JobPriority, JobQueuePort, JobRetryPolicy, JobRunState, JobSpec,
     QueueMetricsSnapshot, QueuedJob,
@@ -554,6 +565,11 @@ pub use oauth_pkce::{
     verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
     OAuthScopeSet, PkceCodeVerifier, DEFAULT_MAX_PENDING_OAUTH_SESSIONS, MAX_PKCE_VERIFIER_LEN,
     MIN_PKCE_VERIFIER_LEN,
+};
+pub use ocpp201_iec61850_grid::{
+    ChargingProfilePurpose, ChargingProfileRule, GooseRelayOutcome, GooseTripFrame,
+    Iec61850GooseProtectionRelay, Ocpp201SmartChargingController, OcppTransactionSnapshot,
+    SmartGridError,
 };
 pub use oidc_jwk_federation::{
     JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
@@ -654,6 +670,11 @@ pub use tapir_inconsistent_replication::{
     TapirTransaction,
 };
 pub use tdigest_streaming::{CentroidCluster, ConcurrentTDigest, TDigestSketch, TDigestSummary};
+pub use tee_attestation_zkp_bbs::{
+    AttestationZkpError, RatsEntityAttestationToken, SdJwtClaimDisclosure,
+    SdJwtPresentationReceipt, SelectiveDisclosureSdJwtBbsEngine, TeeArchitecture,
+    TeeAttestationQuoteVerifier, TeeQuoteEvidence,
+};
 pub use telemetry::{
     ActiveSpan, SpanAttributeValue, SpanContext, SpanData, SpanId, SpanKind, SpanStatus,
     TraceFlags, TraceId, TraceParseError, Tracer, TRACEPARENT_HEADER, TRACESTATE_HEADER,
@@ -697,7 +718,8 @@ pub use websocket_frame::{
     WEBSOCKET_VERSION,
 };
 pub use windows_ipc::{
-    LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan, Windows10CetAcgMitigationPlan,
+    LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan,
+    Windows10AppContainerLpacSandboxPlan, Windows10CetAcgMitigationPlan,
     Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan,
     Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan,
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
@@ -716,8 +738,10 @@ pub use windows_ipc::{
     Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
     WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
-    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
-    WIN32_PROCESS_USER_SHADOW_STACK_POLICY, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
+    WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
     WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,

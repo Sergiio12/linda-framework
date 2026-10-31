@@ -143,6 +143,8 @@ pub mod http_signature;
 pub mod iblt_set_reconciliation;
 #[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
 pub mod iso20022_fix_gateway;
+#[path = "../../crates/linda-core/src/iso8583_diameter_3gpp.rs"]
+pub mod iso8583_diameter_3gpp;
 #[path = "../../crates/linda-core/src/job_queue.rs"]
 pub mod job_queue;
 #[path = "../../crates/linda-core/src/jwt_compact.rs"]
@@ -167,6 +169,8 @@ pub mod mqtt5_coap_opcua_iot;
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
 pub mod oauth_pkce;
+#[path = "../../crates/linda-core/src/ocpp201_iec61850_grid.rs"]
+pub mod ocpp201_iec61850_grid;
 #[path = "../../crates/linda-core/src/oidc_jwk_federation.rs"]
 pub mod oidc_jwk_federation;
 #[path = "../../crates/linda-core/src/openapi.rs"]
@@ -223,6 +227,8 @@ pub mod swim_gossip;
 pub mod tapir_inconsistent_replication;
 #[path = "../../crates/linda-core/src/tdigest_streaming.rs"]
 pub mod tdigest_streaming;
+#[path = "../../crates/linda-core/src/tee_attestation_zkp_bbs.rs"]
+pub mod tee_attestation_zkp_bbs;
 #[path = "../../crates/linda-core/src/telemetry.rs"]
 pub mod telemetry;
 #[path = "../../crates/linda-core/src/tenant_quota.rs"]

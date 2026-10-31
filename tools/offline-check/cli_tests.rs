@@ -55,6 +55,8 @@ mod config_rsocket_dmn_gen;
 mod identity_amqp_hal_gen;
 #[path = "../../crates/linda-cli/src/iot_edi_pqc_gen.rs"]
 mod iot_edi_pqc_gen;
+#[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
+mod payments_attestation_grid_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]
