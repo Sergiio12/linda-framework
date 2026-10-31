@@ -28,53 +28,55 @@
 
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
-    AdaptiveConcurrencyPolicy, AmqpQuorumBroker, ApplicationContext, AtomicEpochConfigBus,
-    AttributeCondition, AutosarSecOcCanFdVerifier, BackpressureOverflowStrategy, BatcherConfig,
-    BbrPacingController, BitemporalLedger, Bm25InvertedIndex, BoundedCorrelationAggregator,
-    BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine, CacheManager, CacheProperties,
-    CalvinSequencer, CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
+    AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
+    ApplicationContext, AtomicEpochConfigBus, AttributeCondition, AutosarSecOcCanFdVerifier,
+    BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, BitemporalLedger,
+    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
+    BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer,
+    CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
     CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
     ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
     ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
     CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CryptoAgilityPolicyGate,
-    CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
-    Diameter3gppRoRfSessionEngine, DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy,
-    DpopValidationPolicy, DpopVerifier, DukptCounterGuard, DurableExecutionJournal,
-    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
-    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
-    FileSinkOptions, FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
-    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
-    HtbClassSpec, HybridLogicalClock, IbltSketch, Iec61850GooseProtectionRelay,
-    Ieee1588PtpBoundaryServo, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    InTotoSlsaProvenanceGate, Ipv4Cidr, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
-    JobTiming, JwkKeySetCache, KllQuantileSketch, LdapSafeQueryBuilder,
-    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
-    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
-    MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
-    ObjectAclEngine, Ocpp201SmartChargingController, OidcMultiIssuerVerifier,
-    OpcUaMonitoredItemFilter, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
-    PartitionedStreamBroker, PersistedQueryVault, PfcpN4UpfSessionEngine,
-    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
-    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
-    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
-    ReedSolomonCodec, RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier,
-    RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
-    ScalableBloomFilter, SchemaCompatibilityGate, SelectiveDisclosureSdJwtBbsEngine,
-    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
-    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy,
-    SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
-    SsiConflictManager, StompTopicBroker, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
-    TapirCoordinatorEngine, TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch,
-    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
-    TransactionalInboxDeduplicator, TransitKeyRing, VersionedConfigLedger, WTinyLfuCache,
-    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
-    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    CuckooFilter, CurrencyCode, DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
+    DdsSecurityPermissionsGuard, DeadlineBudget, DeficitRoundRobinScheduler,
+    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DiscoveryRegistryPolicy,
+    DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
+    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
+    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
+    FencedTaskLockManager, FileSinkOptions, FixSessionEngine, FsmRuntimeLimits,
+    GeoFederationRouter, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    IbltSketch, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, Ipv4Cidr,
+    Iso20022SettlementValidator, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, JobTiming,
+    JwkKeySetCache, KllQuantileSketch, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry,
+    LogRegistry, LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker,
+    MtlsTrustVerifier, MvccMemTable, ObjectAclEngine, Ocpp201SmartChargingController,
+    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OprfPrivateSetIntersectionEngine,
+    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
+    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
+    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
+    PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
+    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
+    Rfc3161QualifiedTimestampVerifier, RingOverflowStrategy, RsocketStreamMultiplexer,
+    RuntimeTuningPlan, Saml2AssertionVerifier, ScalableBloomFilter, SchemaCompatibilityGate,
+    SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker, SessionConcurrencyPolicy,
+    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator,
+    SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine,
+    SpnegoTicketValidator, SsiConflictManager, StompTopicBroker, SuccinctRangeFilter,
+    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TeeAttestationQuoteVerifier,
+    TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
+    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
+    VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
+    WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
+    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
+    DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
+    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
+    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
     DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER,
     ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES,
@@ -6217,6 +6219,176 @@ impl AutoConfiguration for EnterpriseAvionicsSupplyChainAndOranAutoConfiguration
     }
 }
 
+/// Auto-configuration for OMG DDS-RTPS v2.5 / ROS 2 Robotics (`DdsQosHistoryAndDeadlineEngine`,
+/// `DdsSecurityPermissionsGuard`), FIX SBE v2.0 / NASDAQ ITCH-OUCH 5.0 & Deterministic L3 Order Book
+/// (`Itch50Ouch50Gateway`, `DeterministicL3OrderBook`), and OPRF Private Set Intersection +
+/// Additive Homomorphic MPC (`OprfPrivateSetIntersectionEngine`, `AdditiveHomomorphicTallyEngine`)
+/// under `linda.enterprise.robotics_hft_mpc.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseRoboticsHftAndMpcPrivacyAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseRoboticsHftAndMpcPrivacyAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.robotics_hft_mpc"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.robotics_hft_mpc.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<DeterministicL3OrderBook>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let keep_last_depth = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.robotics_hft_mpc.dds-keep-last-depth",
+            16,
+            "usize in 1..=4096",
+        )?;
+        let deadline_us = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.robotics_hft_mpc.dds-deadline-us",
+            1_000,
+            "u64 > 0",
+        )?;
+        let dds_secret = env
+            .get("linda.enterprise.robotics_hft_mpc.dds-permissions-secret")
+            .unwrap_or("linda-default-sros2-dds-permissions-ca-secret");
+        if dds_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.robotics_hft_mpc.dds-permissions-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "dds-permissions-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let lob_symbol = env
+            .get("linda.enterprise.robotics_hft_mpc.lob-primary-symbol")
+            .unwrap_or("LINDA.EQ");
+        let lob_stp = match env.get("linda.enterprise.robotics_hft_mpc.lob-stp-enabled") {
+            Some(raw) => parse_boolean("linda.enterprise.robotics_hft_mpc.lob-stp-enabled", raw)
+                .map_err(linda_core::ContextError::ConfigurationProperties)?,
+            None => true,
+        };
+
+        let psi_min_k = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.robotics_hft_mpc.psi-min-cohort-k",
+            5,
+            "usize >= 2",
+        )?;
+        let psi_secret = env
+            .get("linda.enterprise.robotics_hft_mpc.psi-oprf-secret")
+            .unwrap_or("linda-default-mpc-psi-oprf-secret-key-2026");
+        if psi_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.robotics_hft_mpc.psi-oprf-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "psi-oprf-secret >= 16 bytes",
+                },
+            ));
+        }
+        let mpc_max_contrib = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.robotics_hft_mpc.homomorphic-max-contribution",
+            1_000_000,
+            "u64 >= 1",
+        )?;
+
+        if !context.contains::<DdsQosHistoryAndDeadlineEngine>() {
+            let qos = DdsQosProfile::safety_critical_control(keep_last_depth, deadline_us)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.robotics_hft_mpc.dds-keep-last-depth".into(),
+                            value: keep_last_depth.to_string(),
+                            expected: "dds-keep-last-depth in 1..=4096 and dds-deadline-us > 0",
+                        },
+                    )
+                })?;
+            let dds_engine = DdsQosHistoryAndDeadlineEngine::new(qos).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.robotics_hft_mpc.dds-deadline-us".into(),
+                        value: deadline_us.to_string(),
+                        expected: "dds-deadline-us > 0",
+                    },
+                )
+            })?;
+            context.register(dds_engine)?;
+        }
+        if !context.contains::<DdsSecurityPermissionsGuard>() {
+            let guard =
+                DdsSecurityPermissionsGuard::new(dds_secret.trim().as_bytes()).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.robotics_hft_mpc.dds-permissions-secret".into(),
+                            value: "****".to_owned(),
+                            expected: "dds-permissions-secret >= 16 bytes",
+                        },
+                    )
+                })?;
+            context.register(guard)?;
+        }
+        if !context.contains::<Itch50Ouch50Gateway>() {
+            context.register(Itch50Ouch50Gateway::new())?;
+        }
+        if !context.contains::<DeterministicL3OrderBook>() {
+            let lob = DeterministicL3OrderBook::new(lob_symbol, lob_stp).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.robotics_hft_mpc.lob-primary-symbol".into(),
+                        value: lob_symbol.to_owned(),
+                        expected: "non-empty ticker symbol",
+                    },
+                )
+            })?;
+            context.register(lob)?;
+        }
+        if !context.contains::<OprfPrivateSetIntersectionEngine>() {
+            let psi =
+                OprfPrivateSetIntersectionEngine::new(psi_secret.trim().as_bytes(), psi_min_k)
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                            ConfigurationPropertiesError::InvalidValue {
+                                key: "linda.enterprise.robotics_hft_mpc.psi-min-cohort-k".into(),
+                                value: psi_min_k.to_string(),
+                                expected: "psi-min-cohort-k >= 2",
+                            },
+                        )
+                    })?;
+            context.register(psi)?;
+        }
+        if !context.contains::<AdditiveHomomorphicTallyEngine>() {
+            let tally =
+                AdditiveHomomorphicTallyEngine::new(psi_secret.trim().as_bytes(), mpc_max_contrib)
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                            ConfigurationPropertiesError::InvalidValue {
+                                key:
+                                    "linda.enterprise.robotics_hft_mpc.homomorphic-max-contribution"
+                                        .into(),
+                                value: mpc_max_contrib.to_string(),
+                                expected: "homomorphic-max-contribution >= 1",
+                            },
+                        )
+                    })?;
+            context.register(tally)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -6283,6 +6455,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseAvionicsSupplyChainAndOranAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseRoboticsHftAndMpcPrivacyAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -7205,7 +7380,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, false, false
+                true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -8869,6 +9044,48 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.avionics_supplychain_oran.qtsa-signing-secret"));
         assert!(!err.to_string().contains("leak-qtsa-48"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_robotics_hft_and_mpc_privacy_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.robotics_hft_mpc.dds-keep-last-depth",
+                    "32",
+                )
+                .property("linda.enterprise.robotics_hft_mpc.psi-min-cohort-k", "10")
+                .build(),
+        );
+        let applied = apply(&EnterpriseRoboticsHftAndMpcPrivacyAutoConfiguration, &ctx)
+            .expect("apply robotics+hft+mpc");
+        assert!(applied);
+        assert!(ctx.contains::<DdsQosHistoryAndDeadlineEngine>());
+        assert!(ctx.contains::<DdsSecurityPermissionsGuard>());
+        assert!(ctx.contains::<Itch50Ouch50Gateway>());
+        assert!(ctx.contains::<DeterministicL3OrderBook>());
+        assert!(ctx.contains::<OprfPrivateSetIntersectionEngine>());
+        assert!(ctx.contains::<AdditiveHomomorphicTallyEngine>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.robotics_hft_mpc.psi-oprf-secret",
+                    "leak-psi-49",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseRoboticsHftAndMpcPrivacyAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short psi-oprf-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.robotics_hft_mpc.psi-oprf-secret"));
+        assert!(!err.to_string().contains("leak-psi-49"));
         assert!(err.to_string().contains("****"));
     }
 }

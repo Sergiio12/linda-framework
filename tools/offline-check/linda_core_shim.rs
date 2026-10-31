@@ -260,6 +260,12 @@ pub mod canfd_someip_ccsds_space;
 pub mod oran_ptp_pfcp_upf;
 #[path = "../../crates/linda-core/src/sigstore_rekor_slsa_tsa.rs"]
 pub mod sigstore_rekor_slsa_tsa;
+#[path = "../../crates/linda-core/src/ros2_dds_rtps_robotics.rs"]
+pub mod ros2_dds_rtps_robotics;
+#[path = "../../crates/linda-core/src/sbe_itch_ouch_orderbook.rs"]
+pub mod sbe_itch_ouch_orderbook;
+#[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
+pub mod psi_pir_fhe_mpc_privacy;
 pub use acl_bitmask_vault::{
     AccessControlEntry, AclDecision, AclVaultError, ObjectAclEngine, ObjectIdentity,
     SecurityIdentity, TransitKeyRing, ACL_PERM_ADMINISTRATION, ACL_PERM_APPROVE, ACL_PERM_CREATE,
@@ -465,7 +471,9 @@ pub use windows_ipc::{
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK,
+    Windows10MmcssPacketQosDscpPlan, MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_AVRT_PRIORITY_CRITICAL,
+    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_DSCP_EXPEDITED_FORWARDING,
+    WIN32_FWP_ACTION_BLOCK,
     WIN32_FWP_ACTION_PERMIT, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
     WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
     WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
@@ -495,6 +503,26 @@ pub use sigstore_rekor_slsa_tsa::{
     RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc3161TimestampToken,
     SlsaProvenanceAttestation, SupplyChainTrustError, INTOTO_STATEMENT_V1_TYPE,
     RFC6962_LEAF_PREFIX, RFC6962_NODE_PREFIX, SLSA_PROVENANCE_V1_PREDICATE,
+};
+pub use ros2_dds_rtps_robotics::{
+    DdsAccessAction, DdsDurabilityKind, DdsPermissionGrant, DdsQosHistoryAndDeadlineEngine,
+    DdsQosProfile, DdsReliabilityKind, DdsRtpsRoboticsError, DdsSampleIngestVerdict,
+    DdsSecurityPermissionsGuard, RtpsDataPacket, RtpsHeaderAndSubmessageCodec,
+    RtpsHeartbeatPacket, RtpsWireFrame, MAX_DDS_DOMAIN_ID, MIN_DDS_SECURITY_SECRET_BYTES,
+    RTPS_HEADER_BYTES, RTPS_MAGIC_BYTES, RTPS_PROTOCOL_MAJOR, RTPS_PROTOCOL_MINOR,
+    RTPS_SUBMSG_DATA, RTPS_SUBMSG_HEARTBEAT,
+};
+pub use sbe_itch_ouch_orderbook::{
+    DeterministicL3OrderBook, Itch50AddOrder, Itch50Ouch50Gateway, LimitOrderCommand,
+    LobExecutionReport, OrderSide, OrderTimeInForce, Ouch50EnterOrder, SbeDecodedFrame,
+    SbeMessageHeaderCodec, SbeOrderBookError, ITCH50_ADD_ORDER_BYTES, ITCH_PRICE_TICKS_PER_UNIT,
+    OUCH50_ENTER_ORDER_BYTES, SBE_MESSAGE_HEADER_BYTES,
+};
+pub use psi_pir_fhe_mpc_privacy::{
+    AdditiveHomomorphicTallyEngine, InformationTheoreticXorPirEngine,
+    MaskedHomomorphicContribution, MpcPrivacyError, OprfPrivateSetIntersectionEngine,
+    PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
+    MIN_PSI_K_ANONYMITY_THRESHOLD,
 };
 pub use ws_security_soap_mtom::{
     compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,

@@ -1215,6 +1215,39 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 91,
+                "method": "tools/call",
+                "params": {
+                    "name": "dds_rtps_ros2_sbe_itch_and_lob_helper",
+                    "arguments": {
+                        "dds_domain_id": 42,
+                        "writer_reliable": True,
+                        "reader_reliable": True,
+                        "sbe_template_id": 101,
+                        "sbe_block_length": 32,
+                        "best_bid_ticks": 10045,
+                        "best_ask_ticks": 10050,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 92,
+                "method": "tools/call",
+                "params": {
+                    "name": "psi_pir_mpc_sql_mmcss_and_vhdl_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "symbol": "BTC-EUR",
+                        "psi_intersection_cardinality": 64,
+                        "psi_min_k_anonymity": 25,
+                        "dscp_value": 46,
+                        "app_name": "linda-robotics-hft-mpc",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1224,9 +1257,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 90)  # notification yields no response
+        self.assertEqual(len(responses), 92)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 100)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 102)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1625,6 +1658,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate avionics-supplychain-oran", oran_sv["avionics_supplychain_oran_command"])
         self.assertIn("--target systemverilog", oran_sv["systemverilog_sdk_command"])
 
+        dds_sbe = json.loads(responses[90]["result"]["content"][0]["text"])
+        self.assertEqual(dds_sbe["rtps_spdp_multicast_udp_port"], 17900)
+        self.assertTrue(dds_sbe["ros2_rxo_qos_compatible"])
+        self.assertEqual(dds_sbe["lob_spread_ticks"], 5)
+
+        mpc_vhdl = json.loads(responses[91]["result"]["content"][0]["text"])
+        self.assertTrue(mpc_vhdl["psi_k_anonymity_satisfied"])
+        self.assertIn("linda_sbe_lob_executions", mpc_vhdl["recent_lob_executions_sql"])
+        self.assertIn("generate robotics-hft-mpc", mpc_vhdl["robotics_hft_mpc_command"])
+        self.assertIn("--target vhdl", mpc_vhdl["vhdl_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1666,12 +1710,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 45 SDK files must appear in polyglot_sdk_preview and all 45+all in enum
+        # 1. All 46 SDK files must appear in polyglot_sdk_preview and all 46+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 46)  # 45 languages + "all"
-        for lang in ("systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 47)  # 46 languages + "all"
+        for lang in ("vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1680,12 +1724,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "systemverilog", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "vhdl", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 45)
+        self.assertEqual(len(sdk_files), 46)
+        self.assertIn("sdk/linda_api_client_pkg.vhd", sdk_files)
         self.assertIn("sdk/linda_api_client_pkg.sv", sdk_files)
         self.assertIn("sdk/zcl_linda_api_client.clas.abap", sdk_files)
         self.assertIn("sdk/LindaApiClient.cls", sdk_files)
@@ -1698,10 +1743,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 46 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 47 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 46)
+        self.assertEqual(len(mig_enum), 47)
         for tmpl, expected_table in [
+            ("robotics-hft-mpc", "linda_dds_rtps_qos_events"),
             ("avionics-supplychain-oran", "linda_canfd_ccsds_telemetry"),
             ("payments-attestation-grid", "linda_iso8583_stan_ledger"),
             ("iot-edi-pqc-keys", "linda_pqc_key_inventory"),

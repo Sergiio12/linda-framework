@@ -66,6 +66,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "apex", "label": "Salesforce Apex v62 (Health Cloud / Named Credentials + PQC)"},
     {"id": "abap", "label": "SAP S/4HANA & BTP ABAP Cloud 2408 (ZCL_LINDA_API_CLIENT + ISO8583/EAT)"},
     {"id": "systemverilog", "label": "IEEE 1800-2023 SystemVerilog (DPI-C & UVM Hardware-in-the-Loop)"},
+    {"id": "vhdl", "label": "IEEE 1076-2019 VHDL (VHPI Foreign Subprogram DO-254 Hardware-in-the-Loop)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -135,6 +136,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "iot-edi-pqc-keys",
     "payments-attestation-grid",
     "avionics-supplychain-oran",
+    "robotics-hft-mpc",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -469,10 +471,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 48,
+                "enterprise_autoconfigs": 49,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 46,
+                "cli_generators": 47,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -492,13 +494,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 48 modules
+        # 1. Autoconfiguration 49 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-48",
-                "title": "Autoconfiguración Spring-Grade (48 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 48 and ac.get("matched_modules", 0) >= 44),
+                "id": "autoconfig-enterprise-49",
+                "title": "Autoconfiguración Spring-Grade (49 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 49 and ac.get("matched_modules", 0) >= 45),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -917,6 +919,41 @@ class WorkbenchRuntime:
             }
         )
 
+        # 19. ROS 2 / DDS-RTPS v2.5 + FIX SBE v2.0 / ITCH-OUCH L3 LOB + OPRF PSI / k-Server PIR / MPC + Win10 MMCSS/DSCP
+        rhm_ok = self.run_engine(
+            "robotics-hft-mpc",
+            {"psi_cohort_size": "4", "inject_dds_tamper": "false"},
+        )
+        rhm_atk = self.run_engine(
+            "robotics-hft-mpc",
+            {"psi_cohort_size": "2", "inject_dds_tamper": "true"},
+        )
+        checks.append(
+            {
+                "id": "robotics-hft-mpc-mmcss",
+                "title": "ROS 2 DDS-RTPS v2.5 + FIX SBE/ITCH-OUCH L3 LOB + OPRF PSI/PIR/MPC + Win10 MMCSS/DSCP",
+                "passed": bool(
+                    rhm_ok.get("ok")
+                    and rhm_ok.get("rtps_roundtrip_ok") is True
+                    and rhm_ok.get("dds_deadline_missed") is True
+                    and rhm_ok.get("dds_security_authorized") is True
+                    and rhm_atk.get("dds_security_authorized") is False
+                    and rhm_ok.get("dds_discovery_port") == 17900
+                    and rhm_ok.get("sbe_roundtrip_ok") is True
+                    and rhm_ok.get("ouch_dup_blocked") is True
+                    and rhm_ok.get("lob_filled_qty") == 100
+                    and rhm_ok.get("lob_stp_cancelled_qty") == 40
+                    and rhm_ok.get("psi_k_satisfied") is True
+                    and rhm_atk.get("psi_k_satisfied") is False
+                    and rhm_ok.get("pir_recovered_ok") is True
+                    and rhm_ok.get("mpc_sum") == 10000
+                    and rhm_ok.get("win10_mmcss_valid") is True
+                ),
+                "latency_ms": round(rhm_ok["rust_latency_ms"] + rhm_atk["rust_latency_ms"], 2),
+                "detail": "RTPS v2.5 17900 + DDS-Security · SBE v2.0 + OUCH + L3 LOB STP · PSI k>=3 + 3-Server PIR + M_61 MPC + Win10 MMCSS DSCP 46",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1044,6 +1081,7 @@ class WorkbenchRuntime:
                 "/api/workbench/iot-edi-pqc",
                 "/api/workbench/payments-attestation-grid",
                 "/api/workbench/avionics-supplychain-oran",
+                "/api/workbench/robotics-hft-mpc",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1072,6 +1110,7 @@ class WorkbenchRuntime:
                         "linda.enterprise.iot_edi_pqc",
                         "linda.enterprise.payments_attestation_grid",
                         "linda.enterprise.avionics_supplychain_oran",
+                        "linda.enterprise.robotics_hft_mpc",
                     ]
                 },
             )
@@ -1274,6 +1313,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/iot-edi-pqc",
                     "/api/workbench/payments-attestation-grid",
                     "/api/workbench/avionics-supplychain-oran",
+                    "/api/workbench/robotics-hft-mpc",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

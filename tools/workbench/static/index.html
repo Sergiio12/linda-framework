@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v10.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v11.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (18 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (19 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">48</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">49</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">45</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">46</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">100</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">46</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">47</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">102</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (48)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (49)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 46 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 47 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 45 SDKs, MCP (100) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 46 SDKs, MCP (102) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -80,6 +80,7 @@
         <button class="tab-btn" data-tab="tab-iot-edi-pqc" type="button">14. MQTT5/CoAP/OPC-UA, FHIR/X12 &amp; PQC/VBS</button>
         <button class="tab-btn" data-tab="tab-payments-tee-grid" type="button">15. ISO8583/Diameter, TEE/SD-JWT &amp; OCPP/LPAC</button>
         <button class="tab-btn" data-tab="tab-avionics-oran" type="button">16. CAN-FD/CCSDS, Rekor/SLSA &amp; O-RAN/PTP</button>
+        <button class="tab-btn" data-tab="tab-robotics-hft-mpc" type="button">17. ROS2/DDS-RTPS, SBE/ITCH LOB &amp; PSI/PIR/MPC</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -160,8 +161,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (48 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">48 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (49 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">49 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -177,7 +178,7 @@ linda.quotas.soft-warn-bps = 8000
 linda.privacy.default-retention-days = 365</textarea>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 48 Autoconfiguraciones</button>
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 49 Autoconfiguraciones</button>
               <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
               <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
             </div>
@@ -188,7 +189,7 @@ linda.privacy.default-retention-days = 365</textarea>
               <h3>ConditionEvaluationReport en Vivo</h3>
               <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
             </div>
-            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 48 módulos y sus condiciones.</div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 49 módulos y sus condiciones.</div>
           </div>
         </div>
       </section>
@@ -262,7 +263,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 46 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 47 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -278,7 +279,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (46)</label>
+                <label for="sql-template">Plantilla Empresarial (47)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -376,12 +377,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (45 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (46 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (45)</label>
+                <label for="sdk-target">Lenguaje Destino (46)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -413,11 +414,11 @@ impl PetController {
 
           <div class="card">
             <div class="card-header">
-              <h2>Consola MCP (90 Herramientas) &amp; Grafo SQLite</h2>
+              <h2>Consola MCP (102 Herramientas) &amp; Grafo SQLite</h2>
               <span class="badge badge-info">JSON-RPC 2.0</span>
             </div>
             <div class="field">
-              <label for="mcp-tool-select">Herramienta MCP (90 disponibles)</label>
+              <label for="mcp-tool-select">Herramienta MCP (102 disponibles)</label>
               <select id="mcp-tool-select"></select>
             </div>
             <div class="field">
@@ -906,6 +907,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-aso-atk-btn" type="button">Simular Replay `CAN-FD SecOC` + Deriva Reloj `PTP &gt; 1500 ns`</button>
           </div>
           <div class="output-box" id="aso-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 17: ROS 2 DDS-RTPS V2.5, FIX SBE V2.0 / ITCH-OUCH L3 LOB & OPRF PSI / K-SERVER PIR / MPC + WIN10 MMCSS -->
+      <section class="tab-panel" id="tab-robotics-hft-mpc">
+        <div class="card">
+          <div class="card-header">
+            <h2>OMG DDS-RTPS v2.5 &amp; ROS 2 Security + FIX SBE v2.0 / ITCH-OUCH L3 LOB + OPRF PSI / 3-Server PIR / MPC + Win10 MMCSS DSCP 46</h2>
+            <span class="badge badge-pass" id="rhm-verdict">ROBÓTICA, HFT LOB &amp; MPC/PSI OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>RtpsHeaderAndSubmessageCodec</code> (<code>RTPS v2.5</code> 20-byte header + <code>DATA 0x15</code>) + <code>DdsQosHistoryAndDeadlineEngine</code> + <code>DdsSecurityPermissionsGuard</code> (puerto <code>17900</code>), el motor HFT <code>SbeMessageHeaderCodec</code> (<code>SBE v2.0</code>) + <code>Itch50Ouch50Gateway</code> + <code>DeterministicL3OrderBook</code> (Price-Time FIFO con <code>STP</code> y <code>VWAP</code>), la analítica confidencial <code>OprfPrivateSetIntersectionEngine</code> (umbral <code>k-anonymity &ge; 3</code>) + <code>InformationTheoreticXorPirEngine</code> + <code>AdditiveHomomorphicTallyEngine</code> (<code>M_61</code>) y el planificador <code>Windows 10 Avrt.dll MMCSS + DSCP 46</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="rhm-psi">Tamaño Cohorte Intersección <code>OPRF PSI</code> (Umbral <code>k-anonymity &ge; 3</code>)</label>
+              <input class="mono" type="number" id="rhm-psi" value="4" min="0" max="8" />
+            </div>
+            <div class="field">
+              <label for="rhm-dds">Guardia Criptográfica <code>DDS-Security v1.1 Permissions Token</code></label>
+              <select id="rhm-dds">
+                <option value="false" selected>Token HMAC Firmado Válido (`CN=arm_controller_node` — Permitido)</option>
+                <option value="true">Inyectar Falsificación de Token DDS-Security (`0xFF` — Bloqueado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rhm-sql">Motor SQL Auditoría Ejecuciones L3 LOB / DDS QoS / PSI</label>
+              <select id="rhm-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-rhm-btn" type="button">Ejecutar ROS 2 DDS-RTPS + SBE/OUCH L3 LOB + OPRF PSI/PIR/MPC + Win10 MMCSS</button>
+            <button class="btn btn-warn" id="preset-rhm-atk-btn" type="button">Simular Cohorte `PSI &lt; k` (`2`) + Falsificación `DDS-Security`</button>
+          </div>
+          <div class="output-box" id="rhm-output"></div>
         </div>
       </section>
     </main>

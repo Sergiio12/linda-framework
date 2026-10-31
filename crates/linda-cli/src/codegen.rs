@@ -138,6 +138,9 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         ) => super::avionics_supplychain_oran_gen::generate_avionics_supplychain_oran(
             &arguments[1..],
         ),
+        Some("robotics-hft-mpc" | "ros2-dds-rtps" | "sbe-itch-ouch-lob" | "psi-pir-mpc") => {
+            super::robotics_hft_mpc_gen::generate_robotics_hft_mpc(&arguments[1..])
+        }
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

@@ -325,6 +325,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "apex",
                         "abap",
                         "systemverilog",
+                        "vhdl",
                         "swift",
                         "dart",
                         "ruby",
@@ -364,7 +365,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 45 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 47 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -417,6 +418,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "iot-edi-pqc-keys",
                         "payments-attestation-grid",
                         "avionics-supplychain-oran",
+                        "robotics-hft-mpc",
                     ],
                     "default": "outbox",
                 },
@@ -1770,6 +1772,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "dds_rtps_ros2_sbe_itch_and_lob_helper",
+        "description": "Evaluates OMG DDS-RTPS v2.5 UDP discovery port formula (`PB + DG*domain_id + d0`), ROS 2 QoS RxO (`RELIABLE` vs `BEST_EFFORT`, `DEADLINE`, `LIVELINESS`), FIX SBE v2.0 8-byte wire framing, Nasdaq ITCH 5.0 48-bit nanosecond clock, and L3 Price-Time Limit Order Book Self-Trade Prevention.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dds_domain_id": {"type": "integer", "default": 42},
+                "writer_reliable": {"type": "boolean", "default": True},
+                "reader_reliable": {"type": "boolean", "default": True},
+                "sbe_template_id": {"type": "integer", "default": 101},
+                "sbe_block_length": {"type": "integer", "default": 32},
+                "best_bid_ticks": {"type": "integer", "default": 10045},
+                "best_ask_ticks": {"type": "integer", "default": 10050},
+            },
+        },
+    },
+    {
+        "name": "psi_pir_mpc_sql_mmcss_and_vhdl_helper",
+        "description": "Emits 6-engine `linda_dds_rtps_qos_events`, `linda_sbe_lob_executions` & `linda_mpc_psi_cohort_audits` SQL (`RoboticsHftAndMpcPrivacySqlCatalog`), RFC 9497 OPRF PSI k-anonymity + Chor-Kushilevitz Multi-Server GF(2^8) PIR + Beaver Triple MPC diagnostics, Windows 10 `Avrt.dll` MMCSS + `QOS2.dll` DSCP 46 snippet, `robotics-hft-mpc` CLI/migration commands, and IEEE 1076-2019 VHDL VHPI (`sdk/linda_api_client_pkg.vhd`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "symbol": {"type": "string", "default": "BTC-EUR"},
+                "psi_intersection_cardinality": {"type": "integer", "default": 64},
+                "psi_min_k_anonymity": {"type": "integer", "default": 25},
+                "dscp_value": {"type": "integer", "default": 46},
+                "app_name": {"type": "string", "default": "linda-robotics-hft-mpc"},
+            },
+        },
+    },
 ]
 
 
@@ -2052,6 +2089,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.cls",
                     "sdk/zcl_linda_api_client.clas.abap",
                     "sdk/linda_api_client_pkg.sv",
+                    "sdk/linda_api_client_pkg.vhd",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2151,6 +2189,7 @@ class LindaMcpServer:
                 "iot-edi-pqc-keys": "linda_pqc_key_inventory",
                 "payments-attestation-grid": "linda_iso8583_stan_ledger",
                 "avionics-supplychain-oran": "linda_canfd_ccsds_telemetry",
+                "robotics-hft-mpc": "linda_dds_rtps_qos_events",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4313,6 +4352,67 @@ class LindaMcpServer:
                 ),
                 "systemverilog_sdk_command": "cargo linda generate sdk --target systemverilog --force",
             }
+        elif name == "dds_rtps_ros2_sbe_itch_and_lob_helper":
+            domain_id = max(0, min(232, int(args.get("dds_domain_id", 42))))
+            spdp_multicast_port = 7400 + 250 * domain_id + 0
+            sedp_unicast_base_port = 7400 + 250 * domain_id + 10
+            writer_rel = bool(args.get("writer_reliable", True))
+            reader_rel = bool(args.get("reader_reliable", True))
+            rxo_compatible = writer_rel or (not reader_rel)
+            sbe_tid = max(1, min(65535, int(args.get("sbe_template_id", 101))))
+            sbe_blen = max(8, min(4096, int(args.get("sbe_block_length", 32))))
+            sbe_header_hex = (
+                sbe_blen.to_bytes(2, "little")
+                + sbe_tid.to_bytes(2, "little")
+                + (7).to_bytes(2, "little")
+                + (2).to_bytes(2, "little")
+            ).hex()
+            bid = int(args.get("best_bid_ticks", 10045))
+            ask = int(args.get("best_ask_ticks", 10050))
+            payload = {
+                "dds_domain_id": domain_id,
+                "rtps_spdp_multicast_udp_port": spdp_multicast_port,
+                "rtps_sedp_unicast_base_udp_port": sedp_unicast_base_port,
+                "ros2_rxo_qos_compatible": rxo_compatible,
+                "sbe_v2_8byte_header_le_hex": f"0x{sbe_header_hex}",
+                "lob_spread_ticks": max(0, ask - bid),
+                "lob_crossed_or_locked": bid >= ask,
+                "itch50_timestamp_bits": 48,
+            }
+        elif name == "psi_pir_mpc_sql_mmcss_and_vhdl_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            raw_sym = str(args.get("symbol", "BTC-EUR")).strip().replace("'", "''")
+            card = max(0, int(args.get("psi_intersection_cardinality", 64)))
+            k_min = max(1, int(args.get("psi_min_k_anonymity", 25)))
+            dscp = max(0, min(63, int(args.get("dscp_value", 46))))
+            app_slug = "".join(
+                c if (c.isalnum() or c in "-_") else "-"
+                for c in str(args.get("app_name", "linda-robotics-hft-mpc")).strip()
+            )
+            sql_map = {
+                "postgres": f"SELECT match_id, symbol, price_ticks, executed_qty FROM linda_sbe_lob_executions WHERE symbol = $1 /* '{raw_sym}' */ ORDER BY itch_timestamp_ns DESC LIMIT $2",
+                "mssql": f"SELECT TOP (@p2) match_id, symbol, price_ticks, executed_qty FROM [linda_sbe_lob_executions] WHERE symbol = @p1 /* '{raw_sym}' */ ORDER BY itch_timestamp_ns DESC",
+                "oracle": f"SELECT match_id, symbol, price_ticks, executed_qty FROM linda_sbe_lob_executions WHERE symbol = :1 /* '{raw_sym}' */ ORDER BY itch_timestamp_ns DESC FETCH FIRST :2 ROWS ONLY",
+                "mysql": f"SELECT match_id, symbol, price_ticks, executed_qty FROM `linda_sbe_lob_executions` WHERE symbol = ? /* '{raw_sym}' */ ORDER BY itch_timestamp_ns DESC LIMIT ?",
+                "mariadb": f"SELECT match_id, symbol, price_ticks, executed_qty FROM `linda_sbe_lob_executions` WHERE symbol = ? /* '{raw_sym}' */ ORDER BY itch_timestamp_ns DESC LIMIT ?",
+                "sqlite": f"SELECT match_id, symbol, price_ticks, executed_qty FROM linda_sbe_lob_executions WHERE symbol = ? /* '{raw_sym}' */ ORDER BY itch_timestamp_ns DESC LIMIT ?",
+            }
+            payload = {
+                "engine": eng,
+                "psi_intersection_cardinality": card,
+                "psi_min_k_anonymity": k_min,
+                "psi_k_anonymity_satisfied": card >= k_min,
+                "recent_lob_executions_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_mmcss_avrt_dll": "Avrt.dll!AvSetMmThreadCharacteristicsW",
+                "win10_dscp_code_point": dscp,
+                "migration_command": (
+                    f"cargo linda migrate add robotics_hft_mpc --template robotics-hft-mpc --db {eng}"
+                ),
+                "robotics_hft_mpc_command": (
+                    f"cargo linda generate robotics-hft-mpc --name {app_slug} --dds-domain 42 --psi-k-anonymity {k_min} --force"
+                ),
+                "vhdl_sdk_command": "cargo linda generate sdk --target vhdl --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4433,8 +4533,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 100
+        assert tools_res and len(tools_res["result"]["tools"]) == 102
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (100 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (102 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

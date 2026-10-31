@@ -59,6 +59,8 @@ mod iot_edi_pqc_gen;
 mod payments_attestation_grid_gen;
 #[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
 mod avionics_supplychain_oran_gen;
+#[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
+mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]

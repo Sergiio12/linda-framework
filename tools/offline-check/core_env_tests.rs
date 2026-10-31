@@ -269,6 +269,12 @@ pub mod canfd_someip_ccsds_space;
 pub mod oran_ptp_pfcp_upf;
 #[path = "../../crates/linda-core/src/sigstore_rekor_slsa_tsa.rs"]
 pub mod sigstore_rekor_slsa_tsa;
+#[path = "../../crates/linda-core/src/ros2_dds_rtps_robotics.rs"]
+pub mod ros2_dds_rtps_robotics;
+#[path = "../../crates/linda-core/src/sbe_itch_ouch_orderbook.rs"]
+pub mod sbe_itch_ouch_orderbook;
+#[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
+pub mod psi_pir_fhe_mpc_privacy;
 // The reload engine reads the same files `Environment` does, so its tests run
 // against the real thing: it needs nothing but `std` and the crate root.
 #[path = "../../crates/linda-core/src/cron.rs"]

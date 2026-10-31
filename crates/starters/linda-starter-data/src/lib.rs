@@ -51,6 +51,7 @@ pub mod quota_sql;
 pub mod rebac_zanzibar_sql;
 pub mod relational;
 mod repository;
+pub mod robotics_hft_mpc_sql;
 pub mod scheduler_lock_oidc_sql;
 pub mod schema_introspect;
 pub mod sharding_routing_sql;
@@ -197,6 +198,11 @@ pub use relational::{
 pub use repository::{
     Entity, InMemoryRepository, Page, PageRequest, PageRequestError, Repository, RepositoryError,
     RepositoryHandle,
+};
+pub use robotics_hft_mpc_sql::{
+    PersistedDdsRtpsQosRow, PersistedMpcPsiCohortRow, PersistedSbeLobExecutionRow,
+    RoboticsHftAndMpcPrivacySqlCatalog, DEFAULT_DDS_RTPS_QOS_EVENTS_TABLE,
+    DEFAULT_MPC_PSI_COHORT_AUDITS_TABLE, DEFAULT_SBE_LOB_EXECUTIONS_TABLE,
 };
 pub use scheduler_lock_oidc_sql::{
     DistributedLockAndOidcJwkSqlCatalog, PersistedFencedLockRow, DEFAULT_GRAPHQL_APQ_TABLE,

@@ -42,6 +42,7 @@ mod pitr_gen;
 mod project;
 mod proto_gen;
 mod qr;
+mod robotics_hft_mpc_gen;
 mod rollout_gen;
 mod sbom_gen;
 mod sdk_gen;
@@ -108,6 +109,7 @@ USAGE:\n\
   cargo linda generate identity-amqp-hal [--name <app>] [--poison-limit 5] [--max-unconfirmed 4096] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate soap-fix-discovery [--name <app>] [--heartbeat-secs 30] [--panic-bps 8500] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate iot-edi-pqc [--name <app>] [--topic-alias-max 64] [--rotation-days 90] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate robotics-hft-mpc [--name <app>] [--dds-deadline-us 1000] [--psi-min-k 5] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

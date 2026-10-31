@@ -596,6 +596,31 @@
     runAvionicsSupplychainOran();
   });
 
+  // 18. ROS 2 DDS-RTPS v2.5 + FIX SBE/ITCH-OUCH L3 LOB + OPRF PSI/PIR/MPC + Win10 MMCSS
+  async function runRoboticsHftMpc() {
+    $('rhm-output').textContent = 'Ejecutando ROS 2 DDS-RTPS + FIX SBE/OUCH L3 LOB + OPRF PSI/PIR/MPC + Win10 MMCSS en Rust…';
+    const { body } = await apiPost('/api/workbench/robotics-hft-mpc', {
+      psi_cohort_size: $('rhm-psi').value,
+      inject_dds_tamper: $('rhm-dds').value,
+      sql_engine: $('rhm-sql').value,
+    });
+    const verdict = $('rhm-verdict');
+    const ok = body.dds_security_authorized && body.psi_k_satisfied;
+    verdict.textContent = ok
+      ? `ROBÓTICA, HFT LOB & MPC/PSI OK · ${body.rust_latency_ms} ms`
+      : 'TOKEN DDS-SECURITY INVÁLIDO O COHORTE PSI < K BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('rhm-output').textContent = pretty(body);
+  }
+  $('run-rhm-btn').addEventListener('click', runRoboticsHftMpc);
+  $('rhm-dds').addEventListener('change', runRoboticsHftMpc);
+  $('rhm-sql').addEventListener('change', runRoboticsHftMpc);
+  $('preset-rhm-atk-btn').addEventListener('click', () => {
+    $('rhm-psi').value = '2';
+    $('rhm-dds').value = 'true';
+    runRoboticsHftMpc();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -700,6 +725,7 @@
         runIotEdiPqc(),
         runPaymentsAttestationGrid(),
         runAvionicsSupplychainOran(),
+        runRoboticsHftMpc(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

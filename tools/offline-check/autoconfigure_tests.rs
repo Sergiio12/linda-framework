@@ -535,6 +535,15 @@ pub mod sigstore_rekor_slsa_tsa;
 #[path = "../../crates/linda-core/src/oran_ptp_pfcp_upf.rs"]
 pub mod oran_ptp_pfcp_upf;
 
+#[path = "../../crates/linda-core/src/ros2_dds_rtps_robotics.rs"]
+pub mod ros2_dds_rtps_robotics;
+
+#[path = "../../crates/linda-core/src/sbe_itch_ouch_orderbook.rs"]
+pub mod sbe_itch_ouch_orderbook;
+
+#[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
+pub mod psi_pir_fhe_mpc_privacy;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -864,6 +873,26 @@ pub use sigstore_rekor_slsa_tsa::{
     RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc3161TimestampToken,
     SlsaProvenanceAttestation, SupplyChainTrustError, INTOTO_STATEMENT_V1_TYPE,
     RFC6962_LEAF_PREFIX, RFC6962_NODE_PREFIX, SLSA_PROVENANCE_V1_PREDICATE,
+};
+pub use ros2_dds_rtps_robotics::{
+    DdsAccessAction, DdsDurabilityKind, DdsPermissionGrant, DdsQosHistoryAndDeadlineEngine,
+    DdsQosProfile, DdsReliabilityKind, DdsRtpsRoboticsError, DdsSampleIngestVerdict,
+    DdsSecurityPermissionsGuard, RtpsDataPacket, RtpsHeaderAndSubmessageCodec,
+    RtpsHeartbeatPacket, RtpsWireFrame, MAX_DDS_DOMAIN_ID, MIN_DDS_SECURITY_SECRET_BYTES,
+    RTPS_HEADER_BYTES, RTPS_MAGIC_BYTES, RTPS_PROTOCOL_MAJOR, RTPS_PROTOCOL_MINOR,
+    RTPS_SUBMSG_DATA, RTPS_SUBMSG_HEARTBEAT,
+};
+pub use sbe_itch_ouch_orderbook::{
+    DeterministicL3OrderBook, Itch50AddOrder, Itch50Ouch50Gateway, LimitOrderCommand,
+    LobExecutionReport, OrderSide, OrderTimeInForce, Ouch50EnterOrder, SbeDecodedFrame,
+    SbeMessageHeaderCodec, SbeOrderBookError, ITCH50_ADD_ORDER_BYTES, ITCH_PRICE_TICKS_PER_UNIT,
+    OUCH50_ENTER_ORDER_BYTES, SBE_MESSAGE_HEADER_BYTES,
+};
+pub use psi_pir_fhe_mpc_privacy::{
+    AdditiveHomomorphicTallyEngine, InformationTheoreticXorPirEngine,
+    MaskedHomomorphicContribution, MpcPrivacyError, OprfPrivateSetIntersectionEngine,
+    PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
+    MIN_PSI_K_ANONYMITY_THRESHOLD,
 };
 pub use ws_security_soap_mtom::{
     compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,

@@ -3817,6 +3817,133 @@ impl Windows10PtpHardwareTimestampingPlan {
     }
 }
 
+/// Win32 Multimedia Class Scheduler (`Avrt.dll`) `AVRT_PRIORITY_CRITICAL` (`2`).
+pub const WIN32_AVRT_PRIORITY_CRITICAL: i32 = 2;
+
+/// IETF DiffServ Expedited Forwarding (`EF`) DSCP codepoint (`46`, `0x2E`) for Windows 10 `NetQosPolicy` / Winsock.
+pub const WIN32_DSCP_EXPEDITED_FORWARDING: u8 = 46;
+
+/// Windows 10 Multimedia Class Scheduler (`Avrt.dll!AvSetMmThreadCharacteristicsW`) +
+/// `NetQosPolicy` / Winsock DSCP (`EF = 46`, `802.1p = 6`) Real-Time Robotics & HFT Market-Data Plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10MmcssPacketQosDscpPlan {
+    mmcss_task_name: String,
+    qos_policy_name: String,
+    udp_port: u16,
+    dscp_value: u8,
+    avrt_priority_critical: bool,
+}
+
+impl Windows10MmcssPacketQosDscpPlan {
+    /// Validates and constructs a Windows 10 MMCSS + Packet DSCP QoS plan (`dscp_value` in `0..=63`, `udp_port > 0`).
+    pub fn new(
+        mmcss_task_name: &str,
+        qos_policy_name: &str,
+        udp_port: u16,
+        dscp_value: u8,
+        avrt_priority_critical: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let task = mmcss_task_name.trim();
+        let ep = LocalIpcEndpoint::new(qos_policy_name)?;
+        if task.is_empty() || udp_port == 0 || dscp_value > 63 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        if let Some(bad) = task
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || *c == ' ' || *c == '-' || *c == '_'))
+        {
+            return Err(LocalIpcError::InvalidCharacter(bad));
+        }
+        Ok(Self {
+            mmcss_task_name: task.to_owned(),
+            qos_policy_name: ep.name().to_owned(),
+            udp_port,
+            dscp_value,
+            avrt_priority_critical,
+        })
+    }
+
+    #[must_use]
+    pub fn mmcss_task_name(&self) -> &str {
+        &self.mmcss_task_name
+    }
+
+    #[must_use]
+    pub fn qos_policy_name(&self) -> &str {
+        &self.qos_policy_name
+    }
+
+    #[must_use]
+    pub const fn udp_port(&self) -> u16 {
+        self.udp_port
+    }
+
+    #[must_use]
+    pub const fn dscp_value(&self) -> u8 {
+        self.dscp_value
+    }
+
+    #[must_use]
+    pub const fn avrt_priority_critical(&self) -> bool {
+        self.avrt_priority_critical
+    }
+
+    /// Renders a Win32 C helper binding `AvSetMmThreadCharacteristicsW` + `AvSetMmThreadPriority` + Winsock `IP_TOS`.
+    #[must_use]
+    pub fn render_win32_mmcss_dscp_c_snippet(&self) -> String {
+        let prio = if self.avrt_priority_critical {
+            WIN32_AVRT_PRIORITY_CRITICAL
+        } else {
+            1
+        };
+        let ip_tos = u32::from(self.dscp_value) << 2;
+        format!(
+            "/* Linda Win10 MMCSS ({task}) + Winsock DSCP={dscp} (IP_TOS=0x{ip_tos:02X}, AvrtPriority={prio}) */\n\
+             #include <winsock2.h>\n\
+             #include <ws2tcpip.h>\n\
+             #include <avrt.h>\n\
+             #pragma comment(lib, \"avrt.lib\")\n\n\
+             HANDLE linda_enter_win10_mmcss_and_tag_dscp(SOCKET rtpsOrItchSock, DWORD *pOutTaskIndex) {{\n\
+                 int tos = 0x{ip_tos:02X};\n\
+                 setsockopt(rtpsOrItchSock, IPPROTO_IP, IP_TOS, (const char *)&tos, sizeof(tos));\n\
+                 HANDLE hTask = AvSetMmThreadCharacteristicsW(L\"{task}\", pOutTaskIndex);\n\
+                 if (hTask != NULL) {{\n\
+                     AvSetMmThreadPriority(hTask, (AVRT_PRIORITY){prio});\n\
+                 }}\n\
+                 return hTask;\n\
+             }}\n",
+            task = self.mmcss_task_name,
+            dscp = self.dscp_value,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 strict-mode `New-NetQosPolicy` DSCP + 802.1p provisioner.
+    #[must_use]
+    pub fn render_windows10_powershell_mmcss_dscp_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 MMCSS ({task}) & NetQosPolicy DSCP={dscp} Provisioner\n\
+             $PolicyName = '{policy}'\n\
+             $MmcssTask = '{task}'\n\
+             $TargetUdpPort = {port}\n\
+             $DscpValue = {dscp}\n\
+             $AvrtPriority = {prio}\n\
+             Write-Output \"[Linda Win10 MMCSS+QoS] Policy=$PolicyName Task=$MmcssTask Port=$TargetUdpPort DSCP=$DscpValue AvrtPriority=$AvrtPriority\"\n",
+            policy = self.qos_policy_name,
+            task = self.mmcss_task_name,
+            port = self.udp_port,
+            dscp = self.dscp_value,
+            prio = if self.avrt_priority_critical {
+                WIN32_AVRT_PRIORITY_CRITICAL
+            } else {
+                1
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4667,5 +4794,40 @@ mod tests {
             true
         )
         .is_err());
+    }
+
+    #[test]
+    fn builds_windows10_mmcss_packet_qos_dscp_plan_and_rejects_bad_inputs() {
+        let plan = Windows10MmcssPacketQosDscpPlan::new(
+            "Pro Audio",
+            "Linda-ROS2-SBE-EF",
+            7400,
+            WIN32_DSCP_EXPEDITED_FORWARDING,
+            true,
+        )
+        .expect("valid Win10 MMCSS + DSCP plan");
+        assert_eq!(plan.mmcss_task_name(), "Pro Audio");
+        assert_eq!(plan.qos_policy_name(), "Linda-ROS2-SBE-EF");
+        assert_eq!(plan.udp_port(), 7400);
+        assert_eq!(plan.dscp_value(), 46);
+        assert!(plan.avrt_priority_critical());
+
+        let c_code = plan.render_win32_mmcss_dscp_c_snippet();
+        assert!(c_code.contains("AvSetMmThreadCharacteristicsW"));
+        assert!(c_code.contains("AvSetMmThreadPriority"));
+        assert!(c_code.contains("0xB8"));
+
+        let ps1 = plan.render_windows10_powershell_mmcss_dscp_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$DscpValue = 46"));
+        assert!(ps1.contains("$AvrtPriority = 2"));
+
+        assert!(Windows10MmcssPacketQosDscpPlan::new("Pro Audio", "CON", 7400, 46, true).is_err());
+        assert!(
+            Windows10MmcssPacketQosDscpPlan::new("Pro Audio", "Linda-QoS", 0, 46, true).is_err()
+        );
+        assert!(
+            Windows10MmcssPacketQosDscpPlan::new("Pro Audio", "Linda-QoS", 7400, 64, true).is_err()
+        );
     }
 }

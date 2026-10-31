@@ -4718,3 +4718,89 @@ fn generates_avionics_supplychain_oran_bundle_systemverilog_sdk_and_migrations()
         .expect("verify avionics-supplychain-oran migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_robotics_hft_mpc_vhdl_sdk_and_migrations_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("robotics-hft-mpc-app");
+    super::project::create_project_command(&[
+        "robotics-hft-mpc-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "robotics-hft-mpc".to_string(),
+        "--dds-deadline-us".to_string(),
+        "750".to_string(),
+        "--psi-min-k".to_string(),
+        "10".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate robotics-hft-mpc bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("robotics-hft-mpc/robotics-hft-mpc-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("deadline_period_us = 750")
+            && toml_cfg.contains("psi_min_cohort_k = 10")
+            && toml_cfg.contains("linda_dds_rtps_qos_events")
+            && toml_cfg.contains("linda_sbe_lob_executions")
+            && toml_cfg.contains("linda_mpc_psi_cohort_audits"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("robotics-hft-mpc/Configure-Win10MmcssPacketQosDscp.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("$DscpExpeditedForwarding = 46")
+            && ps1.contains("$AvrtPriorityCritical = 2"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "vhdl".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate IEEE 1076-2019 VHDL VHPI SDK");
+    let vhdl_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client_pkg.vhd")).unwrap();
+    assert!(
+        vhdl_sdk.contains("package linda_api_client_pkg is")
+            && vhdl_sdk.contains("attribute foreign of linda_vhpi_http_exchange")
+            && vhdl_sdk.contains("dds_domain_id")
+            && vhdl_sdk.contains("sbe_schema_id"),
+        "{vhdl_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("robotics_hft_mpc_{idx}"),
+            "--template".to_string(),
+            "robotics-hft-mpc".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add robotics-hft-mpc migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify robotics-hft-mpc migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

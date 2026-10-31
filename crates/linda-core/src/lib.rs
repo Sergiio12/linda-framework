@@ -197,6 +197,8 @@ pub mod pqc_hybrid_kem_crypto_agility;
 /// Safe, non-Turing-complete RCE-impossible boolean predicate & routing AST compiler.
 pub mod predicate_dsl;
 mod property_sources;
+/// OPRF Private Set Intersection (`PSI` / `PSI-CA`), $k$-Server XOR `PIR` & Bounded Additive Homomorphic `MPC`.
+pub mod psi_pir_fhe_mpc_privacy;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
 /// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
@@ -210,12 +212,16 @@ mod refresh;
 pub mod resilience;
 /// Pure-`std` RFC 6901 JSON Pointer, RFC 6902 JSON Patch, and RFC 7396 JSON Merge Patch.
 pub mod rfc6902_json_patch;
+/// OMG DDS-RTPS v2.5 Wire Protocol, QoS `DEADLINE`/`KEEP_LAST`, and ROS 2 `DDS-Security v1.1` guard.
+pub mod ros2_dds_rtps_robotics;
 /// Bidirectional RSocket v1.0 stream multiplexer (`REQUEST_N` + `LEASE`) & STOMP 1.2 wildcard broker.
 pub mod rsocket_stomp_broker;
 /// Yang, Zhang, Qiu, Yue & Rashmi (SOSP 2023) `S3-FIFO` Three-Queue Scan-Resistant Cache.
 pub mod s3_fifo_cache;
 /// Clean Architecture Saga orchestrator with reverse-order compensating actions.
 pub mod saga;
+/// FIX Simple Binary Encoding (`SBE v2.0`), NASDAQ `ITCH/OUCH 5.0` & Deterministic Price-Time L3 `LOB`.
+pub mod sbe_itch_ouch_orderbook;
 mod schedule;
 /// Enterprise RFC 7643 / RFC 7644 SCIM 2.0 user provisioning & filter parser.
 pub mod scim_provisioning;
@@ -616,6 +622,12 @@ pub use property_sources::{
     PropertyLayers, PropertySource, PropertySources, PropertyValue, DOTENV_SOURCE,
     ENVIRONMENT_SOURCE, MASKED_VALUE, PROGRAMMATIC_SOURCE, UNKNOWN_SOURCE,
 };
+pub use psi_pir_fhe_mpc_privacy::{
+    AdditiveHomomorphicTallyEngine, InformationTheoreticXorPirEngine,
+    MaskedHomomorphicContribution, MpcPrivacyError, OprfPrivateSetIntersectionEngine,
+    PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
+    MIN_PSI_K_ANONYMITY_THRESHOLD,
+};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
@@ -641,6 +653,14 @@ pub use rfc6902_json_patch::{
     APPLICATION_JSON_PATCH_CONTENT_TYPE, APPLICATION_MERGE_PATCH_CONTENT_TYPE,
     MAX_JSON_POINTER_DEPTH,
 };
+pub use ros2_dds_rtps_robotics::{
+    DdsAccessAction, DdsDurabilityKind, DdsPermissionGrant, DdsQosHistoryAndDeadlineEngine,
+    DdsQosProfile, DdsReliabilityKind, DdsRtpsRoboticsError, DdsSampleIngestVerdict,
+    DdsSecurityPermissionsGuard, RtpsDataPacket, RtpsHeaderAndSubmessageCodec, RtpsHeartbeatPacket,
+    RtpsWireFrame, MAX_DDS_DOMAIN_ID, MIN_DDS_SECURITY_SECRET_BYTES, RTPS_HEADER_BYTES,
+    RTPS_MAGIC_BYTES, RTPS_PROTOCOL_MAJOR, RTPS_PROTOCOL_MINOR, RTPS_SUBMSG_DATA,
+    RTPS_SUBMSG_HEARTBEAT,
+};
 pub use rsocket_stomp_broker::{
     RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
     StompNackOutcome, StompTopicBroker,
@@ -648,6 +668,12 @@ pub use rsocket_stomp_broker::{
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
 pub use saga::{
     FnSagaStep, SagaExecutionReport, SagaOrchestrator, SagaOutcome, SagaStep, SagaStepFailure,
+};
+pub use sbe_itch_ouch_orderbook::{
+    DeterministicL3OrderBook, Itch50AddOrder, Itch50Ouch50Gateway, LimitOrderCommand,
+    LobExecutionReport, OrderSide, OrderTimeInForce, Ouch50EnterOrder, SbeDecodedFrame,
+    SbeMessageHeaderCodec, SbeOrderBookError, ITCH50_ADD_ORDER_BYTES, ITCH_PRICE_TICKS_PER_UNIT,
+    OUCH50_ENTER_ORDER_BYTES, SBE_MESSAGE_HEADER_BYTES,
 };
 pub use schedule::{
     JobDescription, JobFuture, JobRun, JobSchedule, JobScheduler, JobSettings, JobState, JobTiming,
@@ -750,19 +776,20 @@ pub use windows_ipc::{
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
     Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
-    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
-    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
-    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
+    Windows10LargePagesWorkingSetPlan, Windows10MmcssPacketQosDscpPlan,
+    Windows10NamedPipeSddlSecurityPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10PerCoreSocketShardingPlan, Windows10PerfCounterPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10PtpHardwareTimestampingPlan,
+    Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
+    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
+    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
     WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
     WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
     WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,

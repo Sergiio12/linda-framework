@@ -57,6 +57,8 @@ pub mod iot_edi_pqc_sql;
 pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
 pub mod avionics_supplychain_oran_sql;
+#[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
+pub mod robotics_hft_mpc_sql;
 
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
@@ -145,6 +147,8 @@ mod project;
 mod proto_gen;
 #[path = "../../crates/linda-cli/src/qr.rs"]
 mod qr;
+#[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
+mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/rollout_gen.rs"]
 mod rollout_gen;
 #[path = "../../crates/linda-cli/src/sbom_gen.rs"]
@@ -3288,6 +3292,245 @@ fn handle_avionics_supplychain_oran(params: &HashMap<String, String>) -> String 
     )
 }
 
+fn handle_robotics_hft_mpc(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::psi_pir_fhe_mpc_privacy::{
+        AdditiveHomomorphicTallyEngine, InformationTheoreticXorPirEngine,
+        OprfPrivateSetIntersectionEngine,
+    };
+    use linda_core::ros2_dds_rtps_robotics::{
+        DdsAccessAction, DdsPermissionGrant, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
+        DdsSecurityPermissionsGuard, RtpsDataPacket, RtpsHeaderAndSubmessageCodec, RtpsWireFrame,
+    };
+    use linda_core::sbe_itch_ouch_orderbook::{
+        DeterministicL3OrderBook, Itch50Ouch50Gateway, LimitOrderCommand, OrderSide,
+        OrderTimeInForce, Ouch50EnterOrder, SbeMessageHeaderCodec,
+    };
+    use linda_core::windows_ipc::Windows10MmcssPacketQosDscpPlan;
+    use robotics_hft_mpc_sql::{
+        RoboticsHftAndMpcPrivacySqlCatalog, DEFAULT_SBE_LOB_EXECUTIONS_TABLE,
+    };
+
+    let psi_cohort_size = params
+        .get("psi_cohort_size")
+        .and_then(|s| s.trim().parse::<usize>().ok())
+        .unwrap_or(4);
+    let inject_dds_tamper = params
+        .get("inject_dds_tamper")
+        .map(|s| s.trim() == "true" || s.trim() == "1")
+        .unwrap_or(false);
+    let sql_dialect = params
+        .get("sql_engine")
+        .and_then(|s| SqlDialect::from_name(s))
+        .unwrap_or(SqlDialect::Postgres);
+
+    // 1. OMG DDS-RTPS v2.5 Wire + ROS 2 QoS KEEP_LAST/DEADLINE + DDS-Security v1.1
+    let rtps_pkt = RtpsDataPacket {
+        vendor_id: [0x01, 0x0F],
+        guid_prefix: *b"LINDA_ROS249",
+        reader_entity_id: 0x0000_0104,
+        writer_entity_id: 0x0000_0102,
+        writer_seq_num: 1,
+        serialized_cdr_payload: b"LIDAR_SCAN_HZ_1000".to_vec(),
+    };
+    let rtps_roundtrip_ok = RtpsHeaderAndSubmessageCodec::encode_data_frame(&rtps_pkt)
+        .and_then(|bytes| RtpsHeaderAndSubmessageCodec::decode_frame(&bytes))
+        .map(|f| f == RtpsWireFrame::Data(rtps_pkt))
+        .unwrap_or(false);
+
+    let (dds_deadline_missed, dds_late_joiner_depth) = DdsQosProfile::safety_critical_control(2, 1_000)
+        .and_then(DdsQosHistoryAndDeadlineEngine::new)
+        .and_then(|mut qos_eng| {
+            let _ = qos_eng.ingest_sample(1, 10_000, vec![0x01])?;
+            let rep = qos_eng.ingest_sample(3, 11_600, vec![0x03])?;
+            Ok((rep.deadline_missed, qos_eng.late_joiner_snapshot().len()))
+        })
+        .unwrap_or((false, 0));
+
+    let (dds_security_authorized, dds_discovery_port, dds_security_error) =
+        match DdsSecurityPermissionsGuard::new(b"linda-sros2-permissions-ca-key-32b") {
+            Ok(mut guard) => {
+                let _ = guard.register_grant(DdsPermissionGrant {
+                    subject_cn: "CN=arm_controller_node".to_owned(),
+                    domain_id: 42,
+                    allowed_topic_prefix: "rt/joint_trajectory".to_owned(),
+                    allow_publish: true,
+                    allow_subscribe: false,
+                });
+                let mut token = guard.issue_permissions_token("CN=arm_controller_node", 42);
+                if inject_dds_tamper {
+                    token[0] ^= 0xFF;
+                }
+                match guard.authorize_topic_action(
+                    "CN=arm_controller_node",
+                    42,
+                    "rt/joint_trajectory/cmd",
+                    DdsAccessAction::Publish,
+                    &token,
+                ) {
+                    Ok(port) => (true, port, String::new()),
+                    Err(err) => (false, 0, err.to_string()),
+                }
+            }
+            Err(err) => (false, 0, err.to_string()),
+        };
+
+    // 2. FIX SBE v2.0 + Nasdaq OUCH 5.0 + L3 Price-Time LOB with Self-Trade Prevention
+    let sbe_roundtrip_ok = SbeMessageHeaderCodec::encode_frame(101, 7, 2, b"ORDER_ROOT_16B!!", b"NVDA")
+        .and_then(|raw| SbeMessageHeaderCodec::decode_frame(&raw, 7))
+        .map(|dec| dec.template_id == 101 && dec.trailing_var_data == b"NVDA")
+        .unwrap_or(false);
+
+    let mut ouch_gw = Itch50Ouch50Gateway::new();
+    let ouch_dup_blocked = ouch_gw
+        .accept_and_encode_ouch_enter_order(&Ouch50EnterOrder {
+            user_ref_num: 49_001,
+            side: OrderSide::Buy,
+            quantity: 100,
+            stock_symbol_8: *b"NVDA    ",
+            price_ticks: 1_250_000,
+            time_in_force_secs: 99_999,
+        })
+        .is_ok()
+        && ouch_gw
+            .accept_and_encode_ouch_enter_order(&Ouch50EnterOrder {
+                user_ref_num: 49_001,
+                side: OrderSide::Buy,
+                quantity: 100,
+                stock_symbol_8: *b"NVDA    ",
+                price_ticks: 1_250_000,
+                time_in_force_secs: 99_999,
+            })
+            .is_err();
+
+    let (lob_filled_qty, lob_stp_cancelled_qty, lob_vwap_ticks) =
+        DeterministicL3OrderBook::new("NVDA", true)
+            .and_then(|mut lob| {
+                lob.submit_order(LimitOrderCommand {
+                    order_id: 1,
+                    firm_mpid: 10,
+                    side: OrderSide::Sell,
+                    price_ticks: 1_000_000,
+                    quantity: 40,
+                    tif: OrderTimeInForce::GoodTilCancelled,
+                })?;
+                lob.submit_order(LimitOrderCommand {
+                    order_id: 2,
+                    firm_mpid: 20,
+                    side: OrderSide::Sell,
+                    price_ticks: 1_000_000,
+                    quantity: 100,
+                    tif: OrderTimeInForce::GoodTilCancelled,
+                })?;
+                let rep = lob.submit_order(LimitOrderCommand {
+                    order_id: 3,
+                    firm_mpid: 10,
+                    side: OrderSide::Buy,
+                    price_ticks: 1_005_000,
+                    quantity: 120,
+                    tif: OrderTimeInForce::GoodTilCancelled,
+                })?;
+                Ok((rep.filled_qty, rep.cancelled_stp_qty, rep.vwap_ticks))
+            })
+            .unwrap_or((0, 0, 0));
+
+    // 3. OPRF PSI (k-anonymity >= 3) + 3-Server XOR PIR + Additive Homomorphic Tally (M_61)
+    let party_a: Vec<String> = (0..8).map(|i| format!("iban:ES91_ACCT_{i:03}")).collect();
+    let party_a_refs: Vec<&str> = party_a.iter().map(String::as_str).collect();
+    let clamped_matches = psi_cohort_size.min(party_a.len());
+    let party_b: Vec<(&str, u64)> = party_a_refs[..clamped_matches]
+        .iter()
+        .map(|&id| (id, 2_500u64))
+        .collect();
+
+    let (psi_k_satisfied, psi_sum, psi_error) =
+        match OprfPrivateSetIntersectionEngine::new(b"linda-cross-bank-psi-oprf-key-32", 3)
+            .and_then(|psi| psi.compute_psi_cardinality_and_sum(&party_a_refs, &party_b))
+        {
+            Ok(rep) => (true, rep.associated_value_sum, String::new()),
+            Err(err) => (false, 0, err.to_string()),
+        };
+
+    let pir_db = vec![
+        b"SANCTION_REC_000".to_vec(),
+        b"SANCTION_REC_001".to_vec(),
+        b"SANCTION_REC_002".to_vec(),
+    ];
+    let pir_recovered_ok = InformationTheoreticXorPirEngine::split_pir_query(
+        2,
+        pir_db.len(),
+        3,
+        b"workbench-pir-ephemeral-seed-49!",
+    )
+    .and_then(|qs| {
+        let mut ans = Vec::with_capacity(qs.len());
+        for q in &qs {
+            ans.push(InformationTheoreticXorPirEngine::answer_pir_share(&pir_db, 16, q)?);
+        }
+        InformationTheoreticXorPirEngine::reconstruct_pir_record(&ans, 16)
+    })
+    .map(|rec| rec == b"SANCTION_REC_002")
+    .unwrap_or(false);
+
+    let mpc_sum = AdditiveHomomorphicTallyEngine::new(b"linda-mpc-committee-master-key!!", 10_000)
+        .and_then(|mpc| {
+            let s1 = mpc.seal_contribution(49, "inst-a", 4_100)?;
+            let s2 = mpc.seal_contribution(49, "inst-b", 5_900)?;
+            mpc.aggregate_and_unblind_sum(49, &[s1, s2])
+        })
+        .unwrap_or(0);
+
+    // 4. Multi-SQL LOB Execution Query + Windows 10 MMCSS + Packet DSCP 46
+    let lob_sql = RoboticsHftAndMpcPrivacySqlCatalog::select_filled_lob_executions_query(
+        sql_dialect,
+        DEFAULT_SBE_LOB_EXECUTIONS_TABLE,
+        "NVDA",
+        1,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (win10_mmcss_valid, win10_mmcss_c, win10_mmcss_ps1) =
+        match Windows10MmcssPacketQosDscpPlan::new(
+            "Pro Audio",
+            "linda-dds-sbe-qos",
+            17_900,
+            46,
+            true,
+        ) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_mmcss_dscp_c_snippet(),
+                plan.render_windows10_powershell_mmcss_dscp_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"rtps_roundtrip_ok\":{},\"dds_deadline_missed\":{},\"dds_late_joiner_depth\":{},\"dds_security_authorized\":{},\"dds_discovery_port\":{},\"dds_security_error\":{},\"sbe_roundtrip_ok\":{},\"ouch_dup_blocked\":{},\"lob_filled_qty\":{},\"lob_stp_cancelled_qty\":{},\"lob_vwap_ticks\":{},\"psi_k_satisfied\":{},\"psi_sum\":{},\"psi_error\":{},\"pir_recovered_ok\":{},\"mpc_sum\":{},\"dialect_lob_executions_sql\":{},\"win10_mmcss_valid\":{},\"win10_dscp_value\":46,\"win10_mmcss_c_snippet\":{},\"win10_mmcss_ps1\":{}}}",
+        rtps_roundtrip_ok,
+        dds_deadline_missed,
+        dds_late_joiner_depth,
+        dds_security_authorized,
+        dds_discovery_port,
+        json_str(&dds_security_error),
+        sbe_roundtrip_ok,
+        ouch_dup_blocked,
+        lob_filled_qty,
+        lob_stp_cancelled_qty,
+        lob_vwap_ticks,
+        psi_k_satisfied,
+        psi_sum,
+        json_str(&psi_error),
+        pir_recovered_ok,
+        mpc_sum,
+        json_str(&lob_sql),
+        win10_mmcss_valid,
+        json_str(&win10_mmcss_c),
+        json_str(&win10_mmcss_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -3309,6 +3552,7 @@ fn main() {
         "iot-edi-pqc" => handle_iot_edi_pqc(&params),
         "payments-attestation-grid" => handle_payments_attestation_grid(&params),
         "avionics-supplychain-oran" => handle_avionics_supplychain_oran(&params),
+        "robotics-hft-mpc" => handle_robotics_hft_mpc(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))
