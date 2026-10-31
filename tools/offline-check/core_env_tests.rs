@@ -263,6 +263,12 @@ pub mod ws_security_soap_mtom;
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
+#[path = "../../crates/linda-core/src/canfd_someip_ccsds_space.rs"]
+pub mod canfd_someip_ccsds_space;
+#[path = "../../crates/linda-core/src/oran_ptp_pfcp_upf.rs"]
+pub mod oran_ptp_pfcp_upf;
+#[path = "../../crates/linda-core/src/sigstore_rekor_slsa_tsa.rs"]
+pub mod sigstore_rekor_slsa_tsa;
 // The reload engine reads the same files `Environment` does, so its tests run
 // against the real thing: it needs nothing but `std` and the crate root.
 #[path = "../../crates/linda-core/src/cron.rs"]

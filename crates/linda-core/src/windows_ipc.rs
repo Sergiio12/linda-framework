@@ -3702,6 +3702,121 @@ impl Windows10AppContainerLpacSandboxPlan {
     }
 }
 
+/// WinSock2 `SIO_TIMESTAMPING` (`_WSAIOW(IOC_VENDOR, 235) = 0x980000EB`) NIC hardware PHC ioctl on Windows 10 RS5+.
+pub const WIN32_SIO_TIMESTAMPING: u32 = 0x9800_00EB;
+
+/// Windows 10 `TIMESTAMPING_FLAG_RX | TIMESTAMPING_FLAG_TX` (`0x1 | 0x2 = 0x3`) hardware packet timestamp mask.
+pub const WIN32_TIMESTAMPING_FLAG_RX_TX: u32 = 0x0000_0003;
+
+/// Windows 10 RS5+ (1809+) IEEE 1588 Precision Time Protocol (`W32Time PtpClient` + WinSock2 `SIO_TIMESTAMPING`
+/// NIC Hardware PHC + `QueryPerformanceCounter` Invariant TSC) synchronization plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10PtpHardwareTimestampingPlan {
+    adapter_alias: String,
+    ptp_masters_csv: String,
+    announce_interval_ms: u32,
+    enable_hardware_rx_tx_timestamps: bool,
+}
+
+impl Windows10PtpHardwareTimestampingPlan {
+    /// Creates a validated Windows 10 IEEE 1588 PTP + NIC hardware timestamping plan.
+    pub fn new(
+        adapter_alias: &str,
+        ptp_masters: Vec<String>,
+        announce_interval_ms: u32,
+        enable_hardware_rx_tx_timestamps: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(adapter_alias)?;
+        if ptp_masters.is_empty() || !(125..=60_000).contains(&announce_interval_ms) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        let mut masters = Vec::with_capacity(ptp_masters.len());
+        for m in ptp_masters {
+            let trimmed = m.trim();
+            if trimmed.is_empty()
+                || !trimmed
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':')
+            {
+                return Err(LocalIpcError::InvalidCharacter('!'));
+            }
+            masters.push(trimmed.to_owned());
+        }
+        Ok(Self {
+            adapter_alias: ep.name().to_owned(),
+            ptp_masters_csv: masters.join(" "),
+            announce_interval_ms,
+            enable_hardware_rx_tx_timestamps,
+        })
+    }
+
+    #[must_use]
+    pub fn adapter_alias(&self) -> &str {
+        &self.adapter_alias
+    }
+
+    #[must_use]
+    pub fn ptp_masters_csv(&self) -> &str {
+        &self.ptp_masters_csv
+    }
+
+    #[must_use]
+    pub const fn announce_interval_ms(&self) -> u32 {
+        self.announce_interval_ms
+    }
+
+    #[must_use]
+    pub const fn enable_hardware_rx_tx_timestamps(&self) -> bool {
+        self.enable_hardware_rx_tx_timestamps
+    }
+
+    /// Renders a Win32 C helper configuring WinSock2 `SIO_TIMESTAMPING` (`0x980000EB`) + `QueryPerformanceFrequency`.
+    #[must_use]
+    pub fn render_win32_ptp_timestamping_c_snippet(&self) -> String {
+        let flags = if self.enable_hardware_rx_tx_timestamps {
+            WIN32_TIMESTAMPING_FLAG_RX_TX
+        } else {
+            0x0000_0001
+        };
+        format!(
+            "/* Linda Win10 IEEE 1588 PTPv2 NIC Hardware Timestamping (SIO_TIMESTAMPING=0x{WIN32_SIO_TIMESTAMPING:08X}, Flags=0x{flags:08X}) */\n\
+             #include <winsock2.h>\n\
+             #include <ws2tcpip.h>\n\
+             #include <windows.h>\n\n\
+             typedef struct _LINDA_TIMESTAMPING_CONFIG {{\n\
+                 ULONG Flags;\n\
+                 USHORT TxTimestampsBuffered;\n\
+             }} LINDA_TIMESTAMPING_CONFIG;\n\n\
+             int linda_enable_win10_nic_ptp_timestamps(SOCKET udpSock, LARGE_INTEGER *pOutQpcFreq) {{\n\
+                 DWORD bytesReturned = 0;\n\
+                 LINDA_TIMESTAMPING_CONFIG cfg = {{ 0x{flags:08X}u, 64 }};\n\
+                 QueryPerformanceFrequency(pOutQpcFreq);\n\
+                 return WSAIoctl(udpSock, 0x{WIN32_SIO_TIMESTAMPING:08X}u, &cfg, sizeof(cfg), NULL, 0, &bytesReturned, NULL, NULL);\n\
+             }}\n"
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 strict-mode `W32Time PtpClient` + NIC PHC audit script.
+    #[must_use]
+    pub fn render_windows10_powershell_ptp_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 RS5+ IEEE 1588 PTPv2 Hardware Timestamping & W32Time PtpClient Provisioner\n\
+             $AdapterAlias = '{adapter}'\n\
+             $PtpMasters = '{masters}'\n\
+             $AnnounceIntervalMs = {interval}\n\
+             $SioTimestampingHex = '0x{WIN32_SIO_TIMESTAMPING:08X}'\n\
+             $PtpRegPath = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\TimeProviders\\PtpClient'\n\
+             Write-Output \"[Linda Win10 PTP] Adapter=$AdapterAlias Masters=$PtpMasters IntervalMs=$AnnounceIntervalMs Ioctl=$SioTimestampingHex Reg=$PtpRegPath\"\n",
+            adapter = self.adapter_alias,
+            masters = self.ptp_masters_csv,
+            interval = self.announce_interval_ms,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4508,6 +4623,47 @@ mod tests {
         assert!(Windows10AppContainerLpacSandboxPlan::new(
             "linda-ok",
             vec!["bad cap!".into()],
+            true
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn builds_windows10_ptp_hardware_timestamping_plan_and_rejects_bad_inputs() {
+        let plan = Windows10PtpHardwareTimestampingPlan::new(
+            "Ethernet-5G-Fronthaul",
+            vec!["10.48.0.1".to_owned(), "10.48.0.2".to_owned()],
+            250,
+            true,
+        )
+        .expect("valid Win10 PTP plan");
+        assert_eq!(plan.adapter_alias(), "Ethernet-5G-Fronthaul");
+        assert_eq!(plan.ptp_masters_csv(), "10.48.0.1 10.48.0.2");
+        assert_eq!(plan.announce_interval_ms(), 250);
+        assert!(plan.enable_hardware_rx_tx_timestamps());
+
+        let c_code = plan.render_win32_ptp_timestamping_c_snippet();
+        assert!(c_code.contains("0x980000EB"));
+        assert!(c_code.contains("0x00000003"));
+        assert!(c_code.contains("QueryPerformanceFrequency"));
+
+        let ps1 = plan.render_windows10_powershell_ptp_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$SioTimestampingHex = '0x980000EB'"));
+        assert!(ps1.contains("TimeProviders\\PtpClient"));
+
+        assert!(Windows10PtpHardwareTimestampingPlan::new(
+            "COM1",
+            vec!["10.0.0.1".into()],
+            250,
+            true
+        )
+        .is_err());
+        assert!(Windows10PtpHardwareTimestampingPlan::new("eth0", Vec::new(), 250, true).is_err());
+        assert!(Windows10PtpHardwareTimestampingPlan::new(
+            "eth0",
+            vec!["bad space!".into()],
+            250,
             true
         )
         .is_err());

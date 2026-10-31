@@ -7,6 +7,7 @@ pub mod ai_rag_session_sql;
 pub mod analytics_window_sql;
 mod any_database;
 pub mod audit_sql;
+pub mod avionics_supplychain_oran_sql;
 pub mod bandit_experiment_sql;
 pub mod batch_checkpoint_sql;
 pub mod blob_sql;
@@ -72,6 +73,11 @@ pub use ai_rag_session_sql::{
 pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
+pub use avionics_supplychain_oran_sql::{
+    AvionicsSupplyChainAndOranSqlCatalog, PersistedCanFdCcsdsRow, PersistedPfcpOranSessionRow,
+    PersistedSlsaRekorRow, DEFAULT_CANFD_CCSDS_TELEMETRY_TABLE, DEFAULT_PFCP_ORAN_SESSIONS_TABLE,
+    DEFAULT_SLSA_REKOR_PROVENANCE_TABLE,
+};
 pub use bandit_experiment_sql::{
     BanditArmPosteriorRecord, BanditArmSqlCatalog, DEFAULT_BANDIT_ARMS_TABLE,
 };

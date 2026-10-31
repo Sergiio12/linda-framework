@@ -55,6 +55,8 @@ pub mod iot_edi_pqc_sql;
 
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
+#[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
+pub mod avionics_supplychain_oran_sql;
 
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
@@ -133,6 +135,8 @@ mod openapi_gen;
 mod otelcol_gen;
 #[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
 mod payments_attestation_grid_gen;
+#[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
+mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/pitr_gen.rs"]
 mod pitr_gen;
 #[path = "../../crates/linda-cli/src/project.rs"]
@@ -3013,6 +3017,277 @@ fn handle_payments_attestation_grid(params: &HashMap<String, String>) -> String 
     )
 }
 
+fn handle_avionics_supplychain_oran(params: &HashMap<String, String>) -> String {
+    use avionics_supplychain_oran_sql::{
+        AvionicsSupplyChainAndOranSqlCatalog, DEFAULT_PFCP_ORAN_SESSIONS_TABLE,
+    };
+    use dialect::SqlDialect;
+    use linda_core::canfd_someip_ccsds_space::{
+        compute_ccsds_crc16_ccitt, AutosarSecOcCanFdVerifier, CcsdsPacketType,
+        CcsdsSpacePacketTelemetryEngine, SomeIpMessageType, SomeIpPacket,
+        SomeIpServiceDiscoveryEngine,
+    };
+    use linda_core::oran_ptp_pfcp_upf::{
+        Ieee1588PtpBoundaryServo, OranE2SmKpmIndicationGuard, PfcpForwardingAction,
+        PfcpN4UpfSessionEngine, PfcpUpfRuleSpec, PtpServoState, ITU_G8275_MAX_PHASE_ERROR_NS,
+    };
+    use linda_core::sigstore_rekor_slsa_tsa::{
+        rfc6962_leaf_hash, rfc6962_node_hash, InTotoSlsaProvenanceGate,
+        RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc3161TimestampToken,
+        SlsaProvenanceAttestation, INTOTO_STATEMENT_V1_TYPE, SLSA_PROVENANCE_V1_PREDICATE,
+    };
+    use linda_core::windows_ipc::Windows10PtpHardwareTimestampingPlan;
+
+    let ptp_t2_offset_ns: i64 = params
+        .get("ptp_t2_offset_ns")
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(900);
+    let inject_secoc_replay = params
+        .get("inject_secoc_replay")
+        .map(|s| s.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+
+    // 1. AUTOSAR SecOC CAN-FD 64-byte Frame + SOME/IP SD + CCSDS 133.0-B-2 CRC-16-CCITT
+    let mut secoc_accepted = false;
+    let mut secoc_error = String::new();
+    if let Ok(mut secoc) = AutosarSecOcCanFdVerifier::new("autosar-secoc-ecu-master-key-wave48", 32)
+    {
+        let can_id = 0x18DA_F110;
+        if let Ok(f1) = secoc.seal_canfd_frame(can_id, (7u64 << 32) | 100, b"ADAS_STEER_TORQUE=42")
+        {
+            let _ = secoc.verify_canfd_frame(can_id, true, 7, &f1);
+        }
+        let target_freshness = if inject_secoc_replay {
+            (7u64 << 32) | 100
+        } else {
+            (7u64 << 32) | 101
+        };
+        if let Ok(f2) = secoc.seal_canfd_frame(can_id, target_freshness, b"ADAS_STEER_TORQUE=45") {
+            match secoc.verify_canfd_frame(can_id, true, 7, &f2) {
+                Ok(_) => secoc_accepted = true,
+                Err(e) => secoc_error = e.to_string(),
+            }
+        }
+    }
+
+    let pkt = SomeIpPacket {
+        service_id: 0x4801,
+        method_id: 0x0001,
+        client_id: 0x0048,
+        session_id: 0x0007,
+        interface_version: 1,
+        message_type: SomeIpMessageType::Request,
+        return_code: 0x00,
+        payload: b"LIDAR_FUSION_SCAN".to_vec(),
+    };
+    let wire = pkt.encode();
+    let someip_roundtrip_ok = SomeIpPacket::decode(&wire).map(|d| d == pkt).unwrap_or(false);
+    let someip_sd_active = SomeIpServiceDiscoveryEngine::new(30)
+        .and_then(|mut sd| {
+            sd.offer_service(0x4801, 1, "10.48.0.10", 30490, 1_000)?;
+            let resolved = sd.resolve_service(0x4801, 1, 1_010)?;
+            Ok(resolved.udp_port == 30490)
+        })
+        .unwrap_or(false);
+
+    let ccsds_crc16_hex = format!("0x{:04X}", compute_ccsds_crc16_ccitt(b"123456789"));
+    let ccsds_wraparound_ok = CcsdsSpacePacketTelemetryEngine::new(vec![298])
+        .and_then(|mut tm| {
+            let p1 = CcsdsSpacePacketTelemetryEngine::pack_space_packet(
+                CcsdsPacketType::Telemetry,
+                true,
+                298,
+                16_383,
+                b"SAT_ATT_Q1",
+            )?;
+            let p2 = CcsdsSpacePacketTelemetryEngine::pack_space_packet(
+                CcsdsPacketType::Telemetry,
+                true,
+                298,
+                0,
+                b"SAT_ATT_Q2",
+            )?;
+            let r1 = tm.ingest_space_packet(&p1)?;
+            let r2 = tm.ingest_space_packet(&p2)?;
+            Ok(r1.missing_packets_gap == 0 && r2.missing_packets_gap == 0)
+        })
+        .unwrap_or(false);
+
+    // 2. Sigstore Rekor RFC 6962 Merkle Proof + SLSA v1.0 / Fulcio + RFC 3161 eIDAS 2.0 QTSA
+    let artifact_bytes = b"abc";
+    let artifact_sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let leaf0 = b"rekor-slsa-entry-wave48";
+    let h0 = rfc6962_leaf_hash(leaf0);
+    let h1 = rfc6962_leaf_hash(b"sibling-1");
+    let h23 = rfc6962_node_hash(&rfc6962_leaf_hash(b"s2"), &rfc6962_leaf_hash(b"s3"));
+    let root = rfc6962_node_hash(&rfc6962_node_hash(&h0, &h1), &h23);
+    let to_hex = |b: &[u8; 32]| -> String {
+        let mut s = String::with_capacity(64);
+        for byte in b {
+            s.push_str(&format!("{byte:02x}"));
+        }
+        s
+    };
+    let mut rekor = RekorMerkleInclusionVerifier::new();
+    let rekor_verified = rekor
+        .verify_inclusion_proof(
+            leaf0,
+            0,
+            4,
+            &[to_hex(&h1), to_hex(&h23)],
+            &to_hex(&root),
+        )
+        .is_ok();
+
+    let slsa_verified = InTotoSlsaProvenanceGate::new(
+        vec!["https://slsa.dev/builder/rust-v2".to_owned()],
+        "https://token.actions.githubusercontent.com",
+        "https://github.com/Sergiio12/linda-framework/",
+    )
+    .and_then(|gate| {
+        gate.verify_provenance(
+            &SlsaProvenanceAttestation {
+                statement_type: INTOTO_STATEMENT_V1_TYPE.to_owned(),
+                predicate_type: SLSA_PROVENANCE_V1_PREDICATE.to_owned(),
+                subject_name: "cargo-linda.exe".to_owned(),
+                subject_sha256_hex: artifact_sha.to_owned(),
+                builder_id: "https://slsa.dev/builder/rust-v2".to_owned(),
+                hermetic_isolated: true,
+                fulcio_oidc_issuer: "https://token.actions.githubusercontent.com".to_owned(),
+                fulcio_workflow_san:
+                    "https://github.com/Sergiio12/linda-framework/.github/workflows/ci.yml@refs/heads/main"
+                        .to_owned(),
+            },
+            artifact_bytes,
+        )
+    })
+    .is_ok();
+
+    let qtsa_verified = Rfc3161QualifiedTimestampVerifier::new(
+        vec!["0.4.0.2023.1.1".to_owned()],
+        120,
+        "eidas2-qtsa-hsm-signing-key-wave48",
+    )
+    .and_then(|mut qtsa| {
+        let sig = qtsa.sign_tst_info("0.4.0.2023.1.1", artifact_sha, 48_001, 1_736_100_000, 0xCAFE_4801);
+        let tok = Rfc3161TimestampToken {
+            policy_oid: "0.4.0.2023.1.1".to_owned(),
+            message_imprint_sha256_hex: artifact_sha.to_owned(),
+            serial_number: 48_001,
+            gen_time_secs: 1_736_100_000,
+            nonce: 0xCAFE_4801,
+            qtsa_signature_hex: sig,
+        };
+        qtsa.verify_timestamp_token(&tok, artifact_bytes, 0xCAFE_4801, 1_736_100_020)
+    })
+    .is_ok();
+
+    // 3. IEEE 1588v2 PTP PI Servo + 3GPP N4 PFCP UPF + O-RAN E2SM-KPM/RC
+    let mut ptp_offset_ns: i64 = 0;
+    let mut ptp_phase_locked = false;
+    if let Ok(mut servo) = Ieee1588PtpBoundaryServo::new(ITU_G8275_MAX_PHASE_ERROR_NS) {
+        let t1: i128 = 1_000_000_000;
+        let t2: i128 = 1_000_000_000 + i128::from(ptp_t2_offset_ns);
+        let t3: i128 = 1_000_002_000;
+        let t4: i128 = 1_000_002_100;
+        if let Ok(rep) = servo.sample_four_timestamps(t1, t2, t3, t4) {
+            ptp_offset_ns = rep.offset_from_master_ns;
+            ptp_phase_locked = rep.servo_state == PtpServoState::PhaseLocked;
+        }
+    }
+
+    let mut upf = PfcpN4UpfSessionEngine::new();
+    let pfcp_green_packets = upf
+        .establish_session(
+            0x4800_0001,
+            vec![PfcpUpfRuleSpec {
+                pdr_id: 1,
+                precedence: 10,
+                ue_ipv4: "100.64.0.48".to_owned(),
+                qfi: 1,
+                action: PfcpForwardingAction::Forward,
+                gbr_kbps: 64,
+                mbr_kbps: 128, // 16_000 bytes/sec budget
+            }],
+        )
+        .and_then(|_rule_count| {
+            let v1 = upf.classify_and_meter_packet(0x4800_0001, "100.64.0.48", 12_000)?;
+            let v2 = upf.classify_and_meter_packet(0x4800_0001, "100.64.0.48", 8_000)?;
+            Ok(usize::from(v1.mbr_conformant) + usize::from(v2.mbr_conformant))
+        })
+        .unwrap_or(0);
+
+    let oran_conflict_blocked = OranE2SmKpmIndicationGuard::new(500)
+        .map(|mut ric| {
+            let _ = ric.apply_ric_slice_control(
+                "gNB-214-07-0048",
+                "SST1-URLLC",
+                "xapp-es",
+                45,
+                10_000,
+            );
+            ric.apply_ric_slice_control(
+                "gNB-214-07-0048",
+                "SST1-URLLC",
+                "xapp-mlb",
+                15,
+                10_200,
+            )
+            .is_err()
+        })
+        .unwrap_or(false);
+
+    // 4. Multi-SQL PFCP Phase-Locked Query + Windows 10 SIO_TIMESTAMPING (0x980000EB)
+    let pfcp_sql = AvionicsSupplyChainAndOranSqlCatalog::select_phase_locked_pfcp_sessions_query(
+        sql_dialect,
+        DEFAULT_PFCP_ORAN_SESSIONS_TABLE,
+        1_500,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (win10_ptp_valid, win10_ptp_c, win10_ptp_ps1) =
+        match Windows10PtpHardwareTimestampingPlan::new(
+            "Ethernet0",
+            vec!["10.48.0.1".to_owned(), "10.48.0.2".to_owned()],
+            1000,
+            true,
+        ) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_ptp_timestamping_c_snippet(),
+                plan.render_windows10_powershell_ptp_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"secoc_accepted\":{},\"secoc_error\":{},\"someip_roundtrip_ok\":{},\"someip_sd_active\":{},\"ccsds_crc16_hex\":{},\"ccsds_wraparound_ok\":{},\"rekor_verified\":{},\"slsa_verified\":{},\"qtsa_verified\":{},\"ptp_offset_ns\":{},\"ptp_phase_locked\":{},\"pfcp_green_packets\":{},\"oran_conflict_blocked\":{},\"dialect_pfcp_sessions_sql\":{},\"win10_ptp_valid\":{},\"win10_sio_timestamping_hex\":\"0x980000EB\",\"win10_ptp_c_snippet\":{},\"win10_ptp_ps1\":{}}}",
+        secoc_accepted,
+        json_str(&secoc_error),
+        someip_roundtrip_ok,
+        someip_sd_active,
+        json_str(&ccsds_crc16_hex),
+        ccsds_wraparound_ok,
+        rekor_verified,
+        slsa_verified,
+        qtsa_verified,
+        ptp_offset_ns,
+        ptp_phase_locked,
+        pfcp_green_packets,
+        oran_conflict_blocked,
+        json_str(&pfcp_sql),
+        win10_ptp_valid,
+        json_str(&win10_ptp_c),
+        json_str(&win10_ptp_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -3033,6 +3308,7 @@ fn main() {
         "soap-fix-discovery" => handle_soap_fix_discovery(&params),
         "iot-edi-pqc" => handle_iot_edi_pqc(&params),
         "payments-attestation-grid" => handle_payments_attestation_grid(&params),
+        "avionics-supplychain-oran" => handle_avionics_supplychain_oran(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

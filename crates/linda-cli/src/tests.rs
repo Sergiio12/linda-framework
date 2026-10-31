@@ -4631,3 +4631,90 @@ fn generates_payments_attestation_grid_bundle_sap_abap_sdk_and_migrations() {
         .expect("verify payments-attestation-grid migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_avionics_supplychain_oran_bundle_systemverilog_sdk_and_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("avionics-oran-svc");
+    super::project::create_project_command(&[
+        "avionics-oran-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("create clean project");
+
+    super::codegen::generate_command(&[
+        "avionics-supplychain-oran".to_string(),
+        "--ptp-budget-ns".to_string(),
+        "1200".to_string(),
+        "--secoc-mac-bits".to_string(),
+        "48".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate avionics-supplychain-oran bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("avionics-supplychain-oran/avionics-supplychain-oran-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("itu_g8275_phase_budget_ns = 1200")
+            && toml_cfg.contains("secoc_truncated_mac_bits = 48")
+            && toml_cfg.contains("linda_canfd_ccsds_telemetry")
+            && toml_cfg.contains("linda_pfcp_oran_sessions"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("avionics-supplychain-oran/Configure-Win10PtpHardwareTimestamping.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("$SioTimestampingIoctlHex = '0x980000EB'")
+            && ps1.contains("$TimestampingFlagRxTxHex = '0x00000003'"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "systemverilog".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate IEEE 1800-2023 SystemVerilog DPI-C SDK");
+    let sv_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client_pkg.sv")).unwrap();
+    assert!(
+        sv_sdk.contains("package linda_api_client_pkg;")
+            && sv_sdk.contains("import \"DPI-C\" context function int linda_dpi_http_invoke")
+            && sv_sdk.contains("typedef struct")
+            && sv_sdk.contains("ccsds_apid_hex")
+            && sv_sdk.contains("rekor_root_hex"),
+        "{sv_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("avionics_slsa_oran_{idx}"),
+            "--template".to_string(),
+            "avionics-supplychain-oran".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add avionics-supplychain-oran migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify avionics-supplychain-oran migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

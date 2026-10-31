@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_17_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_18_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 17)
-        self.assertEqual(body["total_count"], 17)
+        self.assertEqual(body["passed_count"], 18)
+        self.assertEqual(body["total_count"], 18)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 47)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 44)
-        self.assertEqual(ov["stats"]["cli_generators"], 45)
-        self.assertEqual(ov["stats"]["migration_templates"], 45)
-        self.assertEqual(ov["stats"]["mcp_tools"], 98)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 48)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 45)
+        self.assertEqual(ov["stats"]["cli_generators"], 46)
+        self.assertEqual(ov["stats"]["migration_templates"], 46)
+        self.assertEqual(ov["stats"]["mcp_tools"], 100)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -361,13 +361,48 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertFalse(pag_atk["dukpt_accepted"])
         self.assertFalse(pag_atk["tee_attested"])
 
-        # 11. Knowledge Graph search + 98 MCP tools + SAP ABAP SDK generation
+        # 11. AUTOSAR CAN-FD / CCSDS Space + Sigstore Rekor / SLSA / QTSA + 5G O-RAN PTP / PFCP + Win10 PHC
+        st_aso, _, aso = self._post_json(
+            "/api/workbench/avionics-supplychain-oran",
+            {"sql_engine": "oracle", "ptp_t2_offset_ns": "900", "inject_secoc_replay": "false"},
+        )
+        self.assertEqual(st_aso, 200)
+        self.assertTrue(aso["ok"])
+        self.assertTrue(aso["secoc_accepted"])
+        self.assertTrue(aso["someip_roundtrip_ok"])
+        self.assertTrue(aso["someip_sd_active"])
+        self.assertEqual(aso["ccsds_crc16_hex"], "0x29B1")
+        self.assertTrue(aso["ccsds_wraparound_ok"])
+        self.assertTrue(aso["rekor_verified"])
+        self.assertTrue(aso["slsa_verified"])
+        self.assertTrue(aso["qtsa_verified"])
+        self.assertEqual(aso["ptp_offset_ns"], 400)
+        self.assertTrue(aso["ptp_phase_locked"])
+        self.assertEqual(aso["pfcp_green_packets"], 1)
+        self.assertTrue(aso["oran_conflict_blocked"])
+        self.assertIn(":1", aso["dialect_pfcp_sessions_sql"])
+        self.assertEqual(aso["win10_sio_timestamping_hex"], "0x980000EB")
+
+        st_aso_atk, _, aso_atk = self._post_json(
+            "/api/workbench/avionics-supplychain-oran",
+            {"ptp_t2_offset_ns": "9500", "inject_secoc_replay": "true"},
+        )
+        self.assertEqual(st_aso_atk, 200)
+        self.assertFalse(aso_atk["secoc_accepted"])
+        self.assertFalse(aso_atk["ptp_phase_locked"])
+
+        # 12. Knowledge Graph search + 100 MCP tools + SAP ABAP & IEEE 1800 SystemVerilog SDK generation
         st_abap, _, abap_res = self._post_json("/api/workbench/sdk-gen", {"target": "abap"})
         self.assertEqual(st_abap, 200)
         self.assertTrue(abap_res["ok"])
         self.assertIn("CLASS zcl_linda_api_client DEFINITION", abap_res["files"][0]["code"])
 
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=Iso8583BitmapMessageCodec")
+        st_sv, _, sv_res = self._post_json("/api/workbench/sdk-gen", {"target": "systemverilog"})
+        self.assertEqual(st_sv, 200)
+        self.assertTrue(sv_res["ok"])
+        self.assertIn("package linda_api_client_pkg;", sv_res["files"][0]["code"])
+
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=AutosarSecOcCanFdVerifier")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

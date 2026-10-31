@@ -1184,6 +1184,37 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 89,
+                "method": "tools/call",
+                "params": {
+                    "name": "canfd_secoc_someip_ccsds_and_rekor_slsa_helper",
+                    "arguments": {
+                        "ccsds_ascii_payload": "123456789",
+                        "ccsds_apid": 298,
+                        "secoc_mac_bits": 32,
+                        "rekor_tree_size": 4096,
+                        "qtsa_policy_oid": "0.4.0.2023.1.1",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 90,
+                "method": "tools/call",
+                "params": {
+                    "name": "oran_ptp_pfcp_sql_win10_ptp_and_systemverilog_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "t1_ns": 1000000000,
+                        "t2_ns": 1000000900,
+                        "t3_ns": 1000002000,
+                        "t4_ns": 1000002100,
+                        "app_name": "linda-avionics-slsa-oran",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1193,9 +1224,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 88)  # notification yields no response
+        self.assertEqual(len(responses), 90)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 98)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 100)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1583,6 +1614,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate payments-attestation-grid", tee_abap["payments_attestation_grid_command"])
         self.assertIn("--target abap", tee_abap["abap_sdk_command"])
 
+        canfd_rekor = json.loads(responses[88]["result"]["content"][0]["text"])
+        self.assertEqual(canfd_rekor["ccsds_crc16_ccitt_hex"], "0x29B1")
+        self.assertEqual(canfd_rekor["canfd_max_payload_bytes"], 64)
+
+        oran_sv = json.loads(responses[89]["result"]["content"][0]["text"])
+        self.assertEqual(oran_sv["ptp_offset_from_master_ns"], 400)
+        self.assertTrue(oran_sv["itu_g8275_phase_locked"])
+        self.assertIn("linda_pfcp_oran_sessions", oran_sv["phase_locked_pfcp_sessions_sql"])
+        self.assertIn("generate avionics-supplychain-oran", oran_sv["avionics_supplychain_oran_command"])
+        self.assertIn("--target systemverilog", oran_sv["systemverilog_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1624,12 +1666,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 44 SDK files must appear in polyglot_sdk_preview and all 44+all in enum
+        # 1. All 45 SDK files must appear in polyglot_sdk_preview and all 45+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 45)  # 44 languages + "all"
-        for lang in ("abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 46)  # 45 languages + "all"
+        for lang in ("systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1638,12 +1680,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "abap", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "systemverilog", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 44)
+        self.assertEqual(len(sdk_files), 45)
+        self.assertIn("sdk/linda_api_client_pkg.sv", sdk_files)
         self.assertIn("sdk/zcl_linda_api_client.clas.abap", sdk_files)
         self.assertIn("sdk/LindaApiClient.cls", sdk_files)
         self.assertIn("sdk/LindaApiClient.st", sdk_files)
@@ -1655,10 +1698,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 45 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 46 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 45)
+        self.assertEqual(len(mig_enum), 46)
         for tmpl, expected_table in [
+            ("avionics-supplychain-oran", "linda_canfd_ccsds_telemetry"),
             ("payments-attestation-grid", "linda_iso8583_stan_ledger"),
             ("iot-edi-pqc-keys", "linda_pqc_key_inventory"),
             ("wsse-fix-discovery", "linda_wsse_nonce_replay"),

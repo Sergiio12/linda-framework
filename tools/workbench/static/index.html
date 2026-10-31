@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v9.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v10.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (17 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (18 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">47</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">48</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">44</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">45</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">98</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">45</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">46</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">100</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (47)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (48)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 45 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 46 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 44 SDKs, MCP (98) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 45 SDKs, MCP (100) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -79,6 +79,7 @@
         <button class="tab-btn" data-tab="tab-soap-fix" type="button">13. SOAP/WS-Sec, FIX/ISO20022 &amp; CET/ACG</button>
         <button class="tab-btn" data-tab="tab-iot-edi-pqc" type="button">14. MQTT5/CoAP/OPC-UA, FHIR/X12 &amp; PQC/VBS</button>
         <button class="tab-btn" data-tab="tab-payments-tee-grid" type="button">15. ISO8583/Diameter, TEE/SD-JWT &amp; OCPP/LPAC</button>
+        <button class="tab-btn" data-tab="tab-avionics-oran" type="button">16. CAN-FD/CCSDS, Rekor/SLSA &amp; O-RAN/PTP</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -159,8 +160,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (47 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">47 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (48 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">48 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -176,7 +177,7 @@ linda.quotas.soft-warn-bps = 8000
 linda.privacy.default-retention-days = 365</textarea>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 47 Autoconfiguraciones</button>
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 48 Autoconfiguraciones</button>
               <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
               <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
             </div>
@@ -187,7 +188,7 @@ linda.privacy.default-retention-days = 365</textarea>
               <h3>ConditionEvaluationReport en Vivo</h3>
               <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
             </div>
-            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 47 módulos y sus condiciones.</div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 48 módulos y sus condiciones.</div>
           </div>
         </div>
       </section>
@@ -261,7 +262,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 41 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 46 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -277,7 +278,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (41)</label>
+                <label for="sql-template">Plantilla Empresarial (46)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -375,12 +376,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (44 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (45 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (44)</label>
+                <label for="sdk-target">Lenguaje Destino (45)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -863,6 +864,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-pag-atk-btn" type="button">Simular Replay `DUKPT KSN` + Enclave `TCB SVN = 4` Vulnerable</button>
           </div>
           <div class="output-box" id="pag-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 16: AUTOSAR CAN-FD / CCSDS SPACE, SIGSTORE REKOR / SLSA / QTSA & 5G O-RAN PTP / PFCP + WIN10 PHC -->
+      <section class="tab-panel" id="tab-avionics-oran">
+        <div class="card">
+          <div class="card-header">
+            <h2>AUTOSAR SecOC CAN-FD &amp; CCSDS 133.0-B-2 Space + Sigstore Rekor / SLSA v1.0 / eIDAS 2.0 QTSA + 5G O-RAN IEEE 1588 PTP / PFCP + Win10 PHC</h2>
+            <span class="badge badge-pass" id="aso-verdict">AVIÓNICA, SLSA/REKOR &amp; 5G O-RAN OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador automotriz <code>AutosarSecOcCanFdVerifier</code> (tramas de 64 bytes con frescura estrictamente monótona) + <code>SomeIpServiceDiscoveryEngine</code> + telemetría espacial <code>CcsdsSpacePacketTelemetryEngine</code> (<code>CRC-16-CCITT = 0x29B1</code> y secuencia de 14 bits), el verificador de transparencia <code>RekorMerkleInclusionVerifier</code> (<code>RFC 6962</code> separación <code>0x00/0x01</code>) + <code>InTotoSlsaProvenanceGate</code> + <code>Rfc3161QualifiedTimestampVerifier</code>, el servo de reloj <code>Ieee1588PtpBoundaryServo</code> (<code>ITU-T G.8275.1</code> &le; 1500 ns) + plano de usuario <code>PfcpN4UpfSessionEngine</code> + guardia <code>OranE2SmKpmIndicationGuard</code> y la captura hardware <code>Windows 10 SIO_TIMESTAMPING (0x980000EB)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="aso-ptp">Retardo Recepción Esclavo <code>t2 - t1 (ns)</code> (Presupuesto ITU-T: <code>&plusmn;1500 ns</code>)</label>
+              <input class="mono" type="number" id="aso-ptp" value="900" min="50" max="50000" />
+            </div>
+            <div class="field">
+              <label for="aso-secoc">Guardia Anti-Replay Bus ECU <code>AUTOSAR SecOC Freshness</code></label>
+              <select id="aso-secoc">
+                <option value="false" selected>Freshness Monótono Válido (`100 -> 101` — Permitido)</option>
+                <option value="true">Inyectar Replay CAN-FD (`100 -> 100` — Bloqueado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="aso-sql">Motor SQL Auditoría 5G O-RAN PFCP / CCSDS / SLSA</label>
+              <select id="aso-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-aso-btn" type="button">Ejecutar CAN-FD/CCSDS + Rekor/SLSA/QTSA + 5G O-RAN PTP/PFCP + Win10 PHC</button>
+            <button class="btn btn-warn" id="preset-aso-atk-btn" type="button">Simular Replay `CAN-FD SecOC` + Deriva Reloj `PTP &gt; 1500 ns`</button>
+          </div>
+          <div class="output-box" id="aso-output"></div>
         </div>
       </section>
     </main>

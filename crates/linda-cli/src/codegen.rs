@@ -131,6 +131,13 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("payments-attestation-grid" | "iso8583-diameter-3gpp" | "tee-zkp-ocpp-grid") => {
             super::payments_attestation_grid_gen::generate_payments_attestation_grid(&arguments[1..])
         }
+        Some(
+            "avionics-supplychain-oran"
+            | "canfd-someip-ccsds"
+            | "sigstore-slsa-oran-ptp",
+        ) => super::avionics_supplychain_oran_gen::generate_avionics_supplychain_oran(
+            &arguments[1..],
+        ),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

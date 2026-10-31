@@ -526,6 +526,15 @@ pub mod tee_attestation_zkp_bbs;
 #[path = "../../crates/linda-core/src/ocpp201_iec61850_grid.rs"]
 pub mod ocpp201_iec61850_grid;
 
+#[path = "../../crates/linda-core/src/canfd_someip_ccsds_space.rs"]
+pub mod canfd_someip_ccsds_space;
+
+#[path = "../../crates/linda-core/src/sigstore_rekor_slsa_tsa.rs"]
+pub mod sigstore_rekor_slsa_tsa;
+
+#[path = "../../crates/linda-core/src/oran_ptp_pfcp_upf.rs"]
+pub mod oran_ptp_pfcp_upf;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -836,6 +845,25 @@ pub use webhook::{
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
+};
+pub use canfd_someip_ccsds_space::{
+    compute_ccsds_crc16_ccitt, AutosarSecOcCanFdVerifier, AvionicsAutomotiveError, CcsdsPacketType,
+    CcsdsSpacePacketTelemetryEngine, CcsdsTelemetryReceipt, SomeIpMessageType, SomeIpPacket,
+    SomeIpServiceDiscoveryEngine, SomeIpServiceOffer, VerifiedCanFdSecOcFrame,
+    CAN_EXTENDED_ID_MASK, CAN_FD_MAX_PAYLOAD_BYTES, CCSDS_IDLE_PACKET_APID, CCSDS_MAX_APID,
+    CCSDS_PRIMARY_HEADER_BYTES, CCSDS_SEQ_MODULO, SOMEIP_HEADER_BYTES, SOMEIP_PROTOCOL_VERSION,
+};
+pub use oran_ptp_pfcp_upf::{
+    Ieee1588PtpBoundaryServo, OranE2SmKpmIndicationGuard, OranSliceControlDecision,
+    OranTelecomSdnError, PfcpForwardingAction, PfcpN4UpfSessionEngine, PfcpPacketVerdict,
+    PfcpUpfRuleSpec, PtpClockDataset, PtpServoState, PtpSyncSampleReport,
+    ITU_G8275_MAX_PHASE_ERROR_NS, MAX_5G_QFI,
+};
+pub use sigstore_rekor_slsa_tsa::{
+    encode_hex_lower, rfc6962_leaf_hash, rfc6962_node_hash, InTotoSlsaProvenanceGate,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc3161TimestampToken,
+    SlsaProvenanceAttestation, SupplyChainTrustError, INTOTO_STATEMENT_V1_TYPE,
+    RFC6962_LEAF_PREFIX, RFC6962_NODE_PREFIX, SLSA_PROVENANCE_V1_PREDICATE,
 };
 pub use ws_security_soap_mtom::{
     compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,

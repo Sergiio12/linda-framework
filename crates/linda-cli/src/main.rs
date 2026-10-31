@@ -2,6 +2,7 @@ mod ai_gateway_gen;
 mod argocd_gitops_gen;
 mod asyncapi_gen;
 mod audit;
+mod avionics_supplychain_oran_gen;
 mod bench_gen;
 mod bitemporal_audit_gen;
 mod cell_shuffle_shard_gen;

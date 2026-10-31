@@ -29,39 +29,42 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, AmqpQuorumBroker, ApplicationContext, AtomicEpochConfigBus,
-    AttributeCondition, BackpressureOverflowStrategy, BatcherConfig, BbrPacingController,
-    BitemporalLedger, Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing,
-    BoundedSessionVault, BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer,
-    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator,
-    CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter,
-    ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError,
-    ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
-    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, DdSketchQuantile,
-    DeadlineBudget, DeficitRoundRobinScheduler, Diameter3gppRoRfSessionEngine,
-    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
-    DukptCounterGuard, DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
-    FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError,
-    FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions, FixSessionEngine,
-    FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec,
-    HybridLogicalClock, IbltSketch, Iec61850GooseProtectionRelay, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
-    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, Ipv4Cidr, Iso20022SettlementValidator,
-    Iso8583BitmapMessageCodec, JobTiming, JwkKeySetCache, KllQuantileSketch, LdapSafeQueryBuilder,
+    AttributeCondition, AutosarSecOcCanFdVerifier, BackpressureOverflowStrategy, BatcherConfig,
+    BbrPacingController, BitemporalLedger, Bm25InvertedIndex, BoundedCorrelationAggregator,
+    BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine, CacheManager, CacheProperties,
+    CalvinSequencer, CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
+    CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
+    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
+    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
+    CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CryptoAgilityPolicyGate,
+    CuckooFilter, CurrencyCode, DdSketchQuantile, DeadlineBudget, DeficitRoundRobinScheduler,
+    Diameter3gppRoRfSessionEngine, DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy,
+    DpopValidationPolicy, DpopVerifier, DukptCounterGuard, DurableExecutionJournal,
+    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
+    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
+    FileSinkOptions, FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
+    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex,
+    HtbClassSpec, HybridLogicalClock, IbltSketch, Iec61850GooseProtectionRelay,
+    Ieee1588PtpBoundaryServo, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    InTotoSlsaProvenanceGate, Ipv4Cidr, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
+    JobTiming, JwkKeySetCache, KllQuantileSketch, LdapSafeQueryBuilder,
     LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
     MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, ModuleBoundaryGraph,
     MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
     ObjectAclEngine, Ocpp201SmartChargingController, OidcMultiIssuerVerifier,
-    OpcUaMonitoredItemFilter, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
+    OpcUaMonitoredItemFilter, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
+    PartitionedStreamBroker, PersistedQueryVault, PfcpN4UpfSessionEngine,
     PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
     PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
     QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
-    ReedSolomonCodec, RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan,
-    Saml2AssertionVerifier, ScalableBloomFilter, SchemaCompatibilityGate,
-    SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker, SessionConcurrencyPolicy,
-    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator,
-    SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier, SpnegoTicketValidator,
+    ReedSolomonCodec, RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier,
+    RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
+    ScalableBloomFilter, SchemaCompatibilityGate, SelectiveDisclosureSdJwtBbsEngine,
+    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
+    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy,
+    SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
     SsiConflictManager, StompTopicBroker, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
     TapirCoordinatorEngine, TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch,
     ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
@@ -74,7 +77,8 @@ use linda_core::{
     DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
     DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER,
-    MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES,
+    QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -5932,6 +5936,287 @@ impl AutoConfiguration for EnterprisePaymentsAttestationAndGridAutoConfiguration
     }
 }
 
+/// Auto-configures Automotive/Space Avionics (`AutosarSecOcCanFdVerifier`, `SomeIpServiceDiscoveryEngine`,
+/// and `CcsdsSpacePacketTelemetryEngine`), Supply-Chain Transparency & eIDAS 2.0 Timestamping
+/// (`RekorMerkleInclusionVerifier`, `InTotoSlsaProvenanceGate`, and `Rfc3161QualifiedTimestampVerifier`),
+/// and 5G Open RAN / Carrier SDN (`Ieee1588PtpBoundaryServo`, `PfcpN4UpfSessionEngine`, and
+/// `OranE2SmKpmIndicationGuard`) from `linda.enterprise.avionics_supplychain_oran.*`.
+pub struct EnterpriseAvionicsSupplyChainAndOranAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseAvionicsSupplyChainAndOranAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.avionics_supplychain_oran"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.avionics_supplychain_oran.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<AutosarSecOcCanFdVerifier>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let secoc_mac_bits: u8 =
+            match env.get("linda.enterprise.avionics_supplychain_oran.secoc-truncated-mac-bits") {
+                Some(raw) => raw.trim().parse().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.secoc-truncated-mac-bits"
+                            .into(),
+                        value: raw.to_owned(),
+                        expected: "byte-aligned integer in 24..=64",
+                    },
+                )
+                })?,
+                None => 32,
+            };
+        let secoc_key = env
+            .get("linda.enterprise.avionics_supplychain_oran.secoc-ecu-secret")
+            .unwrap_or("linda-default-autosar-secoc-ecu-key-2026");
+        if secoc_key.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.avionics_supplychain_oran.secoc-ecu-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "secoc-ecu-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let someip_ttl_secs: u32 =
+            match env.get("linda.enterprise.avionics_supplychain_oran.someip-offer-ttl-secs") {
+                Some(raw) => raw.trim().parse().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.avionics_supplychain_oran.someip-offer-ttl-secs"
+                                .into(),
+                            value: raw.to_owned(),
+                            expected: "integer in 1..=86400",
+                        },
+                    )
+                })?,
+                None => 30,
+            };
+
+        let ccsds_apids_raw = env
+            .get("linda.enterprise.avionics_supplychain_oran.ccsds-allowed-apids")
+            .unwrap_or("298,512");
+        let mut ccsds_apids = Vec::new();
+        for part in ccsds_apids_raw.split(',') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let apid: u16 = trimmed.parse().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.ccsds-allowed-apids"
+                            .into(),
+                        value: ccsds_apids_raw.to_owned(),
+                        expected: "comma-separated 11-bit APIDs in 0..=2046",
+                    },
+                )
+            })?;
+            ccsds_apids.push(apid);
+        }
+
+        let slsa_builders: Vec<String> = env
+            .get("linda.enterprise.avionics_supplychain_oran.slsa-trusted-builders")
+            .unwrap_or("https://github.com/slsa-framework/slsa-github-generator/.github/workflows/builder_rust_slsa3.yml@refs/tags/v2.1.0")
+            .split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let fulcio_issuer = env
+            .get("linda.enterprise.avionics_supplychain_oran.fulcio-oidc-issuer")
+            .unwrap_or("https://token.actions.githubusercontent.com");
+        let fulcio_workflow_prefix = env
+            .get("linda.enterprise.avionics_supplychain_oran.fulcio-workflow-prefix")
+            .unwrap_or("https://github.com/Sergiio12/linda-framework/");
+
+        let qtsa_oids: Vec<String> = env
+            .get("linda.enterprise.avionics_supplychain_oran.qtsa-allowed-policy-oids")
+            .unwrap_or("0.4.0.2023.1.1")
+            .split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let qtsa_max_skew_secs: u64 = match env
+            .get("linda.enterprise.avionics_supplychain_oran.qtsa-max-skew-secs")
+        {
+            Some(raw) => raw.trim().parse().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.qtsa-max-skew-secs".into(),
+                        value: raw.to_owned(),
+                        expected: "unsigned integer seconds",
+                    },
+                )
+            })?,
+            None => 120,
+        };
+        let qtsa_secret = env
+            .get("linda.enterprise.avionics_supplychain_oran.qtsa-signing-secret")
+            .unwrap_or("linda-default-eidas2-qtsa-signing-secret-2026");
+        if qtsa_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.avionics_supplychain_oran.qtsa-signing-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "qtsa-signing-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let ptp_phase_budget_ns: i64 = match env
+            .get("linda.enterprise.avionics_supplychain_oran.ptp-max-phase-error-ns")
+        {
+            Some(raw) => raw.trim().parse().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.ptp-max-phase-error-ns"
+                            .into(),
+                        value: raw.to_owned(),
+                        expected: "integer nanoseconds in 50..=1_000_000",
+                    },
+                )
+            })?,
+            None => ITU_G8275_MAX_PHASE_ERROR_NS,
+        };
+        let oran_conflict_window_ms: u64 = match env
+            .get("linda.enterprise.avionics_supplychain_oran.oran-ric-conflict-window-ms")
+        {
+            Some(raw) => raw.trim().parse().map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key:
+                            "linda.enterprise.avionics_supplychain_oran.oran-ric-conflict-window-ms"
+                                .into(),
+                        value: raw.to_owned(),
+                        expected: "integer milliseconds in 10..=600_000",
+                    },
+                )
+            })?,
+            None => 500,
+        };
+
+        if !context.contains::<AutosarSecOcCanFdVerifier>() {
+            let secoc =
+                AutosarSecOcCanFdVerifier::new(secoc_key, secoc_mac_bits).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.avionics_supplychain_oran.secoc-truncated-mac-bits"
+                                .into(),
+                            value: secoc_mac_bits.to_string(),
+                            expected: "byte-aligned integer in 24..=64",
+                        },
+                    )
+                })?;
+            context.register(secoc)?;
+        }
+        if !context.contains::<SomeIpServiceDiscoveryEngine>() {
+            let someip = SomeIpServiceDiscoveryEngine::new(someip_ttl_secs).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.someip-offer-ttl-secs"
+                            .into(),
+                        value: someip_ttl_secs.to_string(),
+                        expected: "integer in 1..=86400",
+                    },
+                )
+            })?;
+            context.register(someip)?;
+        }
+        if !context.contains::<CcsdsSpacePacketTelemetryEngine>() {
+            let ccsds = CcsdsSpacePacketTelemetryEngine::new(ccsds_apids).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.ccsds-allowed-apids"
+                            .into(),
+                        value: ccsds_apids_raw.to_owned(),
+                        expected: "non-empty APIDs in 0..=2046",
+                    },
+                )
+            })?;
+            context.register(ccsds)?;
+        }
+        if !context.contains::<RekorMerkleInclusionVerifier>() {
+            context.register(RekorMerkleInclusionVerifier::new())?;
+        }
+        if !context.contains::<InTotoSlsaProvenanceGate>() {
+            let slsa =
+                InTotoSlsaProvenanceGate::new(slsa_builders, fulcio_issuer, fulcio_workflow_prefix)
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.slsa-trusted-builders"
+                            .into(),
+                        value: "invalid".to_owned(),
+                        expected: "non-empty SLSA L3 builder URI list",
+                    },
+                )
+                    })?;
+            context.register(slsa)?;
+        }
+        if !context.contains::<Rfc3161QualifiedTimestampVerifier>() {
+            let qtsa =
+                Rfc3161QualifiedTimestampVerifier::new(qtsa_oids, qtsa_max_skew_secs, qtsa_secret)
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                            ConfigurationPropertiesError::InvalidValue {
+                                key:
+                                    "linda.enterprise.avionics_supplychain_oran.qtsa-signing-secret"
+                                        .into(),
+                                value: "****".to_owned(),
+                                expected: "valid QTSA policy OIDs and secret >= 16 bytes",
+                            },
+                        )
+                    })?;
+            context.register(qtsa)?;
+        }
+        if !context.contains::<Ieee1588PtpBoundaryServo>() {
+            let ptp = Ieee1588PtpBoundaryServo::new(ptp_phase_budget_ns).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.avionics_supplychain_oran.ptp-max-phase-error-ns"
+                            .into(),
+                        value: ptp_phase_budget_ns.to_string(),
+                        expected: "integer nanoseconds in 50..=1_000_000",
+                    },
+                )
+            })?;
+            context.register(ptp)?;
+        }
+        if !context.contains::<PfcpN4UpfSessionEngine>() {
+            context.register(PfcpN4UpfSessionEngine::new())?;
+        }
+        if !context.contains::<OranE2SmKpmIndicationGuard>() {
+            let ric = OranE2SmKpmIndicationGuard::new(oran_conflict_window_ms).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key:
+                            "linda.enterprise.avionics_supplychain_oran.oran-ric-conflict-window-ms"
+                                .into(),
+                        value: oran_conflict_window_ms.to_string(),
+                        expected: "integer milliseconds in 10..=600_000",
+                    },
+                )
+            })?;
+            context.register(ric)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -5995,6 +6280,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     all.push(Box::new(EnterpriseIotEdiAndPqcAutoConfiguration));
     all.push(Box::new(
         EnterprisePaymentsAttestationAndGridAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseAvionicsSupplyChainAndOranAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -6917,7 +7205,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, false, false
+                true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -8533,6 +8821,54 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.payments_attestation_grid.goose-iec62351-hmac-secret"));
         assert!(!err.to_string().contains("leak-goose-9"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_avionics_supplychain_and_oran_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.avionics_supplychain_oran.secoc-truncated-mac-bits",
+                    "48",
+                )
+                .property(
+                    "linda.enterprise.avionics_supplychain_oran.ptp-max-phase-error-ns",
+                    "1200",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseAvionicsSupplyChainAndOranAutoConfiguration, &ctx)
+            .expect("apply avionics+supplychain+oran");
+        assert!(applied);
+        assert!(ctx.contains::<AutosarSecOcCanFdVerifier>());
+        assert!(ctx.contains::<SomeIpServiceDiscoveryEngine>());
+        assert!(ctx.contains::<CcsdsSpacePacketTelemetryEngine>());
+        assert!(ctx.contains::<RekorMerkleInclusionVerifier>());
+        assert!(ctx.contains::<InTotoSlsaProvenanceGate>());
+        assert!(ctx.contains::<Rfc3161QualifiedTimestampVerifier>());
+        assert!(ctx.contains::<Ieee1588PtpBoundaryServo>());
+        assert!(ctx.contains::<PfcpN4UpfSessionEngine>());
+        assert!(ctx.contains::<OranE2SmKpmIndicationGuard>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.avionics_supplychain_oran.qtsa-signing-secret",
+                    "leak-qtsa-48",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseAvionicsSupplyChainAndOranAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short qtsa-signing-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.avionics_supplychain_oran.qtsa-signing-secret"));
+        assert!(!err.to_string().contains("leak-qtsa-48"));
         assert!(err.to_string().contains("****"));
     }
 }

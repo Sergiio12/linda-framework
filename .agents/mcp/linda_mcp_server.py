@@ -324,6 +324,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "smalltalk",
                         "apex",
                         "abap",
+                        "systemverilog",
                         "swift",
                         "dart",
                         "ruby",
@@ -415,6 +416,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "wsse-fix-discovery",
                         "iot-edi-pqc-keys",
                         "payments-attestation-grid",
+                        "avionics-supplychain-oran",
                     ],
                     "default": "outbox",
                 },
@@ -1735,6 +1737,39 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "canfd_secoc_someip_ccsds_and_rekor_slsa_helper",
+        "description": "Evaluates AUTOSAR SecOC CAN-FD 64-byte freshness + SOME/IP SD TTL, CCSDS 133.0-B-2 CRC-16-CCITT (`0x1021`, init `0xFFFF`) space telemetry, Sigstore Rekor RFC 6962 Merkle domain separation (`0x00`/`0x01`), and SLSA v1.0 / RFC 3161 QTSA provenance.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "ccsds_ascii_payload": {"type": "string", "default": "123456789"},
+                "ccsds_apid": {"type": "integer", "default": 298},
+                "secoc_mac_bits": {"type": "integer", "default": 32},
+                "rekor_tree_size": {"type": "integer", "default": 4096},
+                "qtsa_policy_oid": {"type": "string", "default": "0.4.0.2023.1.1"},
+            },
+        },
+    },
+    {
+        "name": "oran_ptp_pfcp_sql_win10_ptp_and_systemverilog_helper",
+        "description": "Emits 6-engine `linda_canfd_ccsds_telemetry`, `linda_slsa_rekor_provenance` & `linda_pfcp_oran_sessions` SQL (`AvionicsSupplyChainAndOranSqlCatalog`), IEEE 1588v2 PTP `offset = ((t2-t1)-(t4-t3))/2` diagnostics, Windows 10 `SIO_TIMESTAMPING` (`0x980000EB`) PHC snippet, `avionics-supplychain-oran` CLI/migration commands, and IEEE 1800-2023 SystemVerilog DPI-C (`sdk/linda_api_client_pkg.sv`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "t1_ns": {"type": "integer", "default": 1000000000},
+                "t2_ns": {"type": "integer", "default": 1000000900},
+                "t3_ns": {"type": "integer", "default": 1000002000},
+                "t4_ns": {"type": "integer", "default": 1000002100},
+                "app_name": {"type": "string", "default": "linda-avionics-slsa-oran"},
+            },
+        },
+    },
 ]
 
 
@@ -2016,6 +2051,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.st",
                     "sdk/LindaApiClient.cls",
                     "sdk/zcl_linda_api_client.clas.abap",
+                    "sdk/linda_api_client_pkg.sv",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2114,6 +2150,7 @@ class LindaMcpServer:
                 "wsse-fix-discovery": "linda_wsse_nonce_replay",
                 "iot-edi-pqc-keys": "linda_pqc_key_inventory",
                 "payments-attestation-grid": "linda_iso8583_stan_ledger",
+                "avionics-supplychain-oran": "linda_canfd_ccsds_telemetry",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4218,6 +4255,64 @@ class LindaMcpServer:
                 ),
                 "abap_sdk_command": "cargo linda generate sdk --target abap --force",
             }
+        elif name == "canfd_secoc_someip_ccsds_and_rekor_slsa_helper":
+            ascii_payload = str(args.get("ccsds_ascii_payload", "123456789")).encode("utf-8")
+            apid = int(args.get("ccsds_apid", 298))
+            mac_bits = int(args.get("secoc_mac_bits", 32))
+            tree_size = int(args.get("rekor_tree_size", 4096))
+            oid = str(args.get("qtsa_policy_oid", "0.4.0.2023.1.1")).strip()
+            crc = 0xFFFF
+            for b in ascii_payload:
+                crc ^= b << 8
+                for _ in range(8):
+                    crc = ((crc << 1) ^ 0x1021) & 0xFFFF if (crc & 0x8000) else ((crc << 1) & 0xFFFF)
+            leaf_digest = hashlib.sha256(b"\x00" + ascii_payload).hexdigest()
+            payload = {
+                "ccsds_apid": apid,
+                "ccsds_crc16_ccitt_hex": f"0x{crc:04X}",
+                "autosar_secoc_mac_bits": mac_bits,
+                "canfd_max_payload_bytes": 64,
+                "rekor_rfc6962_leaf_sha256": leaf_digest,
+                "rekor_tree_size": tree_size,
+                "slsa_provenance_predicate": "https://slsa.dev/provenance/v1",
+                "eidas2_qtsa_policy_oid": oid,
+            }
+        elif name == "oran_ptp_pfcp_sql_win10_ptp_and_systemverilog_helper":
+            eng = str(args.get("engine", "postgres")).strip().lower()
+            t1 = int(args.get("t1_ns", 1000000000))
+            t2 = int(args.get("t2_ns", 1000000900))
+            t3 = int(args.get("t3_ns", 1000002000))
+            t4 = int(args.get("t4_ns", 1000002100))
+            offset_ns = ((t2 - t1) - (t4 - t3)) // 2
+            delay_ns = ((t2 - t1) + (t4 - t3)) // 2
+            app_slug = (
+                _sql_str(str(args.get("app_name", "linda-avionics-slsa-oran")).strip())
+                or "linda-avionics-slsa-oran"
+            )
+            sql_map = {
+                "sqlite": 'SELECT f_seid_hex, cell_global_id, qfi, mbr_kbps, ptp_offset_ns, ric_owner_xapp FROM "linda_pfcp_oran_sessions" WHERE ptp_offset_ns >= ? AND ptp_offset_ns <= ? ORDER BY qfi ASC',
+                "postgres": 'SELECT f_seid_hex, cell_global_id, qfi, mbr_kbps, ptp_offset_ns, ric_owner_xapp FROM "linda_pfcp_oran_sessions" WHERE ptp_offset_ns >= $1 AND ptp_offset_ns <= $2 ORDER BY qfi ASC',
+                "mysql": "SELECT f_seid_hex, cell_global_id, qfi, mbr_kbps, ptp_offset_ns, ric_owner_xapp FROM `linda_pfcp_oran_sessions` WHERE ptp_offset_ns >= ? AND ptp_offset_ns <= ? ORDER BY qfi ASC",
+                "mariadb": "SELECT f_seid_hex, cell_global_id, qfi, mbr_kbps, ptp_offset_ns, ric_owner_xapp FROM `linda_pfcp_oran_sessions` WHERE ptp_offset_ns >= ? AND ptp_offset_ns <= ? ORDER BY qfi ASC",
+                "mssql": "SELECT f_seid_hex, cell_global_id, qfi, mbr_kbps, ptp_offset_ns, ric_owner_xapp FROM [linda_pfcp_oran_sessions] WHERE ptp_offset_ns >= @P1 AND ptp_offset_ns <= @P2 ORDER BY qfi ASC",
+                "oracle": 'SELECT f_seid_hex, cell_global_id, qfi, mbr_kbps, ptp_offset_ns, ric_owner_xapp FROM "linda_pfcp_oran_sessions" WHERE ptp_offset_ns >= :1 AND ptp_offset_ns <= :2 ORDER BY qfi ASC',
+            }
+            payload = {
+                "engine": eng,
+                "ptp_offset_from_master_ns": offset_ns,
+                "ptp_mean_path_delay_ns": delay_ns,
+                "itu_g8275_phase_locked": abs(offset_ns) <= 1500,
+                "phase_locked_pfcp_sessions_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_sio_timestamping_ioctl_hex": "0x980000EB",
+                "win10_timestamping_flag_rx_tx_hex": "0x00000003",
+                "migration_command": (
+                    f"cargo linda migrate add avionics_slsa_oran --template avionics-supplychain-oran --db {eng}"
+                ),
+                "avionics_supplychain_oran_command": (
+                    f"cargo linda generate avionics-supplychain-oran --name {app_slug} --ptp-budget-ns 1500 --secoc-mac-bits 32 --force"
+                ),
+                "systemverilog_sdk_command": "cargo linda generate sdk --target systemverilog --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4338,8 +4433,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 98
+        assert tools_res and len(tools_res["result"]["tools"]) == 100
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (98 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (100 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

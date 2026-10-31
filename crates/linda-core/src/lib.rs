@@ -39,6 +39,8 @@ pub mod bwtree_mapping_table;
 pub mod cache;
 /// Thomson-Abadi `Calvin` deterministic transaction sequencer & parallel wave scheduler.
 pub mod calvin_deterministic_tx;
+/// Automotive (`AUTOSAR SecOC CAN-FD` + `SOME/IP`) & Space Avionics (`CCSDS 133.0-B-2` + `CRC-16-CCITT`).
+pub mod canfd_someip_ccsds_space;
 /// Google Zanzibar-inspired Relationship-Based Access Control (`ReBAC`) tuple graph & Zookies.
 pub mod cedar_rebac;
 /// Chandy & Lamport (TOCS 1985) Asynchronous Distributed Consistent Global Snapshot & Barrier Aligner.
@@ -184,6 +186,8 @@ pub mod ocpp201_iec61850_grid;
 pub mod oidc_jwk_federation;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
 pub mod openapi;
+/// 5G Open RAN (`O-RAN E2SM-KPM`), `IEEE 1588-2019 PTP` phase servo, and `3GPP N4 PFCP` UPF SDN.
+pub mod oran_ptp_pfcp_upf;
 /// Power-of-Two-Choices (`P2C`) + Peak-EWMA latency-aware upstream load balancer.
 pub mod p2c_balancer;
 /// GDPR / PCI-DSS PII masking and deterministic HMAC-SHA256 blind indexing.
@@ -223,6 +227,8 @@ pub mod service_discovery_lease_ring;
 pub mod shamir_secret_sharing;
 /// Zhang, Yang, Yue, Vigfusson & Rashmi (NSDI 2024) `SIEVE` turnkey cache eviction.
 pub mod sieve_eviction_cache;
+/// Sigstore `Rekor` RFC 6962 Transparency, `SLSA v1.0` `in-toto` Provenance & `RFC 3161` eIDAS 2.0 QTSA.
+pub mod sigstore_rekor_slsa_tsa;
 /// Zero-fragmentation ABA generation-indexed contiguous slab object pool.
 pub mod slab_pool;
 /// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
@@ -336,6 +342,13 @@ pub use cache::{
     CacheStatistics, ErasedCache,
 };
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
+pub use canfd_someip_ccsds_space::{
+    compute_ccsds_crc16_ccitt, AutosarSecOcCanFdVerifier, AvionicsAutomotiveError, CcsdsPacketType,
+    CcsdsSpacePacketTelemetryEngine, CcsdsTelemetryReceipt, SomeIpMessageType, SomeIpPacket,
+    SomeIpServiceDiscoveryEngine, SomeIpServiceOffer, VerifiedCanFdSecOcFrame,
+    CAN_EXTENDED_ID_MASK, CAN_FD_MAX_PAYLOAD_BYTES, CCSDS_IDLE_PACKET_APID, CCSDS_MAX_APID,
+    CCSDS_PRIMARY_HEADER_BYTES, CCSDS_SEQ_MODULO, SOMEIP_HEADER_BYTES, SOMEIP_PROTOCOL_VERSION,
+};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use chunk_batch_engine::{
     BatchExecutionCheckpoint, BatchItemProcessor, BatchItemReader, BatchItemWriter,
@@ -578,6 +591,12 @@ pub use openapi::{
     render_openapi_explorer_html, OpenApi31Spec, OpenApiEndpointSpec, OpenApiParamSpec,
     ParameterLocation, OPENAPI_31_DIALECT,
 };
+pub use oran_ptp_pfcp_upf::{
+    Ieee1588PtpBoundaryServo, OranE2SmKpmIndicationGuard, OranSliceControlDecision,
+    OranTelecomSdnError, PfcpForwardingAction, PfcpN4UpfSessionEngine, PfcpPacketVerdict,
+    PfcpUpfRuleSpec, PtpClockDataset, PtpServoState, PtpSyncSampleReport,
+    ITU_G8275_MAX_PHASE_ERROR_NS, MAX_5G_QFI,
+};
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
 pub use pii_redaction::{
     mask_email, mask_iban, mask_payment_card, mask_phone, redact_sensitive_json_fields,
@@ -650,6 +669,12 @@ pub use service_discovery_lease_ring::{
 };
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
+pub use sigstore_rekor_slsa_tsa::{
+    encode_hex_lower, rfc6962_leaf_hash, rfc6962_node_hash, InTotoSlsaProvenanceGate,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc3161TimestampToken,
+    SlsaProvenanceAttestation, SupplyChainTrustError, INTOTO_STATEMENT_V1_TYPE,
+    RFC6962_LEAF_PREFIX, RFC6962_NODE_PREFIX, SLSA_PROVENANCE_V1_PREDICATE,
+};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
@@ -727,23 +752,25 @@ pub use windows_ipc::{
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10NamedPipeSddlSecurityPlan,
     Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
-    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan, Windows10QosTrafficPolicyPlan,
-    Windows10RegisteredIoPlan, Windows10RegistryConfigPlan, Windows10ScmServicePlan,
-    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
     WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
     WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
     WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
-    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
-    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
+    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
+    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TIMESTAMPING_FLAG_RX_TX,
     WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
 };
 pub use write_batcher::{

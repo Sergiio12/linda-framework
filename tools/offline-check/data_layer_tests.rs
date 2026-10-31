@@ -104,6 +104,8 @@ pub mod partition_retention_sql;
 pub mod passkey_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
+#[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
+pub mod avionics_supplychain_oran_sql;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
 pub mod pool_config;
 #[path = "../../crates/starters/linda-starter-data/src/privacy_sql.rs"]

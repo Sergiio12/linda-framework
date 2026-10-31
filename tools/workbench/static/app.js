@@ -131,9 +131,9 @@
     runPiiAudit();
   });
 
-  // 3. Autoconfig 47 Modules
+  // 3. Autoconfig 48 Modules
   async function runAutoconfig() {
-    $('autoconfig-output').textContent = 'Evaluando 47 autoconfiguraciones en Rust…';
+    $('autoconfig-output').textContent = 'Evaluando 48 autoconfiguraciones en Rust…';
     const { body } = await apiPost('/api/workbench/autoconfig', {
       properties: $('autoconfig-props').value,
     });
@@ -571,6 +571,31 @@
     runPaymentsAttestationGrid();
   });
 
+  // 17. Avionics CAN-FD/CCSDS + Sigstore Rekor/SLSA/QTSA + 5G O-RAN PTP/PFCP + Win10 PHC
+  async function runAvionicsSupplychainOran() {
+    $('aso-output').textContent = 'Ejecutando CAN-FD/CCSDS + Rekor/SLSA/QTSA + 5G O-RAN PTP/PFCP + Win10 PHC en Rust…';
+    const { body } = await apiPost('/api/workbench/avionics-supplychain-oran', {
+      ptp_t2_offset_ns: $('aso-ptp').value,
+      inject_secoc_replay: $('aso-secoc').value,
+      sql_engine: $('aso-sql').value,
+    });
+    const verdict = $('aso-verdict');
+    const ok = body.secoc_accepted && body.ptp_phase_locked;
+    verdict.textContent = ok
+      ? `AVIÓNICA, SLSA/REKOR & 5G O-RAN OK · ${body.rust_latency_ms} ms`
+      : 'REPLAY CAN-FD SECOC O DERIVA PTP > 1500 NS BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('aso-output').textContent = pretty(body);
+  }
+  $('run-aso-btn').addEventListener('click', runAvionicsSupplychainOran);
+  $('aso-secoc').addEventListener('change', runAvionicsSupplychainOran);
+  $('aso-sql').addEventListener('change', runAvionicsSupplychainOran);
+  $('preset-aso-atk-btn').addEventListener('click', () => {
+    $('aso-ptp').value = '9500';
+    $('aso-secoc').value = 'true';
+    runAvionicsSupplychainOran();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -674,6 +699,7 @@
         runSoapFixDiscovery(),
         runIotEdiPqc(),
         runPaymentsAttestationGrid(),
+        runAvionicsSupplychainOran(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

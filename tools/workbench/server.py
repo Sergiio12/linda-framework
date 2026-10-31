@@ -65,6 +65,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "smalltalk", "label": "Pharo 12 / ANSI Smalltalk-80 (X3J20 ZnClient Capital Markets)"},
     {"id": "apex", "label": "Salesforce Apex v62 (Health Cloud / Named Credentials + PQC)"},
     {"id": "abap", "label": "SAP S/4HANA & BTP ABAP Cloud 2408 (ZCL_LINDA_API_CLIENT + ISO8583/EAT)"},
+    {"id": "systemverilog", "label": "IEEE 1800-2023 SystemVerilog (DPI-C & UVM Hardware-in-the-Loop)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -133,6 +134,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "wsse-fix-discovery",
     "iot-edi-pqc-keys",
     "payments-attestation-grid",
+    "avionics-supplychain-oran",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -467,10 +469,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 47,
+                "enterprise_autoconfigs": 48,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 45,
+                "cli_generators": 46,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -490,13 +492,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 47 modules
+        # 1. Autoconfiguration 48 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-47",
-                "title": "Autoconfiguración Spring-Grade (47 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 47 and ac.get("matched_modules", 0) >= 43),
+                "id": "autoconfig-enterprise-48",
+                "title": "Autoconfiguración Spring-Grade (48 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 48 and ac.get("matched_modules", 0) >= 44),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -881,6 +883,40 @@ class WorkbenchRuntime:
             }
         )
 
+        # 18. AUTOSAR CAN-FD / CCSDS Space + Sigstore Rekor / SLSA / QTSA + 5G O-RAN PTP / PFCP + Win10 PHC
+        aso_ok = self.run_engine(
+            "avionics-supplychain-oran",
+            {"ptp_t2_offset_ns": "900", "inject_secoc_replay": "false"},
+        )
+        aso_atk = self.run_engine(
+            "avionics-supplychain-oran",
+            {"ptp_t2_offset_ns": "9500", "inject_secoc_replay": "true"},
+        )
+        checks.append(
+            {
+                "id": "avionics-supplychain-oran-ptp",
+                "title": "AUTOSAR CAN-FD/CCSDS + Sigstore Rekor/SLSA/QTSA + 5G O-RAN PTP/PFCP + Win10 PHC",
+                "passed": bool(
+                    aso_ok.get("ok")
+                    and aso_ok.get("secoc_accepted") is True
+                    and aso_atk.get("secoc_accepted") is False
+                    and aso_ok.get("someip_roundtrip_ok") is True
+                    and aso_ok.get("ccsds_crc16_hex") == "0x29B1"
+                    and aso_ok.get("ccsds_wraparound_ok") is True
+                    and aso_ok.get("rekor_verified") is True
+                    and aso_ok.get("slsa_verified") is True
+                    and aso_ok.get("qtsa_verified") is True
+                    and aso_ok.get("ptp_phase_locked") is True
+                    and aso_atk.get("ptp_phase_locked") is False
+                    and aso_ok.get("pfcp_green_packets") == 1
+                    and aso_ok.get("oran_conflict_blocked") is True
+                    and aso_ok.get("win10_ptp_valid") is True
+                ),
+                "latency_ms": round(aso_ok["rust_latency_ms"] + aso_atk["rust_latency_ms"], 2),
+                "detail": "SecOC CAN-FD + CCSDS 0x29B1 · Rekor RFC 6962 + SLSA v1.0 + QTSA · PTP 400ns lock + PFCP + O-RAN xApp guard + Win10 0x980000EB",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1007,6 +1043,7 @@ class WorkbenchRuntime:
                 "/api/workbench/soap-fix-discovery",
                 "/api/workbench/iot-edi-pqc",
                 "/api/workbench/payments-attestation-grid",
+                "/api/workbench/avionics-supplychain-oran",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1034,6 +1071,7 @@ class WorkbenchRuntime:
                         "linda.enterprise.soap_fix_discovery",
                         "linda.enterprise.iot_edi_pqc",
                         "linda.enterprise.payments_attestation_grid",
+                        "linda.enterprise.avionics_supplychain_oran",
                     ]
                 },
             )
@@ -1235,6 +1273,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/soap-fix-discovery",
                     "/api/workbench/iot-edi-pqc",
                     "/api/workbench/payments-attestation-grid",
+                    "/api/workbench/avionics-supplychain-oran",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))
