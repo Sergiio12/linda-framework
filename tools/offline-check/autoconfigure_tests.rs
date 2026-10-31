@@ -544,6 +544,15 @@ pub mod sbe_itch_ouch_orderbook;
 #[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
 pub mod psi_pir_fhe_mpc_privacy;
 
+#[path = "../../crates/linda-core/src/dicom_hl7_pacs_imaging.rs"]
+pub mod dicom_hl7_pacs_imaging;
+
+#[path = "../../crates/linda-core/src/matter_thread_bacnet_knx_building.rs"]
+pub mod matter_thread_bacnet_knx_building;
+
+#[path = "../../crates/linda-core/src/openfeature_experiment_cuped_sprt.rs"]
+pub mod openfeature_experiment_cuped_sprt;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -593,6 +602,13 @@ pub use bloom_hyperloglog::{
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
+pub use canfd_someip_ccsds_space::{
+    compute_ccsds_crc16_ccitt, AutosarSecOcCanFdVerifier, AvionicsAutomotiveError, CcsdsPacketType,
+    CcsdsSpacePacketTelemetryEngine, CcsdsTelemetryReceipt, SomeIpMessageType, SomeIpPacket,
+    SomeIpServiceDiscoveryEngine, SomeIpServiceOffer, VerifiedCanFdSecOcFrame,
+    CAN_EXTENDED_ID_MASK, CAN_FD_MAX_PAYLOAD_BYTES, CCSDS_IDLE_PACKET_APID, CCSDS_MAX_APID,
+    CCSDS_PRIMARY_HEADER_BYTES, CCSDS_SEQ_MODULO, SOMEIP_HEADER_BYTES, SOMEIP_PROTOCOL_VERSION,
+};
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
 pub use chandy_lamport_cut::{
     GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator,
@@ -624,6 +640,11 @@ pub use cuckoo_hash_table::{BucketizedCuckooMap, ConcurrentCuckooTable, CUCKOO_T
 pub use ddsketch_quantile::{DdSketchQuantile, DdSketchSummary};
 pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
+};
+pub use dicom_hl7_pacs_imaging::{
+    DeIdentifiedDicomReceipt, DicomDataElement, DicomExplicitVrCodec, DicomPacsError, DicomTag,
+    DicomWebStowWadoMultipartEngine, HipaaSafeHarborDeIdentifier, DICOM_MAGIC_PREFIX,
+    DICOM_PREAMBLE_BYTES, MIN_DICOM_DEID_SECRET_BYTES,
 };
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use disruptor_ring::{
@@ -738,6 +759,12 @@ pub use maglev_consistent_table::{
     ConcurrentMaglevRouter, MaglevLookupTable, DEFAULT_MAGLEV_PRIME_M,
 };
 pub use masstree_trie_btree::{ConcurrentMasstreeIndex, MasstreeIndex, MasstreeKeyValue};
+pub use matter_thread_bacnet_knx_building::{
+    BacnetCommandablePoint, BacnetIpPriorityArrayEngine, BuildingAutomationError,
+    KnxNetIpGroupTelegramCodec, MatterAclEntry, MatterFabricAclAndWindowGuard, MatterPrivilege,
+    BACNET_BVLC_ORIGINAL_UNICAST_NPDU, BACNET_BVLC_TYPE_ANNEX_J, KNXNET_HEADER_PREFIX,
+    KNXNET_SERVICE_TUNNELLING_REQUEST,
+};
 pub use merkle_antientropy::{
     AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
 };
@@ -766,6 +793,16 @@ pub use ocpp201_iec61850_grid::{
 pub use oidc_jwk_federation::{
     JwkKeySetCache, OidcFederationError, OidcMultiIssuerVerifier, VerifiedOidcClaims,
 };
+pub use openfeature_experiment_cuped_sprt::{
+    CupedAndSrmReport, ExperimentationError, OpenFeatureAssignment, OpenFeatureContextEvaluator,
+    SrmAndCupedExperimentAnalyzer, DEFAULT_SRM_CRITICAL_MILLI_CHI2, EXPERIMENT_LAYER_SLOTS_BPS,
+};
+pub use oran_ptp_pfcp_upf::{
+    Ieee1588PtpBoundaryServo, OranE2SmKpmIndicationGuard, OranSliceControlDecision,
+    OranTelecomSdnError, PfcpForwardingAction, PfcpN4UpfSessionEngine, PfcpPacketVerdict,
+    PfcpUpfRuleSpec, PtpClockDataset, PtpServoState, PtpSyncSampleReport,
+    ITU_G8275_MAX_PHASE_ERROR_NS, MAX_5G_QFI,
+};
 pub use p2c_balancer::{BackendNodeLoad, LoadBalancerPort, P2cPeakEwmaBalancer, SelectedBackend};
 pub use pqc_hybrid_kem_crypto_agility::{
     CryptoAgilityPolicyGate, DualPqcSignatureVerifier, HybridKemEnvelopeCombiner,
@@ -775,6 +812,12 @@ pub use pqc_hybrid_kem_crypto_agility::{
 };
 pub use predicate_dsl::{
     ComparisonOp, PredicateDslLimits, PredicateEvalContext, PredicateValue, SafePredicateAst,
+};
+pub use psi_pir_fhe_mpc_privacy::{
+    AdditiveHomomorphicTallyEngine, InformationTheoreticXorPirEngine,
+    MaskedHomomorphicContribution, MpcPrivacyError, OprfPrivateSetIntersectionEngine,
+    PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
+    MIN_PSI_K_ANONYMITY_THRESHOLD,
 };
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
@@ -786,11 +829,25 @@ pub use reactive_gateway_filter::{
     X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
 };
 pub use reed_solomon_ec::ReedSolomonCodec;
+pub use ros2_dds_rtps_robotics::{
+    DdsAccessAction, DdsDurabilityKind, DdsPermissionGrant, DdsQosHistoryAndDeadlineEngine,
+    DdsQosProfile, DdsReliabilityKind, DdsRtpsRoboticsError, DdsSampleIngestVerdict,
+    DdsSecurityPermissionsGuard, RtpsDataPacket, RtpsHeaderAndSubmessageCodec, RtpsHeartbeatPacket,
+    RtpsWireFrame, MAX_DDS_DOMAIN_ID, MIN_DDS_SECURITY_SECRET_BYTES, RTPS_HEADER_BYTES,
+    RTPS_MAGIC_BYTES, RTPS_PROTOCOL_MAJOR, RTPS_PROTOCOL_MINOR, RTPS_SUBMSG_DATA,
+    RTPS_SUBMSG_HEARTBEAT,
+};
 pub use rsocket_stomp_broker::{
     RsocketInteractionModel, RsocketStompError, RsocketStreamMultiplexer, StompDelivery,
     StompNackOutcome, StompTopicBroker,
 };
 pub use s3_fifo_cache::{S3FifoCache, ShardedS3FifoCache};
+pub use sbe_itch_ouch_orderbook::{
+    DeterministicL3OrderBook, Itch50AddOrder, Itch50Ouch50Gateway, LimitOrderCommand,
+    LobExecutionReport, OrderSide, OrderTimeInForce, Ouch50EnterOrder, SbeDecodedFrame,
+    SbeMessageHeaderCodec, SbeOrderBookError, ITCH50_ADD_ORDER_BYTES, ITCH_PRICE_TICKS_PER_UNIT,
+    OUCH50_ENTER_ORDER_BYTES, SBE_MESSAGE_HEADER_BYTES,
+};
 pub use service_discovery_lease_ring::{
     DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
     LocalityAwareDiscoveryRegistry, LocalityRouteSelection, LocalityTier, ServiceInstanceLease,
@@ -798,6 +855,12 @@ pub use service_discovery_lease_ring::{
 };
 pub use shamir_secret_sharing::{SecretShare, ShamirThresholdVault};
 pub use sieve_eviction_cache::{ShardedSieveCache, SieveCache};
+pub use sigstore_rekor_slsa_tsa::{
+    encode_hex_lower, rfc6962_leaf_hash, rfc6962_node_hash, InTotoSlsaProvenanceGate,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc3161TimestampToken,
+    SlsaProvenanceAttestation, SupplyChainTrustError, INTOTO_STATEMENT_V1_TYPE,
+    RFC6962_LEAF_PREFIX, RFC6962_NODE_PREFIX, SLSA_PROVENANCE_V1_PREDICATE,
+};
 pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
@@ -854,45 +917,6 @@ pub use webhook::{
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,
-};
-pub use canfd_someip_ccsds_space::{
-    compute_ccsds_crc16_ccitt, AutosarSecOcCanFdVerifier, AvionicsAutomotiveError, CcsdsPacketType,
-    CcsdsSpacePacketTelemetryEngine, CcsdsTelemetryReceipt, SomeIpMessageType, SomeIpPacket,
-    SomeIpServiceDiscoveryEngine, SomeIpServiceOffer, VerifiedCanFdSecOcFrame,
-    CAN_EXTENDED_ID_MASK, CAN_FD_MAX_PAYLOAD_BYTES, CCSDS_IDLE_PACKET_APID, CCSDS_MAX_APID,
-    CCSDS_PRIMARY_HEADER_BYTES, CCSDS_SEQ_MODULO, SOMEIP_HEADER_BYTES, SOMEIP_PROTOCOL_VERSION,
-};
-pub use oran_ptp_pfcp_upf::{
-    Ieee1588PtpBoundaryServo, OranE2SmKpmIndicationGuard, OranSliceControlDecision,
-    OranTelecomSdnError, PfcpForwardingAction, PfcpN4UpfSessionEngine, PfcpPacketVerdict,
-    PfcpUpfRuleSpec, PtpClockDataset, PtpServoState, PtpSyncSampleReport,
-    ITU_G8275_MAX_PHASE_ERROR_NS, MAX_5G_QFI,
-};
-pub use sigstore_rekor_slsa_tsa::{
-    encode_hex_lower, rfc6962_leaf_hash, rfc6962_node_hash, InTotoSlsaProvenanceGate,
-    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc3161TimestampToken,
-    SlsaProvenanceAttestation, SupplyChainTrustError, INTOTO_STATEMENT_V1_TYPE,
-    RFC6962_LEAF_PREFIX, RFC6962_NODE_PREFIX, SLSA_PROVENANCE_V1_PREDICATE,
-};
-pub use ros2_dds_rtps_robotics::{
-    DdsAccessAction, DdsDurabilityKind, DdsPermissionGrant, DdsQosHistoryAndDeadlineEngine,
-    DdsQosProfile, DdsReliabilityKind, DdsRtpsRoboticsError, DdsSampleIngestVerdict,
-    DdsSecurityPermissionsGuard, RtpsDataPacket, RtpsHeaderAndSubmessageCodec,
-    RtpsHeartbeatPacket, RtpsWireFrame, MAX_DDS_DOMAIN_ID, MIN_DDS_SECURITY_SECRET_BYTES,
-    RTPS_HEADER_BYTES, RTPS_MAGIC_BYTES, RTPS_PROTOCOL_MAJOR, RTPS_PROTOCOL_MINOR,
-    RTPS_SUBMSG_DATA, RTPS_SUBMSG_HEARTBEAT,
-};
-pub use sbe_itch_ouch_orderbook::{
-    DeterministicL3OrderBook, Itch50AddOrder, Itch50Ouch50Gateway, LimitOrderCommand,
-    LobExecutionReport, OrderSide, OrderTimeInForce, Ouch50EnterOrder, SbeDecodedFrame,
-    SbeMessageHeaderCodec, SbeOrderBookError, ITCH50_ADD_ORDER_BYTES, ITCH_PRICE_TICKS_PER_UNIT,
-    OUCH50_ENTER_ORDER_BYTES, SBE_MESSAGE_HEADER_BYTES,
-};
-pub use psi_pir_fhe_mpc_privacy::{
-    AdditiveHomomorphicTallyEngine, InformationTheoreticXorPirEngine,
-    MaskedHomomorphicContribution, MpcPrivacyError, OprfPrivateSetIntersectionEngine,
-    PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
-    MIN_PSI_K_ANONYMITY_THRESHOLD,
 };
 pub use ws_security_soap_mtom::{
     compute_wsse_password_digest_hex, scan_xml_zero_xxe_and_depth, MtomAttachmentPart,

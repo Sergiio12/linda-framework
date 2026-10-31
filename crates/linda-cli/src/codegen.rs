@@ -141,6 +141,14 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         Some("robotics-hft-mpc" | "ros2-dds-rtps" | "sbe-itch-ouch-lob" | "psi-pir-mpc") => {
             super::robotics_hft_mpc_gen::generate_robotics_hft_mpc(&arguments[1..])
         }
+        Some(
+            "dicom-building-experiment"
+            | "dicom-pacs-hipaa"
+            | "bacnet-matter-knx"
+            | "openfeature-cuped-sprt",
+        ) => super::dicom_building_experiment_gen::generate_dicom_building_experiment(
+            &arguments[1..],
+        ),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

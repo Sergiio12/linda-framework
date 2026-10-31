@@ -32,6 +32,8 @@ pub mod ai_rag_session_sql;
 pub mod analytics_window_sql;
 #[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
 pub mod audit_sql;
+#[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
+pub mod avionics_supplychain_oran_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bandit_experiment_sql.rs"]
 pub mod bandit_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/batch_checkpoint_sql.rs"]
@@ -56,6 +58,8 @@ pub mod dbeaver;
 pub mod dedup_chunk_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dialect.rs"]
 pub mod dialect;
+#[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
+pub mod dicom_building_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/durable_inbox_acl_sql.rs"]
 pub mod durable_inbox_acl_sql;
 #[path = "../../crates/starters/linda-starter-data/src/epaxos_journal_sql.rs"]
@@ -104,10 +108,6 @@ pub mod partition_retention_sql;
 pub mod passkey_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
-#[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
-pub mod avionics_supplychain_oran_sql;
-#[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
-pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/pool_config.rs"]
 pub mod pool_config;
 #[path = "../../crates/starters/linda-starter-data/src/privacy_sql.rs"]
@@ -120,6 +120,8 @@ pub mod quota_sql;
 pub mod rebac_zanzibar_sql;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
+#[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
+pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/scheduler_lock_oidc_sql.rs"]
 pub mod scheduler_lock_oidc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]

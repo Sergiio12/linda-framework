@@ -1248,6 +1248,37 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 93,
+                "method": "tools/call",
+                "params": {
+                    "name": "dicom_pacs_hipaa_bacnet_and_matter_helper",
+                    "arguments": {
+                        "original_study_uid": "1.2.840.113619.2.55.3.604688",
+                        "bacnet_life_safety_centi_c": 1800,
+                        "bacnet_operator_centi_c": 2250,
+                        "knx_setpoint_centi_c": 2150,
+                        "matter_discriminator": 3840,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 94,
+                "method": "tools/call",
+                "params": {
+                    "name": "openfeature_cuped_srm_sql_etw_and_solidity_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "modality": "MR",
+                        "observed_control": 5020,
+                        "observed_treatment": 4980,
+                        "etw_buffer_kb": 256,
+                        "app_name": "linda-dicom-building-experiment",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1257,9 +1288,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 92)  # notification yields no response
+        self.assertEqual(len(responses), 94)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 102)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 104)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1669,6 +1700,17 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate robotics-hft-mpc", mpc_vhdl["robotics_hft_mpc_command"])
         self.assertIn("--target vhdl", mpc_vhdl["vhdl_sdk_command"])
 
+        dicom_matter = json.loads(responses[92]["result"]["content"][0]["text"])
+        self.assertTrue(dicom_matter["hipaa_safe_harbor_uid"].startswith("2.25."))
+        self.assertEqual(dicom_matter["bacnet_winning_priority"], 1)
+        self.assertTrue(dicom_matter["matter_discriminator_valid"])
+
+        cuped_sol = json.loads(responses[93]["result"]["content"][0]["text"])
+        self.assertTrue(cuped_sol["srm_healthy"])
+        self.assertIn("linda_dicom_pacs_instances", cuped_sol["dicom_instances_sql"])
+        self.assertIn("generate dicom-building-experiment", cuped_sol["dicom_building_experiment_command"])
+        self.assertIn("--target solidity", cuped_sol["solidity_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1710,12 +1752,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 46 SDK files must appear in polyglot_sdk_preview and all 46+all in enum
+        # 1. All 47 SDK files must appear in polyglot_sdk_preview and all 47+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 47)  # 46 languages + "all"
-        for lang in ("vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 48)  # 47 languages + "all"
+        for lang in ("solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1724,12 +1766,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "vhdl", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "solidity", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 46)
+        self.assertEqual(len(sdk_files), 47)
+        self.assertIn("sdk/LindaApiOracleBridge.sol", sdk_files)
         self.assertIn("sdk/linda_api_client_pkg.vhd", sdk_files)
         self.assertIn("sdk/linda_api_client_pkg.sv", sdk_files)
         self.assertIn("sdk/zcl_linda_api_client.clas.abap", sdk_files)
@@ -1743,10 +1786,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 47 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 48 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 47)
+        self.assertEqual(len(mig_enum), 48)
         for tmpl, expected_table in [
+            ("dicom-building-experiment", "linda_dicom_pacs_instances"),
             ("robotics-hft-mpc", "linda_dds_rtps_qos_events"),
             ("avionics-supplychain-oran", "linda_canfd_ccsds_telemetry"),
             ("payments-attestation-grid", "linda_iso8583_stan_ledger"),

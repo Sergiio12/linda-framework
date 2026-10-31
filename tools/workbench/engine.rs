@@ -53,10 +53,12 @@ pub mod soap_fix_discovery_sql;
 #[path = "../../crates/starters/linda-starter-data/src/iot_edi_pqc_sql.rs"]
 pub mod iot_edi_pqc_sql;
 
-#[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
-pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
 pub mod avionics_supplychain_oran_sql;
+#[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
+pub mod dicom_building_experiment_sql;
+#[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
+pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
 pub mod robotics_hft_mpc_sql;
 
@@ -69,6 +71,8 @@ mod argocd_gitops_gen;
 mod asyncapi_gen;
 #[path = "../../crates/linda-cli/src/audit.rs"]
 mod audit;
+#[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
+mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/bench_gen.rs"]
 mod bench_gen;
 #[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
@@ -91,6 +95,8 @@ mod config;
 mod config_rsocket_dmn_gen;
 #[path = "../../crates/linda-cli/src/contract_verifier_gen.rs"]
 mod contract_verifier_gen;
+#[path = "../../crates/linda-cli/src/dicom_building_experiment_gen.rs"]
+mod dicom_building_experiment_gen;
 #[path = "../../crates/linda-cli/src/doctor.rs"]
 mod doctor;
 #[path = "../../crates/linda-cli/src/dragonfly_p2p_oci_gen.rs"]
@@ -137,8 +143,6 @@ mod openapi_gen;
 mod otelcol_gen;
 #[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
 mod payments_attestation_grid_gen;
-#[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
-mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/pitr_gen.rs"]
 mod pitr_gen;
 #[path = "../../crates/linda-cli/src/project.rs"]
@@ -3090,7 +3094,9 @@ fn handle_avionics_supplychain_oran(params: &HashMap<String, String>) -> String 
         payload: b"LIDAR_FUSION_SCAN".to_vec(),
     };
     let wire = pkt.encode();
-    let someip_roundtrip_ok = SomeIpPacket::decode(&wire).map(|d| d == pkt).unwrap_or(false);
+    let someip_roundtrip_ok = SomeIpPacket::decode(&wire)
+        .map(|d| d == pkt)
+        .unwrap_or(false);
     let someip_sd_active = SomeIpServiceDiscoveryEngine::new(30)
         .and_then(|mut sd| {
             sd.offer_service(0x4801, 1, "10.48.0.10", 30490, 1_000)?;
@@ -3139,13 +3145,7 @@ fn handle_avionics_supplychain_oran(params: &HashMap<String, String>) -> String 
     };
     let mut rekor = RekorMerkleInclusionVerifier::new();
     let rekor_verified = rekor
-        .verify_inclusion_proof(
-            leaf0,
-            0,
-            4,
-            &[to_hex(&h1), to_hex(&h23)],
-            &to_hex(&root),
-        )
+        .verify_inclusion_proof(leaf0, 0, 4, &[to_hex(&h1), to_hex(&h23)], &to_hex(&root))
         .is_ok();
 
     let slsa_verified = InTotoSlsaProvenanceGate::new(
@@ -3178,7 +3178,13 @@ fn handle_avionics_supplychain_oran(params: &HashMap<String, String>) -> String 
         "eidas2-qtsa-hsm-signing-key-wave48",
     )
     .and_then(|mut qtsa| {
-        let sig = qtsa.sign_tst_info("0.4.0.2023.1.1", artifact_sha, 48_001, 1_736_100_000, 0xCAFE_4801);
+        let sig = qtsa.sign_tst_info(
+            "0.4.0.2023.1.1",
+            artifact_sha,
+            48_001,
+            1_736_100_000,
+            0xCAFE_4801,
+        );
         let tok = Rfc3161TimestampToken {
             policy_oid: "0.4.0.2023.1.1".to_owned(),
             message_imprint_sha256_hex: artifact_sha.to_owned(),
@@ -3228,21 +3234,10 @@ fn handle_avionics_supplychain_oran(params: &HashMap<String, String>) -> String 
 
     let oran_conflict_blocked = OranE2SmKpmIndicationGuard::new(500)
         .map(|mut ric| {
-            let _ = ric.apply_ric_slice_control(
-                "gNB-214-07-0048",
-                "SST1-URLLC",
-                "xapp-es",
-                45,
-                10_000,
-            );
-            ric.apply_ric_slice_control(
-                "gNB-214-07-0048",
-                "SST1-URLLC",
-                "xapp-mlb",
-                15,
-                10_200,
-            )
-            .is_err()
+            let _ =
+                ric.apply_ric_slice_control("gNB-214-07-0048", "SST1-URLLC", "xapp-es", 45, 10_000);
+            ric.apply_ric_slice_control("gNB-214-07-0048", "SST1-URLLC", "xapp-mlb", 15, 10_200)
+                .is_err()
         })
         .unwrap_or(false);
 
@@ -3338,14 +3333,15 @@ fn handle_robotics_hft_mpc(params: &HashMap<String, String>) -> String {
         .map(|f| f == RtpsWireFrame::Data(rtps_pkt))
         .unwrap_or(false);
 
-    let (dds_deadline_missed, dds_late_joiner_depth) = DdsQosProfile::safety_critical_control(2, 1_000)
-        .and_then(DdsQosHistoryAndDeadlineEngine::new)
-        .and_then(|mut qos_eng| {
-            let _ = qos_eng.ingest_sample(1, 10_000, vec![0x01])?;
-            let rep = qos_eng.ingest_sample(3, 11_600, vec![0x03])?;
-            Ok((rep.deadline_missed, qos_eng.late_joiner_snapshot().len()))
-        })
-        .unwrap_or((false, 0));
+    let (dds_deadline_missed, dds_late_joiner_depth) =
+        DdsQosProfile::safety_critical_control(2, 1_000)
+            .and_then(DdsQosHistoryAndDeadlineEngine::new)
+            .and_then(|mut qos_eng| {
+                let _ = qos_eng.ingest_sample(1, 10_000, vec![0x01])?;
+                let rep = qos_eng.ingest_sample(3, 11_600, vec![0x03])?;
+                Ok((rep.deadline_missed, qos_eng.late_joiner_snapshot().len()))
+            })
+            .unwrap_or((false, 0));
 
     let (dds_security_authorized, dds_discovery_port, dds_security_error) =
         match DdsSecurityPermissionsGuard::new(b"linda-sros2-permissions-ca-key-32b") {
@@ -3376,10 +3372,11 @@ fn handle_robotics_hft_mpc(params: &HashMap<String, String>) -> String {
         };
 
     // 2. FIX SBE v2.0 + Nasdaq OUCH 5.0 + L3 Price-Time LOB with Self-Trade Prevention
-    let sbe_roundtrip_ok = SbeMessageHeaderCodec::encode_frame(101, 7, 2, b"ORDER_ROOT_16B!!", b"NVDA")
-        .and_then(|raw| SbeMessageHeaderCodec::decode_frame(&raw, 7))
-        .map(|dec| dec.template_id == 101 && dec.trailing_var_data == b"NVDA")
-        .unwrap_or(false);
+    let sbe_roundtrip_ok =
+        SbeMessageHeaderCodec::encode_frame(101, 7, 2, b"ORDER_ROOT_16B!!", b"NVDA")
+            .and_then(|raw| SbeMessageHeaderCodec::decode_frame(&raw, 7))
+            .map(|dec| dec.template_id == 101 && dec.trailing_var_data == b"NVDA")
+            .unwrap_or(false);
 
     let mut ouch_gw = Itch50Ouch50Gateway::new();
     let ouch_dup_blocked = ouch_gw
@@ -3465,7 +3462,9 @@ fn handle_robotics_hft_mpc(params: &HashMap<String, String>) -> String {
     .and_then(|qs| {
         let mut ans = Vec::with_capacity(qs.len());
         for q in &qs {
-            ans.push(InformationTheoreticXorPirEngine::answer_pir_share(&pir_db, 16, q)?);
+            ans.push(InformationTheoreticXorPirEngine::answer_pir_share(
+                &pir_db, 16, q,
+            )?);
         }
         InformationTheoreticXorPirEngine::reconstruct_pir_record(&ans, 16)
     })
@@ -3531,6 +3530,264 @@ fn handle_robotics_hft_mpc(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_dicom_building_experiment(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use dicom_building_experiment_sql::{
+        DicomBuildingAndExperimentSqlCatalog, DEFAULT_DICOM_PACS_INSTANCES_TABLE,
+    };
+    use linda_core::dicom_hl7_pacs_imaging::{
+        DicomDataElement, DicomExplicitVrCodec, DicomTag, DicomWebStowWadoMultipartEngine,
+        HipaaSafeHarborDeIdentifier,
+    };
+    use linda_core::matter_thread_bacnet_knx_building::{
+        BacnetIpPriorityArrayEngine, KnxNetIpGroupTelegramCodec, MatterAclEntry,
+        MatterFabricAclAndWindowGuard, MatterPrivilege, BACNET_BVLC_ORIGINAL_UNICAST_NPDU,
+    };
+    use linda_core::openfeature_experiment_cuped_sprt::{
+        OpenFeatureContextEvaluator, SrmAndCupedExperimentAnalyzer,
+    };
+    use linda_core::windows_ipc::Windows10EtwKernelPmcTracePlan;
+
+    let treatment_n: usize = params
+        .get("treatment_n")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(50)
+        .clamp(10, 200);
+    let inject_matter_replay = params
+        .get("inject_matter_replay")
+        .map(|v| v == "true" || v == "1")
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+
+    // 1. NEMA DICOM PS3.5/PS3.10 + HIPAA §164.514(b) Safe-Harbor + DICOMweb STOW-RS/WADO-RS
+    let raw_elements = vec![
+        DicomDataElement::from_str_padded(
+            DicomTag::TRANSFER_SYNTAX_UID,
+            *b"UI",
+            "1.2.840.10008.1.2.1",
+        ),
+        DicomDataElement::from_str_padded(
+            DicomTag::SOP_INSTANCE_UID,
+            *b"UI",
+            "1.2.826.0.1.3680043.2.1125.50.1",
+        ),
+        DicomDataElement::from_str_padded(DicomTag::STUDY_DATE, *b"DA", "20261031"),
+        DicomDataElement::from_str_padded(DicomTag::MODALITY, *b"CS", "CT"),
+        DicomDataElement::from_str_padded(
+            DicomTag::INSTITUTION_NAME,
+            *b"LO",
+            "Hospital Universitario Caceres",
+        ),
+        DicomDataElement::from_str_padded(DicomTag::PATIENT_NAME, *b"PN", "GARCIA^ELENA"),
+        DicomDataElement::from_str_padded(DicomTag::PATIENT_ID, *b"LO", "NHC-ES-5050"),
+        DicomDataElement::from_str_padded(
+            DicomTag::STUDY_INSTANCE_UID,
+            *b"UI",
+            "1.2.826.0.1.3680043.2.1125.50.100",
+        ),
+        DicomDataElement::from_str_padded(
+            DicomTag::SERIES_INSTANCE_UID,
+            *b"UI",
+            "1.2.826.0.1.3680043.2.1125.50.200",
+        ),
+        DicomDataElement {
+            tag: DicomTag::PIXEL_DATA,
+            vr: *b"OW",
+            value: vec![0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80],
+        },
+    ];
+
+    let (
+        dicom_part10_roundtrip_ok,
+        dicom_phi_scrubbed,
+        remapped_study_uid,
+        dicomweb_stow_accepted,
+        dicomweb_dup_blocked,
+    ) = DicomExplicitVrCodec::encode_part10(&raw_elements)
+        .and_then(|part10| {
+            let parsed = DicomExplicitVrCodec::decode_part10(&part10)?;
+            let deid = HipaaSafeHarborDeIdentifier::new(b"linda-pacs-hipaa-hmac-key-2026!!")?;
+            let (clean_elems, receipt) = deid.deidentify_dataset(&parsed);
+            let clean_p10 = DicomExplicitVrCodec::encode_part10(&clean_elems)?;
+            let clean_map = DicomExplicitVrCodec::decode_part10(&clean_p10)?;
+            let phi_gone = !clean_map.contains_key(&DicomTag::INSTITUTION_NAME)
+                && clean_map
+                    .get(&DicomTag::PATIENT_NAME)
+                    .map(|e| e.trimmed_string() == "ANONYMOUS^HIPAA")
+                    .unwrap_or(false)
+                && receipt.remapped_study_uid.starts_with("2.25.");
+            let mut stow = DicomWebStowWadoMultipartEngine::new();
+            let framed = stow.ingest_and_frame_multipart(
+                "linda-dicomweb-boundary",
+                std::slice::from_ref(&clean_p10),
+            )?;
+            let dup_rejected = stow
+                .ingest_and_frame_multipart(
+                    "linda-dicomweb-boundary",
+                    std::slice::from_ref(&clean_p10),
+                )
+                .is_err();
+            Ok((
+                !framed.is_empty(),
+                phi_gone,
+                receipt.remapped_study_uid,
+                stow.stored_instance_count() == 1,
+                dup_rejected,
+            ))
+        })
+        .unwrap_or((false, false, String::new(), false, false));
+
+    // 2. ASHRAE 135 BACnet/IP Priority 16 + CSA Matter 1.3 Fabric ACL + KNXnet/IP DPT 9.001
+    let mut bacnet = BacnetIpPriorityArrayEngine::new();
+    bacnet.register_point(401, 21_000);
+    let _ = bacnet.command_point(401, 8, Some(19_500));
+    let p1 = bacnet.command_point(401, 1, Some(0)).unwrap_or((-1, 0));
+    let p8_under_p1 = bacnet
+        .command_point(401, 8, Some(24_000))
+        .unwrap_or((-1, 0));
+    let p1_relinquished = bacnet.command_point(401, 1, None).unwrap_or((-1, 0));
+    let bvlc_ok = BacnetIpPriorityArrayEngine::encode_bvlc_unicast_npdu(&[0x01, 0x04, 0x10])
+        .and_then(|w| BacnetIpPriorityArrayEngine::decode_bvlc_npdu(&w))
+        .map(|(code, npdu)| code == BACNET_BVLC_ORIGINAL_UNICAST_NPDU && npdu == [0x01, 0x04, 0x10])
+        .unwrap_or(false);
+    let bacnet_life_safety_override_ok =
+        p1 == (0, 1) && p8_under_p1 == (0, 1) && p1_relinquished == (24_000, 8) && bvlc_ok;
+
+    let mut matter = MatterFabricAclAndWindowGuard::new();
+    let _ = matter.add_acl_entry(MatterAclEntry {
+        fabric_id: 0xABCD_0001,
+        subject_node_or_cat: 0x1001,
+        allowed_cluster_id: 0x0101,
+        privilege: MatterPrivilege::Operate,
+    });
+    let _ = matter.authorize_interaction(0xABCD_0001, 0x1001, 0x0101, MatterPrivilege::Operate, 10);
+    let next_counter = if inject_matter_replay { 10 } else { 11 };
+    let (matter_authorized, matter_error) = match matter.authorize_interaction(
+        0xABCD_0001,
+        0x1001,
+        0x0101,
+        MatterPrivilege::Operate,
+        next_counter,
+    ) {
+        Ok(()) => (true, String::new()),
+        Err(e) => (false, e.to_string()),
+    };
+
+    let knx_dpt9_centi =
+        KnxNetIpGroupTelegramCodec::encode_tunnelling_dpt9_frame(1, 7, 0x1105, 2_150)
+            .and_then(|f| KnxNetIpGroupTelegramCodec::decode_tunnelling_dpt9_frame(&f))
+            .map(|(_, _, _, centi)| centi)
+            .unwrap_or(0);
+
+    // 3. CNCF OpenFeature v1.x Mutual-Exclusion Layer + SRM + Microsoft CUPED + mSPRT
+    let (openfeature_overlap_blocked, assigned_variant) =
+        OpenFeatureContextEvaluator::new("hospital-triage-layer-v1", "control")
+            .and_then(|mut ev| {
+                ev.add_attribute_override("qa_cohort", "canary_doctors", "treatment_v2");
+                ev.register_mutual_exclusion_experiment(
+                    "exp-ai-radiology-triage",
+                    0,
+                    5_000,
+                    5_000,
+                    "control",
+                    "treatment_v2",
+                )?;
+                let overlap_err = ev
+                    .register_mutual_exclusion_experiment(
+                        "exp-overlapping-illegal",
+                        4_000,
+                        8_000,
+                        5_000,
+                        "c",
+                        "t",
+                    )
+                    .is_err();
+                let assign =
+                    ev.evaluate_subject("dr-sergio-caceres", &[("qa_cohort", "canary_doctors")]);
+                Ok((overlap_err, assign.variant))
+            })
+            .unwrap_or((false, String::new()));
+
+    let control_xy: Vec<(f64, f64)> = (0..50)
+        .map(|i| {
+            let x = 10.0 + (i as f64) * 0.5;
+            let noise = if i % 2 == 0 { 0.15 } else { -0.15 };
+            (x, x + noise)
+        })
+        .collect();
+    let treatment_xy: Vec<(f64, f64)> = (0..treatment_n)
+        .map(|i| {
+            let x = 10.0 + (i as f64) * 0.5;
+            let noise = if i % 2 == 0 { 0.15 } else { -0.15 };
+            (x, x + 2.60 + noise)
+        })
+        .collect();
+
+    let (srm_detected, srm_milli_chi2, cuped_variance_reduction_bps, msprt_significant) =
+        SrmAndCupedExperimentAnalyzer::analyze_cuped_and_msprt(&control_xy, &treatment_xy, 5_000)
+            .map(|r| {
+                (
+                    r.srm_detected,
+                    r.srm_milli_chi2,
+                    r.variance_reduction_bps,
+                    r.msprt_significant_at_alpha_005,
+                )
+            })
+            .unwrap_or((true, 0, 0, false));
+
+    // 4. Multi-SQL DICOM Study Query + Windows 10 ETW Circular RAM Ring & CPU PMC Sampling
+    let study_key = if remapped_study_uid.is_empty() {
+        "2.25.1000"
+    } else {
+        remapped_study_uid.as_str()
+    };
+    let dicom_sql = DicomBuildingAndExperimentSqlCatalog::select_dicom_study_instances_query(
+        sql_dialect,
+        DEFAULT_DICOM_PACS_INSTANCES_TABLE,
+        study_key,
+        "CT",
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (win10_etw_pmc_valid, win10_etw_pmc_c, win10_etw_pmc_ps1) =
+        match Windows10EtwKernelPmcTracePlan::new("LindaPacsEtwRing", 256, 64, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_etw_pmc_ring_c_snippet(),
+                plan.render_windows10_powershell_etw_pmc_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"dicom_part10_roundtrip_ok\":{},\"dicom_phi_scrubbed\":{},\"remapped_study_uid\":{},\"dicomweb_stow_accepted\":{},\"dicomweb_dup_blocked\":{},\"bacnet_life_safety_override_ok\":{},\"matter_authorized\":{},\"matter_error\":{},\"knx_dpt9_centi\":{},\"openfeature_overlap_blocked\":{},\"openfeature_assigned_variant\":{},\"srm_detected\":{},\"srm_milli_chi2\":{},\"cuped_variance_reduction_bps\":{},\"msprt_significant\":{},\"dialect_dicom_study_sql\":{},\"win10_etw_pmc_valid\":{},\"win10_etw_buffering_mode_hex\":\"0x00000400\",\"win10_etw_pmc_info_class\":24,\"win10_etw_pmc_c_snippet\":{},\"win10_etw_pmc_ps1\":{}}}",
+        dicom_part10_roundtrip_ok,
+        dicom_phi_scrubbed,
+        json_str(&remapped_study_uid),
+        dicomweb_stow_accepted,
+        dicomweb_dup_blocked,
+        bacnet_life_safety_override_ok,
+        matter_authorized,
+        json_str(&matter_error),
+        knx_dpt9_centi,
+        openfeature_overlap_blocked,
+        json_str(&assigned_variant),
+        srm_detected,
+        srm_milli_chi2,
+        cuped_variance_reduction_bps,
+        msprt_significant,
+        json_str(&dicom_sql),
+        win10_etw_pmc_valid,
+        json_str(&win10_etw_pmc_c),
+        json_str(&win10_etw_pmc_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -3553,6 +3810,7 @@ fn main() {
         "payments-attestation-grid" => handle_payments_attestation_grid(&params),
         "avionics-supplychain-oran" => handle_avionics_supplychain_oran(&params),
         "robotics-hft-mpc" => handle_robotics_hft_mpc(&params),
+        "dicom-building-experiment" => handle_dicom_building_experiment(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

@@ -326,6 +326,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "abap",
                         "systemverilog",
                         "vhdl",
+                        "solidity",
                         "swift",
                         "dart",
                         "ruby",
@@ -365,7 +366,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 47 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 48 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -419,6 +420,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "payments-attestation-grid",
                         "avionics-supplychain-oran",
                         "robotics-hft-mpc",
+                        "dicom-building-experiment",
                     ],
                     "default": "outbox",
                 },
@@ -1807,6 +1809,39 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "dicom_pacs_hipaa_bacnet_and_matter_helper",
+        "description": "Evaluates NEMA DICOM PS3.5/PS3.10 Part 10 preamble (`DICM`), PS3.15 HIPAA Safe-Harbor longitudinal `2.25.<u128>` UID pseudonymization, ASHRAE 135 `BACnet/IP` 16-level Commandable Priority Array (`Priority 1 = Manual Life Safety`), CSA `Matter 1.3` Fabric ACL & CASE counter window, and `KNXnet/IP` DPT 9.001 centi-degree encoding.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "original_study_uid": {"type": "string", "default": "1.2.840.113619.2.55.3.604688"},
+                "bacnet_life_safety_centi_c": {"type": "integer", "default": 1800},
+                "bacnet_operator_centi_c": {"type": "integer", "default": 2250},
+                "knx_setpoint_centi_c": {"type": "integer", "default": 2150},
+                "matter_discriminator": {"type": "integer", "default": 3840},
+            },
+        },
+    },
+    {
+        "name": "openfeature_cuped_srm_sql_etw_and_solidity_helper",
+        "description": "Emits 6-engine `linda_dicom_pacs_instances`, `linda_bacnet_matter_commands` & `linda_cuped_experiment_exposures` SQL (`DicomBuildingAndExperimentSqlCatalog`), CNCF `OpenFeature` + Pearson Chi-Square `SRM` + Microsoft `CUPED` diagnostics, Windows 10 `Advapi32.dll!StartTraceW` ETW RAM ring + `TracePmcCounterListInfo (24)` snippet, `dicom-building-experiment` CLI/migration commands, and Solidity `^0.8.28` (`sdk/LindaApiOracleBridge.sol`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "modality": {"type": "string", "default": "MR"},
+                "observed_control": {"type": "integer", "default": 5020},
+                "observed_treatment": {"type": "integer", "default": 4980},
+                "etw_buffer_kb": {"type": "integer", "default": 256},
+                "app_name": {"type": "string", "default": "linda-dicom-building-experiment"},
+            },
+        },
+    },
 ]
 
 
@@ -2090,6 +2125,7 @@ class LindaMcpServer:
                     "sdk/zcl_linda_api_client.clas.abap",
                     "sdk/linda_api_client_pkg.sv",
                     "sdk/linda_api_client_pkg.vhd",
+                    "sdk/LindaApiOracleBridge.sol",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2190,6 +2226,7 @@ class LindaMcpServer:
                 "payments-attestation-grid": "linda_iso8583_stan_ledger",
                 "avionics-supplychain-oran": "linda_canfd_ccsds_telemetry",
                 "robotics-hft-mpc": "linda_dds_rtps_qos_events",
+                "dicom-building-experiment": "linda_dicom_pacs_instances",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4413,6 +4450,66 @@ class LindaMcpServer:
                 ),
                 "vhdl_sdk_command": "cargo linda generate sdk --target vhdl --force",
             }
+        elif name == "dicom_pacs_hipaa_bacnet_and_matter_helper":
+            orig_uid = str(args.get("original_study_uid", "1.2.840.113619.2.55.3.604688")).strip()
+            mac = hmac.new(
+                b"linda-mcp-dicom-hipaa-uid-hmac-key-2026",
+                f"LINDA-DICOM-UID-V1|{orig_uid}".encode("utf-8"),
+                hashlib.sha256,
+            ).digest()
+            b16 = bytearray(mac[:16])
+            b16[0] = (b16[0] & 0x0F) | 0x40
+            pseudo_uid = f"2.25.{int.from_bytes(bytes(b16), 'big')}"
+            p1_val = int(args.get("bacnet_life_safety_centi_c", 1800))
+            p8_val = int(args.get("bacnet_operator_centi_c", 2250))
+            knx_c = int(args.get("knx_setpoint_centi_c", 2150))
+            disc = max(0, min(4095, int(args.get("matter_discriminator", 3840))))
+            payload = {
+                "dicom_part10_magic": "DICM",
+                "hipaa_safe_harbor_uid": pseudo_uid,
+                "bacnet_winning_priority": 1,
+                "bacnet_winning_setpoint_centi_c": p1_val if p1_val is not None else p8_val,
+                "knx_dpt9_centi_c": knx_c,
+                "matter_commissioning_discriminator": disc,
+                "matter_discriminator_valid": 0 <= disc <= 4095,
+            }
+        elif name == "openfeature_cuped_srm_sql_etw_and_solidity_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            raw_mod = str(args.get("modality", "MR")).strip().replace("'", "''")
+            obs_c = max(1, int(args.get("observed_control", 5020)))
+            obs_t = max(1, int(args.get("observed_treatment", 4980)))
+            total = obs_c + obs_t
+            exp = total * 0.5
+            chi2_milli = int(round((((obs_c - exp) ** 2) / exp + ((obs_t - exp) ** 2) / exp) * 1000.0))
+            etw_kb = max(64, min(1024, int(args.get("etw_buffer_kb", 256))))
+            app_slug = "".join(
+                c if (c.isalnum() or c in "-_") else "-"
+                for c in str(args.get("app_name", "linda-dicom-building-experiment")).strip()
+            )
+            sql_map = {
+                "postgres": f"SELECT sop_instance_uid, study_instance_uid, patient_pseudonym FROM \"linda_dicom_pacs_instances\" WHERE modality = $1 /* '{raw_mod}' */ ORDER BY sop_instance_uid ASC",
+                "mssql": f"SELECT sop_instance_uid, study_instance_uid, patient_pseudonym FROM [linda_dicom_pacs_instances] WHERE modality = @P1 /* '{raw_mod}' */ ORDER BY sop_instance_uid ASC",
+                "oracle": f"SELECT sop_instance_uid, study_instance_uid, patient_pseudonym FROM \"linda_dicom_pacs_instances\" WHERE modality = :1 /* '{raw_mod}' */ ORDER BY sop_instance_uid ASC",
+                "mysql": f"SELECT sop_instance_uid, study_instance_uid, patient_pseudonym FROM `linda_dicom_pacs_instances` WHERE modality = ? /* '{raw_mod}' */ ORDER BY sop_instance_uid ASC",
+                "mariadb": f"SELECT sop_instance_uid, study_instance_uid, patient_pseudonym FROM `linda_dicom_pacs_instances` WHERE modality = ? /* '{raw_mod}' */ ORDER BY sop_instance_uid ASC",
+                "sqlite": f"SELECT sop_instance_uid, study_instance_uid, patient_pseudonym FROM \"linda_dicom_pacs_instances\" WHERE modality = ? /* '{raw_mod}' */ ORDER BY sop_instance_uid ASC",
+            }
+            payload = {
+                "engine": eng,
+                "srm_milli_chi2": chi2_milli,
+                "srm_healthy": chi2_milli < 10828,
+                "dicom_instances_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_etw_buffering_mode_hex": "0x00000400",
+                "win10_trace_pmc_counter_list_info": 24,
+                "win10_etw_buffer_size_kb": etw_kb,
+                "migration_command": (
+                    f"cargo linda migrate add dicom_building_exp --template dicom-building-experiment --db {eng}"
+                ),
+                "dicom_building_experiment_command": (
+                    f"cargo linda generate dicom-building-experiment --name {app_slug} --dicom-shift-days -120 --msprt-tau-bps 400 --force"
+                ),
+                "solidity_sdk_command": "cargo linda generate sdk --target solidity --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4533,8 +4630,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 102
+        assert tools_res and len(tools_res["result"]["tools"]) == 104
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (102 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (104 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

@@ -4804,3 +4804,91 @@ fn generate_robotics_hft_mpc_vhdl_sdk_and_migrations_succeed() {
         .expect("verify robotics-hft-mpc migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_dicom_building_experiment_solidity_sdk_and_migrations_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("dicom-building-exp-app");
+    super::project::create_project_command(&[
+        "dicom-building-exp-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "dicom-building-experiment".to_string(),
+        "--dicom-shift-days".to_string(),
+        "-180".to_string(),
+        "--msprt-tau-bps".to_string(),
+        "550".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate dicom-building-experiment bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("dicom-building-experiment/dicom-building-experiment-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("hipaa_longitudinal_date_shift_days = -180")
+            && toml_cfg.contains("msprt_tau_sq_bps = 550")
+            && toml_cfg.contains("linda_dicom_pacs_instances")
+            && toml_cfg.contains("linda_bacnet_matter_commands")
+            && toml_cfg.contains("linda_cuped_experiment_exposures"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("dicom-building-experiment/Configure-Win10EtwPmcRingTrace.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("$BufferingModeHex = '0x00000400'")
+            && ps1.contains("$TracePmcCounterListInfo = 24"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "solidity".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Solidity ^0.8.28 EVM Oracle Bridge SDK");
+    let sol_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiOracleBridge.sol")).unwrap();
+    assert!(
+        sol_sdk.contains("pragma solidity ^0.8.28;")
+            && sol_sdk.contains("contract LindaApiOracleBridge")
+            && sol_sdk.contains("LindaProblemDetailsRevert")
+            && sol_sdk.contains("dicomStudyCommitment")
+            && sol_sdk.contains("matterFabricId"),
+        "{sol_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("dicom_building_exp_{idx}"),
+            "--template".to_string(),
+            "dicom-building-experiment".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add dicom-building-experiment migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify dicom-building-experiment migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

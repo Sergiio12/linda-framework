@@ -7,7 +7,7 @@ bridging HTTP `/api/workbench/*` and all 18 `/actuator/*` endpoints directly to:
 1. Compiled native Rust binaries (`linda_workbench_engine` & `linda_autoconfig_probe`)
    built from the real `linda-core`, `linda-autoconfigure`, `linda-starter-data`,
    `linda-starter-validation`, and `linda-cli` crates.
-2. The real 82-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
+2. The real 104-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
 3. The local SQLite Knowledge Graph (`.agents/graph/knowledge_graph.sqlite`).
 """
 
@@ -67,6 +67,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "abap", "label": "SAP S/4HANA & BTP ABAP Cloud 2408 (ZCL_LINDA_API_CLIENT + ISO8583/EAT)"},
     {"id": "systemverilog", "label": "IEEE 1800-2023 SystemVerilog (DPI-C & UVM Hardware-in-the-Loop)"},
     {"id": "vhdl", "label": "IEEE 1076-2019 VHDL (VHPI Foreign Subprogram DO-254 Hardware-in-the-Loop)"},
+    {"id": "solidity", "label": "Solidity ^0.8.28 (EVM Oracle Bridge & Institutional RWA/DePIN Attestation)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -137,6 +138,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "payments-attestation-grid",
     "avionics-supplychain-oran",
     "robotics-hft-mpc",
+    "dicom-building-experiment",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -471,10 +473,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 49,
+                "enterprise_autoconfigs": 50,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 47,
+                "cli_generators": 48,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -494,13 +496,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 49 modules
+        # 1. Autoconfiguration 50 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-49",
-                "title": "Autoconfiguración Spring-Grade (49 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 49 and ac.get("matched_modules", 0) >= 45),
+                "id": "autoconfig-enterprise-50",
+                "title": "Autoconfiguración Spring-Grade (50 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 50 and ac.get("matched_modules", 0) >= 46),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -640,8 +642,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 96-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "apex"})
+        # 8. Polyglot SDK Generator + 104-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "solidity"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -649,7 +651,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Salesforce Apex v62 / 43 SDKs) + Servidor MCP (96 Tools)",
+                "title": "Generador Políglota (Solidity ^0.8.28 / 47 SDKs) + Servidor MCP (104 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -951,6 +953,42 @@ class WorkbenchRuntime:
                 ),
                 "latency_ms": round(rhm_ok["rust_latency_ms"] + rhm_atk["rust_latency_ms"], 2),
                 "detail": "RTPS v2.5 17900 + DDS-Security · SBE v2.0 + OUCH + L3 LOB STP · PSI k>=3 + 3-Server PIR + M_61 MPC + Win10 MMCSS DSCP 46",
+            }
+        )
+
+        # 20. NEMA DICOM PS3.5/PS3.10 + HIPAA Safe-Harbor + BACnet/Matter/KNX + OpenFeature/CUPED/mSPRT + Win10 ETW/PMC
+        dbe_ok = self.run_engine(
+            "dicom-building-experiment",
+            {"treatment_n": "50", "inject_matter_replay": "false"},
+        )
+        dbe_atk = self.run_engine(
+            "dicom-building-experiment",
+            {"treatment_n": "12", "inject_matter_replay": "true"},
+        )
+        checks.append(
+            {
+                "id": "dicom-building-experiment-etw",
+                "title": "NEMA DICOM/HIPAA PACS + BACnet/Matter/KNX + OpenFeature/CUPED/mSPRT + Win10 ETW/PMC",
+                "passed": bool(
+                    dbe_ok.get("ok")
+                    and dbe_ok.get("dicom_part10_roundtrip_ok") is True
+                    and dbe_ok.get("dicom_phi_scrubbed") is True
+                    and dbe_ok.get("dicomweb_stow_accepted") is True
+                    and dbe_ok.get("dicomweb_dup_blocked") is True
+                    and dbe_ok.get("bacnet_life_safety_override_ok") is True
+                    and dbe_ok.get("matter_authorized") is True
+                    and dbe_atk.get("matter_authorized") is False
+                    and dbe_ok.get("knx_dpt9_centi") == 2150
+                    and dbe_ok.get("openfeature_overlap_blocked") is True
+                    and dbe_ok.get("srm_detected") is False
+                    and dbe_atk.get("srm_detected") is True
+                    and dbe_ok.get("cuped_variance_reduction_bps", 0) > 7000
+                    and dbe_ok.get("msprt_significant") is True
+                    and dbe_atk.get("msprt_significant") is False
+                    and dbe_ok.get("win10_etw_pmc_valid") is True
+                ),
+                "latency_ms": round(dbe_ok["rust_latency_ms"] + dbe_atk["rust_latency_ms"], 2),
+                "detail": "DICOM PS3.15 2.25.UID + STOW-RS · BACnet P1 + Matter 1.3 + KNX 21.50C · OpenFeature + CUPED >70% + mSPRT + Win10 ETW 0x400/PMC 24",
             }
         )
 
@@ -1314,6 +1352,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/payments-attestation-grid",
                     "/api/workbench/avionics-supplychain-oran",
                     "/api/workbench/robotics-hft-mpc",
+                    "/api/workbench/dicom-building-experiment",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

@@ -621,6 +621,31 @@
     runRoboticsHftMpc();
   });
 
+  // 19. NEMA DICOM PS3.5/PS3.10 & HIPAA PACS + BACnet/Matter/KNX + OpenFeature/CUPED/mSPRT + Win10 ETW/PMC
+  async function runDicomBuildingExperiment() {
+    $('dbe-output').textContent = 'Ejecutando DICOM/HIPAA PACS + BACnet/Matter/KNX + OpenFeature/CUPED/mSPRT + Win10 ETW/PMC en Rust…';
+    const { body } = await apiPost('/api/workbench/dicom-building-experiment', {
+      treatment_n: $('dbe-treat').value,
+      inject_matter_replay: $('dbe-matter').value,
+      sql_engine: $('dbe-sql').value,
+    });
+    const verdict = $('dbe-verdict');
+    const ok = body.matter_authorized && !body.srm_detected && body.msprt_significant;
+    verdict.textContent = ok
+      ? `DICOM PACS, BACNET/MATTER & CUPED OK · ${body.rust_latency_ms} ms`
+      : 'REPLAY MATTER 1.3 CASE O ALERTA SRM EXPERIMENTAL BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('dbe-output').textContent = pretty(body);
+  }
+  $('run-dbe-btn').addEventListener('click', runDicomBuildingExperiment);
+  $('dbe-matter').addEventListener('change', runDicomBuildingExperiment);
+  $('dbe-sql').addEventListener('change', runDicomBuildingExperiment);
+  $('preset-dbe-atk-btn').addEventListener('click', () => {
+    $('dbe-treat').value = '12';
+    $('dbe-matter').value = 'true';
+    runDicomBuildingExperiment();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -726,6 +751,7 @@
         runPaymentsAttestationGrid(),
         runAvionicsSupplychainOran(),
         runRoboticsHftMpc(),
+        runDicomBuildingExperiment(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

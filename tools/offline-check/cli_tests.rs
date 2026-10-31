@@ -49,16 +49,18 @@ mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/durable_workflow_gen.rs"]
 mod durable_workflow_gen;
 
+#[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
+mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/config_rsocket_dmn_gen.rs"]
 mod config_rsocket_dmn_gen;
+#[path = "../../crates/linda-cli/src/dicom_building_experiment_gen.rs"]
+mod dicom_building_experiment_gen;
 #[path = "../../crates/linda-cli/src/identity_amqp_hal_gen.rs"]
 mod identity_amqp_hal_gen;
 #[path = "../../crates/linda-cli/src/iot_edi_pqc_gen.rs"]
 mod iot_edi_pqc_gen;
 #[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
 mod payments_attestation_grid_gen;
-#[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
-mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
 mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]

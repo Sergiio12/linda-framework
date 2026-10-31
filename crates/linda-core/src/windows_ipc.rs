@@ -3944,6 +3944,113 @@ impl Windows10MmcssPacketQosDscpPlan {
     }
 }
 
+/// Win32 ETW `EVENT_TRACE_BUFFERING_MODE` (`0x00000400`) non-blocking RAM circular buffer flag.
+pub const WIN32_EVENT_TRACE_BUFFERING_MODE: u32 = 0x0000_0400;
+
+/// Win32 `TRACE_QUERY_INFO_CLASS::TracePmcCounterListInfo` (`24`) hardware PMC sampling selector.
+pub const WIN32_TRACE_PMC_COUNTER_LIST_INFO: u32 = 24;
+
+/// Windows 10 RS5+ `Advapi32.dll!StartTraceW` + `TraceSetInformation(TracePmcCounterListInfo)`
+/// non-blocking in-RAM circular Event Tracing for Windows (`ETW`) & CPU Performance Monitoring Counter (`PMC`) plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10EtwKernelPmcTracePlan {
+    session_name: String,
+    buffer_size_kb: u32,
+    ring_buffer_count: u32,
+    sample_branch_mispredicts: bool,
+}
+
+impl Windows10EtwKernelPmcTracePlan {
+    /// Validates and constructs a Windows 10 ETW non-blocking RAM ring + CPU PMC trace plan
+    /// (`buffer_size_kb` in `64..=1024`, `ring_buffer_count` in `4..=256`).
+    pub fn new(
+        session_name: &str,
+        buffer_size_kb: u32,
+        ring_buffer_count: u32,
+        sample_branch_mispredicts: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(session_name)?;
+        if !(64..=1_024).contains(&buffer_size_kb) || !(4..=256).contains(&ring_buffer_count) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            session_name: ep.name().to_owned(),
+            buffer_size_kb,
+            ring_buffer_count,
+            sample_branch_mispredicts,
+        })
+    }
+
+    #[must_use]
+    pub fn session_name(&self) -> &str {
+        &self.session_name
+    }
+
+    #[must_use]
+    pub const fn buffer_size_kb(&self) -> u32 {
+        self.buffer_size_kb
+    }
+
+    #[must_use]
+    pub const fn ring_buffer_count(&self) -> u32 {
+        self.ring_buffer_count
+    }
+
+    #[must_use]
+    pub const fn sample_branch_mispredicts(&self) -> bool {
+        self.sample_branch_mispredicts
+    }
+
+    /// Renders a Win32 C helper configuring `EVENT_TRACE_BUFFERING_MODE (0x00000400)` + `TraceSetInformation(24)`.
+    #[must_use]
+    pub fn render_win32_etw_pmc_ring_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 ETW RAM Ring ({sess}: {buf} KiB x {cnt}, LogFileMode=0x{mode:08X}, TracePmc={pmc}) */\n\
+             #include <windows.h>\n\
+             #include <evntrace.h>\n\n\
+             ULONG linda_start_win10_etw_pmc_ring(TRACEHANDLE *pSessionHandle, EVENT_TRACE_PROPERTIES *pProps) {{\n\
+                 pProps->BufferSize = {buf};\n\
+                 pProps->MinimumBuffers = {cnt};\n\
+                 pProps->MaximumBuffers = {cnt};\n\
+                 pProps->LogFileMode = 0x{mode:08X}U; /* EVENT_TRACE_BUFFERING_MODE */\n\
+                 ULONG rc = StartTraceW(pSessionHandle, L\"{sess}\", pProps);\n\
+                 if (rc == ERROR_SUCCESS && {branch}) {{\n\
+                     ULONG pmcIds[2] = {{ 0U, 1U }};\n\
+                     TraceSetInformation(*pSessionHandle, (TRACE_INFO_CLASS){pmc}, pmcIds, sizeof(pmcIds));\n\
+                 }}\n\
+                 return rc;\n\
+             }}\n",
+            sess = self.session_name,
+            buf = self.buffer_size_kb,
+            cnt = self.ring_buffer_count,
+            mode = WIN32_EVENT_TRACE_BUFFERING_MODE,
+            pmc = WIN32_TRACE_PMC_COUNTER_LIST_INFO,
+            branch = usize::from(self.sample_branch_mispredicts),
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 strict-mode ETW circular RAM trace & PMC verifier.
+    #[must_use]
+    pub fn render_windows10_powershell_etw_pmc_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 ETW Circular RAM Ring & CPU PMC Sampling Verifier\n\
+             $EtwSession = '{sess}'\n\
+             $BufferSizeKb = {buf}\n\
+             $RingBuffers = {cnt}\n\
+             $BufferingModeHex = '0x00000400'\n\
+             $PmcInfoClass = {pmc}\n\
+             Write-Output \"[Linda Win10 ETW+PMC] Session=$EtwSession BufferKb=$BufferSizeKb Count=$RingBuffers Mode=$BufferingModeHex PmcClass=$PmcInfoClass\"\n",
+            sess = self.session_name,
+            buf = self.buffer_size_kb,
+            cnt = self.ring_buffer_count,
+            pmc = WIN32_TRACE_PMC_COUNTER_LIST_INFO,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4829,5 +4936,29 @@ mod tests {
         assert!(
             Windows10MmcssPacketQosDscpPlan::new("Pro Audio", "Linda-QoS", 7400, 64, true).is_err()
         );
+    }
+
+    #[test]
+    fn renders_windows10_etw_ram_ring_and_cpu_pmc_plan_and_rejects_invalid_buffers() {
+        let plan = Windows10EtwKernelPmcTracePlan::new("Linda-PACS-ETW-Ring", 256, 32, true)
+            .expect("valid Win10 ETW+PMC plan");
+        assert_eq!(plan.session_name(), "Linda-PACS-ETW-Ring");
+        assert_eq!(plan.buffer_size_kb(), 256);
+        assert_eq!(plan.ring_buffer_count(), 32);
+        assert!(plan.sample_branch_mispredicts());
+
+        let c_code = plan.render_win32_etw_pmc_ring_c_snippet();
+        assert!(c_code.contains("StartTraceW"));
+        assert!(c_code.contains("TraceSetInformation"));
+        assert!(c_code.contains("0x00000400"));
+
+        let ps1 = plan.render_windows10_powershell_etw_pmc_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$BufferSizeKb = 256"));
+        assert!(ps1.contains("$PmcInfoClass = 24"));
+
+        assert!(Windows10EtwKernelPmcTracePlan::new("NUL", 256, 32, true).is_err());
+        assert!(Windows10EtwKernelPmcTracePlan::new("Linda-ETW", 16, 32, true).is_err());
+        assert!(Windows10EtwKernelPmcTracePlan::new("Linda-ETW", 256, 2, true).is_err());
     }
 }

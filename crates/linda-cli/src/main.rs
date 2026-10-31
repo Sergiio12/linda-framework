@@ -15,6 +15,7 @@ mod config;
 mod config_rsocket_dmn_gen;
 mod contract_verifier_gen;
 mod dev;
+mod dicom_building_experiment_gen;
 mod doctor;
 mod dragonfly_p2p_oci_gen;
 mod durable_workflow_gen;
@@ -110,6 +111,7 @@ USAGE:\n\
   cargo linda generate soap-fix-discovery [--name <app>] [--heartbeat-secs 30] [--panic-bps 8500] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate iot-edi-pqc [--name <app>] [--topic-alias-max 64] [--rotation-days 90] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate robotics-hft-mpc [--name <app>] [--dds-deadline-us 1000] [--psi-min-k 5] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate dicom-building-experiment [--name <app>] [--dicom-shift-days -120] [--msprt-tau-bps 400] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

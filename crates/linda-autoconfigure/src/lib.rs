@@ -30,9 +30,9 @@ use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
     ApplicationContext, AtomicEpochConfigBus, AttributeCondition, AutosarSecOcCanFdVerifier,
-    BackpressureOverflowStrategy, BatcherConfig, BbrPacingController, BitemporalLedger,
-    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
-    BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer,
+    BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine, BatcherConfig, BbrPacingController,
+    BitemporalLedger, Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing,
+    BoundedSessionVault, BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer,
     CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
     CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
     ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
@@ -40,34 +40,36 @@ use linda_core::{
     CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CryptoAgilityPolicyGate,
     CuckooFilter, CurrencyCode, DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
     DdsSecurityPermissionsGuard, DeadlineBudget, DeficitRoundRobinScheduler,
-    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DiscoveryRegistryPolicy,
-    DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
-    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker,
-    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
-    FencedTaskLockManager, FileSinkOptions, FixSessionEngine, FsmRuntimeLimits,
-    GeoFederationRouter, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IbltSketch, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
-    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, Ipv4Cidr,
-    Iso20022SettlementValidator, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, JobTiming,
-    JwkKeySetCache, KllQuantileSketch, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry,
-    LogRegistry, LoggingError, LsmMergePolicy, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker,
-    MtlsTrustVerifier, MvccMemTable, ObjectAclEngine, Ocpp201SmartChargingController,
-    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OprfPrivateSetIntersectionEngine,
-    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
-    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
-    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
-    PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
-    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
-    Rfc3161QualifiedTimestampVerifier, RingOverflowStrategy, RsocketStreamMultiplexer,
-    RuntimeTuningPlan, Saml2AssertionVerifier, ScalableBloomFilter, SchemaCompatibilityGate,
-    SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker, SessionConcurrencyPolicy,
-    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator,
-    SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine,
-    SpnegoTicketValidator, SsiConflictManager, StompTopicBroker, SuccinctRangeFilter,
+    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec,
+    DicomWebStowWadoMultipartEngine, DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy,
+    DpopValidationPolicy, DpopVerifier, DukptCounterGuard, DurableExecutionJournal,
+    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
+    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
+    FileSinkOptions, FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
+    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
+    HipaaSafeHarborDeIdentifier, HnswIndex, HtbClassSpec, HybridLogicalClock, IbltSketch,
+    Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, Ipv4Cidr, Iso20022SettlementValidator,
+    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, JobTiming, JwkKeySetCache, KllQuantileSketch,
+    KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry,
+    LoggingError, LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree,
+    MetricSettings, MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
+    Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
+    Ocpp201SmartChargingController, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
+    OpenFeatureContextEvaluator, OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard,
+    P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault, PfcpN4UpfSessionEngine,
+    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
+    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
+    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
+    ReedSolomonCodec, RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier,
+    RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
+    ScalableBloomFilter, SchemaCompatibilityGate, SelectiveDisclosureSdJwtBbsEngine,
+    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
+    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy,
+    SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
+    SrmAndCupedExperimentAnalyzer, SsiConflictManager, StompTopicBroker, SuccinctRangeFilter,
     SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TeeAttestationQuoteVerifier,
     TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
     TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
@@ -77,10 +79,10 @@ use linda_core::{
     DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
     DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
     DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_STREAM_PARTITIONS,
-    DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER,
-    ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES,
-    QUOTA_BPS_SCALE,
+    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_SRM_CRITICAL_MILLI_CHI2,
+    DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+    DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -6389,6 +6391,192 @@ impl AutoConfiguration for EnterpriseRoboticsHftAndMpcPrivacyAutoConfiguration {
     }
 }
 
+/// Auto-configures NEMA DICOM PS3.5/PS3.10/PS3.15 PACS Medical Imaging (`DicomExplicitVrCodec`,
+/// `HipaaSafeHarborDeIdentifier`, `DicomWebStowWadoMultipartEngine`), ASHRAE 135 `BACnet/IP` +
+/// CSA `Matter 1.3` + `KNXnet/IP` Building Automation (`BacnetIpPriorityArrayEngine`,
+/// `MatterFabricAclAndWindowGuard`, `KnxNetIpGroupTelegramCodec`), and CNCF `OpenFeature v1.x` +
+/// `CUPED` + `mSPRT` Causal Experimentation (`OpenFeatureContextEvaluator`,
+/// `SrmAndCupedExperimentAnalyzer`) under `linda.enterprise.dicom_building_experiment.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseDicomBuildingAndExperimentAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseDicomBuildingAndExperimentAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.dicom_building_experiment"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.dicom_building_experiment.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<HipaaSafeHarborDeIdentifier>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let dicom_secret = env
+            .get("linda.enterprise.dicom_building_experiment.dicom-uid-hmac-secret")
+            .unwrap_or("linda-default-dicom-hipaa-uid-hmac-key-2026");
+        if dicom_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.dicom_building_experiment.dicom-uid-hmac-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "dicom-uid-hmac-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let dicom_date_offset_days: i32 =
+            match env.get("linda.enterprise.dicom_building_experiment.dicom-date-shift-days") {
+                Some(raw) => raw.trim().parse::<i32>().map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.dicom_building_experiment.dicom-date-shift-days"
+                                .into(),
+                            value: raw.to_owned(),
+                            expected: "i32 in -3650..=3650",
+                        },
+                    )
+                })?,
+                None => -120,
+            };
+
+        let dicomweb_boundary = env
+            .get("linda.enterprise.dicom_building_experiment.dicomweb-boundary")
+            .unwrap_or("linda_dicomweb_stow_2026");
+
+        let matter_fabric_id = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.dicom_building_experiment.matter-fabric-id",
+            0x4C49_4E44_4135_3001,
+            "u64 > 0",
+        )?;
+        let matter_secret = env
+            .get("linda.enterprise.dicom_building_experiment.matter-noc-signing-secret")
+            .unwrap_or("linda-default-matter-fabric-noc-ca-secret-2026");
+        if matter_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.dicom_building_experiment.matter-noc-signing-secret"
+                        .into(),
+                    value: "****".to_owned(),
+                    expected: "matter-noc-signing-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let openfeature_layer = env
+            .get("linda.enterprise.dicom_building_experiment.openfeature-layer-id")
+            .unwrap_or("linda-core-checkout-layer");
+        let srm_critical_milli_chi2 = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.dicom_building_experiment.srm-critical-milli-chi2",
+            DEFAULT_SRM_CRITICAL_MILLI_CHI2,
+            "u64 > 0",
+        )?;
+        let msprt_tau_bps = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.dicom_building_experiment.msprt-tau-sq-bps",
+            400,
+            "u64 in 1..=10000",
+        )?;
+
+        if !(-3_650..=3_650).contains(&dicom_date_offset_days) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.dicom_building_experiment.dicom-date-shift-days".into(),
+                    value: dicom_date_offset_days.to_string(),
+                    expected: "dicom-date-shift-days in -3650..=3650",
+                },
+            ));
+        }
+
+        let b_trimmed = dicomweb_boundary.trim();
+        if !(8..=64).contains(&b_trimmed.len())
+            || !b_trimmed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.dicom_building_experiment.dicomweb-boundary".into(),
+                    value: dicomweb_boundary.to_owned(),
+                    expected: "ASCII alphanumeric/hyphen/underscore boundary (8..=64 chars)",
+                },
+            ));
+        }
+
+        if srm_critical_milli_chi2 == 0 || !(1..=10_000).contains(&msprt_tau_bps) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.dicom_building_experiment.msprt-tau-sq-bps".into(),
+                    value: msprt_tau_bps.to_string(),
+                    expected: "srm-critical-milli-chi2 > 0 and msprt-tau-sq-bps in 1..=10000",
+                },
+            ));
+        }
+
+        if !context.contains::<DicomExplicitVrCodec>() {
+            context.register(DicomExplicitVrCodec)?;
+        }
+        if !context.contains::<HipaaSafeHarborDeIdentifier>() {
+            let deid =
+                HipaaSafeHarborDeIdentifier::new(dicom_secret.trim().as_bytes()).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.dicom_building_experiment.dicom-uid-hmac-secret"
+                                .into(),
+                            value: "****".to_owned(),
+                            expected: "dicom-uid-hmac-secret >= 16 bytes",
+                        },
+                    )
+                })?;
+            context.register(deid)?;
+        }
+        if !context.contains::<DicomWebStowWadoMultipartEngine>() {
+            context.register(DicomWebStowWadoMultipartEngine::new())?;
+        }
+        if !context.contains::<BacnetIpPriorityArrayEngine>() {
+            context.register(BacnetIpPriorityArrayEngine::new())?;
+        }
+        if !context.contains::<MatterFabricAclAndWindowGuard>() {
+            let matter = MatterFabricAclAndWindowGuard::new();
+            let _ = matter_fabric_id;
+            context.register(matter)?;
+        }
+        if !context.contains::<KnxNetIpGroupTelegramCodec>() {
+            context.register(KnxNetIpGroupTelegramCodec)?;
+        }
+        if !context.contains::<OpenFeatureContextEvaluator>() {
+            let evaluator = OpenFeatureContextEvaluator::new(openfeature_layer, "control")
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.dicom_building_experiment.openfeature-layer-id"
+                                .into(),
+                            value: openfeature_layer.to_owned(),
+                            expected: "non-empty OpenFeature layer ID",
+                        },
+                    )
+                })?;
+            context.register(evaluator)?;
+        }
+        if !context.contains::<SrmAndCupedExperimentAnalyzer>() {
+            context.register(SrmAndCupedExperimentAnalyzer)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -6458,6 +6646,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseRoboticsHftAndMpcPrivacyAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseDicomBuildingAndExperimentAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -7380,7 +7571,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, false, false
+                true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -9086,6 +9277,53 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.robotics_hft_mpc.psi-oprf-secret"));
         assert!(!err.to_string().contains("leak-psi-49"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_dicom_building_and_experiment_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.dicom_building_experiment.dicom-date-shift-days",
+                    "-180",
+                )
+                .property(
+                    "linda.enterprise.dicom_building_experiment.msprt-tau-sq-bps",
+                    "500",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseDicomBuildingAndExperimentAutoConfiguration, &ctx)
+            .expect("apply dicom+building+experiment");
+        assert!(applied);
+        assert!(ctx.contains::<DicomExplicitVrCodec>());
+        assert!(ctx.contains::<HipaaSafeHarborDeIdentifier>());
+        assert!(ctx.contains::<DicomWebStowWadoMultipartEngine>());
+        assert!(ctx.contains::<BacnetIpPriorityArrayEngine>());
+        assert!(ctx.contains::<MatterFabricAclAndWindowGuard>());
+        assert!(ctx.contains::<KnxNetIpGroupTelegramCodec>());
+        assert!(ctx.contains::<OpenFeatureContextEvaluator>());
+        assert!(ctx.contains::<SrmAndCupedExperimentAnalyzer>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.dicom_building_experiment.dicom-uid-hmac-secret",
+                    "leak-dicom-50",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseDicomBuildingAndExperimentAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short dicom-uid-hmac-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.dicom_building_experiment.dicom-uid-hmac-secret"));
+        assert!(!err.to_string().contains("leak-dicom-50"));
         assert!(err.to_string().contains("****"));
     }
 }

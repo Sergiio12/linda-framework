@@ -20,6 +20,7 @@ pub mod cursor;
 pub mod dbeaver;
 pub mod dedup_chunk_sql;
 pub mod dialect;
+pub mod dicom_building_experiment_sql;
 pub mod durable_inbox_acl_sql;
 pub mod epaxos_journal_sql;
 pub mod erasure_shard_sql;
@@ -112,6 +113,12 @@ pub use dedup_chunk_sql::{
     DedupChunkManifestRecord, DedupChunkSqlCatalog, DEFAULT_DEDUP_CHUNKS_TABLE,
 };
 pub use dialect::{DialectError, SqlDialect};
+pub use dicom_building_experiment_sql::{
+    DicomBuildingAndExperimentSqlCatalog, PersistedBacnetMatterCommandRow,
+    PersistedCupedExperimentExposureRow, PersistedDicomPacsInstanceRow,
+    DEFAULT_BACNET_MATTER_COMMANDS_TABLE, DEFAULT_CUPED_EXPERIMENT_EXPOSURES_TABLE,
+    DEFAULT_DICOM_PACS_INSTANCES_TABLE,
+};
 pub use durable_inbox_acl_sql::{
     DurableWorkflowInboxAndAclSqlCatalog, PersistedJournalStepRow, DEFAULT_DURABLE_JOURNAL_TABLE,
     DEFAULT_INBOX_DEDUP_TABLE, DEFAULT_OBJECT_ACL_TABLE,

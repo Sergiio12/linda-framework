@@ -49,6 +49,8 @@ pub mod bm25_rrf_hybrid;
 pub mod bwtree_mapping_table;
 #[path = "../../crates/linda-core/src/calvin_deterministic_tx.rs"]
 pub mod calvin_deterministic_tx;
+#[path = "../../crates/linda-core/src/canfd_someip_ccsds_space.rs"]
+pub mod canfd_someip_ccsds_space;
 #[path = "../../crates/linda-core/src/cedar_rebac.rs"]
 pub mod cedar_rebac;
 #[path = "../../crates/linda-core/src/chandy_lamport_cut.rs"]
@@ -83,6 +85,8 @@ pub mod cuckoo_hash_table;
 pub mod ddsketch_quantile;
 #[path = "../../crates/linda-core/src/deadline_budget.rs"]
 pub mod deadline_budget;
+#[path = "../../crates/linda-core/src/dicom_hl7_pacs_imaging.rs"]
+pub mod dicom_hl7_pacs_imaging;
 #[path = "../../crates/linda-core/src/differential_privacy.rs"]
 pub mod differential_privacy;
 #[path = "../../crates/linda-core/src/disruptor_ring.rs"]
@@ -157,6 +161,8 @@ pub mod lsm_memtable;
 pub mod maglev_consistent_table;
 #[path = "../../crates/linda-core/src/masstree_trie_btree.rs"]
 pub mod masstree_trie_btree;
+#[path = "../../crates/linda-core/src/matter_thread_bacnet_knx_building.rs"]
+pub mod matter_thread_bacnet_knx_building;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
 #[path = "../../crates/linda-core/src/modulith_event_publication.rs"]
@@ -175,6 +181,10 @@ pub mod ocpp201_iec61850_grid;
 pub mod oidc_jwk_federation;
 #[path = "../../crates/linda-core/src/openapi.rs"]
 pub mod openapi;
+#[path = "../../crates/linda-core/src/openfeature_experiment_cuped_sprt.rs"]
+pub mod openfeature_experiment_cuped_sprt;
+#[path = "../../crates/linda-core/src/oran_ptp_pfcp_upf.rs"]
+pub mod oran_ptp_pfcp_upf;
 #[path = "../../crates/linda-core/src/p2c_balancer.rs"]
 pub mod p2c_balancer;
 #[path = "../../crates/linda-core/src/pii_redaction.rs"]
@@ -183,6 +193,8 @@ pub mod pii_redaction;
 pub mod pqc_hybrid_kem_crypto_agility;
 #[path = "../../crates/linda-core/src/predicate_dsl.rs"]
 pub mod predicate_dsl;
+#[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
+pub mod psi_pir_fhe_mpc_privacy;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
@@ -195,12 +207,16 @@ pub mod reed_solomon_ec;
 pub mod resilience;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
 pub mod rfc6902_json_patch;
+#[path = "../../crates/linda-core/src/ros2_dds_rtps_robotics.rs"]
+pub mod ros2_dds_rtps_robotics;
 #[path = "../../crates/linda-core/src/rsocket_stomp_broker.rs"]
 pub mod rsocket_stomp_broker;
 #[path = "../../crates/linda-core/src/s3_fifo_cache.rs"]
 pub mod s3_fifo_cache;
 #[path = "../../crates/linda-core/src/saga.rs"]
 pub mod saga;
+#[path = "../../crates/linda-core/src/sbe_itch_ouch_orderbook.rs"]
+pub mod sbe_itch_ouch_orderbook;
 #[path = "../../crates/linda-core/src/scim_provisioning.rs"]
 pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
@@ -211,6 +227,8 @@ pub mod service_discovery_lease_ring;
 pub mod shamir_secret_sharing;
 #[path = "../../crates/linda-core/src/sieve_eviction_cache.rs"]
 pub mod sieve_eviction_cache;
+#[path = "../../crates/linda-core/src/sigstore_rekor_slsa_tsa.rs"]
+pub mod sigstore_rekor_slsa_tsa;
 #[path = "../../crates/linda-core/src/slab_pool.rs"]
 pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]
@@ -263,18 +281,6 @@ pub mod ws_security_soap_mtom;
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
-#[path = "../../crates/linda-core/src/canfd_someip_ccsds_space.rs"]
-pub mod canfd_someip_ccsds_space;
-#[path = "../../crates/linda-core/src/oran_ptp_pfcp_upf.rs"]
-pub mod oran_ptp_pfcp_upf;
-#[path = "../../crates/linda-core/src/sigstore_rekor_slsa_tsa.rs"]
-pub mod sigstore_rekor_slsa_tsa;
-#[path = "../../crates/linda-core/src/ros2_dds_rtps_robotics.rs"]
-pub mod ros2_dds_rtps_robotics;
-#[path = "../../crates/linda-core/src/sbe_itch_ouch_orderbook.rs"]
-pub mod sbe_itch_ouch_orderbook;
-#[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
-pub mod psi_pir_fhe_mpc_privacy;
 // The reload engine reads the same files `Environment` does, so its tests run
 // against the real thing: it needs nothing but `std` and the crate root.
 #[path = "../../crates/linda-core/src/cron.rs"]

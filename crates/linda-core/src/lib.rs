@@ -79,6 +79,8 @@ pub mod ddsketch_quantile;
 /// End-to-end distributed deadline budgets & cascading fan-out timeout propagation.
 pub mod deadline_budget;
 mod dependency;
+/// NEMA DICOM PS3.5/PS3.10 Explicit VR LE, PS3.15 HIPAA De-ID & DICOMweb STOW-RS/WADO-RS.
+pub mod dicom_hl7_pacs_imaging;
 /// $(\epsilon, \delta)$-Differential Privacy budget accountant & calibrated Laplace/Gaussian noise.
 pub mod differential_privacy;
 /// LMAX Disruptor-style bounded power-of-two MPMC sequence ring buffer.
@@ -166,6 +168,8 @@ pub mod maglev_consistent_table;
 pub mod mappings;
 /// Mao, Kohler & Morris (EuroSys 2012) `Masstree` Trie of $B^+$-Trees for variable-length keys.
 pub mod masstree_trie_btree;
+/// ASHRAE 135 `BACnet/IP` Priority-16, CSA `Matter 1.3` Fabric ACL & `KNXnet/IP` DPT 9.001 HVAC.
+pub mod matter_thread_bacnet_knx_building;
 /// RFC 6962 domain-separated SHA-256 Merkle anti-entropy & inclusion proof engine.
 pub mod merkle_antientropy;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
@@ -186,6 +190,8 @@ pub mod ocpp201_iec61850_grid;
 pub mod oidc_jwk_federation;
 /// Zero-dependency OpenAPI 3.1.0 generator and embedded interactive Explorer HTML.
 pub mod openapi;
+/// CNCF `OpenFeature v1.x` Mutual-Exclusion Layers, `SRM` $\chi^2$, `CUPED` & `mSPRT` Testing.
+pub mod openfeature_experiment_cuped_sprt;
 /// 5G Open RAN (`O-RAN E2SM-KPM`), `IEEE 1588-2019 PTP` phase servo, and `3GPP N4 PFCP` UPF SDN.
 pub mod oran_ptp_pfcp_upf;
 /// Power-of-Two-Choices (`P2C`) + Peak-EWMA latency-aware upstream load balancer.
@@ -404,6 +410,11 @@ pub use deadline_budget::{
     ChildBudgetSlice, DeadlineBudget, DeadlinePropagationPort, DEADLINE_BUDGET_HEADER,
 };
 pub use dependency::{DependencyError, DependencyGraph};
+pub use dicom_hl7_pacs_imaging::{
+    DeIdentifiedDicomReceipt, DicomDataElement, DicomExplicitVrCodec, DicomPacsError, DicomTag,
+    DicomWebStowWadoMultipartEngine, HipaaSafeHarborDeIdentifier, DICOM_MAGIC_PREFIX,
+    DICOM_PREAMBLE_BYTES, MIN_DICOM_DEID_SECRET_BYTES,
+};
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use disruptor_ring::{
     BoundedMpmcRing, RingChannelPort, RingMetricsSnapshot, RingOverflowStrategy,
@@ -560,6 +571,12 @@ pub use maglev_consistent_table::{
 };
 pub use mappings::{split_methods, MappingEntry, MappingOrigin, Mappings, RouteMapping};
 pub use masstree_trie_btree::{ConcurrentMasstreeIndex, MasstreeIndex, MasstreeKeyValue};
+pub use matter_thread_bacnet_knx_building::{
+    BacnetCommandablePoint, BacnetIpPriorityArrayEngine, BuildingAutomationError,
+    KnxNetIpGroupTelegramCodec, MatterAclEntry, MatterFabricAclAndWindowGuard, MatterPrivilege,
+    BACNET_BVLC_ORIGINAL_UNICAST_NPDU, BACNET_BVLC_TYPE_ANNEX_J, KNXNET_HEADER_PREFIX,
+    KNXNET_SERVICE_TUNNELLING_REQUEST,
+};
 pub use merkle_antientropy::{
     AntiEntropyPort, MerkleAntiEntropyTree, MerkleInclusionProof, ProofSiblingStep,
 };
@@ -596,6 +613,10 @@ pub use oidc_jwk_federation::{
 pub use openapi::{
     render_openapi_explorer_html, OpenApi31Spec, OpenApiEndpointSpec, OpenApiParamSpec,
     ParameterLocation, OPENAPI_31_DIALECT,
+};
+pub use openfeature_experiment_cuped_sprt::{
+    CupedAndSrmReport, ExperimentationError, OpenFeatureAssignment, OpenFeatureContextEvaluator,
+    SrmAndCupedExperimentAnalyzer, DEFAULT_SRM_CRITICAL_MILLI_CHI2, EXPERIMENT_LAYER_SLOTS_BPS,
 };
 pub use oran_ptp_pfcp_upf::{
     Ieee1588PtpBoundaryServo, OranE2SmKpmIndicationGuard, OranSliceControlDecision,
@@ -773,8 +794,8 @@ pub use windows_ipc::{
     Windows10AppContainerLpacSandboxPlan, Windows10CetAcgMitigationPlan,
     Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan,
     Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan,
-    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwTraceSessionPlan,
-    Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
+    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwKernelPmcTracePlan,
+    Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10MmcssPacketQosDscpPlan,
     Windows10NamedPipeSddlSecurityPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
@@ -789,16 +810,17 @@ pub use windows_ipc::{
     Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockLoopbackFastPathPlan,
     Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
     WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
-    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
-    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
-    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK,
+    WIN32_FWP_ACTION_PERMIT, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
+    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+    WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
     WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
     WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
     WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TIMESTAMPING_FLAG_RX_TX,
-    WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
+    WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

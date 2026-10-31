@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v11.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v12.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (19 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (20 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">49</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">50</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">46</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">47</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">102</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">47</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">48</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">104</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (49)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (50)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 47 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 48 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 46 SDKs, MCP (102) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 47 SDKs, MCP (104) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -81,6 +81,7 @@
         <button class="tab-btn" data-tab="tab-payments-tee-grid" type="button">15. ISO8583/Diameter, TEE/SD-JWT &amp; OCPP/LPAC</button>
         <button class="tab-btn" data-tab="tab-avionics-oran" type="button">16. CAN-FD/CCSDS, Rekor/SLSA &amp; O-RAN/PTP</button>
         <button class="tab-btn" data-tab="tab-robotics-hft-mpc" type="button">17. ROS2/DDS-RTPS, SBE/ITCH LOB &amp; PSI/PIR/MPC</button>
+        <button class="tab-btn" data-tab="tab-dicom-building-exp" type="button">18. DICOM/HIPAA PACS, BACnet/Matter &amp; CUPED/mSPRT</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -161,8 +162,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (49 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">49 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (50 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">50 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -178,7 +179,7 @@ linda.quotas.soft-warn-bps = 8000
 linda.privacy.default-retention-days = 365</textarea>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 49 Autoconfiguraciones</button>
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 50 Autoconfiguraciones</button>
               <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
               <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
             </div>
@@ -189,7 +190,7 @@ linda.privacy.default-retention-days = 365</textarea>
               <h3>ConditionEvaluationReport en Vivo</h3>
               <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
             </div>
-            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 49 módulos y sus condiciones.</div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 50 módulos y sus condiciones.</div>
           </div>
         </div>
       </section>
@@ -263,7 +264,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 47 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 48 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -279,7 +280,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (47)</label>
+                <label for="sql-template">Plantilla Empresarial (48)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -377,12 +378,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (46 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (47 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (46)</label>
+                <label for="sdk-target">Lenguaje Destino (47)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -414,11 +415,11 @@ impl PetController {
 
           <div class="card">
             <div class="card-header">
-              <h2>Consola MCP (102 Herramientas) &amp; Grafo SQLite</h2>
+              <h2>Consola MCP (104 Herramientas) &amp; Grafo SQLite</h2>
               <span class="badge badge-info">JSON-RPC 2.0</span>
             </div>
             <div class="field">
-              <label for="mcp-tool-select">Herramienta MCP (102 disponibles)</label>
+              <label for="mcp-tool-select">Herramienta MCP (104 disponibles)</label>
               <select id="mcp-tool-select"></select>
             </div>
             <div class="field">
@@ -949,6 +950,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-rhm-atk-btn" type="button">Simular Cohorte `PSI &lt; k` (`2`) + Falsificación `DDS-Security`</button>
           </div>
           <div class="output-box" id="rhm-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 18: NEMA DICOM PS3.5/PS3.10 & HIPAA PACS, ASHRAE 135 BACNET/MATTER/KNX & OPENFEATURE CUPED/MSPRT + WIN10 ETW/PMC -->
+      <section class="tab-panel" id="tab-dicom-building-exp">
+        <div class="card">
+          <div class="card-header">
+            <h2>NEMA DICOM PS3.5/PS3.10 &amp; HIPAA Safe-Harbor PACS + ASHRAE 135 BACnet/IP / CSA Matter 1.3 / KNX + OpenFeature / CUPED / mSPRT + Win10 ETW/PMC</h2>
+            <span class="badge badge-pass" id="dbe-verdict">DICOM PACS, BACNET/MATTER &amp; CUPED OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec radiológico <code>DicomExplicitVrCodec</code> (<code>Explicit VR Little Endian</code>) + des-identificador longitudinal <code>HipaaSafeHarborDeIdentifier</code> (<code>2.25.&lt;u128&gt;</code>) + <code>DicomWebStowWadoMultipartEngine</code>, la automatización de edificios <code>BacnetIpPriorityArrayEngine</code> (Prioridad 16 <code>Life-Safety</code>) + <code>MatterFabricAclAndWindowGuard</code> + <code>KnxNetIpGroupTelegramCodec</code> (<code>DPT 9.001 = 21.50 &deg;C</code>), la inferencia causal <code>OpenFeatureContextEvaluator</code> + <code>SrmAndCupedExperimentAnalyzer</code> (<code>SRM Chi-Square</code> + <code>CUPED</code> + <code>mSPRT</code>) y el anillo <code>Windows 10 ETW Buffering (0x00000400) + TracePmcCounterListInfo (24)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="dbe-treat">Muestras Brazo Tratamiento <code>CUPED / SRM</code> (Control fijo <code>N = 50</code>, split <code>50/50</code>)</label>
+              <input class="mono" type="number" id="dbe-treat" value="50" min="10" max="200" />
+            </div>
+            <div class="field">
+              <label for="dbe-matter">Guardia Anti-Replay Sesión <code>CSA Matter 1.3 CASE Counter</code></label>
+              <select id="dbe-matter">
+                <option value="false" selected>Contador CASE Monótono Válido (`10 -> 11` — Permitido)</option>
+                <option value="true">Inyectar Replay de Contador Matter (`10 -> 10` — Bloqueado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="dbe-sql">Motor SQL Auditoría Instancias PACS DICOM / BACnet / CUPED</label>
+              <select id="dbe-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-dbe-btn" type="button">Ejecutar DICOM/HIPAA PACS + BACnet/Matter/KNX + OpenFeature/CUPED/mSPRT + Win10 ETW/PMC</button>
+            <button class="btn btn-warn" id="preset-dbe-atk-btn" type="button">Simular Desequilibrio `SRM (50 vs 12)` + Replay `Matter 1.3 CASE`</button>
+          </div>
+          <div class="output-box" id="dbe-output"></div>
         </div>
       </section>
     </main>

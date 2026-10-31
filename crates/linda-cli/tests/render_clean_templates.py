@@ -143,6 +143,9 @@ mod avionics_supplychain_oran_gen;
 #[path = "{root}/crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
 #[allow(dead_code)]
 mod robotics_hft_mpc_gen;
+#[path = "{root}/crates/linda-cli/src/dicom_building_experiment_gen.rs"]
+#[allow(dead_code)]
+mod dicom_building_experiment_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -395,6 +398,7 @@ def main() -> None:
             assert (variant / "sdk/zcl_linda_api_client.clas.abap").is_file()
             assert (variant / "sdk/linda_api_client_pkg.sv").is_file()
             assert (variant / "sdk/linda_api_client_pkg.vhd").is_file()
+            assert (variant / "sdk/LindaApiOracleBridge.sol").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(
