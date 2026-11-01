@@ -94,6 +94,8 @@ pub mod lease_sql;
 pub mod ledger_sql;
 #[path = "../../crates/starters/linda-starter-data/src/materialized_view_sql.rs"]
 pub mod materialized_view_sql;
+#[path = "../../crates/starters/linda-starter-data/src/media_broadcast_jmap_sql.rs"]
+pub mod media_broadcast_jmap_sql;
 #[path = "../../crates/starters/linda-starter-data/src/mfa_sql.rs"]
 pub mod mfa_sql;
 #[path = "../../crates/starters/linda-starter-data/src/migration_engine.rs"]

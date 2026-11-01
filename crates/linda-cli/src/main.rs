@@ -34,6 +34,7 @@ mod k8s_gen;
 mod karpenter_vpa_gen;
 mod keda_gen;
 mod kyverno_opa_gen;
+mod media_broadcast_jmap_gen;
 mod mesh_gen;
 mod migration;
 mod obs_gen;

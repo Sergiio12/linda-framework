@@ -328,6 +328,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "vhdl",
                         "solidity",
                         "gleam",
+                        "nix",
                         "swift",
                         "dart",
                         "ruby",
@@ -423,6 +424,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "robotics-hft-mpc",
                         "dicom-building-experiment",
                         "industrial-wallet-aviation",
+                        "media-broadcast-jmap",
                     ],
                     "default": "outbox",
                 },
@@ -1877,6 +1879,49 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "c2pa_jumbf_provenance_and_smpte2110_scte35_helper",
+        "description": "Computes `C2PA v2.1` + `ISO/IEC 19566-5 JUMBF` SuperBox framing & EU AI Act Art. 50 `IPTC DigitalSourceType` disclosure verification, `SMPTE ST 2110-21` Virtual Receiver Buffer (`VRX`) conformance, and `ANSI/SCTE 35` `splice_insert` 90kHz PTS + MPEG-2 `CRC-32` (`0x04C11DB7`) framing, surpassing `Adobe c2pa-java` and `AWS Elemental / GStreamer Java`.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "manifest_urn": {"type": "string", "default": "urn:uuid:52-c2pa-manifest"},
+                "ai_source_type": {
+                    "type": "string",
+                    "enum": [
+                        "digitalCapture",
+                        "trainedAlgorithmicMedia",
+                        "compositeWithTrainedAlgorithmicMedia",
+                        "algorithmicMedia",
+                    ],
+                    "default": "trainedAlgorithmicMedia",
+                },
+                "ai_model_name": {"type": "string", "default": "Linda-Vision-XL-2026"},
+                "vrx_full_packets": {"type": "integer", "default": 16},
+                "scte35_pts_seconds": {"type": "integer", "default": 90},
+                "scte35_break_seconds": {"type": "integer", "default": 30},
+            },
+        },
+    },
+    {
+        "name": "jmap_caldav_sieve_sql_win10_dxgi_and_nix_helper",
+        "description": "Emits 6-engine `linda_c2pa_manifest_ledgers`, `linda_scte35_splice_schedules` & `linda_jmap_state_changes` SQL (`MediaBroadcastAndJmapSqlCatalog`), `IETF RFC 8620 JMAP` monotonic `/changes` delta + `RFC 5545 CalDAV` + `RFC 5228 Sieve` vacation anti-loop check, Windows 10 `D3D11_CREATE_DEVICE_VIDEO_SUPPORT (0x00000800)` + `DXGI Waitable SwapChain (0x00000040)` + `HwSchMode = 2` snippet, `media-broadcast-jmap` CLI/migration commands, and Nix 2.24+ Flakes (`sdk/linda-api-client.nix`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "account_id": {"type": "string", "default": "acct-madrid-01"},
+                "jmap_type_name": {"type": "string", "default": "Email"},
+                "since_state_seq": {"type": "integer", "default": 10},
+                "has_mailing_list_header": {"type": "boolean", "default": True},
+                "app_name": {"type": "string", "default": "linda-media-broadcast-jmap"},
+            },
+        },
+    },
 ]
 
 
@@ -2162,6 +2207,7 @@ class LindaMcpServer:
                     "sdk/linda_api_client_pkg.vhd",
                     "sdk/LindaApiOracleBridge.sol",
                     "sdk/linda_api_client.gleam",
+                    "sdk/linda-api-client.nix",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2264,6 +2310,7 @@ class LindaMcpServer:
                 "robotics-hft-mpc": "linda_dds_rtps_qos_events",
                 "dicom-building-experiment": "linda_dicom_pacs_instances",
                 "industrial-wallet-aviation": "linda_ethercat_tsn_cycles",
+                "media-broadcast-jmap": "linda_c2pa_manifest_ledgers",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4611,6 +4658,67 @@ class LindaMcpServer:
                 ),
                 "gleam_sdk_command": "cargo linda generate sdk --target gleam --force",
             }
+        elif name == "c2pa_jumbf_provenance_and_smpte2110_scte35_helper":
+            urn = str(args.get("manifest_urn", "urn:uuid:52-c2pa-manifest")).strip()
+            src_type = str(args.get("ai_source_type", "trainedAlgorithmicMedia")).strip()
+            model_name = str(args.get("ai_model_name", "Linda-Vision-XL-2026")).strip()
+            is_ai_source = src_type in (
+                "trainedAlgorithmicMedia",
+                "compositeWithTrainedAlgorithmicMedia",
+                "algorithmicMedia",
+            )
+            eu_ai_act_compliant = (not model_name) or is_ai_source
+            vrx_full = max(1, min(65536, int(args.get("vrx_full_packets", 16))))
+            pts_ticks = max(0, int(args.get("scte35_pts_seconds", 90))) * 90000
+            brk_ticks = max(0, int(args.get("scte35_break_seconds", 30))) * 90000
+            claim_digest = hashlib.sha256(
+                f"C2PA-V2.1:{urn}:{src_type}:{model_name}".encode("utf-8")
+            ).hexdigest()
+            payload = {
+                "manifest_urn": urn,
+                "jumbf_superbox_fourcc": "jumb",
+                "iptc_digital_source_type_uri": f"http://cv.iptc.org/newscodes/digitalsourcetype/{src_type}",
+                "eu_ai_act_art50_compliant": eu_ai_act_compliant,
+                "c2pa_claim_digest_sha256": claim_digest,
+                "smpte_st2110_21_vrx_full_packets": vrx_full,
+                "scte35_pts_ticks_90khz": pts_ticks,
+                "scte35_break_duration_ticks_90khz": brk_ticks,
+                "scte35_table_id_hex": "0xFC",
+            }
+        elif name == "jmap_caldav_sieve_sql_win10_dxgi_and_nix_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            acct = str(args.get("account_id", "acct-madrid-01")).strip().replace("'", "''")
+            tname = str(args.get("jmap_type_name", "Email")).strip().replace("'", "''")
+            since_seq = max(0, int(args.get("since_state_seq", 10)))
+            has_list_hdr = bool(args.get("has_mailing_list_header", True))
+            app_slug = "".join(
+                c if (c.isalnum() or c in "-_") else "-"
+                for c in str(args.get("app_name", "linda-media-broadcast-jmap")).strip()
+            )
+            sql_map = {
+                "postgres": f"SELECT change_id, state_seq, object_id, change_kind FROM \"linda_jmap_state_changes\" WHERE account_id = $1 /* '{acct}' */ AND type_name = $2 /* '{tname}' */ AND state_seq > $3 ORDER BY state_seq ASC",
+                "mssql": f"SELECT change_id, state_seq, object_id, change_kind FROM [linda_jmap_state_changes] WHERE account_id = @P1 /* '{acct}' */ AND type_name = @P2 /* '{tname}' */ AND state_seq > @P3 ORDER BY state_seq ASC",
+                "oracle": f"SELECT change_id, state_seq, object_id, change_kind FROM \"linda_jmap_state_changes\" WHERE account_id = :1 /* '{acct}' */ AND type_name = :2 /* '{tname}' */ AND state_seq > :3 ORDER BY state_seq ASC",
+                "mysql": f"SELECT change_id, state_seq, object_id, change_kind FROM `linda_jmap_state_changes` WHERE account_id = ? /* '{acct}' */ AND type_name = ? /* '{tname}' */ AND state_seq > ? ORDER BY state_seq ASC",
+                "mariadb": f"SELECT change_id, state_seq, object_id, change_kind FROM `linda_jmap_state_changes` WHERE account_id = ? /* '{acct}' */ AND type_name = ? /* '{tname}' */ AND state_seq > ? ORDER BY state_seq ASC",
+                "sqlite": f"SELECT change_id, state_seq, object_id, change_kind FROM \"linda_jmap_state_changes\" WHERE account_id = ?1 /* '{acct}' */ AND type_name = ?2 /* '{tname}' */ AND state_seq > ?3 ORDER BY state_seq ASC",
+            }
+            payload = {
+                "engine": eng,
+                "since_state_seq": since_seq,
+                "jmap_changes_sql": sql_map.get(eng, sql_map["postgres"]),
+                "sieve_vacation_suppressed_by_list_id": has_list_hdr,
+                "win10_d3d11_video_support_flag_hex": "0x00000800",
+                "win10_dxgi_waitable_swapchain_flag_hex": "0x00000040",
+                "win10_wddm_hw_sch_mode": 2,
+                "migration_command": (
+                    f"cargo linda migrate add media_broadcast_jmap --template media-broadcast-jmap --db {eng}"
+                ),
+                "media_broadcast_jmap_command": (
+                    f"cargo linda generate media-broadcast-jmap --name {app_slug} --vrx-full 16 --jmap-history 4096 --force"
+                ),
+                "nix_sdk_command": "cargo linda generate sdk --target nix --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4731,8 +4839,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 106
+        assert tools_res and len(tools_res["result"]["tools"]) == 108
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (106 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (108 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

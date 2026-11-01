@@ -38,6 +38,7 @@ pub mod kms_envelope_sql;
 pub mod lease_sql;
 pub mod ledger_sql;
 pub mod materialized_view_sql;
+pub mod media_broadcast_jmap_sql;
 pub mod mfa_sql;
 pub mod migration_engine;
 pub mod modulith_bitemporal_sql;
@@ -166,6 +167,11 @@ pub use ledger_sql::{DoubleEntryLedgerSqlCatalog, DEFAULT_LEDGER_POSTINGS_TABLE}
 pub use materialized_view_sql::{
     MaterializedViewSqlCatalog, ProjectionWatermarkRecord, RefreshConcurrencyMode,
     DEFAULT_PROJECTION_WATERMARKS_TABLE,
+};
+pub use media_broadcast_jmap_sql::{
+    MediaBroadcastAndJmapSqlCatalog, PersistedC2paManifestRow, PersistedJmapChangeRow,
+    PersistedScte35SpliceRow, DEFAULT_C2PA_MANIFEST_LEDGERS_TABLE,
+    DEFAULT_JMAP_STATE_CHANGES_TABLE, DEFAULT_SCTE35_SPLICE_SCHEDULES_TABLE,
 };
 pub use mfa_sql::{MfaEnrollmentSqlCatalog, DEFAULT_MFA_CREDENTIALS_TABLE};
 pub use migration_engine::{

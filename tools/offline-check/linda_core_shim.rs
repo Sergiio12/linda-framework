@@ -42,6 +42,10 @@ pub mod bloom_hyperloglog;
 pub mod bm25_rrf_hybrid;
 #[path = "../../crates/linda-core/src/bwtree_mapping_table.rs"]
 pub mod bwtree_mapping_table;
+#[path = "../../crates/linda-core/src/c2pa_jumbf_media_provenance.rs"]
+pub mod c2pa_jumbf_media_provenance;
+#[path = "../../crates/linda-core/src/caldav_jmap_sieve_groupware.rs"]
+pub mod caldav_jmap_sieve_groupware;
 #[path = "../../crates/linda-core/src/calvin_deterministic_tx.rs"]
 pub mod calvin_deterministic_tx;
 #[path = "../../crates/linda-core/src/canfd_someip_ccsds_space.rs"]
@@ -230,6 +234,8 @@ pub mod sigstore_rekor_slsa_tsa;
 pub mod slab_pool;
 #[path = "../../crates/linda-core/src/slo_budget.rs"]
 pub mod slo_budget;
+#[path = "../../crates/linda-core/src/smp2110_ptp_scte35_broadcast.rs"]
+pub mod smp2110_ptp_scte35_broadcast;
 #[path = "../../crates/linda-core/src/ssi_serializable.rs"]
 pub mod ssi_serializable;
 #[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]

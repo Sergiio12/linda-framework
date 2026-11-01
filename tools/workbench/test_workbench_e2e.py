@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_18_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_22_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 18)
-        self.assertEqual(body["total_count"], 18)
+        self.assertEqual(body["passed_count"], 22)
+        self.assertEqual(body["total_count"], 22)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 48)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 45)
-        self.assertEqual(ov["stats"]["cli_generators"], 46)
-        self.assertEqual(ov["stats"]["migration_templates"], 46)
-        self.assertEqual(ov["stats"]["mcp_tools"], 100)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 52)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 49)
+        self.assertEqual(ov["stats"]["cli_generators"], 50)
+        self.assertEqual(ov["stats"]["migration_templates"], 50)
+        self.assertEqual(ov["stats"]["mcp_tools"], 108)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -402,7 +402,43 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertTrue(sv_res["ok"])
         self.assertIn("package linda_api_client_pkg;", sv_res["files"][0]["code"])
 
-        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=AutosarSecOcCanFdVerifier")
+        st_nix, _, nix_res = self._post_json("/api/workbench/sdk-gen", {"target": "nix"})
+        self.assertEqual(st_nix, 200)
+        self.assertTrue(nix_res["ok"])
+        self.assertTrue(nix_res["files"][0]["filename"].endswith("linda-api-client.nix"))
+        self.assertIn("x-linda-c2pa-manifest", nix_res["files"][0]["code"])
+
+        # 13. C2PA/JUMBF Provenance + SMPTE ST 2110/SCTE-35/RIST + RFC 8620 JMAP/CalDAV/Sieve + Win10 D3D11/DXGI
+        st_mbj, _, mbj = self._post_json(
+            "/api/workbench/media-broadcast-jmap",
+            {"sql_engine": "oracle", "burst_packets": "12", "inject_c2pa_tamper": "false"},
+        )
+        self.assertEqual(st_mbj, 200)
+        self.assertTrue(mbj["ok"])
+        self.assertTrue(mbj["jumbf_ok"])
+        self.assertTrue(mbj["eu_ai_act_blocked_undisclosed"])
+        self.assertTrue(mbj["c2pa_verified"])
+        self.assertTrue(mbj["st2110_srd_roundtrip_ok"])
+        self.assertTrue(mbj["vrx_compliant"])
+        self.assertTrue(mbj["scte35_roundtrip_ok"])
+        self.assertTrue(mbj["rist_arq_gap_detected"])
+        self.assertTrue(mbj["jmap_delta_collapsed_ok"])
+        self.assertEqual(mbj["caldav_booked"], 2)
+        self.assertTrue(mbj["caldav_conflict_blocked"])
+        self.assertTrue(mbj["sieve_vacation_loop_suppressed"])
+        self.assertIn(":1", mbj["dialect_jmap_sql"])
+        self.assertEqual(mbj["win10_d3d11_video_hex"], "0x00000800")
+        self.assertEqual(mbj["win10_dxgi_waitable_hex"], "0x00000040")
+
+        st_mbj_atk, _, mbj_atk = self._post_json(
+            "/api/workbench/media-broadcast-jmap",
+            {"burst_packets": "24", "inject_c2pa_tamper": "true"},
+        )
+        self.assertEqual(st_mbj_atk, 200)
+        self.assertFalse(mbj_atk["c2pa_verified"])
+        self.assertFalse(mbj_atk["vrx_compliant"])
+
+        st_g, _, raw_g = self._get("/api/workbench/graph-search?q=C2paClaimManifestVerifier")
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)

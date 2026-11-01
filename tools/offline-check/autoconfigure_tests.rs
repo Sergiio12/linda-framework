@@ -562,6 +562,15 @@ pub mod w3c_did_vc_oid4vp_wallet;
 #[path = "../../crates/linda-core/src/iata_ndc_arinc_ais_maritime.rs"]
 pub mod iata_ndc_arinc_ais_maritime;
 
+#[path = "../../crates/linda-core/src/c2pa_jumbf_media_provenance.rs"]
+pub mod c2pa_jumbf_media_provenance;
+
+#[path = "../../crates/linda-core/src/smp2110_ptp_scte35_broadcast.rs"]
+pub mod smp2110_ptp_scte35_broadcast;
+
+#[path = "../../crates/linda-core/src/caldav_jmap_sieve_groupware.rs"]
+pub mod caldav_jmap_sieve_groupware;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -610,6 +619,16 @@ pub use bloom_hyperloglog::{
 };
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
+pub use c2pa_jumbf_media_provenance::{
+    C2paClaimManifestVerifier, C2paDigitalSourceType, C2paHardBindingExclusionHasher,
+    C2paProvenanceError, C2paSignedClaim, DecodedJumbfSuperBox, JumbfSuperBoxCodec,
+    C2PA_CLAIM_V2_UUID, C2PA_MANIFEST_STORE_UUID, JUMBF_DESC_FOURCC, JUMBF_SUPERBOX_FOURCC,
+};
+pub use caldav_jmap_sieve_groupware::{
+    GroupwareProtocolError, ICalFrequency, JmapChangesResponse, Rfc5228SieveMailFilterVm,
+    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, SieveAction, SieveCondition,
+    SieveRule,
+};
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use canfd_someip_ccsds_space::{
     compute_ccsds_crc16_ccitt, AutosarSecOcCanFdVerifier, AvionicsAutomotiveError, CcsdsPacketType,
@@ -885,6 +904,10 @@ pub use slab_pool::{ObjectPoolPort, SlabHandle, SlabObjectPool, SlabPoolStats};
 pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
     SLOW_BURN_RATE_WARNING,
+};
+pub use smp2110_ptp_scte35_broadcast::{
+    mpeg2_crc32, BroadcastTransportError, RistMainProfileArqBuffer, Scte35SpliceInfoSectionCodec,
+    Scte35SpliceInsertCue, Smpte211021VrxBufferModel, St2110SampleRowHeader, SCTE35_TABLE_ID,
 };
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use surf_succinct_filter::SuccinctRangeFilter;

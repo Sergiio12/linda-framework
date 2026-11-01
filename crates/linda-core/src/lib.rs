@@ -35,8 +35,12 @@ pub mod bloom_hyperloglog;
 pub mod bm25_rrf_hybrid;
 /// Levandoski, Lomet & Sengupta (ICDE 2013) `Bw-Tree` Latch-Free Delta-Chain Mapping Table.
 pub mod bwtree_mapping_table;
+/// C2PA v2.1 Content Credentials, ISO/IEC 19566-5 `JUMBF` Superboxes & EU AI Act Art. 50 Media Provenance.
+pub mod c2pa_jumbf_media_provenance;
 /// Named caches with time-to-live, capacity limits, and statistics.
 pub mod cache;
+/// IETF RFC 8620 `JMAP` Delta Sync, RFC 5545 `iCalendar`/`CalDAV` Free-Busy & RFC 5228 `Sieve` Mail VM.
+pub mod caldav_jmap_sieve_groupware;
 /// Thomson-Abadi `Calvin` deterministic transaction sequencer & parallel wave scheduler.
 pub mod calvin_deterministic_tx;
 /// Automotive (`AUTOSAR SecOC CAN-FD` + `SOME/IP`) & Space Avionics (`CCSDS 133.0-B-2` + `CRC-16-CCITT`).
@@ -249,6 +253,8 @@ pub mod sigstore_rekor_slsa_tsa;
 pub mod slab_pool;
 /// SRE Service Level Objectives (`SloSpec`), Google SRE burn-rate alerting, and Apdex tracker.
 pub mod slo_budget;
+/// SMPTE ST 2110-20/21 Broadcast Video Pacing (`VRX`), ANSI/SCTE 35 Ad-Splice & RIST Main Profile ARQ.
+pub mod smp2110_ptp_scte35_broadcast;
 /// Cahill-Rohm-Fekete Serializable Snapshot Isolation (`SSI`) rw-antidependency conflict detector.
 pub mod ssi_serializable;
 /// The startup timeline behind `/actuator/startup`.
@@ -355,9 +361,19 @@ pub use bloom_hyperloglog::{
 };
 pub use bm25_rrf_hybrid::{Bm25Hit, Bm25InvertedIndex, HybridFusionHit, ReciprocalRankFusion};
 pub use bwtree_mapping_table::{BwPageSnapshot, BwTreeMappingEngine, LogicalPageId};
+pub use c2pa_jumbf_media_provenance::{
+    C2paClaimManifestVerifier, C2paDigitalSourceType, C2paHardBindingExclusionHasher,
+    C2paProvenanceError, C2paSignedClaim, DecodedJumbfSuperBox, JumbfSuperBoxCodec,
+    C2PA_CLAIM_V2_UUID, C2PA_MANIFEST_STORE_UUID, JUMBF_DESC_FOURCC, JUMBF_SUPERBOX_FOURCC,
+};
 pub use cache::{
     Cache, CacheDescription, CacheError, CacheManager, CacheOptions, CacheProperties,
     CacheStatistics, ErasedCache,
+};
+pub use caldav_jmap_sieve_groupware::{
+    GroupwareProtocolError, ICalFrequency, ICalRecurrenceSpec, JmapChangesResponse,
+    Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine,
+    SieveAction, SieveCondition, SieveRule,
 };
 pub use calvin_deterministic_tx::{CalvinSequencer, DeterministicTxRequest, EpochBatchPlan};
 pub use canfd_someip_ccsds_space::{
@@ -744,6 +760,10 @@ pub use slo_budget::{
     SloAlertState, SloSnapshot, SloSpec, SloTracker, FAST_BURN_RATE_CRITICAL, MAX_SLO_BPS,
     SLOW_BURN_RATE_WARNING,
 };
+pub use smp2110_ptp_scte35_broadcast::{
+    mpeg2_crc32, BroadcastTransportError, RistMainProfileArqBuffer, Scte35SpliceInfoSectionCodec,
+    Scte35SpliceInsertCue, Smpte211021VrxBufferModel, St2110SampleRowHeader, SCTE35_TABLE_ID,
+};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
@@ -815,9 +835,10 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan,
     Windows10AppContainerLpacSandboxPlan, Windows10CetAcgMitigationPlan,
     Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan,
-    Windows10CredentialPersist, Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan,
-    Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwKernelPmcTracePlan,
-    Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
+    Windows10CredentialPersist, Windows10Direct3D11HardwareVideoDxgiPlan,
+    Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan, Windows10DpapiScope,
+    Windows10DpapiSecretVaultPlan, Windows10EtwKernelPmcTracePlan, Windows10EtwTraceSessionPlan,
+    Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
     Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
@@ -832,7 +853,8 @@ pub use windows_ipc::{
     Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
     Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
     MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AVRT_PRIORITY_CRITICAL,
-    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_DSCP_EXPEDITED_FORWARDING,
+    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
     WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_NT_TIMER_RESOLUTION_500US_100NS,
     WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,

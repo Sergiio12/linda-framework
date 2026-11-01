@@ -4979,3 +4979,90 @@ fn generates_industrial_wallet_aviation_bundle_gleam_sdk_and_six_engine_sql_migr
         .expect("verify industrial-wallet-aviation migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_media_broadcast_jmap_nix_sdk_and_media_broadcast_jmap_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("c2pa-st2110-jmap-app");
+    super::project::create_project_command(&[
+        "c2pa-st2110-jmap-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "media-broadcast-jmap".to_string(),
+        "--vrx-full".to_string(),
+        "24".to_string(),
+        "--jmap-history".to_string(),
+        "8192".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate media-broadcast-jmap bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("media-broadcast-jmap/media-broadcast-jmap-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("vrx_full_packets = 24")
+            && toml_cfg.contains("jmap_max_changes_history = 8192")
+            && toml_cfg.contains("linda_c2pa_manifest_ledgers")
+            && toml_cfg.contains("linda_scte35_splice_schedules")
+            && toml_cfg.contains("linda_jmap_state_changes"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("media-broadcast-jmap/Configure-Win10D3d11DxgiHwSch.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("0x00000800")
+            && ps1.contains("0x00000040")
+            && ps1.contains("HwSchMode"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "nix".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Nix 2.24+ Flakes SDK");
+    let nix_sdk = std::fs::read_to_string(dest.join("sdk/linda-api-client.nix")).unwrap();
+    assert!(
+        nix_sdk.contains("mkW3cTraceparent")
+            && nix_sdk.contains("linda-rfc9457-problem-parser")
+            && nix_sdk.contains("x-linda-c2pa-manifest")
+            && nix_sdk.contains("writeShellApplication"),
+        "{nix_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("media_broadcast_jmap_{idx}"),
+            "--template".to_string(),
+            "media-broadcast-jmap".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add media-broadcast-jmap migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify media-broadcast-jmap migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

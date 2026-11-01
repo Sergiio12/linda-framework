@@ -33,17 +33,18 @@ use linda_core::{
     BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine, BatcherConfig, BbrPacingController,
     BitemporalLedger, BitstringStatusListRevocationRegistry, Bm25InvertedIndex,
     BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine,
-    CacheManager, CacheProperties, CalvinSequencer, CcsdsSpacePacketTelemetryEngine,
-    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator,
-    CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter,
-    ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError,
-    ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
-    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, DdSketchQuantile,
-    DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard, DeadlineBudget,
-    DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
-    DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
-    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
-    DukptCounterGuard, DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
+    C2paClaimManifestVerifier, CacheManager, CacheProperties, CalvinSequencer,
+    CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
+    CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
+    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
+    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
+    CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CryptoAgilityPolicyGate,
+    CuckooFilter, CurrencyCode, DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
+    DdsSecurityPermissionsGuard, DeadlineBudget, DeficitRoundRobinScheduler,
+    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec,
+    DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver, DiscoveryRegistryPolicy,
+    DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
+    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
     EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
     FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
     FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
@@ -53,35 +54,38 @@ use linda_core::{
     Ieee8021QbvTsnTasSchedule, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
     InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
     InTotoSlsaProvenanceGate, Ipv4Cidr, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
-    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JwkKeySetCache, KllQuantileSketch,
-    KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry,
-    LoggingError, LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree,
-    MetricSettings, MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
-    Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
-    Ocpp201SmartChargingController, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
-    OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OprfPrivateSetIntersectionEngine,
-    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
-    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
-    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
-    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec,
-    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
-    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, RingOverflowStrategy,
+    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache,
+    KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
+    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
+    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
+    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier,
+    MvccMemTable, ObjectAclEngine, Ocpp201SmartChargingController, Oid4VpPresentationVerifier,
+    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator,
+    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
+    PartitionedStreamBroker, PersistedQueryVault, PfcpN4UpfSessionEngine,
+    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
+    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, ProfinetRtIocrWatchdog,
+    PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
+    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
+    Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine,
+    Rfc8620JmapDeltaSyncEngine, RingOverflowStrategy, RistMainProfileArqBuffer,
     RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier, ScalableBloomFilter,
-    SchemaCompatibilityGate, SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker,
-    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
-    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy,
-    SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
-    SrmAndCupedExperimentAnalyzer, SsiConflictManager, StompTopicBroker, SuccinctRangeFilter,
-    SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TeeAttestationQuoteVerifier,
-    TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
-    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
-    TsnGateControlEntry, VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer,
-    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8,
-    ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
-    DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
-    DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
-    DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    SchemaCompatibilityGate, Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine,
+    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
+    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel, SnapshotCutCoordinator,
+    SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine,
+    SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer, SsiConflictManager, StompTopicBroker,
+    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
+    TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch, ThompsonBetaRouter,
+    TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
+    TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry, VersionedConfigLedger,
+    WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
+    WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_SRM_CRITICAL_MILLI_CHI2,
     DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
     DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS,
@@ -6770,6 +6774,173 @@ impl AutoConfiguration for EnterpriseIndustrialWalletAndAviationAutoConfiguratio
     }
 }
 
+/// Auto-configuration for C2PA v2.1 Content Credentials (`JumbfSuperBoxCodec`,
+/// `C2paClaimManifestVerifier`), SMPTE ST 2110-20/21 & ANSI/SCTE 35 Broadcast
+/// (`Smpte211021VrxBufferModel`, `Scte35SpliceInfoSectionCodec`, `RistMainProfileArqBuffer`),
+/// and IETF RFC 8620 JMAP / CalDAV / Sieve Groupware (`Rfc8620JmapDeltaSyncEngine`,
+/// `Rfc5545ICalRruleAndFreeBusyEngine`, `Rfc5228SieveMailFilterVm`) under
+/// `linda.enterprise.media_broadcast_jmap.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseMediaProvenanceBroadcastAndJmapAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseMediaProvenanceBroadcastAndJmapAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.media_broadcast_jmap"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.media_broadcast_jmap.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<C2paClaimManifestVerifier>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let claim_generator = env
+            .get("linda.enterprise.media_broadcast_jmap.c2pa-claim-generator")
+            .unwrap_or("Linda_C2PA_Provenance_Engine/1.0");
+        let c2pa_secret = env
+            .get("linda.enterprise.media_broadcast_jmap.c2pa-signing-secret")
+            .unwrap_or("linda-default-c2pa-cose-claim-signing-secret-2026");
+        if c2pa_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.media_broadcast_jmap.c2pa-signing-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "c2pa-signing-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let vrx_full_packets = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.media_broadcast_jmap.st2110-vrx-full-packets",
+            16,
+            "u32 in 1..=65536",
+        )?;
+        let vrx_drain_ns = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.media_broadcast_jmap.st2110-drain-interval-ns",
+            12_500,
+            "u64 >= 100",
+        )?;
+        let rist_window = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.media_broadcast_jmap.rist-arq-window-packets",
+            1_024,
+            "usize in 8..=65536",
+        )?;
+        let jmap_history = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.media_broadcast_jmap.jmap-max-changes-history",
+            4_096,
+            "usize >= 4",
+        )?;
+        let sieve_max_redirects = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.media_broadcast_jmap.sieve-max-redirects",
+            4,
+            "usize in 1..=32",
+        )?;
+
+        if !(1..=65_536).contains(&vrx_full_packets) || vrx_drain_ns < 100 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.media_broadcast_jmap.st2110-vrx-full-packets".into(),
+                    value: vrx_full_packets.to_string(),
+                    expected: "st2110-vrx-full-packets in 1..=65536 and drain-interval-ns >= 100",
+                },
+            ));
+        }
+        if !(1..=32).contains(&sieve_max_redirects) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.media_broadcast_jmap.sieve-max-redirects".into(),
+                    value: sieve_max_redirects.to_string(),
+                    expected: "sieve-max-redirects in 1..=32",
+                },
+            ));
+        }
+
+        if !context.contains::<JumbfSuperBoxCodec>() {
+            context.register(JumbfSuperBoxCodec)?;
+        }
+        if !context.contains::<C2paClaimManifestVerifier>() {
+            let verifier =
+                C2paClaimManifestVerifier::new(claim_generator, c2pa_secret.trim().as_bytes())
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                            ConfigurationPropertiesError::InvalidValue {
+                                key: "linda.enterprise.media_broadcast_jmap.c2pa-claim-generator"
+                                    .into(),
+                                value: claim_generator.to_owned(),
+                                expected: "non-empty C2PA claim_generator",
+                            },
+                        )
+                    })?;
+            context.register(verifier)?;
+        }
+        if !context.contains::<Smpte211021VrxBufferModel>() {
+            let vrx =
+                Smpte211021VrxBufferModel::new(vrx_full_packets, vrx_drain_ns).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.media_broadcast_jmap.st2110-vrx-full-packets"
+                                .into(),
+                            value: vrx_full_packets.to_string(),
+                            expected: "valid SMPTE ST 2110-21 VRX model",
+                        },
+                    )
+                })?;
+            context.register(vrx)?;
+        }
+        if !context.contains::<Scte35SpliceInfoSectionCodec>() {
+            context.register(Scte35SpliceInfoSectionCodec)?;
+        }
+        if !context.contains::<RistMainProfileArqBuffer>() {
+            let rist = RistMainProfileArqBuffer::new(rist_window).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.media_broadcast_jmap.rist-arq-window-packets".into(),
+                        value: rist_window.to_string(),
+                        expected: "rist-arq-window-packets in 8..=65536",
+                    },
+                )
+            })?;
+            context.register(rist)?;
+        }
+        if !context.contains::<Rfc8620JmapDeltaSyncEngine>() {
+            let jmap = Rfc8620JmapDeltaSyncEngine::new(jmap_history).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.media_broadcast_jmap.jmap-max-changes-history"
+                            .into(),
+                        value: jmap_history.to_string(),
+                        expected: "jmap-max-changes-history >= 4",
+                    },
+                )
+            })?;
+            context.register(jmap)?;
+        }
+        if !context.contains::<Rfc5545ICalRruleAndFreeBusyEngine>() {
+            context.register(Rfc5545ICalRruleAndFreeBusyEngine::new())?;
+        }
+        if !context.contains::<Rfc5228SieveMailFilterVm>() {
+            context.register(Rfc5228SieveMailFilterVm::new(
+                sieve_max_redirects,
+                Vec::new(),
+            ))?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -6845,6 +7016,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseIndustrialWalletAndAviationAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseMediaProvenanceBroadcastAndJmapAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -7767,7 +7941,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -9570,6 +9744,56 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.industrial_wallet_aviation.oid4vp-signing-secret"));
         assert!(!err.to_string().contains("leak-oid4vp-51"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_media_provenance_broadcast_and_jmap_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.media_broadcast_jmap.st2110-vrx-full-packets",
+                    "32",
+                )
+                .property(
+                    "linda.enterprise.media_broadcast_jmap.jmap-max-changes-history",
+                    "2048",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseMediaProvenanceBroadcastAndJmapAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply media+broadcast+jmap");
+        assert!(applied);
+        assert!(ctx.contains::<JumbfSuperBoxCodec>());
+        assert!(ctx.contains::<C2paClaimManifestVerifier>());
+        assert!(ctx.contains::<Smpte211021VrxBufferModel>());
+        assert!(ctx.contains::<Scte35SpliceInfoSectionCodec>());
+        assert!(ctx.contains::<RistMainProfileArqBuffer>());
+        assert!(ctx.contains::<Rfc8620JmapDeltaSyncEngine>());
+        assert!(ctx.contains::<Rfc5545ICalRruleAndFreeBusyEngine>());
+        assert!(ctx.contains::<Rfc5228SieveMailFilterVm>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.media_broadcast_jmap.c2pa-signing-secret",
+                    "leak-c2pa-52",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseMediaProvenanceBroadcastAndJmapAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short c2pa-signing-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.media_broadcast_jmap.c2pa-signing-secret"));
+        assert!(!err.to_string().contains("leak-c2pa-52"));
         assert!(err.to_string().contains("****"));
     }
 }

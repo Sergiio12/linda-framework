@@ -7,7 +7,7 @@ bridging HTTP `/api/workbench/*` and all 18 `/actuator/*` endpoints directly to:
 1. Compiled native Rust binaries (`linda_workbench_engine` & `linda_autoconfig_probe`)
    built from the real `linda-core`, `linda-autoconfigure`, `linda-starter-data`,
    `linda-starter-validation`, and `linda-cli` crates.
-2. The real 106-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
+2. The real 108-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
 3. The local SQLite Knowledge Graph (`.agents/graph/knowledge_graph.sqlite`).
 """
 
@@ -69,6 +69,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "vhdl", "label": "IEEE 1076-2019 VHDL (VHPI Foreign Subprogram DO-254 Hardware-in-the-Loop)"},
     {"id": "solidity", "label": "Solidity ^0.8.28 (EVM Oracle Bridge & Institutional RWA/DePIN Attestation)"},
     {"id": "gleam", "label": "Gleam 1.6+ (Type-Safe BEAM Erlang/OTP & JavaScript SDK)"},
+    {"id": "nix", "label": "Nix 2.24+ / NixOS Flakes (Reproducible Derivation + C2PA Header SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -141,6 +142,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "robotics-hft-mpc",
     "dicom-building-experiment",
     "industrial-wallet-aviation",
+    "media-broadcast-jmap",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -475,10 +477,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 51,
+                "enterprise_autoconfigs": 52,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 49,
+                "cli_generators": 50,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -498,13 +500,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 51 modules
+        # 1. Autoconfiguration 52 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-51",
-                "title": "Autoconfiguración Spring-Grade (51 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 51 and ac.get("matched_modules", 0) >= 47),
+                "id": "autoconfig-enterprise-52",
+                "title": "Autoconfiguración Spring-Grade (52 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 52 and ac.get("matched_modules", 0) >= 48),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -1026,6 +1028,41 @@ class WorkbenchRuntime:
             }
         )
 
+        # 22. C2PA/JUMBF Provenance + SMPTE ST 2110/SCTE-35/RIST + RFC 8620 JMAP/CalDAV/Sieve + Win10 D3D11/DXGI
+        mbj_ok = self.run_engine(
+            "media-broadcast-jmap",
+            {"burst_packets": "12", "inject_c2pa_tamper": "false"},
+        )
+        mbj_atk = self.run_engine(
+            "media-broadcast-jmap",
+            {"burst_packets": "24", "inject_c2pa_tamper": "true"},
+        )
+        checks.append(
+            {
+                "id": "media-broadcast-jmap-dxgi",
+                "title": "C2PA/JUMBF Provenance + SMPTE ST 2110/SCTE-35/RIST + JMAP/CalDAV/Sieve + Win10 D3D11/DXGI",
+                "passed": bool(
+                    mbj_ok.get("ok")
+                    and mbj_ok.get("jumbf_ok") is True
+                    and mbj_ok.get("eu_ai_act_blocked_undisclosed") is True
+                    and mbj_ok.get("c2pa_verified") is True
+                    and mbj_atk.get("c2pa_verified") is False
+                    and mbj_ok.get("st2110_srd_roundtrip_ok") is True
+                    and mbj_ok.get("vrx_compliant") is True
+                    and mbj_atk.get("vrx_compliant") is False
+                    and mbj_ok.get("scte35_roundtrip_ok") is True
+                    and mbj_ok.get("rist_arq_gap_detected") is True
+                    and mbj_ok.get("jmap_delta_collapsed_ok") is True
+                    and mbj_ok.get("caldav_booked") == 2
+                    and mbj_ok.get("caldav_conflict_blocked") is True
+                    and mbj_ok.get("sieve_vacation_loop_suppressed") is True
+                    and mbj_ok.get("win10_dxgi_valid") is True
+                ),
+                "latency_ms": round(mbj_ok["rust_latency_ms"] + mbj_atk["rust_latency_ms"], 2),
+                "detail": "C2PA v2.1/JUMBF + EU AI Act Art.50 · ST 2110-21 VRX + SCTE-35 CRC32 + RIST ARQ · JMAP/CalDAV/Sieve + Win10 D3D11 0x800/DXGI 0x40",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1154,6 +1191,9 @@ class WorkbenchRuntime:
                 "/api/workbench/payments-attestation-grid",
                 "/api/workbench/avionics-supplychain-oran",
                 "/api/workbench/robotics-hft-mpc",
+                "/api/workbench/dicom-building-experiment",
+                "/api/workbench/industrial-wallet-aviation",
+                "/api/workbench/media-broadcast-jmap",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1183,6 +1223,9 @@ class WorkbenchRuntime:
                         "linda.enterprise.payments_attestation_grid",
                         "linda.enterprise.avionics_supplychain_oran",
                         "linda.enterprise.robotics_hft_mpc",
+                        "linda.enterprise.dicom_building_experiment",
+                        "linda.enterprise.industrial_wallet_aviation",
+                        "linda.enterprise.media_broadcast_jmap",
                     ]
                 },
             )
@@ -1388,6 +1431,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/robotics-hft-mpc",
                     "/api/workbench/dicom-building-experiment",
                     "/api/workbench/industrial-wallet-aviation",
+                    "/api/workbench/media-broadcast-jmap",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

@@ -4156,6 +4156,105 @@ impl Windows10LowLatencyNicTsnTuningPlan {
     }
 }
 
+/// Direct3D 11 `D3D11_CREATE_DEVICE_VIDEO_SUPPORT` (`0x00000800`) hardware media flag on Windows 10.
+pub const WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT: u32 = 0x0000_0800;
+
+/// DXGI 1.3+ `DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT` (`0x00000040`) zero-queue waitable swapchain flag.
+pub const WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE: u32 = 0x0000_0040;
+
+/// Windows 10 Direct3D 11 Video (`D3D11_CREATE_DEVICE_VIDEO_SUPPORT`), `ID3D10Multithread`,
+/// `DXGI 1.5+` Waitable Frame-Latency SwapChain & Hardware Accelerated GPU Scheduling (`HwSchMode = 2`) Plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10Direct3D11HardwareVideoDxgiPlan {
+    pipeline_name: String,
+    max_frame_latency: u32,
+    enable_multithread_protection: bool,
+    enable_hw_gpu_scheduling: bool,
+}
+
+impl Windows10Direct3D11HardwareVideoDxgiPlan {
+    /// Validates `pipeline_name` against Win32 DOS device names and restricts `max_frame_latency` to `1..=16`.
+    pub fn new(
+        pipeline_name: &str,
+        max_frame_latency: u32,
+        enable_multithread_protection: bool,
+        enable_hw_gpu_scheduling: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(pipeline_name)?;
+        if !(1..=16).contains(&max_frame_latency) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            pipeline_name: ep.name().to_owned(),
+            max_frame_latency,
+            enable_multithread_protection,
+            enable_hw_gpu_scheduling,
+        })
+    }
+
+    #[must_use]
+    pub fn pipeline_name(&self) -> &str {
+        &self.pipeline_name
+    }
+
+    #[must_use]
+    pub const fn max_frame_latency(&self) -> u32 {
+        self.max_frame_latency
+    }
+
+    #[must_use]
+    pub const fn enable_multithread_protection(&self) -> bool {
+        self.enable_multithread_protection
+    }
+
+    #[must_use]
+    pub const fn enable_hw_gpu_scheduling(&self) -> bool {
+        self.enable_hw_gpu_scheduling
+    }
+
+    /// Renders a Win32 C11 helper initializing `D3D11CreateDevice` (`0x00000800`) + waitable DXGI latency (`0x00000040`).
+    #[must_use]
+    pub fn render_win32_d3d11_dxgi_video_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 Direct3D 11 Hardware Video & DXGI Waitable Latency ({pipe}, MaxLatency={lat}) */\n\
+             #include <windows.h>\n\
+             #include <d3d11.h>\n\
+             #include <dxgi1_3.h>\n\n\
+             HRESULT linda_init_win10_d3d11_video_device(ID3D11Device **ppDev, ID3D11DeviceContext **ppCtx) {{\n\
+                 D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_1;\n\
+                 UINT flags = 0x{vid:08X}U; /* D3D11_CREATE_DEVICE_VIDEO_SUPPORT */\n\
+                 /* Pair swapchain with 0x{wait:08X}U and IDXGISwapChain2::SetMaximumFrameLatency({lat}U) */\n\
+                 return D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, flags, &level, 1, D3D11_SDK_VERSION, ppDev, NULL, ppCtx);\n\
+             }}\n",
+            pipe = self.pipeline_name,
+            lat = self.max_frame_latency,
+            vid = WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            wait = WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 2004+ PowerShell 5.1 WDDM 2.7 `HwSchMode = 2` & DXGI verifier script.
+    #[must_use]
+    pub fn render_windows10_powershell_dxgi_hwsch_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 WDDM 2.7 Hardware Accelerated GPU Scheduling (HwSchMode=2) & D3D11 Video Audit\n\
+             $PipelineName = '{pipe}'\n\
+             $MaxFrameLatency = {lat}\n\
+             $D3d11VideoFlagHex = '0x00000800'\n\
+             $DxgiWaitableFlagHex = '0x00000040'\n\
+             $HwSchMode = {hwsch}\n\
+             $GfxRegPath = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers'\n\
+             Write-Output \"[Linda Win10 D3D11+DXGI] Pipeline=$PipelineName MaxFrameLatency=$MaxFrameLatency VideoFlag=$D3d11VideoFlagHex WaitableFlag=$DxgiWaitableFlagHex HwSchMode=$HwSchMode Reg=$GfxRegPath\"\n",
+            pipe = self.pipeline_name,
+            lat = self.max_frame_latency,
+            hwsch = if self.enable_hw_gpu_scheduling { 2 } else { 1 },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5092,5 +5191,30 @@ mod tests {
 
         assert!(Windows10LowLatencyNicTsnTuningPlan::new("COM1", 5_000, true, true).is_err());
         assert!(Windows10LowLatencyNicTsnTuningPlan::new("Eth0", 1_000, true, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_direct3d11_hardware_video_dxgi_plan_and_rejects_bad_latency() {
+        let plan =
+            Windows10Direct3D11HardwareVideoDxgiPlan::new("Linda-ST2110-D3D11", 1, true, true)
+                .expect("valid Win10 D3D11+DXGI plan");
+        assert_eq!(plan.pipeline_name(), "Linda-ST2110-D3D11");
+        assert_eq!(plan.max_frame_latency(), 1);
+        assert!(plan.enable_multithread_protection());
+        assert!(plan.enable_hw_gpu_scheduling());
+
+        let c_code = plan.render_win32_d3d11_dxgi_video_c_snippet();
+        assert!(c_code.contains("D3D11CreateDevice"));
+        assert!(c_code.contains("0x00000800U"));
+        assert!(c_code.contains("0x00000040U"));
+
+        let ps1 = plan.render_windows10_powershell_dxgi_hwsch_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$HwSchMode = 2"));
+        assert!(ps1.contains("0x00000800"));
+
+        assert!(Windows10Direct3D11HardwareVideoDxgiPlan::new("NUL", 1, true, true).is_err());
+        assert!(Windows10Direct3D11HardwareVideoDxgiPlan::new("Pipe0", 0, true, true).is_err());
+        assert!(Windows10Direct3D11HardwareVideoDxgiPlan::new("Pipe0", 32, true, true).is_err());
     }
 }

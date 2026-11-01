@@ -157,6 +157,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         ) => super::industrial_wallet_aviation_gen::generate_industrial_wallet_aviation(
             &arguments[1..],
         ),
+        Some(
+            "media-broadcast-jmap"
+            | "c2pa-jumbf-provenance"
+            | "smpte2110-scte35-rist"
+            | "jmap-caldav-sieve",
+        ) => super::media_broadcast_jmap_gen::generate_media_broadcast_jmap(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

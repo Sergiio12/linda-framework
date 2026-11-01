@@ -671,6 +671,38 @@
     runIndustrialWalletAviation();
   });
 
+  // Tab 20: C2PA/JUMBF Provenance, SMPTE ST 2110/SCTE-35/RIST & JMAP/CalDAV/Sieve + Win10 D3D11/DXGI
+  async function runMediaBroadcastJmap() {
+    const { body } = await apiPost('/api/workbench/media-broadcast-jmap', {
+      burst_packets: String($('mbj-burst').value),
+      inject_c2pa_tamper: $('mbj-tamper').value,
+      sql_engine: $('mbj-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.jumbf_ok &&
+        body.c2pa_verified &&
+        body.vrx_compliant &&
+        body.scte35_roundtrip_ok &&
+        body.jmap_delta_collapsed_ok &&
+        body.win10_dxgi_valid
+    );
+    const verdict = $('mbj-verdict');
+    verdict.textContent = ok
+      ? `C2PA/JUMBF, ST 2110/SCTE-35 & JMAP OK · ${body.rust_latency_ms} ms`
+      : 'DESBORDAMIENTO VRX ST 2110 O TAMPER C2PA BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('mbj-output').textContent = pretty(body);
+  }
+  $('run-mbj-btn').addEventListener('click', runMediaBroadcastJmap);
+  $('mbj-tamper').addEventListener('change', runMediaBroadcastJmap);
+  $('mbj-sql').addEventListener('change', runMediaBroadcastJmap);
+  $('preset-mbj-atk-btn').addEventListener('click', () => {
+    $('mbj-burst').value = '24';
+    $('mbj-tamper').value = 'true';
+    runMediaBroadcastJmap();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -778,6 +810,7 @@
         runRoboticsHftMpc(),
         runDicomBuildingExperiment(),
         runIndustrialWalletAviation(),
+        runMediaBroadcastJmap(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

@@ -59,6 +59,8 @@ pub mod avionics_supplychain_oran_sql;
 pub mod dicom_building_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
 pub mod industrial_wallet_aviation_sql;
+#[path = "../../crates/starters/linda-starter-data/src/media_broadcast_jmap_sql.rs"]
+pub mod media_broadcast_jmap_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
@@ -135,6 +137,8 @@ mod karpenter_vpa_gen;
 mod keda_gen;
 #[path = "../../crates/linda-cli/src/kyverno_opa_gen.rs"]
 mod kyverno_opa_gen;
+#[path = "../../crates/linda-cli/src/media_broadcast_jmap_gen.rs"]
+mod media_broadcast_jmap_gen;
 #[path = "../../crates/linda-cli/src/mesh_gen.rs"]
 mod mesh_gen;
 #[path = "../../crates/linda-cli/src/migration.rs"]
@@ -3988,6 +3992,256 @@ fn handle_industrial_wallet_aviation(params: &HashMap<String, String>) -> String
     )
 }
 
+fn handle_media_broadcast_jmap(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::c2pa_jumbf_media_provenance::{
+        C2paClaimManifestVerifier, C2paDigitalSourceType, JumbfSuperBoxCodec, C2PA_CLAIM_V2_UUID,
+    };
+    use linda_core::caldav_jmap_sieve_groupware::{
+        ICalFrequency, ICalRecurrenceSpec, Rfc5228SieveMailFilterVm,
+        Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, SieveAction, SieveCondition,
+        SieveRule,
+    };
+    use linda_core::smp2110_ptp_scte35_broadcast::{
+        RistMainProfileArqBuffer, Scte35SpliceInfoSectionCodec, Scte35SpliceInsertCue,
+        Smpte211021VrxBufferModel, St2110SampleRowHeader,
+    };
+    use linda_core::windows_ipc::Windows10Direct3D11HardwareVideoDxgiPlan;
+    use media_broadcast_jmap_sql::{
+        MediaBroadcastAndJmapSqlCatalog, DEFAULT_JMAP_STATE_CHANGES_TABLE,
+    };
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let burst_packets: u32 = params
+        .get("burst_packets")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(12);
+    let inject_c2pa_tamper = params
+        .get("inject_c2pa_tamper")
+        .map(|s| s == "true")
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+
+    // 1. C2PA v2.1 + ISO/IEC 19566-5 JUMBF SuperBox + EU AI Act Art. 50 Disclosure
+    let jumbf_ok = JumbfSuperBoxCodec::encode_superbox(
+        C2PA_CLAIM_V2_UUID,
+        "c2pa.claim",
+        *b"cbor",
+        b"\xa1dc2pa\x80",
+    )
+    .and_then(|raw| JumbfSuperBoxCodec::decode_superbox(&raw))
+    .is_ok_and(|dec| dec.label == "c2pa.claim" && dec.type_uuid == C2PA_CLAIM_V2_UUID);
+
+    let verifier = match C2paClaimManifestVerifier::new(
+        "Linda_C2PA_Provenance_Engine/1.0",
+        b"0123456789abcdef0123456789abcdef",
+    ) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+
+    let mut media_asset = Vec::new();
+    media_asset.extend_from_slice(b"\xFF\xD8\xFF\xE0JFIF_HEADER!");
+    let excl_offset = media_asset.len();
+    media_asset.extend_from_slice(b"JUMBF_EMBEDDED_24_BYTES!");
+    media_asset.extend_from_slice(b"AUTHENTIC_4K60_BROADCAST_PIXELS!");
+
+    let mut assertions = BTreeMap::new();
+    assertions.insert(
+        "self#jumbf=/c2pa/urn:uuid:52/c2as/c2pa.actions.v2".to_owned(),
+        b"{\"actions\":[{\"action\":\"c2pa.created\"}]}".to_vec(),
+    );
+
+    let eu_ai_act_blocked_undisclosed = verifier
+        .sign_claim(
+            "urn:uuid:52-undisclosed",
+            &media_asset,
+            (excl_offset, 24),
+            C2paDigitalSourceType::DigitalCapture,
+            Some("Undisclosed-Diffusion-XL"),
+            &assertions,
+        )
+        .is_err();
+
+    let signed_claim = match verifier.sign_claim(
+        "urn:uuid:52-c2pa-manifest",
+        &media_asset,
+        (excl_offset, 24),
+        C2paDigitalSourceType::TrainedAlgorithmicMedia,
+        Some("Linda-Vision-XL-2026"),
+        &assertions,
+    ) {
+        Ok(c) => c,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    media_asset[excl_offset + 1] ^= 0xAA; // inside JUMBF exclusion -> stays valid
+    if inject_c2pa_tamper {
+        let last = media_asset.len() - 1;
+        media_asset[last] ^= 0x01; // pixel tamper outside exclusion -> rejected!
+    }
+    let (c2pa_verified, c2pa_error) =
+        match verifier.verify_claim(&signed_claim, &media_asset, &assertions) {
+            Ok(()) => (true, String::new()),
+            Err(e) => (false, e.to_string()),
+        };
+
+    // 2. SMPTE ST 2110-20/21 VRX + ANSI/SCTE 35 + RIST Main Profile ARQ
+    let st2110_srd_ok = St2110SampleRowHeader {
+        extended_seq_high16: 0x0052,
+        srd_length_bytes: 1_280,
+        field_id_second: false,
+        row_number: 1_079,
+        srd_offset_pixels: 0,
+    };
+    let st2110_srd_roundtrip_ok =
+        St2110SampleRowHeader::decode(&st2110_srd_ok.encode()).is_ok_and(|d| d == st2110_srd_ok);
+
+    let mut vrx = match Smpte211021VrxBufferModel::new(16, 10_000) {
+        Ok(m) => m,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let mut vrx_compliant = true;
+    for pkt in 0..burst_packets.min(64) {
+        if vrx.ingest_rtp_packet(u64::from(pkt) * 100).is_err() {
+            vrx_compliant = false;
+            break;
+        }
+    }
+
+    let scte_cue = Scte35SpliceInsertCue {
+        splice_event_id: 0x4000_0052,
+        out_of_network: true,
+        pts_time_90khz: 8_100_000,
+        break_duration_90khz: 2_700_000,
+        auto_return: true,
+        unique_program_id: 101,
+    };
+    let scte_wire = Scte35SpliceInfoSectionCodec::encode_splice_insert(&scte_cue);
+    let scte35_roundtrip_ok =
+        Scte35SpliceInfoSectionCodec::decode_splice_insert(&scte_wire).is_ok_and(|d| d == scte_cue);
+    let hls_daterange = Scte35SpliceInfoSectionCodec::render_hls_daterange_tag(&scte_cue);
+
+    let mut rist_rx = match RistMainProfileArqBuffer::new(64) {
+        Ok(r) => r,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = rist_rx.receive_rtp_packet(200, vec![1; 8]);
+    let rist_nacks = rist_rx.receive_rtp_packet(203, vec![4; 8]);
+    let rist_arq_gap_detected = rist_nacks == vec![201, 202];
+
+    // 3. IETF RFC 8620 JMAP + RFC 5545 CalDAV RRULE + RFC 5228 Sieve
+    let mut jmap = match Rfc8620JmapDeltaSyncEngine::new(32) {
+        Ok(j) => j,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let s0 = jmap.current_state();
+    let _ = jmap.record_created("M-5201");
+    let _ = jmap.record_updated("M-5201");
+    let _ = jmap.record_created("M-temp");
+    let _ = jmap.record_destroyed("M-temp");
+    let jmap_delta_collapsed_ok = jmap.changes_since(&s0).is_ok_and(|d| {
+        d.created == vec!["M-5201".to_owned()] && d.updated.is_empty() && d.destroyed.is_empty()
+    });
+
+    let mut caldav = Rfc5545ICalRruleAndFreeBusyEngine::new();
+    let mut exdates = BTreeSet::new();
+    exdates.insert(1_700_086_400);
+    let caldav_booked = caldav
+        .schedule_recurring_series(
+            "studio-uhd-01",
+            "uid-live-feed",
+            1_700_000_000,
+            3_600,
+            ICalRecurrenceSpec {
+                freq: ICalFrequency::Daily,
+                interval: 1,
+                count: 3,
+            },
+            &exdates,
+        )
+        .unwrap_or(0);
+    let caldav_conflict_blocked = caldav
+        .schedule_recurring_series(
+            "studio-uhd-01",
+            "uid-overlap",
+            1_700_173_000,
+            1_800,
+            ICalRecurrenceSpec {
+                freq: ICalFrequency::Daily,
+                interval: 1,
+                count: 1,
+            },
+            &BTreeSet::new(),
+        )
+        .is_err();
+
+    let sieve = Rfc5228SieveMailFilterVm::new(
+        2,
+        vec![SieveRule {
+            condition: SieveCondition::HeaderContains {
+                header: "Subject".to_owned(),
+                needle: "Alerta".to_owned(),
+            },
+            action: SieveAction::VacationReply {
+                subject: "Guardia Broadcast".to_owned(),
+            },
+            stop_processing: false,
+        }],
+    );
+    let mut list_hdrs = BTreeMap::new();
+    list_hdrs.insert("subject".to_owned(), "Alerta MCR".to_owned());
+    list_hdrs.insert("list-id".to_owned(), "<mcr.linda.tv>".to_owned());
+    let sieve_vacation_loop_suppressed = sieve
+        .evaluate_message(&list_hdrs, 512)
+        .is_ok_and(|acts| acts == vec![SieveAction::Keep]);
+
+    // 4. Multi-SQL JMAP State Changes + Windows 10 Direct3D 11 Video / DXGI Plan #46
+    let dialect_jmap_sql = MediaBroadcastAndJmapSqlCatalog::select_jmap_changes_since_query(
+        sql_dialect,
+        DEFAULT_JMAP_STATE_CHANGES_TABLE,
+        "acct-madrid-01",
+        "Email",
+        10,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (win10_dxgi_valid, win10_dxgi_c, win10_dxgi_ps1) =
+        match Windows10Direct3D11HardwareVideoDxgiPlan::new("Linda-ST2110-D3D11", 1, true, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_d3d11_dxgi_video_c_snippet(),
+                plan.render_windows10_powershell_dxgi_hwsch_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"jumbf_ok\":{},\"eu_ai_act_blocked_undisclosed\":{},\"c2pa_verified\":{},\"c2pa_error\":{},\"st2110_srd_roundtrip_ok\":{},\"vrx_compliant\":{},\"scte35_roundtrip_ok\":{},\"hls_daterange\":{},\"rist_arq_gap_detected\":{},\"jmap_delta_collapsed_ok\":{},\"caldav_booked\":{},\"caldav_conflict_blocked\":{},\"sieve_vacation_loop_suppressed\":{},\"dialect_jmap_sql\":{},\"win10_dxgi_valid\":{},\"win10_d3d11_video_hex\":\"0x00000800\",\"win10_dxgi_waitable_hex\":\"0x00000040\",\"win10_dxgi_c_snippet\":{},\"win10_dxgi_ps1\":{}}}",
+        jumbf_ok,
+        eu_ai_act_blocked_undisclosed,
+        c2pa_verified,
+        json_str(&c2pa_error),
+        st2110_srd_roundtrip_ok,
+        vrx_compliant,
+        scte35_roundtrip_ok,
+        json_str(&hls_daterange),
+        rist_arq_gap_detected,
+        jmap_delta_collapsed_ok,
+        caldav_booked,
+        caldav_conflict_blocked,
+        sieve_vacation_loop_suppressed,
+        json_str(&dialect_jmap_sql),
+        win10_dxgi_valid,
+        json_str(&win10_dxgi_c),
+        json_str(&win10_dxgi_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -4012,6 +4266,7 @@ fn main() {
         "robotics-hft-mpc" => handle_robotics_hft_mpc(&params),
         "dicom-building-experiment" => handle_dicom_building_experiment(&params),
         "industrial-wallet-aviation" => handle_industrial_wallet_aviation(&params),
+        "media-broadcast-jmap" => handle_media_broadcast_jmap(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

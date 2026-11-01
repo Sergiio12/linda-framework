@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v13.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v14.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (21 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (22 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">51</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">52</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">48</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">49</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">106</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">49</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">50</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">108</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (51)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (52)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 49 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 50 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 48 SDKs, MCP (106) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 49 SDKs, MCP (108) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -83,6 +83,7 @@
         <button class="tab-btn" data-tab="tab-robotics-hft-mpc" type="button">17. ROS2/DDS-RTPS, SBE/ITCH LOB &amp; PSI/PIR/MPC</button>
         <button class="tab-btn" data-tab="tab-dicom-building-exp" type="button">18. DICOM/HIPAA PACS, BACnet/Matter &amp; CUPED/mSPRT</button>
         <button class="tab-btn" data-tab="tab-industrial-wallet-aviation" type="button">19. EtherCAT/PROFINET/TSN, DID/OID4VP &amp; NDC/AIS</button>
+        <button class="tab-btn" data-tab="tab-media-broadcast-jmap" type="button">20. C2PA/JUMBF, SMPTE 2110/SCTE-35 &amp; JMAP/CalDAV</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1035,6 +1036,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-iwa-atk-btn" type="button">Simular Esclavo EtherCAT Caído (`WKC = 4`) + Credencial `OID4VP` Revocada</button>
           </div>
           <div class="output-box" id="iwa-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 20: C2PA/JUMBF PROVENANCE, SMPTE ST 2110/SCTE-35/RIST BROADCAST & RFC 8620 JMAP/CALDAV/SIEVE + WIN10 D3D11/DXGI -->
+      <section class="tab-panel" id="tab-media-broadcast-jmap">
+        <div class="card">
+          <div class="card-header">
+            <h2>C2PA v2.1 / ISO 19566-5 JUMBF Provenance + SMPTE ST 2110-20/21 / ANSI SCTE-35 / RIST + RFC 8620 JMAP / CalDAV / Sieve + Win10 D3D11/DXGI</h2>
+            <span class="badge badge-pass" id="mbj-verdict">C2PA/JUMBF, ST 2110/SCTE-35 &amp; JMAP OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador criptográfico <code>JumbfSuperBoxCodec</code> + <code>C2paClaimManifestVerifier</code> (<code>c2pa.hash.data</code> con exclusión JUMBF + divulgación <code>EU AI Act Art. 50 IPTC DigitalSourceType</code>), el modelo broadcast <code>Smpte211021VrxBufferModel</code> (<code>VRX_FULL = 16</code>) + <code>Scte35SpliceInfoSectionCodec</code> (<code>90 kHz + MPEG-2 CRC-32</code>) + <code>RistMainProfileArqBuffer</code>, el motor groupware <code>Rfc8620JmapDeltaSyncEngine</code> + <code>Rfc5545ICalRruleAndFreeBusyEngine</code> + <code>Rfc5228SieveMailFilterVm</code> y el plan <code>Windows 10 D3D11_CREATE_DEVICE_VIDEO_SUPPORT (0x00000800) + DXGI Waitable SwapChain (0x00000040) + WDDM 2.7 HwSch</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="mbj-burst">Ráfaga Microburst Paquetes RTP <code>SMPTE ST 2110-21 VRX</code> (Límite <code>VRX_FULL = 16</code>)</label>
+              <input class="mono" type="number" id="mbj-burst" value="12" min="1" max="64" />
+            </div>
+            <div class="field">
+              <label for="mbj-tamper">Integridad de Píxeles Fuera de Exclusión <code>C2PA Hard-Binding SHA-256</code></label>
+              <select id="mbj-tamper">
+                <option value="false" selected>Píxeles Auténticos + JUMBF Actualizado (`VERIFIED`)</option>
+                <option value="true">Inyectar Manipulación de Píxel 1-Bit (`HardBindingDigestMismatch`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="mbj-sql">Motor SQL Auditoría Manifiestos C2PA / SCTE-35 / JMAP</label>
+              <select id="mbj-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-mbj-btn" type="button">Ejecutar C2PA/JUMBF + SMPTE 2110/SCTE-35/RIST + JMAP/CalDAV/Sieve + Win10 D3D11/DXGI</button>
+            <button class="btn btn-warn" id="preset-mbj-atk-btn" type="button">Simular Desbordamiento `ST 2110 VRX (24 pkts)` + Tamper Píxel `C2PA`</button>
+          </div>
+          <div class="output-box" id="mbj-output"></div>
         </div>
       </section>
     </main>
