@@ -106,6 +106,8 @@ pub mod endpoints;
 mod environment;
 /// Moraru, Andersen & Kaminsky (SOSP 2013) `EPaxos` leaderless 1-RTT consensus & Tarjan SCC.
 pub mod epaxos_leaderless;
+/// Industrial Fieldbus (`IEC 61158 EtherCAT` + `PROFINET IO RT`) & `IEEE 802.1Qbv` TSN Shaper.
+pub mod ethercat_profinet_tsn_industrial;
 mod event;
 /// Clean Architecture Event Sourcing contracts, optimistic concurrency, and snapshots.
 pub mod event_sourcing;
@@ -147,6 +149,8 @@ pub mod htb_shaper;
 pub mod http_cache;
 /// Pure-`std` RFC 9421 HTTP Message Signatures & RFC 9530 `Content-Digest` (`sha-256=:...:`).
 pub mod http_signature;
+/// Aviation Retailing (`IATA NDC / ONE Order` + `ARINC Type-B`) & Maritime `ITU-R M.1371 AIS`.
+pub mod iata_ndc_arinc_ais_maritime;
 /// Goodrich & Mitzenmacher `O(d)` Invertible Bloom Lookup Table (`IBLT`) set reconciliation.
 pub mod iblt_set_reconciliation;
 /// Low-latency `FIX 4.4 / FIXT 1.1` session engine & `ISO 20022` (`pacs.008`, `IBAN`, `LEI`) validator.
@@ -277,6 +281,8 @@ pub mod totp_mfa;
 pub mod typed_state_machine;
 /// MVCC atomic epoch-versioned configuration ledger with `FNV-1a` proofs & automatic canary rollback.
 pub mod versioned_config_epoch;
+/// W3C `DID Core v1.0`, `Bitstring Status List v1.0` & `OpenID4VP` eIDAS 2.0 EUDI Wallet verifier.
+pub mod w3c_did_vc_oid4vp_wallet;
 /// Castagnoli CRC32C Write-Ahead Log (`WAL`) framing & group-commit coalescer.
 pub mod wal_group_commit;
 /// Pure-`std` W3C WebAuthn Level 3 / FIDO2 Passkey ceremony & clone-detection verifier.
@@ -461,6 +467,13 @@ pub use epaxos_leaderless::{
     CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
     EpaxosReplicaEngine,
 };
+pub use ethercat_profinet_tsn_industrial::{
+    DecodedEtherCatLrWDatagram, EtherCatLrWDatagramCodec, Ieee8021QbvTsnTasSchedule,
+    IndustrialTsnError, ProfinetRtIocrWatchdog, TsnGateControlEntry, ETHERCAT_CMD_LRW,
+    ETHERCAT_ETHERTYPE, MAX_ETHERCAT_DATAGRAM_PAYLOAD, PROFINET_DATA_STATUS_DATA_VALID,
+    PROFINET_DATA_STATUS_PROVIDER_RUN, PROFINET_DATA_STATUS_STATE_PRIMARY,
+    PROFINET_DATA_STATUS_STATION_OK, PROFINET_RT_ETHERTYPE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
+};
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
@@ -534,6 +547,10 @@ pub use http_signature::{
     base64_std_encode, compute_content_digest_sha256, verify_content_digest_sha256,
     HttpMessageSigner, SignedHttpMessageHeaders, DEFAULT_RFC9421_MAX_SKEW_SECS,
     MIN_RFC9421_SECRET_BYTES,
+};
+pub use iata_ndc_arinc_ais_maritime::{
+    AisClassAPositionReport, AviationMaritimeError, IataOneOrderAndTypeBEngine,
+    ItuR1371AisNmeaCodec, OneOrderCouponStatus,
 };
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
 pub use iso20022_fix_gateway::{
@@ -770,6 +787,11 @@ pub use versioned_config_epoch::{
     CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
     ConfigPropertyDelta, VersionedConfigLedger,
 };
+pub use w3c_did_vc_oid4vp_wallet::{
+    BitstringStatusListRevocationRegistry, DidKeyAndWebResolver, DidWalletError,
+    Oid4VpPresentationSubmission, Oid4VpPresentationVerifier, ResolvedDidDescriptor,
+    MULTICODEC_ED25519_PUB, MULTICODEC_P256_PUB,
+};
 pub use wal_group_commit::{
     crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,
     WAL_FRAME_HEADER_BYTES, WAL_FRAME_MAGIC,
@@ -797,30 +819,32 @@ pub use windows_ipc::{
     Windows10DpapiScope, Windows10DpapiSecretVaultPlan, Windows10EtwKernelPmcTracePlan,
     Windows10EtwTraceSessionPlan, Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
-    Windows10LargePagesWorkingSetPlan, Windows10MmcssPacketQosDscpPlan,
-    Windows10NamedPipeSddlSecurityPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
-    Windows10PerCoreSocketShardingPlan, Windows10PerfCounterPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10PtpHardwareTimestampingPlan,
-    Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
-    Windows10ScmServicePlan, Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
-    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
-    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK,
-    WIN32_FWP_ACTION_PERMIT, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+    Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
+    Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
+    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
+    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AVRT_PRIORITY_CRITICAL,
+    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_DSCP_EXPEDITED_FORWARDING,
+    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
+    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_NT_TIMER_RESOLUTION_500US_100NS,
     WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
     WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
     WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
     WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
-    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
-    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TIMESTAMPING_FLAG_RX_TX,
-    WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
+    WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
+    WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
+    WIN32_VBS_RUNNING_STATUS,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

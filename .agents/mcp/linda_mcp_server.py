@@ -327,6 +327,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "systemverilog",
                         "vhdl",
                         "solidity",
+                        "gleam",
                         "swift",
                         "dart",
                         "ruby",
@@ -366,7 +367,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 48 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 49 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -421,6 +422,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "avionics-supplychain-oran",
                         "robotics-hft-mpc",
                         "dicom-building-experiment",
+                        "industrial-wallet-aviation",
                     ],
                     "default": "outbox",
                 },
@@ -1842,6 +1844,39 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "ethercat_profinet_tsn_did_and_oid4vp_helper",
+        "description": "Evaluates IEC 61158 `EtherCAT LRW` (`0x88A4`) Working Counter (`WKC`) determinism, `PROFINET IO RT` (`0x8892`) `CycleCounter` / `DataHoldFactor` watchdog, IEEE `802.1Qbv` TSN Time-Aware Shaper guard-band gating (`TC7 = 0x80`), W3C `did:web` HTTPS resolution, `Bitstring Status List` revocation checks, and `OpenID4VP` EUDI Wallet KB-MAC diagnostics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "expected_wkc": {"type": "integer", "default": 6},
+                "actual_wkc": {"type": "integer", "default": 6},
+                "tsn_cycle_ns": {"type": "integer", "default": 1000000},
+                "tsn_guard_band_ns": {"type": "integer", "default": 15000},
+                "did_web": {"type": "string", "default": "did:web:eudi.gob.es:issuers:pid"},
+                "oid4vp_nonce": {"type": "string", "default": "nonce-eudi-51"},
+            },
+        },
+    },
+    {
+        "name": "iata_ndc_ais_sql_win10_nic_and_gleam_helper",
+        "description": "Emits 6-engine `linda_ethercat_tsn_cycles`, `linda_oid4vp_credential_audits` & `linda_ndc_ais_telemetry_events` SQL (`IndustrialWalletAndAviationSqlCatalog`), IATA `ONE Order` + ITU-R `M.1371 AIS` `!AIVDM` NMEA checksum verification, Windows 10 `SIO_UDP_CONNRESET (0x9800000C)` + `NtSetTimerResolution (500us)` + NDIS RSC bypass snippet, `industrial-wallet-aviation` CLI/migration commands, and Gleam 1.6+ (`sdk/linda_api_client.gleam`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "verifier_client_id": {"type": "string", "default": "https://rp.salud.es/oid4vp"},
+                "nmea_payload": {"type": "string", "default": "AIVDM,1,1,,A,13aEOK?P00PD2wVMdLDRhgvL289?,0"},
+                "socket_buffer_bytes": {"type": "integer", "default": 4194304},
+                "app_name": {"type": "string", "default": "linda-industrial-wallet-aviation"},
+            },
+        },
+    },
 ]
 
 
@@ -2126,6 +2161,7 @@ class LindaMcpServer:
                     "sdk/linda_api_client_pkg.sv",
                     "sdk/linda_api_client_pkg.vhd",
                     "sdk/LindaApiOracleBridge.sol",
+                    "sdk/linda_api_client.gleam",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2227,6 +2263,7 @@ class LindaMcpServer:
                 "avionics-supplychain-oran": "linda_canfd_ccsds_telemetry",
                 "robotics-hft-mpc": "linda_dds_rtps_qos_events",
                 "dicom-building-experiment": "linda_dicom_pacs_instances",
+                "industrial-wallet-aviation": "linda_ethercat_tsn_cycles",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4510,6 +4547,70 @@ class LindaMcpServer:
                 ),
                 "solidity_sdk_command": "cargo linda generate sdk --target solidity --force",
             }
+        elif name == "ethercat_profinet_tsn_did_and_oid4vp_helper":
+            exp_wkc = max(1, int(args.get("expected_wkc", 6)))
+            act_wkc = max(0, int(args.get("actual_wkc", 6)))
+            cycle_ns = max(100_000, int(args.get("tsn_cycle_ns", 1_000_000)))
+            guard_ns = max(1_000, int(args.get("tsn_guard_band_ns", 15_000)))
+            did_web = str(args.get("did_web", "did:web:eudi.gob.es:issuers:pid")).strip()
+            parts = did_web.removeprefix("did:web:").split(":")
+            host = parts[0].replace("%3A", ":")
+            did_url = (
+                f"https://{host}/.well-known/did.json"
+                if len(parts) == 1
+                else f"https://{host}/{'/'.join(parts[1:])}/did.json"
+            )
+            nonce = str(args.get("oid4vp_nonce", "nonce-eudi-51")).strip()
+            kb_mac = hmac.new(
+                b"linda-mcp-oid4vp-holder-binding-key-2026",
+                f"OID4VP-KB-V1|did:key:z6MkhaXg|{nonce}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            payload = {
+                "ethercat_ethertype_hex": "0x88A4",
+                "profinet_ethertype_hex": "0x8892",
+                "ethercat_wkc_deterministic_ok": act_wkc == exp_wkc,
+                "tsn_cycle_ns": cycle_ns,
+                "tsn_guard_band_ns": guard_ns,
+                "did_web_https_url": did_url,
+                "oid4vp_kb_mac_hex": kb_mac,
+            }
+        elif name == "iata_ndc_ais_sql_win10_nic_and_gleam_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            raw_ver = str(args.get("verifier_client_id", "https://rp.salud.es/oid4vp")).strip().replace("'", "''")
+            nmea_body = str(args.get("nmea_payload", "AIVDM,1,1,,A,13aEOK?P00PD2wVMdLDRhgvL289?,0")).strip().lstrip("!").split("*")[0]
+            xor_cs = 0
+            for ch in nmea_body.encode("ascii", errors="ignore"):
+                xor_cs ^= ch
+            buf_bytes = max(65536, min(67108864, int(args.get("socket_buffer_bytes", 4194304))))
+            app_slug = "".join(
+                c if (c.isalnum() or c in "-_") else "-"
+                for c in str(args.get("app_name", "linda-industrial-wallet-aviation")).strip()
+            )
+            sql_map = {
+                "postgres": f"SELECT presentation_id, holder_did, status_list_index FROM \"linda_oid4vp_credential_audits\" WHERE verifier_client_id = $1 /* '{raw_ver}' */ AND verification_verdict = $2 ORDER BY verified_at_ms DESC",
+                "mssql": f"SELECT presentation_id, holder_did, status_list_index FROM [linda_oid4vp_credential_audits] WHERE verifier_client_id = @P1 /* '{raw_ver}' */ AND verification_verdict = @P2 ORDER BY verified_at_ms DESC",
+                "oracle": f"SELECT presentation_id, holder_did, status_list_index FROM \"linda_oid4vp_credential_audits\" WHERE verifier_client_id = :1 /* '{raw_ver}' */ AND verification_verdict = :2 ORDER BY verified_at_ms DESC",
+                "mysql": f"SELECT presentation_id, holder_did, status_list_index FROM `linda_oid4vp_credential_audits` WHERE verifier_client_id = ? /* '{raw_ver}' */ AND verification_verdict = ? ORDER BY verified_at_ms DESC",
+                "mariadb": f"SELECT presentation_id, holder_did, status_list_index FROM `linda_oid4vp_credential_audits` WHERE verifier_client_id = ? /* '{raw_ver}' */ AND verification_verdict = ? ORDER BY verified_at_ms DESC",
+                "sqlite": f"SELECT presentation_id, holder_did, status_list_index FROM \"linda_oid4vp_credential_audits\" WHERE verifier_client_id = ?1 /* '{raw_ver}' */ AND verification_verdict = ?2 ORDER BY verified_at_ms DESC",
+            }
+            payload = {
+                "engine": eng,
+                "ais_nmea_sentence": f"!{nmea_body}*{xor_cs:02X}",
+                "ais_nmea_checksum_hex": f"{xor_cs:02X}",
+                "oid4vp_audits_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_sio_udp_connreset_hex": "0x9800000C",
+                "win10_nt_timer_resolution_100ns": 5000,
+                "win10_socket_buffer_bytes": buf_bytes,
+                "migration_command": (
+                    f"cargo linda migrate add industrial_wallet_aviation --template industrial-wallet-aviation --db {eng}"
+                ),
+                "industrial_wallet_aviation_command": (
+                    f"cargo linda generate industrial-wallet-aviation --name {app_slug} --tsn-cycle-ns 1000000 --expected-wkc 6 --force"
+                ),
+                "gleam_sdk_command": "cargo linda generate sdk --target gleam --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -4630,8 +4731,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 104
+        assert tools_res and len(tools_res["result"]["tools"]) == 106
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (104 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (106 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

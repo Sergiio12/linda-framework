@@ -7,7 +7,7 @@ bridging HTTP `/api/workbench/*` and all 18 `/actuator/*` endpoints directly to:
 1. Compiled native Rust binaries (`linda_workbench_engine` & `linda_autoconfig_probe`)
    built from the real `linda-core`, `linda-autoconfigure`, `linda-starter-data`,
    `linda-starter-validation`, and `linda-cli` crates.
-2. The real 104-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
+2. The real 106-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
 3. The local SQLite Knowledge Graph (`.agents/graph/knowledge_graph.sqlite`).
 """
 
@@ -68,6 +68,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "systemverilog", "label": "IEEE 1800-2023 SystemVerilog (DPI-C & UVM Hardware-in-the-Loop)"},
     {"id": "vhdl", "label": "IEEE 1076-2019 VHDL (VHPI Foreign Subprogram DO-254 Hardware-in-the-Loop)"},
     {"id": "solidity", "label": "Solidity ^0.8.28 (EVM Oracle Bridge & Institutional RWA/DePIN Attestation)"},
+    {"id": "gleam", "label": "Gleam 1.6+ (Type-Safe BEAM Erlang/OTP & JavaScript SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -139,6 +140,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "avionics-supplychain-oran",
     "robotics-hft-mpc",
     "dicom-building-experiment",
+    "industrial-wallet-aviation",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -473,10 +475,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 50,
+                "enterprise_autoconfigs": 51,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 48,
+                "cli_generators": 49,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -496,13 +498,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 50 modules
+        # 1. Autoconfiguration 51 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-50",
-                "title": "Autoconfiguración Spring-Grade (50 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 50 and ac.get("matched_modules", 0) >= 46),
+                "id": "autoconfig-enterprise-51",
+                "title": "Autoconfiguración Spring-Grade (51 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 51 and ac.get("matched_modules", 0) >= 47),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -642,8 +644,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 104-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "solidity"})
+        # 8. Polyglot SDK Generator + 106-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "gleam"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -651,7 +653,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Solidity ^0.8.28 / 47 SDKs) + Servidor MCP (104 Tools)",
+                "title": "Generador Políglota (Gleam 1.6+ / 48 SDKs) + Servidor MCP (106 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -989,6 +991,38 @@ class WorkbenchRuntime:
                 ),
                 "latency_ms": round(dbe_ok["rust_latency_ms"] + dbe_atk["rust_latency_ms"], 2),
                 "detail": "DICOM PS3.15 2.25.UID + STOW-RS · BACnet P1 + Matter 1.3 + KNX 21.50C · OpenFeature + CUPED >70% + mSPRT + Win10 ETW 0x400/PMC 24",
+            }
+        )
+
+        # 21. EtherCAT/PROFINET/TSN + W3C DID/VC/OID4VP EUDI Wallet + IATA NDC/ARINC/AIS + Win10 Low-Latency NIC
+        iwa_ok = self.run_engine(
+            "industrial-wallet-aviation",
+            {"actual_wkc": "6", "inject_oid4vp_revoked": "false"},
+        )
+        iwa_atk = self.run_engine(
+            "industrial-wallet-aviation",
+            {"actual_wkc": "4", "inject_oid4vp_revoked": "true"},
+        )
+        checks.append(
+            {
+                "id": "industrial-wallet-aviation-nic",
+                "title": "EtherCAT/PROFINET/TSN + W3C DID/OID4VP Wallet + IATA NDC/AIS + Win10 NDIS TSN",
+                "passed": bool(
+                    iwa_ok.get("ok")
+                    and iwa_ok.get("ethercat_wkc_ok") is True
+                    and iwa_atk.get("ethercat_wkc_ok") is False
+                    and iwa_ok.get("profinet_ok") is True
+                    and iwa_ok.get("tsn_tc7_open") is True
+                    and iwa_ok.get("tsn_guard_band_blocked") is True
+                    and iwa_ok.get("did_key_ok") is True
+                    and iwa_ok.get("oid4vp_verified") is True
+                    and iwa_atk.get("oid4vp_verified") is False
+                    and iwa_ok.get("ndc_flown_finality_ok") is True
+                    and iwa_ok.get("ais_roundtrip_ok") is True
+                    and iwa_ok.get("win10_nic_tsn_valid") is True
+                ),
+                "latency_ms": round(iwa_ok["rust_latency_ms"] + iwa_atk["rust_latency_ms"], 2),
+                "detail": "EtherCAT 0x88A4 WKC=6 + PROFINET 0x8892 + 802.1Qbv · DID/Bitstring/OID4VP · IATA ONE Order + AIS !AIVDM + Win10 SIO_UDP_CONNRESET/500us",
             }
         )
 
@@ -1353,6 +1387,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/avionics-supplychain-oran",
                     "/api/workbench/robotics-hft-mpc",
                     "/api/workbench/dicom-building-experiment",
+                    "/api/workbench/industrial-wallet-aviation",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

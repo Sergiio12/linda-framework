@@ -646,6 +646,31 @@
     runDicomBuildingExperiment();
   });
 
+  // 20. IEC 61158 EtherCAT/PROFINET/TSN + W3C DID/VC/OID4VP Wallet + IATA NDC/AIS + Win10 Low-Latency NIC
+  async function runIndustrialWalletAviation() {
+    $('iwa-output').textContent = 'Ejecutando EtherCAT/PROFINET/TSN + DID/OID4VP Wallet + IATA NDC/AIS + Win10 NDIS en Rust…';
+    const { body } = await apiPost('/api/workbench/industrial-wallet-aviation', {
+      actual_wkc: $('iwa-wkc').value,
+      inject_oid4vp_revoked: $('iwa-oid4vp').value,
+      sql_engine: $('iwa-sql').value,
+    });
+    const verdict = $('iwa-verdict');
+    const ok = body.ethercat_wkc_ok && body.oid4vp_verified && body.ais_roundtrip_ok;
+    verdict.textContent = ok
+      ? `ETHERCAT/TSN, OID4VP & AIS OK · ${body.rust_latency_ms} ms`
+      : 'FALLO WKC ETHERCAT O CREDENCIAL OID4VP REVOCADA BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('iwa-output').textContent = pretty(body);
+  }
+  $('run-iwa-btn').addEventListener('click', runIndustrialWalletAviation);
+  $('iwa-oid4vp').addEventListener('change', runIndustrialWalletAviation);
+  $('iwa-sql').addEventListener('change', runIndustrialWalletAviation);
+  $('preset-iwa-atk-btn').addEventListener('click', () => {
+    $('iwa-wkc').value = '4';
+    $('iwa-oid4vp').value = 'true';
+    runIndustrialWalletAviation();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -752,6 +777,7 @@
         runAvionicsSupplychainOran(),
         runRoboticsHftMpc(),
         runDicomBuildingExperiment(),
+        runIndustrialWalletAviation(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

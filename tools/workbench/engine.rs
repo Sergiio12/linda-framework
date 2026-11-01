@@ -57,6 +57,8 @@ pub mod iot_edi_pqc_sql;
 pub mod avionics_supplychain_oran_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
 pub mod dicom_building_experiment_sql;
+#[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
+pub mod industrial_wallet_aviation_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
@@ -119,6 +121,8 @@ mod graphql_gen;
 mod helm_gen;
 #[path = "../../crates/linda-cli/src/identity_amqp_hal_gen.rs"]
 mod identity_amqp_hal_gen;
+#[path = "../../crates/linda-cli/src/industrial_wallet_aviation_gen.rs"]
+mod industrial_wallet_aviation_gen;
 #[path = "../../crates/linda-cli/src/infra_gen.rs"]
 mod infra_gen;
 #[path = "../../crates/linda-cli/src/iot_edi_pqc_gen.rs"]
@@ -3788,6 +3792,202 @@ fn handle_dicom_building_experiment(params: &HashMap<String, String>) -> String 
     )
 }
 
+fn handle_industrial_wallet_aviation(params: &HashMap<String, String>) -> String {
+    use industrial_wallet_aviation_sql::{
+        IndustrialWalletAndAviationSqlCatalog, DEFAULT_OID4VP_CREDENTIAL_AUDITS_TABLE,
+    };
+    use linda_core::ethercat_profinet_tsn_industrial::{
+        EtherCatLrWDatagramCodec, Ieee8021QbvTsnTasSchedule, ProfinetRtIocrWatchdog,
+        TsnGateControlEntry,
+    };
+    use linda_core::iata_ndc_arinc_ais_maritime::{
+        AisClassAPositionReport, IataOneOrderAndTypeBEngine, ItuR1371AisNmeaCodec,
+        OneOrderCouponStatus,
+    };
+    use linda_core::w3c_did_vc_oid4vp_wallet::{
+        BitstringStatusListRevocationRegistry, DidKeyAndWebResolver, Oid4VpPresentationSubmission,
+        Oid4VpPresentationVerifier,
+    };
+    use linda_core::windows_ipc::Windows10LowLatencyNicTsnTuningPlan;
+    use std::collections::BTreeMap;
+
+    let actual_wkc: u16 = params
+        .get("actual_wkc")
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(6);
+    let inject_oid4vp_revoked = params
+        .get("inject_oid4vp_revoked")
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+    let sql_dialect = dialect::SqlDialect::from_name(
+        params
+            .get("sql_engine")
+            .map(String::as_str)
+            .unwrap_or("postgres"),
+    )
+    .unwrap_or(dialect::SqlDialect::Postgres);
+
+    // 1. IEC 61158 EtherCAT LRW + PROFINET IO RT Watchdog + IEEE 802.1Qbv TSN Schedule
+    let expected_wkc: u16 = 6;
+    let ethercat_wkc_ok =
+        EtherCatLrWDatagramCodec::encode_lrw_pdu(0x11, 0x0001_0000, b"CNC_AXIS_POS", actual_wkc)
+            .and_then(|frame| {
+                EtherCatLrWDatagramCodec::decode_and_verify_lrw_pdu(&frame, expected_wkc)
+            })
+            .is_ok();
+
+    let mut wd = ProfinetRtIocrWatchdog::new();
+    let profinet_ok = wd.register_iocr(0x8000, 1_000_000, 3).is_ok()
+        && wd
+            .ingest_cyclic_rt_frame(0x8000, 1_024, 0x35, 100_000)
+            .is_ok()
+        && !wd.is_watchdog_tripped(0x8000, 500_000);
+
+    let (tsn_tc7_open, tsn_guard_band_blocked) = Ieee8021QbvTsnTasSchedule::compile(
+        1_000_000,
+        15_000,
+        vec![
+            TsnGateControlEntry {
+                gate_states_mask: 0x80,
+                interval_ns: 250_000,
+            },
+            TsnGateControlEntry {
+                gate_states_mask: 0x7F,
+                interval_ns: 735_000,
+            },
+            TsnGateControlEntry {
+                gate_states_mask: 0x00,
+                interval_ns: 15_000,
+            },
+        ],
+    )
+    .map(|sched| {
+        (
+            sched.can_transmit_at(7, 10_000, 12_300),
+            !sched.can_transmit_at(7, 242_000, 12_300),
+        )
+    })
+    .unwrap_or((false, false));
+
+    // 2. W3C DID (did:key + did:web) + Bitstring Status List + OpenID4VP Holder-Binding
+    let holder_did = DidKeyAndWebResolver::encode_did_key([0xED, 0x01], &[0x42u8; 32])
+        .unwrap_or_else(|_| String::new());
+    let did_key_ok = DidKeyAndWebResolver::resolve(&holder_did).is_ok();
+    let did_web_url = DidKeyAndWebResolver::resolve("did:web:eudi.gob.es:issuers:pid")
+        .ok()
+        .and_then(|d| d.https_document_url)
+        .unwrap_or_default();
+
+    let mut status_list =
+        BitstringStatusListRevocationRegistry::new(1_024).unwrap_or_else(|_| unreachable!());
+    if inject_oid4vp_revoked {
+        let _ = status_list.set_status(42, true);
+    }
+
+    let secret = *b"0123456789abcdef0123456789abcdef";
+    let (oid4vp_verified, oid4vp_error) =
+        match Oid4VpPresentationVerifier::new("https://rp.salud.es/oid4vp", &secret) {
+            Ok(mut verifier) => {
+                let nonce = "nonce-eudi-workbench-51";
+                verifier.register_challenge_nonce(nonce);
+                let kb_mac = verifier.compute_holder_binding_mac(
+                    &holder_did,
+                    "https://rp.salud.es/oid4vp",
+                    nonce,
+                    42,
+                );
+                let mut claims = BTreeMap::new();
+                claims.insert("family_name".to_owned(), "Garcia".to_owned());
+                claims.insert("resident_country".to_owned(), "ES".to_owned());
+                let sub = Oid4VpPresentationSubmission {
+                    holder_did,
+                    audience_client_id: "https://rp.salud.es/oid4vp".to_owned(),
+                    challenge_nonce: nonce.to_owned(),
+                    status_list_index: 42,
+                    disclosed_claims: claims,
+                    holder_binding_mac: kb_mac,
+                };
+                match verifier.verify_presentation(&sub, &status_list, &["family_name"]) {
+                    Ok(_) => (true, String::new()),
+                    Err(e) => (false, e.to_string()),
+                }
+            }
+            Err(e) => (false, e.to_string()),
+        };
+
+    // 3. IATA NDC / ONE Order + ARINC Type-B + ITU-R M.1371 AIS Class A NMEA 0183
+    let mut iata_eng = IataOneOrderAndTypeBEngine::new();
+    let ndc_flown_finality_ok = iata_eng.issue_coupon("IB-ORDER-2026-51", 1).is_ok()
+        && iata_eng
+            .transition_coupon("IB-ORDER-2026-51", 1, OneOrderCouponStatus::CheckedIn)
+            .is_ok()
+        && iata_eng
+            .transition_coupon("IB-ORDER-2026-51", 1, OneOrderCouponStatus::Flown)
+            .is_ok()
+        && iata_eng
+            .transition_coupon("IB-ORDER-2026-51", 1, OneOrderCouponStatus::Refunded)
+            .is_err();
+    let arinc_telegram = IataOneOrderAndTypeBEngine::format_arinc_type_b_telegram(
+        "QD",
+        "BCNKKIB",
+        "MADOOIB",
+        "BPM/IB3412/01NOV",
+    )
+    .unwrap_or_default();
+
+    let ais_report = AisClassAPositionReport {
+        message_type: 1,
+        mmsi: 224_551_000,
+        nav_status: 0,
+        sog_deciknots: 145,
+        longitude_micro_deg: -5_435_000,
+        latitude_micro_deg: 36_140_000,
+        cog_decideg: 2_715,
+    };
+    let ais_nmea_sentence = ItuR1371AisNmeaCodec::encode_class_a_aivdm(&ais_report);
+    let ais_roundtrip_ok = ItuR1371AisNmeaCodec::decode_class_a_aivdm(&ais_nmea_sentence)
+        .is_ok_and(|dec| dec == ais_report);
+
+    // 4. Multi-SQL OID4VP Query + Windows 10 Low-Latency NIC / TSN Tuning Plan #45
+    let oid4vp_sql = IndustrialWalletAndAviationSqlCatalog::select_oid4vp_audits_by_verifier_query(
+        sql_dialect,
+        DEFAULT_OID4VP_CREDENTIAL_AUDITS_TABLE,
+        "https://rp.salud.es/oid4vp",
+        "VERIFIED",
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (win10_nic_tsn_valid, win10_nic_tsn_c, win10_nic_tsn_ps1) =
+        match Windows10LowLatencyNicTsnTuningPlan::new("Ethernet-TSN0", 5_000, true, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_nic_tsn_tuning_c_snippet(),
+                plan.render_windows10_powershell_nic_tsn_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"ethercat_wkc_ok\":{},\"profinet_ok\":{},\"tsn_tc7_open\":{},\"tsn_guard_band_blocked\":{},\"did_key_ok\":{},\"did_web_url\":{},\"oid4vp_verified\":{},\"oid4vp_error\":{},\"ndc_flown_finality_ok\":{},\"arinc_telegram\":{},\"ais_nmea_sentence\":{},\"ais_roundtrip_ok\":{},\"dialect_oid4vp_sql\":{},\"win10_nic_tsn_valid\":{},\"win10_sio_udp_connreset_hex\":\"0x9800000C\",\"win10_timer_resolution_100ns\":5000,\"win10_nic_tsn_c_snippet\":{},\"win10_nic_tsn_ps1\":{}}}",
+        ethercat_wkc_ok,
+        profinet_ok,
+        tsn_tc7_open,
+        tsn_guard_band_blocked,
+        did_key_ok,
+        json_str(&did_web_url),
+        oid4vp_verified,
+        json_str(&oid4vp_error),
+        ndc_flown_finality_ok,
+        json_str(&arinc_telegram),
+        json_str(&ais_nmea_sentence),
+        ais_roundtrip_ok,
+        json_str(&oid4vp_sql),
+        win10_nic_tsn_valid,
+        json_str(&win10_nic_tsn_c),
+        json_str(&win10_nic_tsn_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -3811,6 +4011,7 @@ fn main() {
         "avionics-supplychain-oran" => handle_avionics_supplychain_oran(&params),
         "robotics-hft-mpc" => handle_robotics_hft_mpc(&params),
         "dicom-building-experiment" => handle_dicom_building_experiment(&params),
+        "industrial-wallet-aviation" => handle_industrial_wallet_aviation(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

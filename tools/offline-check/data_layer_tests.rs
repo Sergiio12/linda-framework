@@ -78,6 +78,8 @@ pub mod geo_spatial_sql;
 pub mod graph_cte;
 #[path = "../../crates/starters/linda-starter-data/src/identity_amqp_hal_sql.rs"]
 pub mod identity_amqp_hal_sql;
+#[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
+pub mod industrial_wallet_aviation_sql;
 #[path = "../../crates/starters/linda-starter-data/src/iot_edi_pqc_sql.rs"]
 pub mod iot_edi_pqc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/job_queue_sql.rs"]

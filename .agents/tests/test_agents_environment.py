@@ -1279,6 +1279,37 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 95,
+                "method": "tools/call",
+                "params": {
+                    "name": "ethercat_profinet_tsn_did_and_oid4vp_helper",
+                    "arguments": {
+                        "expected_wkc": 6,
+                        "actual_wkc": 6,
+                        "tsn_cycle_ns": 1000000,
+                        "tsn_guard_band_ns": 15000,
+                        "did_web": "did:web:eudi.gob.es:issuers:pid",
+                        "oid4vp_nonce": "nonce-eudi-51",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 96,
+                "method": "tools/call",
+                "params": {
+                    "name": "iata_ndc_ais_sql_win10_nic_and_gleam_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "verifier_client_id": "https://rp.salud.es/oid4vp",
+                        "nmea_payload": "AIVDM,1,1,,A,13aEOK?P00PD2wVMdLDRhgvL289?,0",
+                        "socket_buffer_bytes": 4194304,
+                        "app_name": "linda-industrial-wallet-aviation",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1288,9 +1319,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 94)  # notification yields no response
+        self.assertEqual(len(responses), 96)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 104)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 106)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1711,6 +1742,23 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate dicom-building-experiment", cuped_sol["dicom_building_experiment_command"])
         self.assertIn("--target solidity", cuped_sol["solidity_sdk_command"])
 
+        ecat_oid4vp = json.loads(responses[94]["result"]["content"][0]["text"])
+        self.assertEqual(ecat_oid4vp["ethercat_ethertype_hex"], "0x88A4")
+        self.assertTrue(ecat_oid4vp["ethercat_wkc_deterministic_ok"])
+        self.assertEqual(
+            ecat_oid4vp["did_web_https_url"],
+            "https://eudi.gob.es/issuers/pid/did.json",
+        )
+
+        ais_gleam = json.loads(responses[95]["result"]["content"][0]["text"])
+        self.assertTrue(ais_gleam["ais_nmea_sentence"].startswith("!AIVDM"))
+        self.assertIn("linda_oid4vp_credential_audits", ais_gleam["oid4vp_audits_sql"])
+        self.assertIn(
+            "generate industrial-wallet-aviation",
+            ais_gleam["industrial_wallet_aviation_command"],
+        )
+        self.assertIn("--target gleam", ais_gleam["gleam_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1752,12 +1800,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 47 SDK files must appear in polyglot_sdk_preview and all 47+all in enum
+        # 1. All 48 SDK files must appear in polyglot_sdk_preview and all 48+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 48)  # 47 languages + "all"
-        for lang in ("solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 49)  # 48 languages + "all"
+        for lang in ("gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1766,12 +1814,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "solidity", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "gleam", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 47)
+        self.assertEqual(len(sdk_files), 48)
+        self.assertIn("sdk/linda_api_client.gleam", sdk_files)
         self.assertIn("sdk/LindaApiOracleBridge.sol", sdk_files)
         self.assertIn("sdk/linda_api_client_pkg.vhd", sdk_files)
         self.assertIn("sdk/linda_api_client_pkg.sv", sdk_files)
@@ -1786,10 +1835,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 48 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 49 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 48)
+        self.assertEqual(len(mig_enum), 49)
         for tmpl, expected_table in [
+            ("industrial-wallet-aviation", "linda_ethercat_tsn_cycles"),
             ("dicom-building-experiment", "linda_dicom_pacs_instances"),
             ("robotics-hft-mpc", "linda_dds_rtps_qos_events"),
             ("avionics-supplychain-oran", "linda_canfd_ccsds_telemetry"),

@@ -553,6 +553,15 @@ pub mod matter_thread_bacnet_knx_building;
 #[path = "../../crates/linda-core/src/openfeature_experiment_cuped_sprt.rs"]
 pub mod openfeature_experiment_cuped_sprt;
 
+#[path = "../../crates/linda-core/src/ethercat_profinet_tsn_industrial.rs"]
+pub mod ethercat_profinet_tsn_industrial;
+
+#[path = "../../crates/linda-core/src/w3c_did_vc_oid4vp_wallet.rs"]
+pub mod w3c_did_vc_oid4vp_wallet;
+
+#[path = "../../crates/linda-core/src/iata_ndc_arinc_ais_maritime.rs"]
+pub mod iata_ndc_arinc_ais_maritime;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -680,6 +689,13 @@ pub use epaxos_leaderless::{
     CommandInstanceId, EpaxosCommandVertex, EpaxosPhaseOutcome, EpaxosPreAcceptReply,
     EpaxosReplicaEngine,
 };
+pub use ethercat_profinet_tsn_industrial::{
+    DecodedEtherCatLrWDatagram, EtherCatLrWDatagramCodec, Ieee8021QbvTsnTasSchedule,
+    IndustrialTsnError, ProfinetRtIocrWatchdog, TsnGateControlEntry, ETHERCAT_CMD_LRW,
+    ETHERCAT_ETHERTYPE, MAX_ETHERCAT_DATAGRAM_PAYLOAD, PROFINET_DATA_STATUS_DATA_VALID,
+    PROFINET_DATA_STATUS_PROVIDER_RUN, PROFINET_DATA_STATUS_STATE_PRIMARY,
+    PROFINET_DATA_STATUS_STATION_OK, PROFINET_RT_ETHERTYPE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
+};
 pub use event_stream_binder::{
     CooperativeRebalancePlan, DeadLetterEnvelope, EventStreamBinderPort, PartitionedStreamBroker,
     SchemaCompatibilityGate, SchemaFieldSpec, SchemaWireKind, StreamBinderError,
@@ -731,6 +747,10 @@ pub use hlc_snowflake::{
 pub use hnsw_ann::{HnswIndex, HnswSearchHit, Sq8QuantizedVector};
 pub use htb_shaper::{
     HierarchicalShaperPort, HierarchicalTokenBucket, HtbAdmissionVerdict, HtbClassSpec,
+};
+pub use iata_ndc_arinc_ais_maritime::{
+    AisClassAPositionReport, AviationMaritimeError, IataOneOrderAndTypeBEngine,
+    ItuR1371AisNmeaCodec, OneOrderCouponStatus,
 };
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
 pub use iso20022_fix_gateway::{
@@ -900,6 +920,11 @@ pub use typed_state_machine::{
 pub use versioned_config_epoch::{
     CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
     ConfigPropertyDelta, VersionedConfigLedger,
+};
+pub use w3c_did_vc_oid4vp_wallet::{
+    BitstringStatusListRevocationRegistry, DidKeyAndWebResolver, DidWalletError,
+    Oid4VpPresentationSubmission, Oid4VpPresentationVerifier, ResolvedDidDescriptor,
+    MULTICODEC_ED25519_PUB, MULTICODEC_P256_PUB,
 };
 pub use wal_group_commit::{
     crc32c_castagnoli, CommittedWalBatch, WalDurabilityPort, WalFrameHeader, WalGroupCommitBuffer,

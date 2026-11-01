@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v12.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v13.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (20 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (21 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">50</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">51</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">47</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">48</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">104</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">48</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">49</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">106</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (50)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (51)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 48 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 49 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 47 SDKs, MCP (104) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 48 SDKs, MCP (106) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -82,6 +82,7 @@
         <button class="tab-btn" data-tab="tab-avionics-oran" type="button">16. CAN-FD/CCSDS, Rekor/SLSA &amp; O-RAN/PTP</button>
         <button class="tab-btn" data-tab="tab-robotics-hft-mpc" type="button">17. ROS2/DDS-RTPS, SBE/ITCH LOB &amp; PSI/PIR/MPC</button>
         <button class="tab-btn" data-tab="tab-dicom-building-exp" type="button">18. DICOM/HIPAA PACS, BACnet/Matter &amp; CUPED/mSPRT</button>
+        <button class="tab-btn" data-tab="tab-industrial-wallet-aviation" type="button">19. EtherCAT/PROFINET/TSN, DID/OID4VP &amp; NDC/AIS</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -162,8 +163,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (50 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">50 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (51 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">51 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -264,7 +265,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 48 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 49 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -280,7 +281,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (48)</label>
+                <label for="sql-template">Plantilla Empresarial (49)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -378,12 +379,12 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Generador Políglota en Vivo (47 Lenguajes SDK)</h2>
+              <h2>Generador Políglota en Vivo (48 Lenguajes SDK)</h2>
               <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
             </div>
             <div class="grid-2">
               <div class="field">
-                <label for="sdk-target">Lenguaje Destino (47)</label>
+                <label for="sdk-target">Lenguaje Destino (48)</label>
                 <select id="sdk-target"></select>
               </div>
               <div class="field">
@@ -415,11 +416,11 @@ impl PetController {
 
           <div class="card">
             <div class="card-header">
-              <h2>Consola MCP (104 Herramientas) &amp; Grafo SQLite</h2>
+              <h2>Consola MCP (106 Herramientas) &amp; Grafo SQLite</h2>
               <span class="badge badge-info">JSON-RPC 2.0</span>
             </div>
             <div class="field">
-              <label for="mcp-tool-select">Herramienta MCP (104 disponibles)</label>
+              <label for="mcp-tool-select">Herramienta MCP (106 disponibles)</label>
               <select id="mcp-tool-select"></select>
             </div>
             <div class="field">
@@ -992,6 +993,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-dbe-atk-btn" type="button">Simular Desequilibrio `SRM (50 vs 12)` + Replay `Matter 1.3 CASE`</button>
           </div>
           <div class="output-box" id="dbe-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 19: ETHERCAT/PROFINET/TSN, W3C DID/VC/OID4VP EUDI WALLET & IATA NDC/ARINC/AIS + WIN10 LOW-LATENCY NIC -->
+      <section class="tab-panel" id="tab-industrial-wallet-aviation">
+        <div class="card">
+          <div class="card-header">
+            <h2>IEC 61158 EtherCAT / PROFINET RT / IEEE 802.1Qbv TSN + W3C DID / Bitstring / OpenID4VP Wallet + IATA ONE Order / ARINC / AIS + Win10 NDIS TSN</h2>
+            <span class="badge badge-pass" id="iwa-verdict">ETHERCAT/TSN, OID4VP &amp; AIS OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>EtherCatLrWDatagramCodec</code> (<code>0x88A4 LRW + WKC</code>) + <code>ProfinetRtIocrWatchdog</code> (<code>0x8892 CycleCounter</code>) + <code>Ieee8021QbvTsnTasSchedule</code> (<code>TC7 + Guard Band</code>), el verificador EUDI Wallet <code>DidKeyAndWebResolver</code> + <code>BitstringStatusListRevocationRegistry</code> + <code>Oid4VpPresentationVerifier</code> (<code>KB-JWT HMAC</code>), la máquina de órdenes aéreas/marítimas <code>IataOneOrderAndTypeBEngine</code> + <code>ItuR1371AisNmeaCodec</code> (<code>!AIVDM</code> 6-bit armor) y el plan <code>Windows 10 SIO_UDP_CONNRESET (0x9800000C) + NtSetTimerResolution (500 &mu;s) + NDIS RSC Bypass</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="iwa-wkc">Working Counter Observado <code>EtherCAT LRW WKC</code> (Esperado <code>6</code> esclavos)</label>
+              <input class="mono" type="number" id="iwa-wkc" value="6" min="0" max="64" />
+            </div>
+            <div class="field">
+              <label for="iwa-oid4vp">Estado de Revocación <code>W3C Bitstring Status List</code> (Índice <code>42</code>)</label>
+              <select id="iwa-oid4vp">
+                <option value="false" selected>Credencial EUDI Activa (`bit 42 = 0` — Presentación OpenID4VP Válida)</option>
+                <option value="true">Revocar Credencial (`bit 42 = 1` — Bloqueo Instantáneo OpenID4VP)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iwa-sql">Motor SQL Auditoría Ciclos EtherCAT/TSN / OID4VP / NDC-AIS</label>
+              <select id="iwa-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-iwa-btn" type="button">Ejecutar EtherCAT/PROFINET/TSN + DID/OID4VP Wallet + IATA NDC/AIS + Win10 NDIS</button>
+            <button class="btn btn-warn" id="preset-iwa-atk-btn" type="button">Simular Esclavo EtherCAT Caído (`WKC = 4`) + Credencial `OID4VP` Revocada</button>
+          </div>
+          <div class="output-box" id="iwa-output"></div>
         </div>
       </section>
     </main>

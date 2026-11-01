@@ -4892,3 +4892,90 @@ fn generate_dicom_building_experiment_solidity_sdk_and_migrations_succeed() {
         .expect("verify dicom-building-experiment migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_industrial_wallet_aviation_bundle_gleam_sdk_and_six_engine_sql_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("plc-wallet-ndc-app");
+    super::project::create_project_command(&[
+        "plc-wallet-ndc-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "industrial-wallet-aviation".to_string(),
+        "--tsn-cycle-ns".to_string(),
+        "500000".to_string(),
+        "--expected-wkc".to_string(),
+        "10".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate industrial-wallet-aviation bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("industrial-wallet-aviation/industrial-wallet-aviation-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("tsn_cycle_ns = 500000")
+            && toml_cfg.contains("ethercat_expected_wkc = 10")
+            && toml_cfg.contains("linda_ethercat_tsn_cycles")
+            && toml_cfg.contains("linda_oid4vp_credential_audits")
+            && toml_cfg.contains("linda_ndc_ais_telemetry_events"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("industrial-wallet-aviation/Configure-Win10LowLatencyNicTsn.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("$SioUdpConnresetHex = '0x9800000C'")
+            && ps1.contains("$TimerResolution100Ns = 5000"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "gleam".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Gleam 1.6+ BEAM/JS SDK");
+    let gleam_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.gleam")).unwrap();
+    assert!(
+        gleam_sdk.contains("pub type LindaClient")
+            && gleam_sdk.contains("pub type LindaProblemDetails")
+            && gleam_sdk.contains("format_w3c_traceparent")
+            && gleam_sdk.contains("x-linda-oid4vp-aud"),
+        "{gleam_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("industrial_wallet_aviation_{idx}"),
+            "--template".to_string(),
+            "industrial-wallet-aviation".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add industrial-wallet-aviation migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify industrial-wallet-aviation migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

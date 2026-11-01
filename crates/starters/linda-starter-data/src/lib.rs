@@ -30,6 +30,7 @@ pub mod fts_catalog;
 pub mod geo_spatial_sql;
 pub mod graph_cte;
 pub mod identity_amqp_hal_sql;
+pub mod industrial_wallet_aviation_sql;
 pub mod iot_edi_pqc_sql;
 pub mod job_queue_sql;
 pub mod json_doc_sql;
@@ -144,6 +145,11 @@ pub use identity_amqp_hal_sql::{
     DirectorySamlAndAmqpSqlCatalog, PersistedAmqpConfirmRow, PersistedSamlReplayRow,
     DEFAULT_AMQP_PUBLISHER_CONFIRMS_TABLE, DEFAULT_LDAP_GROUP_CACHE_TABLE,
     DEFAULT_SAML_ASSERTION_REPLAY_TABLE,
+};
+pub use industrial_wallet_aviation_sql::{
+    IndustrialWalletAndAviationSqlCatalog, PersistedEtherCatTsnCycleRow,
+    PersistedNdcAisTelemetryRow, PersistedOid4VpAuditRow, DEFAULT_ETHERCAT_TSN_CYCLES_TABLE,
+    DEFAULT_NDC_AIS_TELEMETRY_EVENTS_TABLE, DEFAULT_OID4VP_CREDENTIAL_AUDITS_TABLE,
 };
 pub use iot_edi_pqc_sql::{
     IotEdiAndPqcSqlCatalog, PersistedEdiInterchangeRow, PersistedMqtt5InboxRow, PersistedPqcKeyRow,

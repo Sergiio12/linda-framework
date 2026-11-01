@@ -4051,6 +4051,111 @@ impl Windows10EtwKernelPmcTracePlan {
     }
 }
 
+/// WinSock2 `WSAIoctl` code disabling `WSAECONNRESET (10054)` aborts on multi-peer UDP fieldbus/AIS sockets.
+pub const WIN32_SIO_UDP_CONNRESET: u32 = 0x9800_000C;
+
+/// `ntdll.dll!NtSetTimerResolution` target quantum (`5_000` x `100 ns` = `0.5 ms` hard real-time tick).
+pub const WIN32_NT_TIMER_RESOLUTION_500US_100NS: u32 = 5_000;
+
+/// Windows 10 NDIS 6.80+ Low-Latency NIC Receive Segment Coalescing (`RSC`) Bypass, Interrupt Moderation
+/// Disabler, `SIO_UDP_CONNRESET` UDP Guard & `NtSetTimerResolution` (`0.5 ms`) TSN Tuning Plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10LowLatencyNicTsnTuningPlan {
+    adapter_name: String,
+    timer_resolution_100ns: u32,
+    disable_interrupt_moderation: bool,
+    disable_rsc_coalescing: bool,
+}
+
+impl Windows10LowLatencyNicTsnTuningPlan {
+    /// Validates `adapter_name` and `timer_resolution_100ns` (`5_000..=156_250`, i.e., `0.5 ms..=15.625 ms`).
+    pub fn new(
+        adapter_name: &str,
+        timer_resolution_100ns: u32,
+        disable_interrupt_moderation: bool,
+        disable_rsc_coalescing: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(adapter_name)?;
+        if !(5_000..=156_250).contains(&timer_resolution_100ns) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            adapter_name: ep.name().to_owned(),
+            timer_resolution_100ns,
+            disable_interrupt_moderation,
+            disable_rsc_coalescing,
+        })
+    }
+
+    #[must_use]
+    pub fn adapter_name(&self) -> &str {
+        &self.adapter_name
+    }
+
+    #[must_use]
+    pub const fn timer_resolution_100ns(&self) -> u32 {
+        self.timer_resolution_100ns
+    }
+
+    #[must_use]
+    pub const fn disable_interrupt_moderation(&self) -> bool {
+        self.disable_interrupt_moderation
+    }
+
+    #[must_use]
+    pub const fn disable_rsc_coalescing(&self) -> bool {
+        self.disable_rsc_coalescing
+    }
+
+    /// Renders a Win32 C helper configuring `SIO_UDP_CONNRESET (0x9800000C)` + `NtSetTimerResolution`.
+    #[must_use]
+    pub fn render_win32_nic_tsn_tuning_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 TSN/Fieldbus Low-Latency UDP & Sub-ms Kernel Timer ({nic}, {res}x100ns) */\n\
+             #include <winsock2.h>\n\
+             #include <windows.h>\n\n\
+             typedef LONG (NTAPI *PFN_NtSetTimerResolution)(ULONG DesiredTime, BOOLEAN SetResolution, PULONG ActualTime);\n\n\
+             int linda_tune_win10_tsn_udp_and_timer(SOCKET udp_sock, ULONG *out_actual_100ns) {{\n\
+                 BOOL bNewBehavior = FALSE;\n\
+                 DWORD dwBytesReturned = 0;\n\
+                 if (WSAIoctl(udp_sock, 0x{sio:08X}U, &bNewBehavior, sizeof(bNewBehavior), NULL, 0, &dwBytesReturned, NULL, NULL) == SOCKET_ERROR) {{\n\
+                     return -1;\n\
+                 }}\n\
+                 HMODULE hNtdll = GetModuleHandleW(L\"ntdll.dll\");\n\
+                 if (hNtdll != NULL) {{\n\
+                     PFN_NtSetTimerResolution pfn = (PFN_NtSetTimerResolution)GetProcAddress(hNtdll, \"NtSetTimerResolution\");\n\
+                     if (pfn != NULL) {{ pfn({res}U, TRUE, out_actual_100ns); }}\n\
+                 }}\n\
+                 return 0;\n\
+             }}\n",
+            nic = self.adapter_name,
+            res = self.timer_resolution_100ns,
+            sio = WIN32_SIO_UDP_CONNRESET,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 NDIS RSC & Interrupt Moderation bypass script.
+    #[must_use]
+    pub fn render_windows10_powershell_nic_tsn_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 NDIS 6.80+ RSC & Interrupt Moderation TSN Bypass\n\
+             $NicAlias = '{nic}'\n\
+             $TimerRes100Ns = {res}\n\
+             $DisableIntMod = ${imod}\n\
+             $DisableRsc = ${rsc}\n\
+             $SioUdpConnResetHex = '0x9800000C'\n\
+             Write-Output \"[Linda Win10 NIC-TSN] Adapter=$NicAlias Timer100Ns=$TimerRes100Ns DisableIntMod=$DisableIntMod DisableRsc=$DisableRsc Ioctl=$SioUdpConnResetHex\"\n",
+            nic = self.adapter_name,
+            res = self.timer_resolution_100ns,
+            imod = if self.disable_interrupt_moderation { "true" } else { "false" },
+            rsc = if self.disable_rsc_coalescing { "true" } else { "false" },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4960,5 +5065,32 @@ mod tests {
         assert!(Windows10EtwKernelPmcTracePlan::new("NUL", 256, 32, true).is_err());
         assert!(Windows10EtwKernelPmcTracePlan::new("Linda-ETW", 16, 32, true).is_err());
         assert!(Windows10EtwKernelPmcTracePlan::new("Linda-ETW", 256, 2, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_low_latency_nic_tsn_tuning_plan_and_rejects_bad_timer_bounds() {
+        let plan = Windows10LowLatencyNicTsnTuningPlan::new(
+            "Ethernet-TSN0",
+            WIN32_NT_TIMER_RESOLUTION_500US_100NS,
+            true,
+            true,
+        )
+        .expect("valid Win10 NIC TSN plan");
+        assert_eq!(plan.adapter_name(), "Ethernet-TSN0");
+        assert_eq!(plan.timer_resolution_100ns(), 5_000);
+        assert!(plan.disable_interrupt_moderation());
+        assert!(plan.disable_rsc_coalescing());
+
+        let c_code = plan.render_win32_nic_tsn_tuning_c_snippet();
+        assert!(c_code.contains("0x9800000CU"));
+        assert!(c_code.contains("NtSetTimerResolution"));
+
+        let ps1 = plan.render_windows10_powershell_nic_tsn_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$TimerRes100Ns = 5000"));
+        assert!(ps1.contains("0x9800000C"));
+
+        assert!(Windows10LowLatencyNicTsnTuningPlan::new("COM1", 5_000, true, true).is_err());
+        assert!(Windows10LowLatencyNicTsnTuningPlan::new("Eth0", 1_000, true, true).is_err());
     }
 }

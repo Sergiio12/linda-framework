@@ -149,6 +149,14 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
         ) => super::dicom_building_experiment_gen::generate_dicom_building_experiment(
             &arguments[1..],
         ),
+        Some(
+            "industrial-wallet-aviation"
+            | "ethercat-profinet-tsn"
+            | "did-vc-oid4vp-wallet"
+            | "iata-ndc-ais-maritime",
+        ) => super::industrial_wallet_aviation_gen::generate_industrial_wallet_aviation(
+            &arguments[1..],
+        ),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

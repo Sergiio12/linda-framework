@@ -100,6 +100,8 @@ pub mod durable_workflow_timer;
 pub mod eip_message_router;
 #[path = "../../crates/linda-core/src/epaxos_leaderless.rs"]
 pub mod epaxos_leaderless;
+#[path = "../../crates/linda-core/src/ethercat_profinet_tsn_industrial.rs"]
+pub mod ethercat_profinet_tsn_industrial;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
 #[path = "../../crates/linda-core/src/event_stream_binder.rs"]
@@ -136,6 +138,8 @@ pub mod htb_shaper;
 pub mod http_cache;
 #[path = "../../crates/linda-core/src/http_signature.rs"]
 pub mod http_signature;
+#[path = "../../crates/linda-core/src/iata_ndc_arinc_ais_maritime.rs"]
+pub mod iata_ndc_arinc_ais_maritime;
 #[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
 pub mod iblt_set_reconciliation;
 #[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
@@ -254,6 +258,8 @@ pub mod totp_mfa;
 pub mod typed_state_machine;
 #[path = "../../crates/linda-core/src/versioned_config_epoch.rs"]
 pub mod versioned_config_epoch;
+#[path = "../../crates/linda-core/src/w3c_did_vc_oid4vp_wallet.rs"]
+pub mod w3c_did_vc_oid4vp_wallet;
 #[path = "../../crates/linda-core/src/wal_group_commit.rs"]
 pub mod wal_group_commit;
 #[path = "../../crates/linda-core/src/webauthn_passkey.rs"]

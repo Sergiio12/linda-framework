@@ -27,6 +27,7 @@ mod gateway_gen;
 mod graphql_gen;
 mod helm_gen;
 mod identity_amqp_hal_gen;
+mod industrial_wallet_aviation_gen;
 mod infra_gen;
 mod iot_edi_pqc_gen;
 mod k8s_gen;
@@ -112,6 +113,7 @@ USAGE:\n\
   cargo linda generate iot-edi-pqc [--name <app>] [--topic-alias-max 64] [--rotation-days 90] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate robotics-hft-mpc [--name <app>] [--dds-deadline-us 1000] [--psi-min-k 5] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate dicom-building-experiment [--name <app>] [--dicom-shift-days -120] [--msprt-tau-bps 400] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate industrial-wallet-aviation [--name <app>] [--tsn-cycle-ns 1000000] [--expected-wkc 6] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

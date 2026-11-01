@@ -31,58 +31,61 @@ use linda_core::{
     AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
     ApplicationContext, AtomicEpochConfigBus, AttributeCondition, AutosarSecOcCanFdVerifier,
     BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine, BatcherConfig, BbrPacingController,
-    BitemporalLedger, Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing,
-    BoundedSessionVault, BwTreeMappingEngine, CacheManager, CacheProperties, CalvinSequencer,
-    CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
-    CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
-    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
-    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
-    CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CryptoAgilityPolicyGate,
-    CuckooFilter, CurrencyCode, DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
-    DdsSecurityPermissionsGuard, DeadlineBudget, DeficitRoundRobinScheduler,
-    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec,
-    DicomWebStowWadoMultipartEngine, DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy,
-    DpopValidationPolicy, DpopVerifier, DukptCounterGuard, DurableExecutionJournal,
-    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, FastCdcChunker, FasterHybridLogEngine,
-    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
-    FileSinkOptions, FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
-    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
-    HipaaSafeHarborDeIdentifier, HnswIndex, HtbClassSpec, HybridLogicalClock, IbltSketch,
-    Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, Ipv4Cidr, Iso20022SettlementValidator,
-    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, JobTiming, JwkKeySetCache, KllQuantileSketch,
+    BitemporalLedger, BitstringStatusListRevocationRegistry, Bm25InvertedIndex,
+    BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine,
+    CacheManager, CacheProperties, CalvinSequencer, CcsdsSpacePacketTelemetryEngine,
+    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator,
+    CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter,
+    ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry, ConfigurationPropertiesError,
+    ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
+    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, DdSketchQuantile,
+    DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard, DeadlineBudget,
+    DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
+    DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
+    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
+    DukptCounterGuard, DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
+    EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
+    FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
+    FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
+    HipaaSafeHarborDeIdentifier, HnswIndex, HtbClassSpec, HybridLogicalClock,
+    IataOneOrderAndTypeBEngine, IbltSketch, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
+    Ieee8021QbvTsnTasSchedule, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
+    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    InTotoSlsaProvenanceGate, Ipv4Cidr, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
+    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JwkKeySetCache, KllQuantileSketch,
     KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry,
     LoggingError, LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree,
     MetricSettings, MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
     Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable, ObjectAclEngine,
-    Ocpp201SmartChargingController, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
-    OpenFeatureContextEvaluator, OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard,
-    P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault, PfcpN4UpfSessionEngine,
-    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
-    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, PromptInjectionFirewall,
-    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
-    ReedSolomonCodec, RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier,
-    RingOverflowStrategy, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
-    ScalableBloomFilter, SchemaCompatibilityGate, SelectiveDisclosureSdJwtBbsEngine,
-    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
-    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    Ocpp201SmartChargingController, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
+    OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OprfPrivateSetIntersectionEngine,
+    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, PartitionedStreamBroker, PersistedQueryVault,
+    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
+    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
+    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec,
+    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, RingOverflowStrategy,
+    RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier, ScalableBloomFilter,
+    SchemaCompatibilityGate, SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker,
+    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
+    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
     SmartOnFhirScopeAuthorizer, SnapshotCutCoordinator, SnowflakeGenerator, SoapWsSecurityPolicy,
     SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
     SrmAndCupedExperimentAnalyzer, SsiConflictManager, StompTopicBroker, SuccinctRangeFilter,
     SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine, TeeAttestationQuoteVerifier,
     TenantTierPlan, ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
     TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
-    VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
-    WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine,
-    DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
+    TsnGateControlEntry, VersionedConfigLedger, WTinyLfuCache, WalGroupCommitBuffer,
+    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher, XorFilter8,
+    ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M,
     DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS,
     DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES,
     DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
     DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_SRM_CRITICAL_MILLI_CHI2,
     DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
     DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -6577,6 +6580,196 @@ impl AutoConfiguration for EnterpriseDicomBuildingAndExperimentAutoConfiguration
     }
 }
 
+/// Auto-configuration for Industrial Fieldbus & IEEE 802.1Qbv TSN (`EtherCatLrWDatagramCodec`,
+/// `ProfinetRtIocrWatchdog`, `Ieee8021QbvTsnTasSchedule`), W3C DID Core & OpenID4VP EUDI Wallet
+/// (`DidKeyAndWebResolver`, `BitstringStatusListRevocationRegistry`, `Oid4VpPresentationVerifier`),
+/// and Aviation / Maritime Telemetry (`IataOneOrderAndTypeBEngine`, `ItuR1371AisNmeaCodec`) under
+/// `linda.enterprise.industrial_wallet_aviation.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseIndustrialWalletAndAviationAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseIndustrialWalletAndAviationAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.industrial_wallet_aviation"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.industrial_wallet_aviation.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<Ieee8021QbvTsnTasSchedule>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let tsn_cycle_ns = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.industrial_wallet_aviation.tsn-cycle-time-ns",
+            1_000_000,
+            "u64 in 100_000..=1_000_000_000",
+        )?;
+        let tsn_guard_band_ns = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.industrial_wallet_aviation.tsn-guard-band-ns",
+            15_000,
+            "u64 >= 1_000",
+        )?;
+        let profinet_watchdog_factor_u32 = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.industrial_wallet_aviation.profinet-watchdog-factor",
+            3,
+            "u16 in 3..=1920",
+        )?;
+        let profinet_watchdog_factor =
+            u16::try_from(profinet_watchdog_factor_u32).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.industrial_wallet_aviation.profinet-watchdog-factor"
+                            .into(),
+                        value: profinet_watchdog_factor_u32.to_string(),
+                        expected: "u16 in 3..=1920",
+                    },
+                )
+            })?;
+        let oid4vp_client_id = env
+            .get("linda.enterprise.industrial_wallet_aviation.oid4vp-verifier-client-id")
+            .unwrap_or("https://verifier.linda.internal/oid4vp");
+        let oid4vp_secret = env
+            .get("linda.enterprise.industrial_wallet_aviation.oid4vp-signing-secret")
+            .unwrap_or("linda-default-eudi-oid4vp-holder-binding-key-2026");
+        if oid4vp_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.industrial_wallet_aviation.oid4vp-signing-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "oid4vp-signing-secret >= 16 bytes",
+                },
+            ));
+        }
+        let status_list_bits = parse_runtime_usize_prop(
+            &env,
+            "linda.enterprise.industrial_wallet_aviation.status-list-capacity-bits",
+            4_096,
+            "byte-aligned usize in 64..=1_048_576",
+        )?;
+
+        if !(100_000..=1_000_000_000).contains(&tsn_cycle_ns)
+            || tsn_guard_band_ns < 1_000
+            || tsn_guard_band_ns * 2 >= tsn_cycle_ns
+        {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.industrial_wallet_aviation.tsn-cycle-time-ns".into(),
+                    value: tsn_cycle_ns.to_string(),
+                    expected:
+                        "tsn-cycle-time-ns in 100_000..=1_000_000_000 with guard-band < cycle/2",
+                },
+            ));
+        }
+
+        if !(3..=1_920).contains(&profinet_watchdog_factor) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.industrial_wallet_aviation.profinet-watchdog-factor"
+                        .into(),
+                    value: profinet_watchdog_factor.to_string(),
+                    expected: "profinet-watchdog-factor in 3..=1920",
+                },
+            ));
+        }
+
+        if !context.contains::<EtherCatLrWDatagramCodec>() {
+            context.register(EtherCatLrWDatagramCodec)?;
+        }
+        if !context.contains::<ProfinetRtIocrWatchdog>() {
+            let mut wd = ProfinetRtIocrWatchdog::new();
+            let _ = wd.register_iocr(0x8000, tsn_cycle_ns, profinet_watchdog_factor);
+            context.register(wd)?;
+        }
+        if !context.contains::<Ieee8021QbvTsnTasSchedule>() {
+            let tc7_ns = tsn_cycle_ns / 5;
+            let be_ns = tsn_cycle_ns - tc7_ns - tsn_guard_band_ns;
+            let tas = Ieee8021QbvTsnTasSchedule::compile(
+                tsn_cycle_ns,
+                tsn_guard_band_ns,
+                vec![
+                    TsnGateControlEntry {
+                        gate_states_mask: TSN_GATE_MASK_TC7_ISOCHRONOUS,
+                        interval_ns: tc7_ns,
+                    },
+                    TsnGateControlEntry {
+                        gate_states_mask: 0x7F,
+                        interval_ns: be_ns,
+                    },
+                    TsnGateControlEntry {
+                        gate_states_mask: 0x00,
+                        interval_ns: tsn_guard_band_ns,
+                    },
+                ],
+            )
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.industrial_wallet_aviation.tsn-guard-band-ns".into(),
+                        value: tsn_guard_band_ns.to_string(),
+                        expected: "valid IEEE 802.1Qbv guard band schedule",
+                    },
+                )
+            })?;
+            context.register(tas)?;
+        }
+        if !context.contains::<DidKeyAndWebResolver>() {
+            context.register(DidKeyAndWebResolver)?;
+        }
+        if !context.contains::<BitstringStatusListRevocationRegistry>() {
+            let reg = BitstringStatusListRevocationRegistry::new(status_list_bits).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.industrial_wallet_aviation.status-list-capacity-bits"
+                                .into(),
+                            value: status_list_bits.to_string(),
+                            expected: "byte-aligned usize in 64..=1_048_576",
+                        },
+                    )
+                },
+            )?;
+            context.register(reg)?;
+        }
+        if !context.contains::<Oid4VpPresentationVerifier>() {
+            let verifier =
+                Oid4VpPresentationVerifier::new(oid4vp_client_id, oid4vp_secret.trim().as_bytes())
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key:
+                            "linda.enterprise.industrial_wallet_aviation.oid4vp-verifier-client-id"
+                                .into(),
+                        value: oid4vp_client_id.to_owned(),
+                        expected: "non-empty OID4VP verifier client_id",
+                    },
+                )
+                    })?;
+            context.register(verifier)?;
+        }
+        if !context.contains::<IataOneOrderAndTypeBEngine>() {
+            context.register(IataOneOrderAndTypeBEngine::new())?;
+        }
+        if !context.contains::<ItuR1371AisNmeaCodec>() {
+            context.register(ItuR1371AisNmeaCodec)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -6649,6 +6842,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseDicomBuildingAndExperimentAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseIndustrialWalletAndAviationAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -7571,7 +7767,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -9324,6 +9520,56 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.dicom_building_experiment.dicom-uid-hmac-secret"));
         assert!(!err.to_string().contains("leak-dicom-50"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_industrial_wallet_and_aviation_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.industrial_wallet_aviation.tsn-cycle-time-ns",
+                    "500000",
+                )
+                .property(
+                    "linda.enterprise.industrial_wallet_aviation.status-list-capacity-bits",
+                    "8192",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseIndustrialWalletAndAviationAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply industrial+wallet+aviation");
+        assert!(applied);
+        assert!(ctx.contains::<EtherCatLrWDatagramCodec>());
+        assert!(ctx.contains::<ProfinetRtIocrWatchdog>());
+        assert!(ctx.contains::<Ieee8021QbvTsnTasSchedule>());
+        assert!(ctx.contains::<DidKeyAndWebResolver>());
+        assert!(ctx.contains::<BitstringStatusListRevocationRegistry>());
+        assert!(ctx.contains::<Oid4VpPresentationVerifier>());
+        assert!(ctx.contains::<IataOneOrderAndTypeBEngine>());
+        assert!(ctx.contains::<ItuR1371AisNmeaCodec>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.industrial_wallet_aviation.oid4vp-signing-secret",
+                    "leak-oid4vp-51",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseIndustrialWalletAndAviationAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short oid4vp-signing-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.industrial_wallet_aviation.oid4vp-signing-secret"));
+        assert!(!err.to_string().contains("leak-oid4vp-51"));
         assert!(err.to_string().contains("****"));
     }
 }

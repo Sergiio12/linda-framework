@@ -146,6 +146,9 @@ mod robotics_hft_mpc_gen;
 #[path = "{root}/crates/linda-cli/src/dicom_building_experiment_gen.rs"]
 #[allow(dead_code)]
 mod dicom_building_experiment_gen;
+#[path = "{root}/crates/linda-cli/src/industrial_wallet_aviation_gen.rs"]
+#[allow(dead_code)]
+mod industrial_wallet_aviation_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -399,6 +402,7 @@ def main() -> None:
             assert (variant / "sdk/linda_api_client_pkg.sv").is_file()
             assert (variant / "sdk/linda_api_client_pkg.vhd").is_file()
             assert (variant / "sdk/LindaApiOracleBridge.sol").is_file()
+            assert (variant / "sdk/linda_api_client.gleam").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(
