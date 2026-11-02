@@ -170,6 +170,9 @@ mod webrtc_bmc_fab_gen;
 #[path = "{root}/crates/linda-cli/src/scada_genomics_dnssec_gen.rs"]
 #[allow(dead_code)]
 mod scada_genomics_dnssec_gen;
+#[path = "{root}/crates/linda-cli/src/rail_quantum_otn_gen.rs"]
+#[allow(dead_code)]
+mod rail_quantum_otn_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -431,6 +434,7 @@ def main() -> None:
             assert (variant / "sdk/LindaApiRocqClient.v").is_file()
             assert (variant / "sdk/LindaApiClient.fst").is_file()
             assert (variant / "sdk/LindaApiClient.dfy").is_file()
+            assert (variant / "sdk/LindaApiClient.tla").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

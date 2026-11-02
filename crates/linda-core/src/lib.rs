@@ -235,10 +235,14 @@ mod property_sources;
 pub mod psi_pir_fhe_mpc_privacy;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
+/// Fault-Tolerant Surface-Code QEC, `ETSI GS QKD 014` BB84 QBER & `OpenQASM 3.0` Coherence Verifier.
+pub mod quantum_qec_surface_code_qkd_openqasm3;
 /// IETF RFC 9000 `QUIC v1`, RFC 9204 `QPACK` Dynamic Compression & `HTTP/3 WebTransport` Multiplexer.
 pub mod quic_rfc9000_http3_qpack_webtransport;
 /// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
 pub mod raft_quorum;
+/// High-Speed Rail ERTMS/ETCS Level 2/3 (`SUBSET-036/037`), `IEEE 1474.1` CBTC & `SIL-4` Interlocking.
+pub mod rail_ertms_etcs_cbtc_interlocking;
 /// Datacenter RDMA `RoCEv2` Queue Pair, `NVMe-oF/TCP` Capsule Framer & `CXL 3.0` Tiered Memory Planner.
 pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 /// Compiled zero-regex API Gateway route predicate, canary traffic splitter, and path rewrite filter.
@@ -291,6 +295,8 @@ pub mod ssi_serializable;
 pub mod startup;
 /// Structured RFC-8259 JSONL log sink and Windows 10 Event Viewer operational bridge.
 pub mod structured_log;
+/// Subsea & Core Optical `ITU-T G.709 OTU4`, `G.694.1 Flex-Grid DWDM` & `G.8264 SyncE ESMC`.
+pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
 /// Zhang et al. (SIGMOD 2018) `SuRF` — Succinct Range Filter with zero false negatives on intervals.
 pub mod surf_succinct_filter;
 /// Planet-scale SWIM Gossip cluster membership & Hayashibara Phi-Accrual failure detector.
@@ -772,6 +778,12 @@ pub use psi_pir_fhe_mpc_privacy::{
     PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
     MIN_PSI_K_ANONYMITY_THRESHOLD,
 };
+pub use quantum_qec_surface_code_qkd_openqasm3::{
+    Bb84QkdSiftingAndQberPrivacyAmplifier, Bb84SiftedSessionReport,
+    OpenQasm3TimingAndDecoherenceVerifier, QuantumSubsystemError, ScheduledQuantumGate,
+    SurfaceCodeSyndromeAndLogicalErrorGuard, BB84_SHOR_PRESKILL_MAX_QBER_BPS,
+    SURFACE_CODE_THRESHOLD_BPS,
+};
 pub use quic_rfc9000_http3_qpack_webtransport::{
     Http3WebTransportMultiplexer, QpackEncodingDisposition, QpackRfc9204DynamicTableCodec,
     QuicV1InitialPacket, QuicV1VarIntAndHeaderCodec, QuicWebTransportError,
@@ -782,6 +794,12 @@ pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
+pub use rail_ertms_etcs_cbtc_interlocking::{
+    compute_balise_crc16, AtpBrakingVerdict, CbtcSafeBrakingAndVitalInterlockingEngine,
+    EtcsEuroradioSubset037SafetyLayer, EurobaliseTelegramScramblingGuard, RailSignalingError,
+    TurnoutPosition, VerifiedEurobaliseTelegram, CENELEC_SIL4_LEVEL, ETCS_NID_PACKET_L23_MA,
+    EUROBALISE_TELEGRAM_MAGIC,
+};
 pub use rdma_rocev2_nvmeof_cxl_tiered_mem::{
     Cxl3TieredMemoryPlanner, CxlMemoryTier, DecodedNvmeofCapsuleCmd, NvmeOverFabricsTcpFramer,
     RdmaNvmeofCxlError, RoceQpState, RoceV2QueuePairEngine, NVMEOF_PDU_TYPE_CAPSULE_CMD,
@@ -884,6 +902,12 @@ pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
     scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
 };
+pub use subsea_otn_g709_dwdm_flexgrid_sync_e::{
+    compute_g709_bip8, AllocatedFlexGridChannel, ItuG6941FlexGridSpectrumAndOsnrPlanner,
+    ItuG709Otu4FrameAndBip8FecMonitor, OpticalTransportError, OtnTrailHealthVerdict,
+    SyncEEsmcG8264ClockSelector, ESMC_QL_DO_NOT_USE, ESMC_SLOW_PROTOCOLS_ETHERTYPE,
+    ITU_G6941_ANCHOR_FREQ_MHZ, ITU_G709_FAS_48BIT,
+};
 pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use swim_gossip::{
     ClusterMemberRecord, ClusterMembershipPort, MemberLifecycleState, PhiAccrualDetector,
@@ -960,8 +984,8 @@ pub use windows_ipc::{
     Windows10DirectMlDxcoreNpuComputePlan, Windows10DirectStorageIoRingPlan,
     Windows10DpapiCngTpmSealPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
     Windows10EtwKernelPmcTracePlan, Windows10EtwTraceSessionPlan,
-    Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
-    Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
+    Windows10FibersUmsCooperativePlan, Windows10FilterManagerMinifilterPortPlan,
+    Windows10FirewallRulePlan, Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
     Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
     Windows10MmcssPacketQosDscpPlan, Windows10MsQuicSchannelKernelOffloadPlan,
@@ -982,7 +1006,8 @@ pub use windows_ipc::{
     WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
     WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
-    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH, WIN32_FWP_ACTION_BLOCK,
+    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
+    WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN, WIN32_FLT_PORT_ALL_ACCESS, WIN32_FWP_ACTION_BLOCK,
     WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,
     WIN32_MSQUIC_API_VERSION_2, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
     WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA, WIN32_NT_TIMER_RESOLUTION_500US_100NS,

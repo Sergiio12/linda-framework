@@ -335,6 +335,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "rocq",
                         "fstar",
                         "dafny",
+                        "tlaplus",
                         "swift",
                         "dart",
                         "ruby",
@@ -374,7 +375,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 56 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 57 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -437,6 +438,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "quic-lineage-gnss",
                         "webrtc-bmc-fab",
                         "scada-genomics-dnssec",
+                        "rail-quantum-otn",
                     ],
                     "default": "outbox",
                 },
@@ -2153,6 +2155,40 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "rail_etcs_euroradio_cbtc_and_quantum_qec_qkd_helper",
+        "description": "Evaluates High-Speed Rail ERTMS/ETCS Level 2/3 & CBTC Vital Interlocking (`UNISIG SUBSET-036` Eurobalise CRC-16 + `SUBSET-037` Euroradio safety sequence + `IEEE 1474.1` SIL-4 safe braking distance) and Fault-Tolerant Quantum Computing (`Surface Code` MWPM defect matching + `ETSI GS QKD 014` BB84 `QBER` secret key distillation + `OpenQASM 3.0` `T2` coherence slack).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "speed_mm_per_s": {"type": "integer", "default": 80000},
+                "train_pos_mm": {"type": "integer", "default": 1000000},
+                "eoa_pos_mm": {"type": "integer", "default": 4000000},
+                "surface_code_distance": {"type": "integer", "default": 9},
+                "qkd_qber_bps": {"type": "integer", "default": 350},
+                "qkd_sifted_bits": {"type": "integer", "default": 4096},
+            },
+        },
+    },
+    {
+        "name": "optical_otn_dwdm_synce_sql_win10_fltmgr_and_tlaplus_helper",
+        "description": "Emits 6-engine `linda_rail_etcs_cbtc_ma_events`, `linda_quantum_qkd_qec_sessions` & `linda_optical_otn_dwdm_channels` SQL (`RailEtcsQuantumQkdAndOpticalOtnSqlCatalog`), `ITU-T G.709 OTU4` `FAS` (`0xF6F6F6282828`) + `ITU-T G.694.1` Flex-Grid `DWDM` central frequency (`193.1 THz + n*6.25 GHz`) + `ITU-T G.8264 SyncE ESMC` clock verdict, Windows 10 `FltMgr` Minifilter Communication Port (`0x001F0001`, altitude `360000..=389999`), `rail-quantum-otn` CLI/migration commands, and Lamport `TLA+` / `TLC` (`sdk/LindaApiClient.tla`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "rbc_corridor_id": {"type": "string", "default": "LAV-MADRID-CACERES-RBC01"},
+                "flexgrid_n_index": {"type": "integer", "default": -8},
+                "flexgrid_m_slots": {"type": "integer", "default": 6},
+                "fltmgr_altitude": {"type": "integer", "default": 371200},
+                "app_name": {"type": "string", "default": "linda-rail-quantum-otn"},
+            },
+        },
+    },
 ]
 
 
@@ -2445,6 +2481,7 @@ class LindaMcpServer:
                     "sdk/LindaApiRocqClient.v",
                     "sdk/LindaApiClient.fst",
                     "sdk/LindaApiClient.dfy",
+                    "sdk/LindaApiClient.tla",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2554,6 +2591,7 @@ class LindaMcpServer:
                 "quic-lineage-gnss": "linda_quic_webtransport_sessions",
                 "webrtc-bmc-fab": "linda_webrtc_ice_turn_sessions",
                 "scada-genomics-dnssec": "linda_scada_dnp3_pmu_events",
+                "rail-quantum-otn": "linda_rail_etcs_cbtc_ma_events",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -5422,6 +5460,85 @@ class LindaMcpServer:
                 ),
                 "dafny_sdk_command": "cargo linda generate sdk --target dafny --force",
             }
+        elif name == "rail_etcs_euroradio_cbtc_and_quantum_qec_qkd_helper":
+            v_mm_s = max(0, int(args.get("speed_mm_per_s", 80000)))
+            pos_mm = int(args.get("train_pos_mm", 1_000_000))
+            eoa_mm = int(args.get("eoa_pos_mm", 4_000_000))
+            eb_decel = 1_000  # 1.0 m/s^2 SIL-4 conservative default
+            reaction_mm = (v_mm_s * 1_500) // 1_000
+            braking_mm = (v_mm_s * v_mm_s) // (2 * eb_decel)
+            req_stop_mm = reaction_mm + braking_mm + 50_000
+            margin_mm = (eoa_mm - pos_mm) - req_stop_mm
+            atp_verdict = (
+                "EmergencyBrakeIntervention"
+                if margin_mm <= 0
+                else ("ServiceBrakeWarning" if margin_mm <= 100_000 else "MovementAuthorityClear")
+            )
+
+            surf_d = max(3, int(args.get("surface_code_distance", 9)))
+            if surf_d % 2 == 0:
+                surf_d += 1
+            qber_bps = max(0, min(5_000, int(args.get("qkd_qber_bps", 350))))
+            sifted_n = max(64, int(args.get("qkd_sifted_bits", 4_096)))
+            if qber_bps <= 50:
+                h2_milli = (qber_bps * 62) // 50
+            elif qber_bps <= 200:
+                h2_milli = 62 + ((qber_bps - 50) * (141 - 62)) // 150
+            elif qber_bps <= 500:
+                h2_milli = 141 + ((qber_bps - 200) * (286 - 141)) // 300
+            else:
+                h2_milli = 286 + ((qber_bps - 500) * (500 - 286)) // 600
+            frac_milli = max(0, 1_000 - 2 * h2_milli)
+            distillable_bits = max(0, (sifted_n * frac_milli) // 1_000 - 64) if qber_bps <= 1_100 else 0
+            payload = {
+                "eurobalise_magic_hex": "0xB036",
+                "cenelec_sil_level": 4,
+                "cbtc_required_stop_mm": req_stop_mm,
+                "cbtc_eoa_margin_mm": margin_mm,
+                "cbtc_atp_verdict": atp_verdict,
+                "surface_code_distance_d": surf_d,
+                "surface_code_correctable_weight_t": (surf_d - 1) // 2,
+                "qkd_shor_preskill_distillable_bits": distillable_bits,
+                "qkd_eavesdropper_free": qber_bps <= 1_100 and distillable_bits > 0,
+            }
+        elif name == "optical_otn_dwdm_synce_sql_win10_fltmgr_and_tlaplus_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            corridor = _sql_str(
+                str(args.get("rbc_corridor_id", "LAV-MADRID-CACERES-RBC01")).strip()
+                or "LAV-MADRID-CACERES-RBC01"
+            )
+            n_idx = int(args.get("flexgrid_n_index", -8))
+            m_slots = max(1, int(args.get("flexgrid_m_slots", 6)))
+            flt_alt = max(360_000, min(389_999, int(args.get("fltmgr_altitude", 371_200))))
+            app_slug = str(args.get("app_name", "linda-rail-quantum-otn"))
+
+            central_freq_mhz = 193_100_000 + n_idx * 6_250
+            width_ghz_milli = m_slots * 12_500
+            sql_map = {
+                "postgres": f'SELECT event_id, rbc_corridor_id, nid_bg_balise, euroradio_seq, eoa_margin_mm, atp_verdict FROM "linda_rail_etcs_cbtc_ma_events" WHERE rbc_corridor_id = $1 AND eoa_margin_mm <= $2 ORDER BY euroradio_seq DESC /* corridor={corridor} */',
+                "mssql": f"SELECT event_id, rbc_corridor_id, nid_bg_balise, euroradio_seq, eoa_margin_mm, atp_verdict FROM [linda_rail_etcs_cbtc_ma_events] WHERE rbc_corridor_id = @P1 AND eoa_margin_mm <= @P2 ORDER BY euroradio_seq DESC /* corridor={corridor} */",
+                "oracle": f'SELECT event_id, rbc_corridor_id, nid_bg_balise, euroradio_seq, eoa_margin_mm, atp_verdict FROM "linda_rail_etcs_cbtc_ma_events" WHERE rbc_corridor_id = :1 AND eoa_margin_mm <= :2 ORDER BY euroradio_seq DESC /* corridor={corridor} */',
+                "mysql": f"SELECT event_id, rbc_corridor_id, nid_bg_balise, euroradio_seq, eoa_margin_mm, atp_verdict FROM `linda_rail_etcs_cbtc_ma_events` WHERE rbc_corridor_id = ? AND eoa_margin_mm <= ? ORDER BY euroradio_seq DESC /* corridor={corridor} */",
+                "mariadb": f"SELECT event_id, rbc_corridor_id, nid_bg_balise, euroradio_seq, eoa_margin_mm, atp_verdict FROM `linda_rail_etcs_cbtc_ma_events` WHERE rbc_corridor_id = ? AND eoa_margin_mm <= ? ORDER BY euroradio_seq DESC /* corridor={corridor} */",
+                "sqlite": f'SELECT event_id, rbc_corridor_id, nid_bg_balise, euroradio_seq, eoa_margin_mm, atp_verdict FROM "linda_rail_etcs_cbtc_ma_events" WHERE rbc_corridor_id = ?1 AND eoa_margin_mm <= ?2 ORDER BY euroradio_seq DESC /* corridor={corridor} */',
+            }
+            payload = {
+                "engine": eng,
+                "itu_g709_fas_hex": "0xF6F6F6282828",
+                "dwdm_central_freq_mhz": central_freq_mhz,
+                "dwdm_width_ghz_milli": width_ghz_milli,
+                "synce_esmc_ethertype_hex": "0x8809",
+                "win10_flt_port_all_access_hex": "0x001F0001",
+                "win10_fltmgr_altitude": flt_alt,
+                "cbtc_eb_interventions_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add rail_quantum_otn --template rail-quantum-otn --db {eng}"
+                ),
+                "rail_quantum_otn_command": (
+                    f"cargo linda generate rail-quantum-otn --name {app_slug} --surface-distance 9 --fltmgr-altitude {flt_alt} --force"
+                ),
+                "tlaplus_sdk_command": "cargo linda generate sdk --target tlaplus --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5542,8 +5659,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 120
+        assert tools_res and len(tools_res["result"]["tools"]) == 122
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (120 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (122 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

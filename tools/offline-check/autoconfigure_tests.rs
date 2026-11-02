@@ -1083,6 +1083,18 @@ pub use genomics_sam_vcf_crispr_bioinformatics::*;
 pub mod dnssec_dane_doh_sct_transparency;
 pub use dnssec_dane_doh_sct_transparency::*;
 
+#[path = "../../crates/linda-core/src/rail_ertms_etcs_cbtc_interlocking.rs"]
+pub mod rail_ertms_etcs_cbtc_interlocking;
+pub use rail_ertms_etcs_cbtc_interlocking::*;
+
+#[path = "../../crates/linda-core/src/quantum_qec_surface_code_qkd_openqasm3.rs"]
+pub mod quantum_qec_surface_code_qkd_openqasm3;
+pub use quantum_qec_surface_code_qkd_openqasm3::*;
+
+#[path = "../../crates/linda-core/src/subsea_otn_g709_dwdm_flexgrid_sync_e.rs"]
+pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
+pub use subsea_otn_g709_dwdm_flexgrid_sync_e::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

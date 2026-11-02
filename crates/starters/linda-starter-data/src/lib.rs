@@ -54,6 +54,7 @@ pub mod privacy_sql;
 pub mod query_builder;
 pub mod quic_lineage_gnss_sql;
 pub mod quota_sql;
+pub mod rail_quantum_otn_sql;
 pub mod rebac_zanzibar_sql;
 pub mod relational;
 mod repository;
@@ -228,6 +229,11 @@ pub use quic_lineage_gnss_sql::{
     DEFAULT_QUIC_WEBTRANSPORT_SESSIONS_TABLE, DEFAULT_RTCM3_RAIM_GNSS_EPOCHS_TABLE,
 };
 pub use quota_sql::{TenantQuotaSqlCatalog, DEFAULT_TENANT_QUOTAS_TABLE};
+pub use rail_quantum_otn_sql::{
+    PersistedOpticalOtnDwdmRow, PersistedQuantumQkdQecRow, PersistedRailEtcsCbtcRow,
+    RailEtcsQuantumQkdAndOpticalOtnSqlCatalog, DEFAULT_OPTICAL_OTN_DWDM_CHANNELS_TABLE,
+    DEFAULT_QUANTUM_QKD_QEC_SESSIONS_TABLE, DEFAULT_RAIL_ETCS_CBTC_MA_EVENTS_TABLE,
+};
 pub use rebac_zanzibar_sql::{
     SqlRelationTupleDraft, ZanzibarRebacSqlCatalog, DEFAULT_REBAC_TUPLES_TABLE,
     MAX_REBAC_SQL_CTE_DEPTH,

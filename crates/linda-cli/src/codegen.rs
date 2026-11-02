@@ -199,6 +199,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "genomics-vcf-crispr"
             | "dnssec-dane-ct",
         ) => super::scada_genomics_dnssec_gen::generate_scada_genomics_dnssec(&arguments[1..]),
+        Some(
+            "rail-quantum-otn"
+            | "rail-etcs-cbtc"
+            | "quantum-qkd-qec"
+            | "optical-otn-dwdm",
+        ) => super::rail_quantum_otn_gen::generate_rail_quantum_otn(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

@@ -4922,6 +4922,115 @@ impl Windows10DirectMlDxcoreNpuComputePlan {
     }
 }
 
+/// Official `fltUserStructures.h` / `fltkernel.h` `FLT_PORT_ALL_ACCESS` (`STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x0001` = `0x001F0001`).
+pub const WIN32_FLT_PORT_ALL_ACCESS: u32 = 0x001F_0001;
+
+/// Microsoft IHV `FSFilter Activity Monitor` altitude range lower bound (`360000`) for Windows 10 `FltMgr.sys` minifilters.
+pub const WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN: u32 = 360_000;
+
+/// Windows 10 `FltMgr.sys` File-System Minifilter Communication Port (`FltBuildDefaultSecurityDescriptor`,
+/// `FltCreateCommunicationPort`, and user-mode `fltlib.dll!FilterConnectCommunicationPort` / `FilterGetMessage`
+/// Overlapped IOCP) plan for tamper-evident Rail SIL-4 interlocking journals, QKD keystores, and OTN logs (Plan #53).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10FilterManagerMinifilterPortPlan {
+    port_name: String,
+    altitude: u32,
+    max_connections: u16,
+    iocp_worker_threads: u16,
+}
+
+impl Windows10FilterManagerMinifilterPortPlan {
+    pub fn new(
+        port_name: &str,
+        altitude: u32,
+        max_connections: u16,
+        iocp_worker_threads: u16,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(port_name)?;
+        if !(360_000..=389_999).contains(&altitude)
+            || max_connections == 0
+            || max_connections > 256
+            || iocp_worker_threads == 0
+            || iocp_worker_threads > 64
+        {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            port_name: ep.name().to_owned(),
+            altitude,
+            max_connections,
+            iocp_worker_threads,
+        })
+    }
+
+    #[must_use]
+    pub fn port_name(&self) -> &str {
+        &self.port_name
+    }
+
+    #[must_use]
+    pub const fn altitude(&self) -> u32 {
+        self.altitude
+    }
+
+    #[must_use]
+    pub const fn max_connections(&self) -> u16 {
+        self.max_connections
+    }
+
+    #[must_use]
+    pub const fn iocp_worker_threads(&self) -> u16 {
+        self.iocp_worker_threads
+    }
+
+    #[must_use]
+    pub fn kernel_port_object_path(&self) -> String {
+        format!(r"\{}", self.port_name)
+    }
+
+    /// Renders a Win32 user-mode `fltlib.dll` (`#include <fltUser.h>`) C snippet connecting via `FilterConnectCommunicationPort`.
+    #[must_use]
+    pub fn render_win32_fltmgr_port_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 FltMgr Minifilter Port (\\\\{port}, Altitude={alt}, MaxConn={mc}, IOCP={th}) */\n\
+             #include <windows.h>\n\
+             #include <fltUser.h>\n\
+             #define LINDA_FLT_PORT_ALL_ACCESS 0x{acc:08X}U\n\
+             #define LINDA_FLTMGR_ALTITUDE {alt}U\n\
+             HRESULT linda_connect_minifilter_port(HANDLE *out_port) {{\n\
+                 return FilterConnectCommunicationPort(L\"\\\\{port}\", 0, NULL, 0, NULL, out_port);\n\
+             }}\n",
+            port = self.port_name,
+            alt = self.altitude,
+            mc = self.max_connections,
+            th = self.iocp_worker_threads,
+            acc = WIN32_FLT_PORT_ALL_ACCESS,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script auditing `fltmc.exe` instances & `FltMgr` altitude configuration.
+    #[must_use]
+    pub fn render_windows10_powershell_fltmgr_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 FltMgr.sys Activity-Monitor Minifilter Communication Port Audit\n\
+             $PortObjectPath = '\\{port}'\n\
+             $FilterAltitude = '{alt}'\n\
+             $FltPortAllAccessHex = '0x{acc:08X}'\n\
+             $MaxConnections = {mc}\n\
+             $IocpWorkerThreads = {th}\n\
+             Write-Output \"[Linda Win10 FltMgr Port] Port=$PortObjectPath Altitude=$FilterAltitude Access=$FltPortAllAccessHex MaxConn=$MaxConnections IocpWorkers=$IocpWorkerThreads\"\n",
+            port = self.port_name,
+            alt = self.altitude,
+            acc = WIN32_FLT_PORT_ALL_ACCESS,
+            mc = self.max_connections,
+            th = self.iocp_worker_threads,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6033,5 +6142,31 @@ mod tests {
         assert!(Windows10DirectMlDxcoreNpuComputePlan::new("LPT1", 65_536, 32, true).is_err());
         assert!(Windows10DirectMlDxcoreNpuComputePlan::new("Npu0", 1_000, 32, true).is_err());
         assert!(Windows10DirectMlDxcoreNpuComputePlan::new("Npu0", 4_096, 0, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_fltmgr_minifilter_port_plan_and_enforces_activity_altitude_band() {
+        let plan =
+            Windows10FilterManagerMinifilterPortPlan::new("LindaVitalRailPort", 370_150, 8, 4)
+                .expect("valid FltMgr minifilter port plan");
+        assert_eq!(plan.port_name(), "LindaVitalRailPort");
+        assert_eq!(plan.kernel_port_object_path(), r"\LindaVitalRailPort");
+        assert_eq!(plan.altitude(), 370_150);
+        assert_eq!(plan.max_connections(), 8);
+        assert_eq!(plan.iocp_worker_threads(), 4);
+
+        let c_code = plan.render_win32_fltmgr_port_c_snippet();
+        assert!(c_code.contains("#include <fltUser.h>"));
+        assert!(c_code.contains("0x001F0001U"));
+        assert!(c_code.contains("FilterConnectCommunicationPort"));
+
+        let ps1 = plan.render_windows10_powershell_fltmgr_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$FilterAltitude = '370150'"));
+        assert!(ps1.contains("$FltPortAllAccessHex = '0x001F0001'"));
+
+        assert!(Windows10FilterManagerMinifilterPortPlan::new("CON", 370_150, 8, 4).is_err());
+        assert!(Windows10FilterManagerMinifilterPortPlan::new("LindaPort", 100_000, 8, 4).is_err());
+        assert!(Windows10FilterManagerMinifilterPortPlan::new("LindaPort", 370_150, 0, 4).is_err());
     }
 }

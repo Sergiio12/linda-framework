@@ -216,12 +216,16 @@ pub mod pqc_hybrid_kem_crypto_agility;
 pub mod predicate_dsl;
 #[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
 pub mod psi_pir_fhe_mpc_privacy;
+#[path = "../../crates/linda-core/src/quantum_qec_surface_code_qkd_openqasm3.rs"]
+pub mod quantum_qec_surface_code_qkd_openqasm3;
 #[path = "../../crates/linda-core/src/quic_rfc9000_http3_qpack_webtransport.rs"]
 pub mod quic_rfc9000_http3_qpack_webtransport;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
 pub mod raft_quorum;
+#[path = "../../crates/linda-core/src/rail_ertms_etcs_cbtc_interlocking.rs"]
+pub mod rail_ertms_etcs_cbtc_interlocking;
 #[path = "../../crates/linda-core/src/rdma_rocev2_nvmeof_cxl_tiered_mem.rs"]
 pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 #[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
@@ -268,6 +272,8 @@ pub mod smp2110_ptp_scte35_broadcast;
 pub mod spatial_rtree_h3_geojson_isobus;
 #[path = "../../crates/linda-core/src/ssi_serializable.rs"]
 pub mod ssi_serializable;
+#[path = "../../crates/linda-core/src/subsea_otn_g709_dwdm_flexgrid_sync_e.rs"]
+pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
 #[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]
 pub mod surf_succinct_filter;
 #[path = "../../crates/linda-core/src/swim_gossip.rs"]
@@ -522,8 +528,20 @@ pub use psi_pir_fhe_mpc_privacy::{
     PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
     MIN_PSI_K_ANONYMITY_THRESHOLD,
 };
+pub use quantum_qec_surface_code_qkd_openqasm3::{
+    Bb84QkdSiftingAndQberPrivacyAmplifier, Bb84SiftedSessionReport,
+    OpenQasm3TimingAndDecoherenceVerifier, QuantumSubsystemError, ScheduledQuantumGate,
+    SurfaceCodeSyndromeAndLogicalErrorGuard, BB84_SHOR_PRESKILL_MAX_QBER_BPS,
+    SURFACE_CODE_THRESHOLD_BPS,
+};
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
+};
+pub use rail_ertms_etcs_cbtc_interlocking::{
+    compute_balise_crc16, AtpBrakingVerdict, CbtcSafeBrakingAndVitalInterlockingEngine,
+    EtcsEuroradioSubset037SafetyLayer, EurobaliseTelegramScramblingGuard, RailSignalingError,
+    TurnoutPosition, VerifiedEurobaliseTelegram, CENELEC_SIL4_LEVEL, ETCS_NID_PACKET_L23_MA,
+    EUROBALISE_TELEGRAM_MAGIC,
 };
 pub use reactive_gateway_filter::{
     ApiGatewayError, CompiledApiGateway, GatewayDispatchDecision, GatewayInboundRequest,
@@ -574,6 +592,12 @@ pub use sigstore_rekor_slsa_tsa::{
     RFC6962_LEAF_PREFIX, RFC6962_NODE_PREFIX, SLSA_PROVENANCE_V1_PREDICATE,
 };
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
+pub use subsea_otn_g709_dwdm_flexgrid_sync_e::{
+    compute_g709_bip8, AllocatedFlexGridChannel, ItuG6941FlexGridSpectrumAndOsnrPlanner,
+    ItuG709Otu4FrameAndBip8FecMonitor, OpticalTransportError, OtnTrailHealthVerdict,
+    SyncEEsmcG8264ClockSelector, ESMC_QL_DO_NOT_USE, ESMC_SLOW_PROTOCOLS_ETHERTYPE,
+    ITU_G6941_ANCHOR_FREQ_MHZ, ITU_G709_FAS_48BIT,
+};
 pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use tapir_inconsistent_replication::{
     PrepareVote, TapirCoordinatorEngine, TapirQuorumOutcome, TapirReplicaNode, TapirTimestamp,
@@ -605,11 +629,11 @@ pub use windows_ipc::{
     Windows10CetAcgMitigationPlan, Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan,
     Windows10DirectMlDxcoreNpuComputePlan, Windows10DpapiCngTpmSealPlan,
     Windows10EtwKernelPmcTracePlan, Windows10FibersUmsCooperativePlan,
-    Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
-    Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
-    Windows10PerCoreSocketShardingPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10PtpHardwareTimestampingPlan, Windows10RegisteredIoPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
+    Windows10FilterManagerMinifilterPortPlan, Windows10HighResWaitableTimerPlan,
+    Windows10LargePagesWorkingSetPlan, Windows10MmcssPacketQosDscpPlan,
+    Windows10NamedPipeSddlSecurityPlan, Windows10PerCoreSocketShardingPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10PtpHardwareTimestampingPlan,
+    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
     Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
     Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
     Windows10WaitOnAddressFutexPlan, Windows10WfpCalloutLoopbackIsolationPlan,
@@ -617,7 +641,8 @@ pub use windows_ipc::{
     MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_AVRT_PRIORITY_CRITICAL,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
     WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_EVENT_TRACE_BUFFERING_MODE,
-    WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+    WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN, WIN32_FLT_PORT_ALL_ACCESS, WIN32_FWP_ACTION_BLOCK,
+    WIN32_FWP_ACTION_PERMIT, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
     WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
     WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
     WIN32_PROCESS_USER_SHADOW_STACK_POLICY,

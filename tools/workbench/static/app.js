@@ -921,6 +921,43 @@
     runScadaGenomicsDnssec();
   });
 
+  // Tab 27: High-Speed Rail ERTMS/ETCS & CBTC SIL-4 + Quantum QEC/QKD/OpenQASM 3 + Optical OTN/DWDM/SyncE + Win10 FltMgr
+  async function runRailQuantumOtn() {
+    const { body } = await apiPost('/api/workbench/rail-quantum-otn', {
+      eoa_distance_mm: $('rqo-eoa').value,
+      qkd_eve_errors: $('rqo-eve').value,
+      sql_engine: $('rqo-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.eurobalise_ok &&
+        body.euroradio_ok &&
+        body.cbtc_verdict === 'NORMAL_INDICATION_CURVE' &&
+        body.sil4_interlocking_ok &&
+        body.surface_qec_ok &&
+        body.qkd_session_ok &&
+        body.openqasm3_ok &&
+        body.g709_otu4_ok &&
+        body.flexgrid_dwdm_ok &&
+        body.synce_prc_ok &&
+        body.win10_fltmgr_valid
+    );
+    const verdict = $('rqo-verdict');
+    verdict.textContent = ok
+      ? `ERTMS/CBTC SIL-4, Cuántico QEC/QKD & Óptico OTN/FltMgr OK · ${body.rust_latency_ms} ms`
+      : 'INTERVENCIÓN FRENO EMERGENCIA VITAL EBI O ABORTO QKD EVE DETECTADO';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('rqo-output').textContent = pretty(body);
+  }
+  $('run-rqo-btn').addEventListener('click', runRailQuantumOtn);
+  $('rqo-eve').addEventListener('change', runRailQuantumOtn);
+  $('rqo-sql').addEventListener('change', runRailQuantumOtn);
+  $('preset-rqo-atk-btn').addEventListener('click', () => {
+    $('rqo-eoa').value = '3200000';
+    $('rqo-eve').value = '25';
+    runRailQuantumOtn();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -1035,6 +1072,7 @@
         runQuicLineageGnss(),
         runWebrtcBmcFab(),
         runScadaGenomicsDnssec(),
+        runRailQuantumOtn(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

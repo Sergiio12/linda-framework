@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v20.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v21.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (27 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (29 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">58</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">59</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">55</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">56</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">120</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">56</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">57</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">122</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (58)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (59)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 56 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 57 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 55 SDKs, MCP (120) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 56 SDKs, MCP (122) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -90,6 +90,7 @@
         <button class="tab-btn" data-tab="tab-quic-lineage-gnss" type="button">24. QUIC v1/HTTP3/WebTransport, OpenLineage/WAP &amp; RTCM3/RAIM/MsQuic</button>
         <button class="tab-btn" data-tab="tab-webrtc-bmc-fab" type="button">25. WebRTC ICE/STUN/SRTP, Redfish/SPDM/CDU &amp; SEMI SECS/GEM/SPC/qWAVE</button>
         <button class="tab-btn" data-tab="tab-scada-genomics-dnssec" type="button">26. SCADA DNP3/Modbus/PMU, Genómica SAM/VCF/CRISPR &amp; DNSSEC/DANE/DirectML</button>
+        <button class="tab-btn" data-tab="tab-rail-quantum-otn" type="button">27. ERTMS/ETCS/CBTC SIL-4, Cuántico QEC/QKD/OpenQASM 3 &amp; Óptico OTN/DWDM/FltMgr</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1336,6 +1337,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-sgd-atk-btn" type="button">Simular Isla Eléctrica `ROCOF = -1450 mHz/s` + Suplantación `DANE TLSA SPKI`</button>
           </div>
           <div class="output-box" id="sgd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 27: ERTMS/CBTC RAIL, QUANTUM QEC/QKD & OPTICAL OTN/DWDM -->
+      <section class="tab-panel" id="tab-rail-quantum-otn">
+        <div class="card">
+          <div class="card-header">
+            <h2>Señalización Ferroviaria ERTMS/ETCS Nivel 2/3 &amp; CBTC SIL-4 + Computación Cuántica Surface-Code QEC / ETSI QKD 014 BB84 / OpenQASM 3.0 + Transporte Óptico ITU-T G.709 OTU4 / G.694.1 DWDM / SyncE + Win10 FltMgr</h2>
+            <span class="badge badge-pass" id="rqo-verdict">ERTMS/CBTC SIL-4, CUÁNTICO QEC/QKD &amp; ÓPTICO OTN/DWDM OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el enlazado de eurobalizas <code>EurobaliseTelegramScramblingGuard</code> + capa segura <code>EtcsEuroradioSubset037SafetyLayer</code> + curva parabólica ATP y enclavamiento vital <code>CbtcSafeBrakingAndVitalInterlockingEngine</code> (<code>CENELEC EN 50128 SIL-4</code>), el decodificador estabilizador <code>SurfaceCodeSyndromeAndLogicalErrorGuard</code> (<code>d = 7</code>) + destilación Shor-Preskill <code>Bb84QkdSiftingAndQberPrivacyAmplifier</code> (<code>QBER &le; 11%</code>) + <code>OpenQASM 3.0</code>, el monitor submarino <code>ItuG709Otu4FrameAndBip8FecMonitor</code> (<code>0xF6F6F6282828</code>) + espectro coherente <code>ItuG6941FlexGridSpectrumAndOsnrPlanner</code> + <code>SyncE G.8264 ESMC</code> y el plan <code>Windows 10 FltMgr Minifilter Port (0x001F0001)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="rqo-eoa">Distancia al Fin de Autorización de Movimiento <code>EOA (mm)</code> a <code>300 km/h</code> (<code>d_EBI = 3,647,195 mm</code>)</label>
+              <input class="mono" type="number" id="rqo-eoa" value="5000000" min="500000" max="20000000" />
+            </div>
+            <div class="field">
+              <label for="rqo-eve">Errores Cuánticos Inducidos en Canal <code>ETSI QKD 014 BB84</code> (sobre <code>100</code> qubits tamizados)</label>
+              <select id="rqo-eve">
+                <option value="2" selected>Canal Cuántico Limpio (`2% QBER = 200 bps` &le; `11%`)</option>
+                <option value="25">Ataque Intercept-Resend Espía Eve (`25% QBER = 2500 bps` Abortado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rqo-sql">Motor SQL Catálogo ERTMS/CBTC / Cuántico QKD-QEC / Óptico OTN-DWDM</label>
+              <select id="rqo-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-rqo-btn" type="button">Ejecutar ERTMS/ETCS &amp; CBTC SIL-4 + Cuántico QEC/QKD/OpenQASM 3 + Óptico OTN/DWDM/SyncE + Win10 FltMgr</button>
+            <button class="btn btn-warn" id="preset-rqo-atk-btn" type="button">Simular Rebose de Curva `EOA = 3.2 km` (Freno Emergencia `EBI`) + Espía Cuántico `Eve 25% QBER`</button>
+          </div>
+          <div class="output-box" id="rqo-output"></div>
         </div>
       </section>
     </main>

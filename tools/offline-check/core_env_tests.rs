@@ -223,12 +223,16 @@ pub mod pqc_hybrid_kem_crypto_agility;
 pub mod predicate_dsl;
 #[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
 pub mod psi_pir_fhe_mpc_privacy;
+#[path = "../../crates/linda-core/src/quantum_qec_surface_code_qkd_openqasm3.rs"]
+pub mod quantum_qec_surface_code_qkd_openqasm3;
 #[path = "../../crates/linda-core/src/quic_rfc9000_http3_qpack_webtransport.rs"]
 pub mod quic_rfc9000_http3_qpack_webtransport;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
 pub mod raft_quorum;
+#[path = "../../crates/linda-core/src/rail_ertms_etcs_cbtc_interlocking.rs"]
+pub mod rail_ertms_etcs_cbtc_interlocking;
 #[path = "../../crates/linda-core/src/rdma_rocev2_nvmeof_cxl_tiered_mem.rs"]
 pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 #[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
@@ -277,6 +281,8 @@ pub mod spatial_rtree_h3_geojson_isobus;
 pub mod ssi_serializable;
 #[path = "../../crates/linda-core/src/structured_log.rs"]
 pub mod structured_log;
+#[path = "../../crates/linda-core/src/subsea_otn_g709_dwdm_flexgrid_sync_e.rs"]
+pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
 #[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]
 pub mod surf_succinct_filter;
 #[path = "../../crates/linda-core/src/swim_gossip.rs"]

@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_28_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_29_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 28)
-        self.assertEqual(body["total_count"], 28)
+        self.assertEqual(body["passed_count"], 29)
+        self.assertEqual(body["total_count"], 29)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 58)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 55)
-        self.assertEqual(ov["stats"]["cli_generators"], 56)
-        self.assertEqual(ov["stats"]["migration_templates"], 56)
-        self.assertEqual(ov["stats"]["mcp_tools"], 120)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 59)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 56)
+        self.assertEqual(ov["stats"]["cli_generators"], 57)
+        self.assertEqual(ov["stats"]["migration_templates"], 57)
+        self.assertEqual(ov["stats"]["mcp_tools"], 122)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -697,6 +697,48 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g58 = json.loads(raw_g58)
         self.assertEqual(st_g58, 200)
         self.assertGreater(g58["count"], 0)
+
+        # 20. Lamport TLA+ SDK + ERTMS/ETCS & CBTC SIL-4 + Quantum QEC/QKD/OpenQASM 3 + Optical OTN/DWDM/SyncE + Win10 FltMgr
+        st_tla, _, tla_res = self._post_json("/api/workbench/sdk-gen", {"target": "tlaplus"})
+        self.assertEqual(st_tla, 200)
+        self.assertTrue(tla_res["ok"])
+        self.assertTrue(tla_res["files"][0]["filename"].endswith("LindaApiClient.tla"))
+        self.assertIn("W3cTraceparentExactLen == 55", tla_res["files"][0]["code"])
+
+        st_rqo, _, rqo = self._post_json(
+            "/api/workbench/rail-quantum-otn",
+            {"sql_engine": "oracle", "eoa_distance_mm": "5000000", "qkd_eve_errors": "2"},
+        )
+        self.assertEqual(st_rqo, 200)
+        self.assertTrue(rqo["ok"])
+        self.assertTrue(rqo["eurobalise_ok"])
+        self.assertTrue(rqo["euroradio_ok"])
+        self.assertEqual(rqo["cbtc_verdict"], "NORMAL_INDICATION_CURVE")
+        self.assertTrue(rqo["sil4_interlocking_ok"])
+        self.assertTrue(rqo["surface_qec_ok"])
+        self.assertTrue(rqo["qkd_session_ok"])
+        self.assertTrue(rqo["openqasm3_ok"])
+        self.assertTrue(rqo["g709_otu4_ok"])
+        self.assertTrue(rqo["flexgrid_dwdm_ok"])
+        self.assertTrue(rqo["synce_prc_ok"])
+        self.assertIn(":1", rqo["dialect_rail_ebi_sql"])
+        self.assertTrue(rqo["win10_fltmgr_valid"])
+        self.assertEqual(rqo["win10_flt_port_access_hex"], "0x001F0001")
+
+        st_rqo_atk, _, rqo_atk = self._post_json(
+            "/api/workbench/rail-quantum-otn",
+            {"eoa_distance_mm": "3200000", "qkd_eve_errors": "25"},
+        )
+        self.assertEqual(st_rqo_atk, 200)
+        self.assertEqual(rqo_atk["cbtc_verdict"], "VITAL_EMERGENCY_BRAKE_INTERVENTION")
+        self.assertFalse(rqo_atk["qkd_session_ok"])
+
+        st_g59, _, raw_g59 = self._get(
+            "/api/workbench/graph-search?q=CbtcSafeBrakingAndVitalInterlockingEngine"
+        )
+        g59 = json.loads(raw_g59)
+        self.assertEqual(st_g59, 200)
+        self.assertGreater(g59["count"], 0)
 
 
 if __name__ == "__main__":

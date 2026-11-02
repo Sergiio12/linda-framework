@@ -69,6 +69,8 @@ pub mod netsec_cxl_dora_sql;
 pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/quic_lineage_gnss_sql.rs"]
 pub mod quic_lineage_gnss_sql;
+#[path = "../../crates/starters/linda-starter-data/src/rail_quantum_otn_sql.rs"]
+pub mod rail_quantum_otn_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
 pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/scada_genomics_dnssec_sql.rs"]
@@ -177,6 +179,8 @@ mod proto_gen;
 mod qr;
 #[path = "../../crates/linda-cli/src/quic_lineage_gnss_gen.rs"]
 mod quic_lineage_gnss_gen;
+#[path = "../../crates/linda-cli/src/rail_quantum_otn_gen.rs"]
+mod rail_quantum_otn_gen;
 #[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
 mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/rollout_gen.rs"]
@@ -5488,6 +5492,177 @@ fn handle_scada_genomics_dnssec(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_rail_quantum_otn(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::quantum_qec_surface_code_qkd_openqasm3::{
+        Bb84QkdSiftingAndQberPrivacyAmplifier, OpenQasm3TimingAndDecoherenceVerifier,
+        ScheduledQuantumGate, SurfaceCodeSyndromeAndLogicalErrorGuard,
+        BB84_SHOR_PRESKILL_MAX_QBER_BPS,
+    };
+    use linda_core::rail_ertms_etcs_cbtc_interlocking::{
+        AtpBrakingVerdict, CbtcSafeBrakingAndVitalInterlockingEngine,
+        EtcsEuroradioSubset037SafetyLayer, EurobaliseTelegramScramblingGuard, TurnoutPosition,
+        CENELEC_SIL4_LEVEL,
+    };
+    use linda_core::subsea_otn_g709_dwdm_flexgrid_sync_e::{
+        ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
+        OtnTrailHealthVerdict, SyncEEsmcG8264ClockSelector, ESMC_QL_DO_NOT_USE,
+    };
+    use linda_core::windows_ipc::Windows10FilterManagerMinifilterPortPlan;
+    use rail_quantum_otn_sql::{
+        RailEtcsQuantumQkdAndOpticalOtnSqlCatalog, DEFAULT_RAIL_ETCS_CBTC_MA_EVENTS_TABLE,
+    };
+
+    let eoa_distance_mm: u64 = params
+        .get("eoa_distance_mm")
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(5_000_000);
+    let qkd_eve_errors: usize = params
+        .get("qkd_eve_errors")
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(2)
+        .min(100);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+
+    // 1. High-Speed Rail ERTMS/ETCS Level 2/3 & CBTC Vital Interlocking (CENELEC SIL-4)
+    let mut balise_guard = EurobaliseTelegramScramblingGuard::new(None);
+    let bg410 = EurobaliseTelegramScramblingGuard::encode_telegram(71, 410, 12, true, 411);
+    let ghost = EurobaliseTelegramScramblingGuard::encode_telegram(71, 999, 1, true, 412);
+    let eurobalise_ok = balise_guard
+        .verify_and_advance(&bg410)
+        .is_ok_and(|p| p.nid_c_country == 71 && p.nid_bg == 410)
+        && balise_guard.verify_and_advance(&ghost).is_err();
+
+    let mut sai = EtcsEuroradioSubset037SafetyLayer::new(*b"ADIF_EURORADIO59", 2_000);
+    let mac1 = sai.compute_safety_mac64(1, 100_000, 8_500_000);
+    let euroradio_ok = sai.verify_rbc_movement_authority(1, 100_000, 100_450, 8_500_000, mac1)
+        == Ok(8_500_000)
+        && sai
+            .verify_rbc_movement_authority(1, 100_000, 100_500, 8_500_000, mac1)
+            .is_err();
+
+    let mut cbtc = match CbtcSafeBrakingAndVitalInterlockingEngine::new(1_000, 1_500, 50_000) {
+        Ok(e) => e,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let (safe_braking_mm, verdict_enum) =
+        cbtc.evaluate_moving_block_supervision(83_333, eoa_distance_mm);
+    let cbtc_verdict = match verdict_enum {
+        AtpBrakingVerdict::NormalIndicationCurve => "NORMAL_INDICATION_CURVE",
+        AtpBrakingVerdict::ServiceBrakeWarning => "SERVICE_BRAKE_WARNING",
+        AtpBrakingVerdict::VitalEmergencyBrakeIntervention => "VITAL_EMERGENCY_BRAKE_INTERVENTION",
+    };
+    let sil4_interlocking_ok = cbtc.lock_vital_route(
+        "LAV-NORTH-MAIN",
+        &[
+            (12, TurnoutPosition::NormalPlus),
+            (14, TurnoutPosition::NormalPlus),
+        ],
+    ) == Ok(CENELEC_SIL4_LEVEL)
+        && cbtc
+            .lock_vital_route("LAV-SIDING-DIVERGE", &[(12, TurnoutPosition::ReverseMinus)])
+            .is_err();
+
+    // 2. Fault-Tolerant Quantum Surface Code QEC + ETSI QKD 014 BB84 + OpenQASM 3.0 Coherence
+    let surface_qec_ok = SurfaceCodeSyndromeAndLogicalErrorGuard::new(7)
+        .and_then(|g| g.decode_defects_and_verify_threshold(&[(1, 2), (1, 4)], 15))
+        .is_ok_and(|(w, logical_ok)| w == 2 && logical_ok);
+
+    let qkd = Bb84QkdSiftingAndQberPrivacyAmplifier::new(BB84_SHOR_PRESKILL_MAX_QBER_BPS);
+    let bases = [0_u8; 100];
+    let alice_bits = [1_u8; 100];
+    let mut bob_bits = [1_u8; 100];
+    for b in bob_bits.iter_mut().take(qkd_eve_errors) {
+        *b = 0;
+    }
+    let (qkd_session_ok, qkd_observed_qber_bps, qkd_distilled_bits) =
+        match qkd.sift_and_distill_key(&bases, &alice_bits, &bases, &bob_bits) {
+            Ok(rep) => (true, rep.observed_qber_bps, rep.distilled_secret_bits),
+            Err(_) => (false, (qkd_eve_errors as u32) * 100, 0),
+        };
+
+    let qasm_verifier = OpenQasm3TimingAndDecoherenceVerifier::new(2_000, &[(0, 1), (1, 2)]);
+    let openqasm3_ok = qasm_verifier.verify_schedule(&[
+        ScheduledQuantumGate::SingleQubit {
+            qubit: 0,
+            duration_ns: 35,
+        },
+        ScheduledQuantumGate::TwoQubitEntangling {
+            control: 0,
+            target: 1,
+            duration_ns: 220,
+        },
+    ]) == Ok(255);
+
+    // 3. Subsea Optical ITU-T G.709 OTU4 + G.694.1 Flex-Grid DWDM + G.8264 SyncE ESMC
+    let otn_mon = ItuG709Otu4FrameAndBip8FecMonitor::new(2);
+    let otu_frame =
+        ItuG709Otu4FrameAndBip8FecMonitor::encode_otu_section(42, 0, b"SUBSEA_ODU4_400G");
+    let g709_otu4_ok = otn_mon.inspect_otu_section(&otu_frame)
+        == Ok((42, 0, OtnTrailHealthVerdict::ErrorFreeCleanTrail));
+
+    let mut dwdm = ItuG6941FlexGridSpectrumAndOsnrPlanner::new(1_850);
+    let flexgrid_dwdm_ok = dwdm
+        .allocate_coherent_wavelength("LISBON-MADEIRA-CH01", 0, 6, 3_200, 12, 95)
+        .is_ok_and(|c| c.nominal_center_mhz == 193_100_000 && c.net_osnr_centi_db == 2_060)
+        && dwdm
+            .allocate_coherent_wavelength("OVERLAP-CH02", 4, 6, 3_200, 8, 90)
+            .is_err();
+
+    let esmc_pdu = SyncEEsmcG8264ClockSelector::encode_esmc_ql_pdu(0x02);
+    let synce_prc_ok = SyncEEsmcG8264ClockSelector::decode_esmc_ql_pdu(&esmc_pdu) == Ok(2)
+        && SyncEEsmcG8264ClockSelector::select_best_synce_reference(&[
+            ("xe-0/0/0-west", ESMC_QL_DO_NOT_USE),
+            ("xe-0/0/2-prc", 0x02),
+        ]) == Ok(("xe-0/0/2-prc", 2));
+
+    // 4. Multi-SQL ERTMS/CBTC EBI Query + Windows 10 FltMgr Minifilter Port Plan #53
+    let dialect_rail_ebi_sql =
+        RailEtcsQuantumQkdAndOpticalOtnSqlCatalog::select_cbtc_emergency_brake_interventions_query(
+            sql_dialect,
+            DEFAULT_RAIL_ETCS_CBTC_MA_EVENTS_TABLE,
+            "LAV-MADRID-CACERES-RBC01",
+            0,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_fltmgr_valid, win10_fltmgr_c, win10_fltmgr_ps1) =
+        match Windows10FilterManagerMinifilterPortPlan::new("LindaVitalRailPort", 370_150, 8, 4) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_fltmgr_port_c_snippet(),
+                plan.render_windows10_powershell_fltmgr_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"eurobalise_ok\":{},\"euroradio_ok\":{},\"safe_braking_mm\":{},\"cbtc_verdict\":{},\"sil4_interlocking_ok\":{},\"surface_qec_ok\":{},\"qkd_session_ok\":{},\"qkd_observed_qber_bps\":{},\"qkd_distilled_bits\":{},\"openqasm3_ok\":{},\"g709_otu4_ok\":{},\"flexgrid_dwdm_ok\":{},\"synce_prc_ok\":{},\"dialect_rail_ebi_sql\":{},\"win10_fltmgr_valid\":{},\"win10_flt_port_access_hex\":\"0x001F0001\",\"win10_fltmgr_c_snippet\":{},\"win10_fltmgr_ps1\":{}}}",
+        eurobalise_ok,
+        euroradio_ok,
+        safe_braking_mm,
+        json_str(cbtc_verdict),
+        sil4_interlocking_ok,
+        surface_qec_ok,
+        qkd_session_ok,
+        qkd_observed_qber_bps,
+        qkd_distilled_bits,
+        openqasm3_ok,
+        g709_otu4_ok,
+        flexgrid_dwdm_ok,
+        synce_prc_ok,
+        json_str(&dialect_rail_ebi_sql),
+        win10_fltmgr_valid,
+        json_str(&win10_fltmgr_c),
+        json_str(&win10_fltmgr_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -5519,6 +5694,7 @@ fn main() {
         "quic-lineage-gnss" => handle_quic_lineage_gnss(&params),
         "webrtc-bmc-fab" => handle_webrtc_bmc_fab(&params),
         "scada-genomics-dnssec" => handle_scada_genomics_dnssec(&params),
+        "rail-quantum-otn" => handle_rail_quantum_otn(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

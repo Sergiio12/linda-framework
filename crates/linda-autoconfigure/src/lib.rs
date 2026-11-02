@@ -31,10 +31,11 @@ use linda_core::{
     AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
     ApplicationContext, ArrowIpcRecordBatchCodec, AtomicEpochConfigBus, AttributeCondition,
     AutosarSecOcCanFdVerifier, BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine,
-    BatcherConfig, BbrPacingController, Bgp4BestPathAndFlapDampener, BitemporalLedger,
-    BitstringStatusListRevocationRegistry, Bm25InvertedIndex, BoundedCorrelationAggregator,
-    BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine, C2paClaimManifestVerifier,
-    CacheManager, CacheProperties, CalvinSequencer, CamaraQodSessionManager,
+    BatcherConfig, Bb84QkdSiftingAndQberPrivacyAmplifier, BbrPacingController,
+    Bgp4BestPathAndFlapDampener, BitemporalLedger, BitstringStatusListRevocationRegistry,
+    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
+    BwTreeMappingEngine, C2paClaimManifestVerifier, CacheManager, CacheProperties, CalvinSequencer,
+    CamaraQodSessionManager, CbtcSafeBrakingAndVitalInterlockingEngine,
     CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
     CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
     ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
@@ -50,7 +51,8 @@ use linda_core::{
     DmtfRedfishAndSpdmHardwareGuard, Dnp3SecureAuthV5OutstationGuard, DnsWireCodecAndDnssecKeyTag,
     DoraAndNis2IncidentEngine, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
     DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault, Environment,
-    EpaxosReplicaEngine, EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine,
+    EpaxosReplicaEngine, EtcsEuroradioSubset037SafetyLayer, EtherCatLrWDatagramCodec,
+    EurobaliseTelegramScramblingGuard, FastCdcChunker, FasterHybridLogEngine,
     FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
     FileSinkOptions, FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits,
     GeoFederationRouter, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
@@ -64,6 +66,7 @@ use linda_core::{
     InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec,
     Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
     Iso20022SettlementValidator, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
+    ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
     ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
     KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LiquidCoolingCduAndPueGovernor,
     LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
@@ -74,16 +77,16 @@ use linda_core::{
     ObjectAclEngine, Ocpp201SmartChargingController, OdcsV3DataContractValidator,
     OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
     OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OpenLineageV2GraphTracker,
-    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
-    ParquetRowGroupPruner, PartitionedStreamBroker, PedersenConfidentialBalanceEngine,
-    PersistedQueryVault, PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig,
-    PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner,
-    PrivacyBudgetAccountant, ProfinetRtIocrWatchdog, PromptInjectionFirewall,
-    QpackRfc9204DynamicTableCodec, QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec,
-    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RaimFaultDetectionAndExclusion,
-    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
-    Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine,
-    Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
+    OpenQasm3TimingAndDecoherenceVerifier, OprfPrivateSetIntersectionEngine,
+    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, ParquetRowGroupPruner,
+    PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
+    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
+    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
+    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QpackRfc9204DynamicTableCodec,
+    QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec, QuotaLimitSpec, QuotaMetric,
+    RaftNodeEngine, RaimFaultDetectionAndExclusion, ReciprocalRankFusion, ReedSolomonCodec,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
+    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
     Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
     RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer, Rtcm3RtkFrameCodec,
     RuntimeTuningPlan, SamCigarAndPhredQualityEngine, Saml2AssertionVerifier,
@@ -95,7 +98,8 @@ use linda_core::{
     SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
     SomeIpServiceDiscoveryEngine, SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer,
     SrtpReplayWindowAndSctpDataChannel, SsiConflictManager, StompTopicBroker, StunTurnRfc8489Codec,
-    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
+    SuccinctRangeFilter, SurfaceCodeSyndromeAndLogicalErrorGuard, SwimGossipEngine,
+    SyncEEsmcG8264ClockSelector, TailLatencyHedger, TapirCoordinatorEngine,
     TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch, ThompsonBetaRouter,
     TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
     TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry,
@@ -7841,6 +7845,192 @@ impl AutoConfiguration for EnterpriseScadaDnp3GenomicsAndDnssecDaneAutoConfigura
     }
 }
 
+/// Auto-configures High-Speed Rail ERTMS/ETCS Level 2/3 & CBTC Vital Interlocking
+/// (`EurobaliseTelegramScramblingGuard`, `EtcsEuroradioSubset037SafetyLayer`,
+/// `CbtcSafeBrakingAndVitalInterlockingEngine`), Fault-Tolerant Quantum QEC, QKD & OpenQASM 3.0
+/// (`SurfaceCodeSyndromeAndLogicalErrorGuard`, `Bb84QkdSiftingAndQberPrivacyAmplifier`,
+/// `OpenQasm3TimingAndDecoherenceVerifier`), and Subsea Optical OTN / Flex-Grid DWDM / SyncE
+/// (`ItuG709Otu4FrameAndBip8FecMonitor`, `ItuG6941FlexGridSpectrumAndOsnrPlanner`,
+/// `SyncEEsmcG8264ClockSelector`) under `linda.enterprise.rail_quantum_otn.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseRailEtcsQuantumQkdAndOpticalOtnAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseRailEtcsQuantumQkdAndOpticalOtnAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.rail_quantum_otn"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.rail_quantum_otn.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<
+                CbtcSafeBrakingAndVitalInterlockingEngine,
+            >::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let euroradio_secret = env
+            .get("linda.enterprise.rail_quantum_otn.euroradio-kmc-mac-secret")
+            .unwrap_or("linda-default-subset037-euroradio-kmc-key-2026");
+        if euroradio_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.rail_quantum_otn.euroradio-kmc-mac-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "euroradio-kmc-mac-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let qkd_kme_secret = env
+            .get("linda.enterprise.rail_quantum_otn.qkd-etsi014-kme-secret")
+            .unwrap_or("linda-default-etsi-qkd014-kme-auth-secret-2026");
+        if qkd_kme_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.rail_quantum_otn.qkd-etsi014-kme-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "qkd-etsi014-kme-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let eb_decel_mm_s2 = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.rail_quantum_otn.cbtc-eb-decel-mm-s2",
+            1_000,
+            "CBTC emergency braking deceleration in 200..=5000 mm/s^2",
+        )?;
+        let cbtc_engine =
+            CbtcSafeBrakingAndVitalInterlockingEngine::new(eb_decel_mm_s2, 1_500, 50_000).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.rail_quantum_otn.cbtc-eb-decel-mm-s2".into(),
+                            value: eb_decel_mm_s2.to_string(),
+                            expected: "CBTC emergency braking deceleration in 200..=5000 mm/s^2",
+                        },
+                    )
+                },
+            )?;
+
+        let surface_d = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.rail_quantum_otn.surface-code-distance",
+            7,
+            "odd surface-code distance d in 3..=63",
+        )?;
+        let qec_guard = u8::try_from(surface_d)
+            .ok()
+            .filter(|&d| d <= 63)
+            .and_then(|d| SurfaceCodeSyndromeAndLogicalErrorGuard::new(d).ok())
+            .ok_or_else(|| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.rail_quantum_otn.surface-code-distance".into(),
+                        value: surface_d.to_string(),
+                        expected: "odd surface-code distance d in 3..=63",
+                    },
+                )
+            })?;
+
+        let qkd_max_qber_bps = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.rail_quantum_otn.qkd-max-qber-bps",
+            1_100,
+            "BB84 QBER ceiling in 50..=1100 bps",
+        )?;
+        if !(50..=1_100).contains(&qkd_max_qber_bps) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.rail_quantum_otn.qkd-max-qber-bps".into(),
+                    value: qkd_max_qber_bps.to_string(),
+                    expected: "BB84 QBER ceiling in 50..=1100 bps",
+                },
+            ));
+        }
+
+        let t2_budget_ns = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.rail_quantum_otn.openqasm3-t2-budget-ns",
+            150_000,
+            "OpenQASM 3.0 coherence budget in 500..=100000000 ns",
+        )?;
+        if !(500..=100_000_000).contains(&t2_budget_ns) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.rail_quantum_otn.openqasm3-t2-budget-ns".into(),
+                    value: t2_budget_ns.to_string(),
+                    expected: "OpenQASM 3.0 coherence budget in 500..=100000000 ns",
+                },
+            ));
+        }
+
+        let min_osnr_cdb = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.rail_quantum_otn.dwdm-min-osnr-centi-db",
+            1_850,
+            "ITU-T G.694.1 coherent OSNR floor in 800..=4000 centi-dB",
+        )?;
+        if !(800..=4_000).contains(&min_osnr_cdb) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.rail_quantum_otn.dwdm-min-osnr-centi-db".into(),
+                    value: min_osnr_cdb.to_string(),
+                    expected: "ITU-T G.694.1 coherent OSNR floor in 800..=4000 centi-dB",
+                },
+            ));
+        }
+
+        let mut kmc_key = [0u8; 16];
+        for (dst, &src) in kmc_key
+            .iter_mut()
+            .zip(euroradio_secret.trim().as_bytes().iter())
+        {
+            *dst = src;
+        }
+
+        if !context.contains::<EurobaliseTelegramScramblingGuard>() {
+            context.register(EurobaliseTelegramScramblingGuard::new(None))?;
+        }
+        if !context.contains::<EtcsEuroradioSubset037SafetyLayer>() {
+            context.register(EtcsEuroradioSubset037SafetyLayer::new(kmc_key, 2_000))?;
+        }
+        context.register(cbtc_engine)?;
+        if !context.contains::<SurfaceCodeSyndromeAndLogicalErrorGuard>() {
+            context.register(qec_guard)?;
+        }
+        if !context.contains::<Bb84QkdSiftingAndQberPrivacyAmplifier>() {
+            context.register(Bb84QkdSiftingAndQberPrivacyAmplifier::new(qkd_max_qber_bps))?;
+        }
+        if !context.contains::<OpenQasm3TimingAndDecoherenceVerifier>() {
+            context.register(OpenQasm3TimingAndDecoherenceVerifier::new(
+                t2_budget_ns,
+                &[(0, 1), (1, 2), (2, 3)],
+            ))?;
+        }
+        if !context.contains::<ItuG709Otu4FrameAndBip8FecMonitor>() {
+            context.register(ItuG709Otu4FrameAndBip8FecMonitor::new(2))?;
+        }
+        if !context.contains::<ItuG6941FlexGridSpectrumAndOsnrPlanner>() {
+            context.register(ItuG6941FlexGridSpectrumAndOsnrPlanner::new(
+                min_osnr_cdb as i32,
+            ))?;
+        }
+        if !context.contains::<SyncEEsmcG8264ClockSelector>() {
+            context.register(SyncEEsmcG8264ClockSelector)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -7937,6 +8127,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseScadaDnp3GenomicsAndDnssecDaneAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseRailEtcsQuantumQkdAndOpticalOtnAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -8860,7 +9053,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                false, false
+                true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -11037,6 +11230,62 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.scada_genomics_dnssec.dnp3-sav5-update-key-secret"));
         assert!(!err.to_string().contains("leak-sav5-58"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_rail_quantum_and_optical_otn_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.rail_quantum_otn.cbtc-eb-decel-mm-s2",
+                    "1150",
+                )
+                .property(
+                    "linda.enterprise.rail_quantum_otn.surface-code-distance",
+                    "9",
+                )
+                .property("linda.enterprise.rail_quantum_otn.qkd-max-qber-bps", "950")
+                .property(
+                    "linda.enterprise.rail_quantum_otn.dwdm-min-osnr-centi-db",
+                    "1900",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseRailEtcsQuantumQkdAndOpticalOtnAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply rail+quantum+otn");
+        assert!(applied);
+        assert!(ctx.contains::<EurobaliseTelegramScramblingGuard>());
+        assert!(ctx.contains::<EtcsEuroradioSubset037SafetyLayer>());
+        assert!(ctx.contains::<CbtcSafeBrakingAndVitalInterlockingEngine>());
+        assert!(ctx.contains::<SurfaceCodeSyndromeAndLogicalErrorGuard>());
+        assert!(ctx.contains::<Bb84QkdSiftingAndQberPrivacyAmplifier>());
+        assert!(ctx.contains::<OpenQasm3TimingAndDecoherenceVerifier>());
+        assert!(ctx.contains::<ItuG709Otu4FrameAndBip8FecMonitor>());
+        assert!(ctx.contains::<ItuG6941FlexGridSpectrumAndOsnrPlanner>());
+        assert!(ctx.contains::<SyncEEsmcG8264ClockSelector>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.rail_quantum_otn.euroradio-kmc-mac-secret",
+                    "leak-kmc-59",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseRailEtcsQuantumQkdAndOpticalOtnAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short euroradio-kmc-mac-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.rail_quantum_otn.euroradio-kmc-mac-secret"));
+        assert!(!err.to_string().contains("leak-kmc-59"));
         assert!(err.to_string().contains("****"));
     }
 }

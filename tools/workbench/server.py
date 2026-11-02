@@ -76,6 +76,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "rocq", "label": "Rocq Prover 9.0 / Coq 8.20 (Gallina Proof-Carrying HTTP SDK)"},
     {"id": "fstar", "label": "Project Everest F* / HACL* / Low* (Refinement-Typed HTTP SDK)"},
     {"id": "dafny", "label": "AWS Dafny 4.9+ (Hoare-Logic Z3 Pre/Postcondition HTTP SDK)"},
+    {"id": "tlaplus", "label": "Lamport TLA+ / TLC (Temporal-Logic Model-Checked HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -155,6 +156,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "quic-lineage-gnss",
     "webrtc-bmc-fab",
     "scada-genomics-dnssec",
+    "rail-quantum-otn",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -489,10 +491,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 58,
+                "enterprise_autoconfigs": 59,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 56,
+                "cli_generators": 57,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -512,13 +514,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 58 modules
+        # 1. Autoconfiguration 59 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-58",
-                "title": "Autoconfiguración Spring-Grade (58 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 58 and ac.get("matched_modules", 0) >= 56),
+                "id": "autoconfig-enterprise-59",
+                "title": "Autoconfiguración Spring-Grade (59 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 59 and ac.get("matched_modules", 0) >= 57),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -658,8 +660,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 120-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "dafny"})
+        # 8. Polyglot SDK Generator + 122-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "tlaplus"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -667,7 +669,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (AWS Dafny 4.9+ / 55 SDKs) + Servidor MCP (120 Tools)",
+                "title": "Generador Políglota (Lamport TLA+ / 56 SDKs) + Servidor MCP (122 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1279,6 +1281,40 @@ class WorkbenchRuntime:
             }
         )
 
+        # 29. High-Speed Rail ERTMS/ETCS & CBTC SIL-4 + Quantum QEC/QKD/OpenQASM 3.0 + Optical OTN/DWDM/SyncE + Win10 FltMgr
+        rqo_ok = self.run_engine(
+            "rail-quantum-otn",
+            {"sql_engine": "mssql", "eoa_distance_mm": "5000000", "qkd_eve_errors": "2"},
+        )
+        rqo_atk = self.run_engine(
+            "rail-quantum-otn",
+            {"eoa_distance_mm": "3200000", "qkd_eve_errors": "25"},
+        )
+        checks.append(
+            {
+                "id": "rail-quantum-otn-win10",
+                "title": "Ferroviario ERTMS/ETCS & CBTC SIL-4 + Cuántico Surface-Code/QKD/OpenQASM 3 + Óptico G.709 OTN/DWDM/SyncE + Win10 FltMgr",
+                "passed": bool(
+                    rqo_ok.get("ok")
+                    and rqo_ok.get("eurobalise_ok") is True
+                    and rqo_ok.get("euroradio_ok") is True
+                    and rqo_ok.get("cbtc_verdict") == "NORMAL_INDICATION_CURVE"
+                    and rqo_atk.get("cbtc_verdict") == "VITAL_EMERGENCY_BRAKE_INTERVENTION"
+                    and rqo_ok.get("sil4_interlocking_ok") is True
+                    and rqo_ok.get("surface_qec_ok") is True
+                    and rqo_ok.get("qkd_session_ok") is True
+                    and rqo_atk.get("qkd_session_ok") is False
+                    and rqo_ok.get("openqasm3_ok") is True
+                    and rqo_ok.get("g709_otu4_ok") is True
+                    and rqo_ok.get("flexgrid_dwdm_ok") is True
+                    and rqo_ok.get("synce_prc_ok") is True
+                    and rqo_ok.get("win10_fltmgr_valid") is True
+                ),
+                "latency_ms": round(rqo_ok["rust_latency_ms"] + rqo_atk["rust_latency_ms"], 2),
+                "detail": "Eurobalise 0xB036 + Euroradio + CBTC SIL-4 · Surface Code d=7 + BB84 QBER + OpenQASM 3 · G.709 OTU4 + G.694.1 DWDM + SyncE + Win10 FltMgr 0x001F0001",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1659,6 +1695,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/quic-lineage-gnss",
                     "/api/workbench/webrtc-bmc-fab",
                     "/api/workbench/scada-genomics-dnssec",
+                    "/api/workbench/rail-quantum-otn",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

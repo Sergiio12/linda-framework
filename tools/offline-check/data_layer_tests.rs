@@ -126,6 +126,8 @@ pub mod query_builder;
 pub mod quic_lineage_gnss_sql;
 #[path = "../../crates/starters/linda-starter-data/src/quota_sql.rs"]
 pub mod quota_sql;
+#[path = "../../crates/starters/linda-starter-data/src/rail_quantum_otn_sql.rs"]
+pub mod rail_quantum_otn_sql;
 #[path = "../../crates/starters/linda-starter-data/src/rebac_zanzibar_sql.rs"]
 pub mod rebac_zanzibar_sql;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]

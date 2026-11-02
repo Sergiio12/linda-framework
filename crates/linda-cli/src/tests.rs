@@ -5578,3 +5578,87 @@ fn generate_scada_genomics_dnssec_dafny_sdk_and_six_engine_migrations_succeed() 
         .expect("verify scada-genomics-dnssec migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_rail_quantum_otn_tlaplus_sdk_and_six_engine_migrations_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("rail-quantum-app");
+    super::project::create_project_command(&[
+        "rail-quantum-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "rail-quantum-otn".to_string(),
+        "--surface-distance".to_string(),
+        "9".to_string(),
+        "--fltmgr-altitude".to_string(),
+        "372500".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate rail-quantum-otn bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("rail-quantum-otn/rail-quantum-otn-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("surface_code_distance = 9")
+            && toml_cfg.contains("fltmgr_altitude = 372500")
+            && toml_cfg.contains("linda_rail_etcs_cbtc_ma_events")
+            && toml_cfg.contains("linda_quantum_qkd_qec_sessions")
+            && toml_cfg.contains("linda_optical_otn_dwdm_channels"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("rail-quantum-otn/Configure-Win10FltMgrRailQuantumOtn.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("0x001F0001") && ps1.contains("7911"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "tlaplus".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate TLA+ TLC temporal-logic SDK");
+    let tla_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.tla")).unwrap();
+    assert!(
+        tla_sdk.contains("MODULE LindaApiClient")
+            && tla_sdk.contains("W3cTraceparentExactLen == 55")
+            && tla_sdk.contains("SafetyInvariant")
+            && tla_sdk.contains("problemRfc9457"),
+        "{tla_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("rail_quantum_otn_{idx}"),
+            "--template".to_string(),
+            "rail-quantum-otn".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add rail-quantum-otn migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify rail-quantum-otn migrations across 6 engines");
+    assert_eq!(verified, 7);
+}
