@@ -71,6 +71,8 @@ mod robotics_hft_mpc_gen;
 mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 mod soap_fix_discovery_gen;
+#[path = "../../crates/linda-cli/src/telco_spatial_zk_gen.rs"]
+mod telco_spatial_zk_gen;
 
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;

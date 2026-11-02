@@ -703,6 +703,39 @@
     runMediaBroadcastJmap();
   });
 
+  // Tab 21: 3GPP 5G SA SBA/NAS-5GS/CAMARA, OGC WKB/Hilbert/ISOBUS & ZK Pedersen/RangeProof16/IVMS101 + Win10 AF_HYPERV/VBS
+  async function runTelcoSpatialZk() {
+    const { body } = await apiPost('/api/workbench/telco-spatial-zk', {
+      nas_count: String($('tsz-count').value),
+      inject_zk_replay: $('tsz-replay').value,
+      sql_engine: $('tsz-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.supi_blocked &&
+        body.suci_valid &&
+        body.nas_count_accepted &&
+        body.wkb_roundtrip_ok &&
+        body.range_proofs_valid &&
+        body.zk_transfer_verified &&
+        body.win10_hvsock_valid
+    );
+    const verdict = $('tsz-verdict');
+    verdict.textContent = ok
+      ? `5G SA SBA/SUCI, WKB/Hilbert & ZK/VBS OK · ${body.rust_latency_ms} ms`
+      : 'REPLAY NAS-5GS COUNT O DOBLE GASTO ZK NULLIFIER BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('tsz-output').textContent = pretty(body);
+  }
+  $('run-tsz-btn').addEventListener('click', runTelcoSpatialZk);
+  $('tsz-replay').addEventListener('change', runTelcoSpatialZk);
+  $('tsz-sql').addEventListener('change', runTelcoSpatialZk);
+  $('preset-tsz-atk-btn').addEventListener('click', () => {
+    $('tsz-count').value = '10';
+    $('tsz-replay').value = 'true';
+    runTelcoSpatialZk();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -811,6 +844,7 @@
         runDicomBuildingExperiment(),
         runIndustrialWalletAviation(),
         runMediaBroadcastJmap(),
+        runTelcoSpatialZk(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

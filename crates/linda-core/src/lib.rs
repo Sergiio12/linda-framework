@@ -190,6 +190,8 @@ pub mod monkey_lsm_tuning;
 pub mod mqtt5_coap_opcua_iot;
 /// Zero-Trust mTLS SPIFFE SVID (`spiffe://`) & RFC 8705 certificate-bound token verifier.
 pub mod mtls_spiffe;
+/// 3GPP 5G SA SBA Network Slicing (`S-NSSAI`), `NAS-5GS` Security & GSMA `CAMARA QoD`.
+pub mod ngap_5gsa_sba_diameter_slicing;
 /// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
 pub mod oauth_pkce;
 /// Smart Grid EV Charging (`OCPP 2.0.1` + `ISO 15118-20` V2G + `OCMF`) & `IEC 61850-8-1 GOOSE` protection.
@@ -255,6 +257,8 @@ pub mod slab_pool;
 pub mod slo_budget;
 /// SMPTE ST 2110-20/21 Broadcast Video Pacing (`VRX`), ANSI/SCTE 35 Ad-Splice & RIST Main Profile ARQ.
 pub mod smp2110_ptp_scte35_broadcast;
+/// OGC `WKB` / `RFC 7946 GeoJSON` Winding, 2D Hilbert Spatial Index & `ISO 11783 ISOBUS`.
+pub mod spatial_rtree_h3_geojson_isobus;
 /// Cahill-Rohm-Fekete Serializable Snapshot Isolation (`SSI`) rw-antidependency conflict detector.
 pub mod ssi_serializable;
 /// The startup timeline behind `/actuator/startup`.
@@ -307,6 +311,8 @@ pub mod ws_security_soap_mtom;
 pub mod wtinylfu_cache;
 /// Graf & Lemire (ACM JEA 2020) static 8-bit/16-bit Xor Filter (`XorFilter8`, `XorFilter16`).
 pub mod xor_ribbon_filter;
+/// Zero-Knowledge Pedersen Commitments, 16-Bit `OR`-Sigma Range Proofs & Confidential Ledger.
+pub mod zk_pedersen_range_confidential_ledger;
 
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
@@ -630,6 +636,11 @@ pub use mqtt5_coap_opcua_iot::{
     Qos2ExchangeState, MAX_COAP_TOKEN_BYTES, MAX_MQTT5_TOPIC_ALIAS, OPCUA_DEADBAND_BPS_SCALE,
 };
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
+pub use ngap_5gsa_sba_diameter_slicing::{
+    CamaraQodSessionManager, CamaraQodStatus, CamaraQosProfile, Nas5gsCountSecurityEngine,
+    SbaNrfSliceAdmissionEngine, SnssaiSliceId, Telco5gSaSliceError, MAX_3GPP_SLICE_DIFFERENTIATOR,
+    MAX_NAS_5GS_COUNT_24BIT,
+};
 pub use oauth_pkce::{
     verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
     OAuthScopeSet, PkceCodeVerifier, DEFAULT_MAX_PENDING_OAUTH_SESSIONS, MAX_PKCE_VERIFIER_LEN,
@@ -764,6 +775,10 @@ pub use smp2110_ptp_scte35_broadcast::{
     mpeg2_crc32, BroadcastTransportError, RistMainProfileArqBuffer, Scte35SpliceInfoSectionCodec,
     Scte35SpliceInsertCue, Smpte211021VrxBufferModel, St2110SampleRowHeader, SCTE35_TABLE_ID,
 };
+pub use spatial_rtree_h3_geojson_isobus::{
+    HilbertSpatialIndexEngine, Iso11783IsobusTelemetryCodec, IsobusCanHeader,
+    OgcWkbAndRfc7946SpatialCodec, SpatialIsobusError, Wgs84Point, WGS84_MEAN_EARTH_RADIUS_M,
+};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
@@ -839,7 +854,8 @@ pub use windows_ipc::{
     Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan, Windows10DpapiScope,
     Windows10DpapiSecretVaultPlan, Windows10EtwKernelPmcTracePlan, Windows10EtwTraceSessionPlan,
     Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
-    Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan, Windows10JobObjectLimitPlan,
+    Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
+    Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
     Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
     Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
@@ -852,14 +868,15 @@ pub use windows_ipc::{
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
     Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AVRT_PRIORITY_CRITICAL,
-    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AF_HYPERV,
+    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
+    WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_DSCP_EXPEDITED_FORWARDING,
+    WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_NT_TIMER_RESOLUTION_500US_100NS,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
-    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
-    WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_HVSOCKET_HIGH_VTL, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+    WIN32_NT_TIMER_RESOLUTION_500US_100NS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
     WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
@@ -878,3 +895,8 @@ pub use ws_security_soap_mtom::{
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
+pub use zk_pedersen_range_confidential_ledger::{
+    BitDecompositionRangeProof, BitOrSigmaProof, ConfidentialNullifierRegistry,
+    PedersenConfidentialBalanceEngine, ZkConfidentialError, PEDERSEN_EXPONENT_ORDER,
+    PEDERSEN_GEN_G, PEDERSEN_PRIME_M61,
+};

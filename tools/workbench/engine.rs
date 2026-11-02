@@ -65,6 +65,8 @@ pub mod media_broadcast_jmap_sql;
 pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
 pub mod robotics_hft_mpc_sql;
+#[path = "../../crates/starters/linda-starter-data/src/telco_spatial_zk_sql.rs"]
+pub mod telco_spatial_zk_sql;
 
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
@@ -175,6 +177,8 @@ mod soap_fix_discovery_gen;
 mod spiffe_spire_gen;
 #[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
 mod spring_migrator_gen;
+#[path = "../../crates/linda-cli/src/telco_spatial_zk_gen.rs"]
+mod telco_spatial_zk_gen;
 #[path = "../../crates/linda-cli/src/terraform_gen.rs"]
 mod terraform_gen;
 #[path = "../../crates/linda-cli/src/wasm_plugin_gen.rs"]
@@ -4242,6 +4246,228 @@ fn handle_media_broadcast_jmap(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_telco_spatial_zk(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::ngap_5gsa_sba_diameter_slicing::{
+        CamaraQodSessionManager, CamaraQodStatus, CamaraQosProfile, Nas5gsCountSecurityEngine,
+        SbaNrfSliceAdmissionEngine, SnssaiSliceId,
+    };
+    use linda_core::spatial_rtree_h3_geojson_isobus::{
+        HilbertSpatialIndexEngine, Iso11783IsobusTelemetryCodec, OgcWkbAndRfc7946SpatialCodec,
+        Wgs84Point,
+    };
+    use linda_core::windows_ipc::Windows10HyperVEnclaveSocketHvsockPlan;
+    use linda_core::zk_pedersen_range_confidential_ledger::{
+        ConfidentialNullifierRegistry, PedersenConfidentialBalanceEngine,
+    };
+    use std::collections::BTreeSet;
+    use telco_spatial_zk_sql::{
+        Telco5gSpatialAndZkLedgerSqlCatalog, DEFAULT_SPATIAL_HILBERT_GEOFENCES_TABLE,
+    };
+
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+    let nas_count: u32 = params
+        .get("nas_count")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(11);
+    let inject_zk_replay = params
+        .get("inject_zk_replay")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1");
+
+    // 1. 3GPP 5G SA SBA Slicing + NAS-5GS Security/SUCI + GSMA CAMARA QoD
+    let urllc_slice = match SnssaiSliceId::new(2, Some(0x010203)) {
+        Ok(s) => s,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let sba_binding = format!(
+        "3gpp-Sbi-Binding: bl=amf-set;snssai={}",
+        urllc_slice.render_3gpp_urn()
+    );
+    let mut nrf = SbaNrfSliceAdmissionEngine::new();
+    let _ = nrf.register_slice(urllc_slice, 2, 100_000);
+    let mut scopes = BTreeSet::new();
+    scopes.insert("nsmf-pdusession".to_owned());
+    let _ = nrf.admit_pdu_session(urllc_slice, &scopes, 82, 25_000);
+
+    let mut nas = match Nas5gsCountSecurityEngine::new(b"linda-5g-k-nas-int-secret-key-53") {
+        Ok(g) => g,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let pdu_payload = b"\x7E\x00\x41\x79\x00\x0D";
+    let mac10 = nas
+        .compute_nas_mac32(10, 1, true, pdu_payload)
+        .unwrap_or([0; 4]);
+    let supi_blocked = nas
+        .verify_uplink_nas_pdu("imsi-214070123456789", 10, 1, pdu_payload, mac10)
+        .is_err();
+    let suci_id = "suci-0-214-07-0001-1-0-8899aabbccdd";
+    let suci_valid = nas
+        .verify_uplink_nas_pdu(suci_id, 10, 1, pdu_payload, mac10)
+        .is_ok();
+    let mac_probe = nas
+        .compute_nas_mac32(nas_count, 1, true, pdu_payload)
+        .unwrap_or([0; 4]);
+    let (nas_count_accepted, nas_error) =
+        match nas.verify_uplink_nas_pdu(suci_id, nas_count, 1, pdu_payload, mac_probe) {
+            Ok(new_cnt) => (new_cnt == nas_count, String::new()),
+            Err(e) => (false, e.to_string()),
+        };
+
+    let mut camara = CamaraQodSessionManager::new();
+    let _ = camara.create_session("qod-5301", CamaraQosProfile::QosE, 600);
+    let camara_5qi = if camara
+        .transition_session("qod-5301", CamaraQodStatus::Available)
+        .is_ok()
+    {
+        7_u8
+    } else {
+        0_u8
+    };
+
+    // 2. OGC WKB + RFC 7946 GeoJSON + Order-16 Hilbert Geofencing + ISO 11783 ISOBUS
+    let madrid = match Wgs84Point::new(-3.7038, 40.4168) {
+        Ok(p) => p,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let wkb = OgcWkbAndRfc7946SpatialCodec::encode_point_wkb(madrid);
+    let wkb_roundtrip_ok =
+        OgcWkbAndRfc7946SpatialCodec::decode_point_wkb(&wkb).is_ok_and(|d| d == madrid);
+
+    let ccw_parcel = match (
+        Wgs84Point::new(-6.0, 39.0),
+        Wgs84Point::new(-5.5, 39.0),
+        Wgs84Point::new(-5.5, 39.8),
+        Wgs84Point::new(-6.0, 39.8),
+    ) {
+        (Ok(p0), Ok(p1), Ok(p2), Ok(p3)) => vec![p0, p1, p2, p3, p0],
+        _ => Vec::new(),
+    };
+    let mut cw_ring = ccw_parcel.clone();
+    cw_ring.reverse();
+    let rfc7946_cw_rejected =
+        OgcWkbAndRfc7946SpatialCodec::encode_rfc7946_polygon_wkb(&[cw_ring]).is_err();
+
+    let madronera = Wgs84Point::new(-5.8562, 39.4239).unwrap_or(madrid);
+    let hilbert_key = HilbertSpatialIndexEngine::hilbert_key_order16(madronera);
+    let geofence_hit_count = usize::from(HilbertSpatialIndexEngine::ring_contains_point(
+        &ccw_parcel,
+        madronera,
+    ));
+    let isobus_rpm_deci = Iso11783IsobusTelemetryCodec::decode_can29_id(0x0CF0_0400)
+        .ok()
+        .filter(|h| h.pgn == 61_444)
+        .and_then(|_| {
+            Iso11783IsobusTelemetryCodec::validate_vra_prescription_rate(18_000, 5_000, 50_000).ok()
+        })
+        .unwrap_or(0);
+
+    // 3. Zero-Knowledge Pedersen + 16-bit Fiat-Shamir Range Proof + Nullifier / IVMS101 Ledger
+    let zk_eng = PedersenConfidentialBalanceEngine::new();
+    let r_out_1 = 1_234_567_u64;
+    let r_out_2 = 7_654_321_u64;
+    let r_fee = 100_000_u64;
+    let r_in = r_out_1 + r_out_2 + r_fee;
+    let c_in = zk_eng.commit(1_000, r_in);
+    let c_out_1 = zk_eng.commit(640, r_out_1);
+    let c_out_2 = zk_eng.commit(350, r_out_2);
+    let c_fee = zk_eng.commit(10, r_fee);
+    let balance_ok = zk_eng
+        .verify_homomorphic_balance(&[c_in], &[c_out_1, c_out_2], c_fee)
+        .is_ok();
+    let proof_1 = match zk_eng.prove_range_u16(640, r_out_1, "ctx-53-1") {
+        Ok(p) => p,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let proof_2 = match zk_eng.prove_range_u16(350, r_out_2, "ctx-53-2") {
+        Ok(p) => p,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let range_proofs_valid = balance_ok
+        && zk_eng
+            .verify_range_u16(c_out_1, &proof_1, "ctx-53-1")
+            .is_ok()
+        && zk_eng
+            .verify_range_u16(c_out_2, &proof_2, "ctx-53-2")
+            .is_ok();
+
+    let mut nullifier_reg = ConfidentialNullifierRegistry::new();
+    let vk = b"auditor-ivms101-viewing-key-2026";
+    let ivms_tag = ConfidentialNullifierRegistry::compute_ivms101_disclosure_tag(
+        vk,
+        "959800MADRIDVASPLEI1",
+        "529900FRANKFURTLEI02",
+        c_in,
+    )
+    .unwrap_or([0; 32]);
+    let ivms_ok = ConfidentialNullifierRegistry::verify_ivms101_disclosure_tag(
+        vk,
+        "959800MADRIDVASPLEI1",
+        "529900FRANKFURTLEI02",
+        c_in,
+        &ivms_tag,
+    )
+    .is_ok();
+    let first_spend_ok = nullifier_reg
+        .spend_note_nullifier(b"spend-secret-53", c_in)
+        .is_ok()
+        && ivms_ok;
+    let (zk_transfer_verified, zk_error) = if inject_zk_replay {
+        match nullifier_reg.spend_note_nullifier(b"spend-secret-53", c_in) {
+            Ok(_) => (true, String::new()),
+            Err(e) => (false, e.to_string()),
+        }
+    } else {
+        (first_spend_ok, String::new())
+    };
+
+    // 4. Multi-SQL Hilbert Geofence Window + Windows 10 Hyper-V Socket AF_HYPERV & VBS Enclave Plan #47
+    let dialect_zk_sql =
+        Telco5gSpatialAndZkLedgerSqlCatalog::select_hilbert_window_geofences_query(
+            sql_dialect,
+            DEFAULT_SPATIAL_HILBERT_GEOFENCES_TABLE,
+            1_000_000,
+            2_000_000,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_hvsock_valid, win10_hvsock_c, win10_hvsock_ps1) =
+        match Windows10HyperVEnclaveSocketHvsockPlan::new("Linda-5G-ZK-Enclave", 256, 2_500, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_hvsocket_vbs_enclave_c_snippet(),
+                plan.render_windows10_powershell_hvsocket_vbs_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"sba_binding\":{},\"supi_blocked\":{},\"suci_valid\":{},\"nas_count_accepted\":{},\"nas_error\":{},\"camara_5qi\":{},\"wkb_roundtrip_ok\":{},\"rfc7946_cw_rejected\":{},\"hilbert_key\":{},\"geofence_hit_count\":{},\"isobus_rpm_deci\":{},\"range_proofs_valid\":{},\"zk_transfer_verified\":{},\"zk_error\":{},\"dialect_zk_sql\":{},\"win10_hvsock_valid\":{},\"win10_af_hyperv\":34,\"win10_vbs_enclave_hex\":\"0x00000010\",\"win10_hvsock_c_snippet\":{},\"win10_hvsock_ps1\":{}}}",
+        json_str(&sba_binding),
+        supi_blocked,
+        suci_valid,
+        nas_count_accepted,
+        json_str(&nas_error),
+        camara_5qi,
+        wkb_roundtrip_ok,
+        rfc7946_cw_rejected,
+        hilbert_key,
+        geofence_hit_count,
+        isobus_rpm_deci,
+        range_proofs_valid,
+        zk_transfer_verified,
+        json_str(&zk_error),
+        json_str(&dialect_zk_sql),
+        win10_hvsock_valid,
+        json_str(&win10_hvsock_c),
+        json_str(&win10_hvsock_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -4267,6 +4493,7 @@ fn main() {
         "dicom-building-experiment" => handle_dicom_building_experiment(&params),
         "industrial-wallet-aviation" => handle_industrial_wallet_aviation(&params),
         "media-broadcast-jmap" => handle_media_broadcast_jmap(&params),
+        "telco-spatial-zk" => handle_telco_spatial_zk(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

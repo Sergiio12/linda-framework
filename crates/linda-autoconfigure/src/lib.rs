@@ -34,51 +34,53 @@ use linda_core::{
     BitemporalLedger, BitstringStatusListRevocationRegistry, Bm25InvertedIndex,
     BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine,
     C2paClaimManifestVerifier, CacheManager, CacheProperties, CalvinSequencer,
-    CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
-    CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
-    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
-    ConditionEntry, ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap,
-    CorfuSharedLogEngine, CountMinSketch, CreditFlowController, CryptoAgilityPolicyGate,
-    CuckooFilter, CurrencyCode, DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
-    DdsSecurityPermissionsGuard, DeadlineBudget, DeficitRoundRobinScheduler,
-    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec,
-    DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver, DiscoveryRegistryPolicy,
-    DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
-    DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
+    CamaraQodSessionManager, CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology,
+    ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway,
+    ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
+    ConcurrentTDigest, ConditionEntry, ConfidentialNullifierRegistry, ConfigurationPropertiesError,
+    ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
+    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, DdSketchQuantile,
+    DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard, DeadlineBudget,
+    DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
+    DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
+    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
+    DukptCounterGuard, DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
     EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
     FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
     FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
+    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
     HipaaSafeHarborDeIdentifier, HnswIndex, HtbClassSpec, HybridLogicalClock,
     IataOneOrderAndTypeBEngine, IbltSketch, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
     Ieee8021QbvTsnTasSchedule, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
     InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    InTotoSlsaProvenanceGate, Ipv4Cidr, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
-    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache,
-    KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
-    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
-    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
-    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier,
-    MvccMemTable, ObjectAclEngine, Ocpp201SmartChargingController, Oid4VpPresentationVerifier,
+    InTotoSlsaProvenanceGate, Ipv4Cidr, Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator,
+    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming,
+    JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch, KnxNetIpGroupTelegramCodec,
+    LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
+    LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker,
+    MtlsTrustVerifier, MvccMemTable, Nas5gsCountSecurityEngine, ObjectAclEngine,
+    Ocpp201SmartChargingController, OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier,
     OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator,
     OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
-    PartitionedStreamBroker, PersistedQueryVault, PfcpN4UpfSessionEngine,
-    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
-    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, ProfinetRtIocrWatchdog,
-    PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
-    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
-    Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine,
-    Rfc8620JmapDeltaSyncEngine, RingOverflowStrategy, RistMainProfileArqBuffer,
-    RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier, ScalableBloomFilter,
-    SchemaCompatibilityGate, Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine,
-    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
-    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
+    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
+    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
+    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec,
+    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
+    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, RingOverflowStrategy,
+    RistMainProfileArqBuffer, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
+    SbaNrfSliceAdmissionEngine, ScalableBloomFilter, SchemaCompatibilityGate,
+    Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker,
+    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
+    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
     SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel, SnapshotCutCoordinator,
-    SnowflakeGenerator, SoapWsSecurityPolicy, SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine,
-    SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer, SsiConflictManager, StompTopicBroker,
-    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
-    TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch, ThompsonBetaRouter,
-    TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
+    SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
+    SomeIpServiceDiscoveryEngine, SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer,
+    SsiConflictManager, StompTopicBroker, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
+    TapirCoordinatorEngine, TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch,
+    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
     TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry, VersionedConfigLedger,
     WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
     WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
@@ -6941,6 +6943,131 @@ impl AutoConfiguration for EnterpriseMediaProvenanceBroadcastAndJmapAutoConfigur
     }
 }
 
+/// Auto-configuration for 3GPP 5G SA SBA Network Slicing & NAS-5GS Security
+/// (`SbaNrfSliceAdmissionEngine`, `Nas5gsCountSecurityEngine`, `CamaraQodSessionManager`),
+/// OGC WKB / RFC 7946 GeoJSON / Hilbert Spatial Index & ISO 11783 ISOBUS
+/// (`OgcWkbAndRfc7946SpatialCodec`, `HilbertSpatialIndexEngine`, `Iso11783IsobusTelemetryCodec`),
+/// and Zero-Knowledge Pedersen Commitments / Confidential Nullifier Ledger
+/// (`PedersenConfidentialBalanceEngine`, `ConfidentialNullifierRegistry`) under
+/// `linda.enterprise.telco_spatial_zk.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseTelco5gSpatialAndZkLedgerAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseTelco5gSpatialAndZkLedgerAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.telco_spatial_zk"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.telco_spatial_zk.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<PedersenConfidentialBalanceEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let nas_secret = env
+            .get("linda.enterprise.telco_spatial_zk.nas-5gs-integrity-secret")
+            .unwrap_or("linda-default-5g-ia2-nas-integrity-secret-2026");
+        if nas_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.telco_spatial_zk.nas-5gs-integrity-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "nas-5gs-integrity-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let urllc_max_sessions = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.telco_spatial_zk.urllc-slice-max-sessions",
+            1_024,
+            "u32 in 1..=1048576",
+        )?;
+        let urllc_max_gbr_kbps = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.telco_spatial_zk.urllc-slice-max-gbr-kbps",
+            10_000_000,
+            "u64 >= 1000",
+        )?;
+
+        if !(1..=1_048_576).contains(&urllc_max_sessions) || urllc_max_gbr_kbps < 1_000 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.telco_spatial_zk.urllc-slice-max-sessions".into(),
+                    value: urllc_max_sessions.to_string(),
+                    expected: "urllc-slice-max-sessions in 1..=1048576 and max-gbr-kbps >= 1000",
+                },
+            ));
+        }
+
+        if !context.contains::<SbaNrfSliceAdmissionEngine>() {
+            let mut nrf = SbaNrfSliceAdmissionEngine::new();
+            let urllc = SnssaiSliceId::new(2, Some(0x010203)).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.telco_spatial_zk.urllc-slice-max-sessions".into(),
+                        value: urllc_max_sessions.to_string(),
+                        expected: "valid 3GPP URLLC S-NSSAI",
+                    },
+                )
+            })?;
+            nrf.register_slice(urllc, urllc_max_sessions, urllc_max_gbr_kbps)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.telco_spatial_zk.urllc-slice-max-sessions"
+                                .into(),
+                            value: urllc_max_sessions.to_string(),
+                            expected: "positive URLLC slice quotas",
+                        },
+                    )
+                })?;
+            context.register(nrf)?;
+        }
+        if !context.contains::<Nas5gsCountSecurityEngine>() {
+            let nas =
+                Nas5gsCountSecurityEngine::new(nas_secret.trim().as_bytes()).map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.telco_spatial_zk.nas-5gs-integrity-secret"
+                                .into(),
+                            value: "****".to_owned(),
+                            expected: "nas-5gs-integrity-secret >= 16 bytes",
+                        },
+                    )
+                })?;
+            context.register(nas)?;
+        }
+        if !context.contains::<CamaraQodSessionManager>() {
+            context.register(CamaraQodSessionManager::new())?;
+        }
+        if !context.contains::<OgcWkbAndRfc7946SpatialCodec>() {
+            context.register(OgcWkbAndRfc7946SpatialCodec)?;
+        }
+        if !context.contains::<HilbertSpatialIndexEngine>() {
+            context.register(HilbertSpatialIndexEngine)?;
+        }
+        if !context.contains::<Iso11783IsobusTelemetryCodec>() {
+            context.register(Iso11783IsobusTelemetryCodec)?;
+        }
+        if !context.contains::<PedersenConfidentialBalanceEngine>() {
+            context.register(PedersenConfidentialBalanceEngine::new())?;
+        }
+        if !context.contains::<ConfidentialNullifierRegistry>() {
+            context.register(ConfidentialNullifierRegistry::new())?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -7019,6 +7146,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseMediaProvenanceBroadcastAndJmapAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseTelco5gSpatialAndZkLedgerAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -7941,7 +8071,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -9794,6 +9924,53 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.media_broadcast_jmap.c2pa-signing-secret"));
         assert!(!err.to_string().contains("leak-c2pa-52"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_telco_5g_spatial_and_zk_ledger_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.telco_spatial_zk.urllc-slice-max-sessions",
+                    "2048",
+                )
+                .property(
+                    "linda.enterprise.telco_spatial_zk.urllc-slice-max-gbr-kbps",
+                    "25000000",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseTelco5gSpatialAndZkLedgerAutoConfiguration, &ctx)
+            .expect("apply telco+spatial+zk");
+        assert!(applied);
+        assert!(ctx.contains::<SbaNrfSliceAdmissionEngine>());
+        assert!(ctx.contains::<Nas5gsCountSecurityEngine>());
+        assert!(ctx.contains::<CamaraQodSessionManager>());
+        assert!(ctx.contains::<OgcWkbAndRfc7946SpatialCodec>());
+        assert!(ctx.contains::<HilbertSpatialIndexEngine>());
+        assert!(ctx.contains::<Iso11783IsobusTelemetryCodec>());
+        assert!(ctx.contains::<PedersenConfidentialBalanceEngine>());
+        assert!(ctx.contains::<ConfidentialNullifierRegistry>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.telco_spatial_zk.nas-5gs-integrity-secret",
+                    "leak-5g-53",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseTelco5gSpatialAndZkLedgerAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short nas-5gs-integrity-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.telco_spatial_zk.nas-5gs-integrity-secret"));
+        assert!(!err.to_string().contains("leak-5g-53"));
         assert!(err.to_string().contains("****"));
     }
 }

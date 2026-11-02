@@ -64,6 +64,7 @@ pub mod soft_delete;
 mod sqlx_relational;
 pub mod state_machine_saga_sql;
 pub mod stream_offset_sql;
+pub mod telco_spatial_zk_sql;
 pub mod temporal_history;
 pub mod tenant_isolation;
 pub mod threshold_quorum_sql;
@@ -252,6 +253,11 @@ pub use state_machine_saga_sql::{
 };
 pub use stream_offset_sql::{
     StreamConsumerOffsetSqlCatalog, StreamPartitionCheckpoint, DEFAULT_STREAM_OFFSETS_TABLE,
+};
+pub use telco_spatial_zk_sql::{
+    Persisted5gSliceSessionRow, PersistedSpatialGeofenceRow, PersistedZkNullifierRow,
+    Telco5gSpatialAndZkLedgerSqlCatalog, DEFAULT_5G_SNSSAI_SLICE_SESSIONS_TABLE,
+    DEFAULT_SPATIAL_HILBERT_GEOFENCES_TABLE, DEFAULT_ZK_CONFIDENTIAL_NULLIFIERS_TABLE,
 };
 pub use temporal_history::{TemporalHistoryCatalog, DEFAULT_ENTITY_HISTORY_TABLE};
 pub use tenant_isolation::{

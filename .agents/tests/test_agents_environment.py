@@ -1342,6 +1342,38 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 99,
+                "method": "tools/call",
+                "params": {
+                    "name": "ngap_5gsa_sba_slicing_and_spatial_hilbert_isobus_helper",
+                    "arguments": {
+                        "sst_kind": "urllc",
+                        "sd_24bit_hex": "0x010203",
+                        "lon": -5.8562,
+                        "lat": 39.4239,
+                        "isobus_can_id_hex": "0x0CF00400",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 100,
+                "method": "tools/call",
+                "params": {
+                    "name": "zk_pedersen_nullifier_sql_win10_hvsock_and_lean4_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "amount_in": 1000,
+                        "amount_out_1": 650,
+                        "amount_out_2": 350,
+                        "fiat_equiv_cents": 250000,
+                        "has_ivms101_attestation": True,
+                        "app_name": "linda-telco-spatial-zk",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1351,9 +1383,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 98)  # notification yields no response
+        self.assertEqual(len(responses), 100)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 108)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 110)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1791,6 +1823,29 @@ class AgentsEnvironmentTests(unittest.TestCase):
         )
         self.assertIn("--target gleam", ais_gleam["gleam_sdk_command"])
 
+        c2pa_scte = json.loads(responses[96]["result"]["content"][0]["text"])
+        self.assertEqual(c2pa_scte["jumbf_superbox_fourcc"], "jumb")
+        self.assertTrue(c2pa_scte["eu_ai_act_art50_compliant"])
+        self.assertEqual(c2pa_scte["scte35_table_id_hex"], "0xFC")
+
+        jmap_nix = json.loads(responses[97]["result"]["content"][0]["text"])
+        self.assertIn("linda_jmap_state_changes", jmap_nix["jmap_changes_sql"])
+        self.assertIn("generate media-broadcast-jmap", jmap_nix["media_broadcast_jmap_command"])
+        self.assertIn("--target nix", jmap_nix["nix_sdk_command"])
+
+        ngap_spatial = json.loads(responses[98]["result"]["content"][0]["text"])
+        self.assertEqual(ngap_spatial["snssai_sst"], 2)
+        self.assertEqual(ngap_spatial["wkb_point_little_endian_byte_len"], 21)
+        self.assertEqual(ngap_spatial["isobus_pgn"], 61444)
+
+        zk_lean = json.loads(responses[99]["result"]["content"][0]["text"])
+        self.assertTrue(zk_lean["homomorphic_balance_verified"])
+        self.assertTrue(zk_lean["fatf_ivms101_travel_rule_compliant"])
+        self.assertEqual(zk_lean["win10_af_hyperv_socket_family"], 34)
+        self.assertIn("linda_zk_confidential_nullifiers", zk_lean["zk_nullifier_lookup_sql"])
+        self.assertIn("generate telco-spatial-zk", zk_lean["telco_spatial_zk_command"])
+        self.assertIn("--target lean", zk_lean["lean4_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -1832,12 +1887,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 49 SDK files must appear in polyglot_sdk_preview and all 49+all in enum
+        # 1. All 50 SDK files must appear in polyglot_sdk_preview and all 50+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 50)  # 49 languages + "all"
-        for lang in ("nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 51)  # 50 languages + "all"
+        for lang in ("lean", "nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -1846,12 +1901,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "nix", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "lean", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 49)
+        self.assertEqual(len(sdk_files), 50)
+        self.assertIn("sdk/LindaApiClient.lean", sdk_files)
         self.assertIn("sdk/linda-api-client.nix", sdk_files)
         self.assertIn("sdk/linda_api_client.gleam", sdk_files)
         self.assertIn("sdk/LindaApiOracleBridge.sol", sdk_files)
@@ -1868,10 +1924,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 50 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 51 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 50)
+        self.assertEqual(len(mig_enum), 51)
         for tmpl, expected_table in [
+            ("telco-spatial-zk", "linda_5g_snssai_slice_sessions"),
             ("media-broadcast-jmap", "linda_c2pa_manifest_ledgers"),
             ("industrial-wallet-aviation", "linda_ethercat_tsn_cycles"),
             ("dicom-building-experiment", "linda_dicom_pacs_instances"),

@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v14.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v15.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (22 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (23 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">52</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">53</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">49</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">50</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">108</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">50</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">51</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">110</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (52)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (53)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 50 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 51 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 49 SDKs, MCP (108) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 50 SDKs, MCP (110) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -84,6 +84,7 @@
         <button class="tab-btn" data-tab="tab-dicom-building-exp" type="button">18. DICOM/HIPAA PACS, BACnet/Matter &amp; CUPED/mSPRT</button>
         <button class="tab-btn" data-tab="tab-industrial-wallet-aviation" type="button">19. EtherCAT/PROFINET/TSN, DID/OID4VP &amp; NDC/AIS</button>
         <button class="tab-btn" data-tab="tab-media-broadcast-jmap" type="button">20. C2PA/JUMBF, SMPTE 2110/SCTE-35 &amp; JMAP/CalDAV</button>
+        <button class="tab-btn" data-tab="tab-telco-spatial-zk" type="button">21. 5G SA Slicing/SUCI, WKB/Hilbert/ISOBUS &amp; ZK/VBS</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -181,7 +182,7 @@ linda.quotas.soft-warn-bps = 8000
 linda.privacy.default-retention-days = 365</textarea>
             </div>
             <div class="btn-row">
-              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 50 Autoconfiguraciones</button>
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 53 Autoconfiguraciones</button>
               <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
               <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
             </div>
@@ -192,7 +193,7 @@ linda.privacy.default-retention-days = 365</textarea>
               <h3>ConditionEvaluationReport en Vivo</h3>
               <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
             </div>
-            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 50 módulos y sus condiciones.</div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 53 módulos y sus condiciones.</div>
           </div>
         </div>
       </section>
@@ -266,7 +267,7 @@ linda.privacy.default-retention-days = 365</textarea>
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Constructor Multi-SQL (6 Motores) &amp; 49 Plantillas DDL</h2>
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 51 Plantillas DDL</h2>
               <span class="badge badge-info">SQLi Safe</span>
             </div>
             <div class="grid-2">
@@ -282,7 +283,7 @@ linda.privacy.default-retention-days = 365</textarea>
                 </select>
               </div>
               <div class="field">
-                <label for="sql-template">Plantilla Empresarial (49)</label>
+                <label for="sql-template">Plantilla Empresarial (51)</label>
                 <select id="sql-template"></select>
               </div>
             </div>
@@ -1078,6 +1079,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-mbj-atk-btn" type="button">Simular Desbordamiento `ST 2110 VRX (24 pkts)` + Tamper Píxel `C2PA`</button>
           </div>
           <div class="output-box" id="mbj-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 21: 3GPP 5G SA SBA/NAS-5GS/CAMARA, OGC WKB/GEOJSON/HILBERT/ISOBUS & ZK PEDERSEN/RANGEPROOF16/IVMS101 + WIN10 AF_HYPERV/VBS -->
+      <section class="tab-panel" id="tab-telco-spatial-zk">
+        <div class="card">
+          <div class="card-header">
+            <h2>3GPP 5G SA SBA (S-NSSAI) / NAS-5GS COUNT &amp; SUCI / CAMARA QoD + OGC WKB / RFC 7946 GeoJSON / Hilbert-16 / ISOBUS + ZK Pedersen / RangeProof16 / IVMS101 + Win10 AF_HYPERV/VBS</h2>
+            <span class="badge badge-pass" id="tsz-verdict">5G SA SBA/SUCI, WKB/Hilbert &amp; ZK/VBS OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el gobernador <code>Sba5gSliceAdmissionEngine</code> (<code>3gpp-Sbi-Binding S-NSSAI</code>) + <code>Nas5gsSecurityAndSuciGuard</code> (privacidad <code>SUCI</code> + <code>NAS-MAC32</code> y anti-replay <code>COUNT</code> de 24 bits) + <code>CamaraQodSessionGovernor</code> (<code>5QI = 7</code>), el codec espacial <code>WkbAndGeoJsonSpatialCodec</code> (<code>OGC WKB</code> + regla de la mano derecha <code>RFC 7946</code>) + <code>HilbertSpatialGeofenceIndex</code> (curva de Hilbert orden 16) + <code>Iso11783IsobusAgriculturalEngine</code> (<code>PGN 61444 EEC1</code>), el motor de conocimiento cero <code>PedersenCommitmentEngine</code> + <code>FiatShamirRangeProof16Engine</code> (<code>OR</code>-Sigma 16 bits) + <code>ConfidentialNullifierAndTravelRuleLedger</code> (<code>IVMS101</code>) y el plan <code>Windows 10 AF_HYPERV (34) + HVSOCKET_HIGH_VTL (8) + ENCLAVE_TYPE_VBS (0x00000010)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="tsz-count">Secuencia <code>3GPP TS 24.501 NAS-5GS COUNT</code> (Último aceptado: <code>10</code>, ventana <code>&le; 74</code>)</label>
+              <input class="mono" type="number" id="tsz-count" value="11" min="0" max="500" />
+            </div>
+            <div class="field">
+              <label for="tsz-replay">Prevención Doble Gasto <code>ZK Confidential Nullifier + IVMS101</code></label>
+              <select id="tsz-replay">
+                <option value="false" selected>Nulificador Único + Prueba Rango 16-bit (`VERIFIED`)</option>
+                <option value="true">Inyectar Doble Gasto de Nulificador (`NullifierAlreadySpent`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tsz-sql">Motor SQL Libro Mayor 5G S-NSSAI / Geocercas Hilbert / ZK Nullifiers</label>
+              <select id="tsz-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-tsz-btn" type="button">Ejecutar 5G SA SBA/SUCI + WKB/Hilbert/ISOBUS + ZK Pedersen/IVMS101 + Win10 AF_HYPERV/VBS</button>
+            <button class="btn btn-warn" id="preset-tsz-atk-btn" type="button">Simular Replay `NAS-5GS COUNT = 10` + Doble Gasto `ZK Nullifier`</button>
+          </div>
+          <div class="output-box" id="tsz-output"></div>
         </div>
       </section>
     </main>

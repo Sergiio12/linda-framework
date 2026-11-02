@@ -163,6 +163,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "smpte2110-scte35-rist"
             | "jmap-caldav-sieve",
         ) => super::media_broadcast_jmap_gen::generate_media_broadcast_jmap(&arguments[1..]),
+        Some(
+            "telco-spatial-zk"
+            | "5gsa-sba-camara-slicing"
+            | "wkb-hilbert-isobus"
+            | "zk-pedersen-confidential",
+        ) => super::telco_spatial_zk_gen::generate_telco_spatial_zk(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

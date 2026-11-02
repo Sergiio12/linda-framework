@@ -174,6 +174,8 @@ pub mod monkey_lsm_tuning;
 pub mod mqtt5_coap_opcua_iot;
 #[path = "../../crates/linda-core/src/mtls_spiffe.rs"]
 pub mod mtls_spiffe;
+#[path = "../../crates/linda-core/src/ngap_5gsa_sba_diameter_slicing.rs"]
+pub mod ngap_5gsa_sba_diameter_slicing;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
 pub mod oauth_pkce;
 #[path = "../../crates/linda-core/src/ocpp201_iec61850_grid.rs"]
@@ -236,6 +238,8 @@ pub mod slab_pool;
 pub mod slo_budget;
 #[path = "../../crates/linda-core/src/smp2110_ptp_scte35_broadcast.rs"]
 pub mod smp2110_ptp_scte35_broadcast;
+#[path = "../../crates/linda-core/src/spatial_rtree_h3_geojson_isobus.rs"]
+pub mod spatial_rtree_h3_geojson_isobus;
 #[path = "../../crates/linda-core/src/ssi_serializable.rs"]
 pub mod ssi_serializable;
 #[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]
@@ -284,6 +288,8 @@ pub mod ws_security_soap_mtom;
 pub mod wtinylfu_cache;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
+#[path = "../../crates/linda-core/src/zk_pedersen_range_confidential_ledger.rs"]
+pub mod zk_pedersen_range_confidential_ledger;
 pub use acl_bitmask_vault::{
     AccessControlEntry, AclDecision, AclVaultError, ObjectAclEngine, ObjectIdentity,
     SecurityIdentity, TransitKeyRing, ACL_PERM_ADMINISTRATION, ACL_PERM_APPROVE, ACL_PERM_CREATE,

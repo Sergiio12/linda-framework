@@ -5066,3 +5066,90 @@ fn generate_media_broadcast_jmap_nix_sdk_and_media_broadcast_jmap_migration_succ
         .expect("verify media-broadcast-jmap migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_telco_spatial_zk_lean4_sdk_and_telco_spatial_zk_migration_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("telco-spatial-zk-app");
+    super::project::create_project_command(&[
+        "telco-spatial-zk-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "telco-spatial-zk".to_string(),
+        "--urllc-sessions".to_string(),
+        "4096".to_string(),
+        "--enclave-mb".to_string(),
+        "256".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate telco-spatial-zk bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("telco-spatial-zk/telco-spatial-zk-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("urllc_slice_max_sessions = 4096")
+            && toml_cfg.contains("enclave_memory_mb = 256")
+            && toml_cfg.contains("linda_5g_snssai_slice_sessions")
+            && toml_cfg.contains("linda_spatial_hilbert_geofences")
+            && toml_cfg.contains("linda_zk_confidential_nullifiers"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("telco-spatial-zk/Configure-Win10HvSocketVbsEnclave.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("$AfHyperV = 34")
+            && ps1.contains("0x00000010")
+            && ps1.contains("GuestCommunicationServices"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "lean".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Lean 4 SDK");
+    let lean_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.lean")).unwrap();
+    assert!(
+        lean_sdk.contains("namespace LindaApiClient")
+            && lean_sdk.contains("validLen : header.length = 55")
+            && lean_sdk.contains("x-linda-zk-nullifier")
+            && lean_sdk.contains("LindaProblemDetails"),
+        "{lean_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("telco_spatial_zk_{idx}"),
+            "--template".to_string(),
+            "telco-spatial-zk".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add telco-spatial-zk migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify telco-spatial-zk migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

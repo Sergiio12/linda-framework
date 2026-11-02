@@ -571,6 +571,15 @@ pub mod smp2110_ptp_scte35_broadcast;
 #[path = "../../crates/linda-core/src/caldav_jmap_sieve_groupware.rs"]
 pub mod caldav_jmap_sieve_groupware;
 
+#[path = "../../crates/linda-core/src/ngap_5gsa_sba_diameter_slicing.rs"]
+pub mod ngap_5gsa_sba_diameter_slicing;
+
+#[path = "../../crates/linda-core/src/spatial_rtree_h3_geojson_isobus.rs"]
+pub mod spatial_rtree_h3_geojson_isobus;
+
+#[path = "../../crates/linda-core/src/zk_pedersen_range_confidential_ledger.rs"]
+pub mod zk_pedersen_range_confidential_ledger;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -824,6 +833,11 @@ pub use mqtt5_coap_opcua_iot::{
     Qos2ExchangeState, MAX_COAP_TOKEN_BYTES, MAX_MQTT5_TOPIC_ALIAS, OPCUA_DEADBAND_BPS_SCALE,
 };
 pub use mtls_spiffe::{MtlsTrustVerifier, SpiffeId, VerifiedMtlsPeer};
+pub use ngap_5gsa_sba_diameter_slicing::{
+    CamaraQodSessionManager, CamaraQodStatus, CamaraQosProfile, Nas5gsCountSecurityEngine,
+    SbaNrfSliceAdmissionEngine, SnssaiSliceId, Telco5gSaSliceError, MAX_3GPP_SLICE_DIFFERENTIATOR,
+    MAX_NAS_5GS_COUNT_24BIT,
+};
 pub use ocpp201_iec61850_grid::{
     ChargingProfilePurpose, ChargingProfileRule, GooseRelayOutcome, GooseTripFrame,
     Iec61850GooseProtectionRelay, Ocpp201SmartChargingController, OcppTransactionSnapshot,
@@ -909,6 +923,10 @@ pub use smp2110_ptp_scte35_broadcast::{
     mpeg2_crc32, BroadcastTransportError, RistMainProfileArqBuffer, Scte35SpliceInfoSectionCodec,
     Scte35SpliceInsertCue, Smpte211021VrxBufferModel, St2110SampleRowHeader, SCTE35_TABLE_ID,
 };
+pub use spatial_rtree_h3_geojson_isobus::{
+    HilbertSpatialIndexEngine, Iso11783IsobusTelemetryCodec, IsobusCanHeader,
+    OgcWkbAndRfc7946SpatialCodec, SpatialIsobusError, Wgs84Point, WGS84_MEAN_EARTH_RADIUS_M,
+};
 pub use ssi_serializable::{SsiConflictManager, SsiTxState};
 pub use surf_succinct_filter::SuccinctRangeFilter;
 pub use swim_gossip::{
@@ -973,6 +991,11 @@ pub use ws_security_soap_mtom::{
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
+pub use zk_pedersen_range_confidential_ledger::{
+    BitDecompositionRangeProof, BitOrSigmaProof, ConfidentialNullifierRegistry,
+    PedersenConfidentialBalanceEngine, ZkConfidentialError, PEDERSEN_EXPONENT_ORDER,
+    PEDERSEN_GEN_G, PEDERSEN_PRIME_M61,
+};
 
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control

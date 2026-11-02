@@ -152,6 +152,9 @@ mod industrial_wallet_aviation_gen;
 #[path = "{root}/crates/linda-cli/src/media_broadcast_jmap_gen.rs"]
 #[allow(dead_code)]
 mod media_broadcast_jmap_gen;
+#[path = "{root}/crates/linda-cli/src/telco_spatial_zk_gen.rs"]
+#[allow(dead_code)]
+mod telco_spatial_zk_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;

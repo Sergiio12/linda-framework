@@ -142,6 +142,8 @@ pub mod soft_delete;
 pub mod state_machine_saga_sql;
 #[path = "../../crates/starters/linda-starter-data/src/stream_offset_sql.rs"]
 pub mod stream_offset_sql;
+#[path = "../../crates/starters/linda-starter-data/src/telco_spatial_zk_sql.rs"]
+pub mod telco_spatial_zk_sql;
 #[path = "../../crates/starters/linda-starter-data/src/temporal_history.rs"]
 pub mod temporal_history;
 #[path = "../../crates/starters/linda-starter-data/src/tenant_isolation.rs"]

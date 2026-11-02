@@ -53,6 +53,7 @@ mod shedlock_federation_gen;
 mod soap_fix_discovery_gen;
 mod spiffe_spire_gen;
 mod spring_migrator_gen;
+mod telco_spatial_zk_gen;
 mod terraform_gen;
 mod ui;
 mod wasm_plugin_gen;

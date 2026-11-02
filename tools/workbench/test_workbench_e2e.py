@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_22_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_23_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 22)
-        self.assertEqual(body["total_count"], 22)
+        self.assertEqual(body["passed_count"], 23)
+        self.assertEqual(body["total_count"], 23)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 52)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 49)
-        self.assertEqual(ov["stats"]["cli_generators"], 50)
-        self.assertEqual(ov["stats"]["migration_templates"], 50)
-        self.assertEqual(ov["stats"]["mcp_tools"], 108)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 53)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 50)
+        self.assertEqual(ov["stats"]["cli_generators"], 51)
+        self.assertEqual(ov["stats"]["migration_templates"], 51)
+        self.assertEqual(ov["stats"]["mcp_tools"], 110)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -442,6 +442,46 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g = json.loads(raw_g)
         self.assertEqual(st_g, 200)
         self.assertGreater(g["count"], 0)
+
+        # 14. Lean 4 SDK + 3GPP 5G SA SBA/NAS-5GS/CAMARA + OGC WKB/Hilbert/ISOBUS + ZK Pedersen/RangeProof16/IVMS101 + Win10 AF_HYPERV/VBS
+        st_lean, _, lean_res = self._post_json("/api/workbench/sdk-gen", {"target": "lean"})
+        self.assertEqual(st_lean, 200)
+        self.assertTrue(lean_res["ok"])
+        self.assertTrue(lean_res["files"][0]["filename"].endswith("LindaApiClient.lean"))
+        self.assertIn("validLen : header.length = 55", lean_res["files"][0]["code"])
+
+        st_tsz, _, tsz = self._post_json(
+            "/api/workbench/telco-spatial-zk",
+            {"sql_engine": "mssql", "nas_count": "11", "inject_zk_replay": "false"},
+        )
+        self.assertEqual(st_tsz, 200)
+        self.assertTrue(tsz["ok"])
+        self.assertTrue(tsz["supi_blocked"])
+        self.assertTrue(tsz["suci_valid"])
+        self.assertTrue(tsz["nas_count_accepted"])
+        self.assertEqual(tsz["camara_5qi"], 7)
+        self.assertTrue(tsz["wkb_roundtrip_ok"])
+        self.assertTrue(tsz["rfc7946_cw_rejected"])
+        self.assertEqual(tsz["geofence_hit_count"], 1)
+        self.assertEqual(tsz["isobus_rpm_deci"], 18000)
+        self.assertTrue(tsz["range_proofs_valid"])
+        self.assertTrue(tsz["zk_transfer_verified"])
+        self.assertIn("@P1", tsz["dialect_zk_sql"])
+        self.assertEqual(tsz["win10_af_hyperv"], 34)
+        self.assertEqual(tsz["win10_vbs_enclave_hex"], "0x00000010")
+
+        st_tsz_atk, _, tsz_atk = self._post_json(
+            "/api/workbench/telco-spatial-zk",
+            {"nas_count": "10", "inject_zk_replay": "true"},
+        )
+        self.assertEqual(st_tsz_atk, 200)
+        self.assertFalse(tsz_atk["nas_count_accepted"])
+        self.assertFalse(tsz_atk["zk_transfer_verified"])
+
+        st_g53, _, raw_g53 = self._get("/api/workbench/graph-search?q=PedersenConfidentialBalanceEngine")
+        g53 = json.loads(raw_g53)
+        self.assertEqual(st_g53, 200)
+        self.assertGreater(g53["count"], 0)
 
 
 if __name__ == "__main__":

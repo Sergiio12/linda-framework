@@ -7,7 +7,7 @@ bridging HTTP `/api/workbench/*` and all 18 `/actuator/*` endpoints directly to:
 1. Compiled native Rust binaries (`linda_workbench_engine` & `linda_autoconfig_probe`)
    built from the real `linda-core`, `linda-autoconfigure`, `linda-starter-data`,
    `linda-starter-validation`, and `linda-cli` crates.
-2. The real 108-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
+2. The real 110-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
 3. The local SQLite Knowledge Graph (`.agents/graph/knowledge_graph.sqlite`).
 """
 
@@ -70,6 +70,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "solidity", "label": "Solidity ^0.8.28 (EVM Oracle Bridge & Institutional RWA/DePIN Attestation)"},
     {"id": "gleam", "label": "Gleam 1.6+ (Type-Safe BEAM Erlang/OTP & JavaScript SDK)"},
     {"id": "nix", "label": "Nix 2.24+ / NixOS Flakes (Reproducible Derivation + C2PA Header SDK)"},
+    {"id": "lean", "label": "Lean 4.14+ (Dependent-Type & Formal Verification HTTP Client SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -143,6 +144,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "dicom-building-experiment",
     "industrial-wallet-aviation",
     "media-broadcast-jmap",
+    "telco-spatial-zk",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -477,10 +479,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 52,
+                "enterprise_autoconfigs": 53,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 50,
+                "cli_generators": 51,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -500,13 +502,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 52 modules
+        # 1. Autoconfiguration 53 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-52",
-                "title": "Autoconfiguración Spring-Grade (52 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 52 and ac.get("matched_modules", 0) >= 48),
+                "id": "autoconfig-enterprise-53",
+                "title": "Autoconfiguración Spring-Grade (53 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 53 and ac.get("matched_modules", 0) >= 51),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -646,8 +648,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 106-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "gleam"})
+        # 8. Polyglot SDK Generator + 110-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "lean"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -655,7 +657,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Gleam 1.6+ / 48 SDKs) + Servidor MCP (106 Tools)",
+                "title": "Generador Políglota (Lean 4.14+ / 50 SDKs) + Servidor MCP (110 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1063,6 +1065,40 @@ class WorkbenchRuntime:
             }
         )
 
+        # 23. 3GPP 5G SA SBA/NAS-5GS/CAMARA + OGC WKB/GeoJSON/Hilbert/ISOBUS + ZK Pedersen/RangeProof16/IVMS101 + Win10 AF_HYPERV/VBS Enclave
+        tsz_ok = self.run_engine(
+            "telco-spatial-zk",
+            {"nas_count": "11", "inject_zk_replay": "false"},
+        )
+        tsz_atk = self.run_engine(
+            "telco-spatial-zk",
+            {"nas_count": "10", "inject_zk_replay": "true"},
+        )
+        checks.append(
+            {
+                "id": "telco-spatial-zk-hvsock",
+                "title": "3GPP 5G SA SBA/NAS-5GS/CAMARA + OGC WKB/Hilbert/ISOBUS + ZK Pedersen/RangeProof16/IVMS101 + Win10 AF_HYPERV/VBS",
+                "passed": bool(
+                    tsz_ok.get("ok")
+                    and tsz_ok.get("supi_blocked") is True
+                    and tsz_ok.get("suci_valid") is True
+                    and tsz_ok.get("nas_count_accepted") is True
+                    and tsz_atk.get("nas_count_accepted") is False
+                    and tsz_ok.get("camara_5qi") == 7
+                    and tsz_ok.get("wkb_roundtrip_ok") is True
+                    and tsz_ok.get("rfc7946_cw_rejected") is True
+                    and tsz_ok.get("geofence_hit_count") == 1
+                    and tsz_ok.get("isobus_rpm_deci") == 18000
+                    and tsz_ok.get("range_proofs_valid") is True
+                    and tsz_ok.get("zk_transfer_verified") is True
+                    and tsz_atk.get("zk_transfer_verified") is False
+                    and tsz_ok.get("win10_hvsock_valid") is True
+                ),
+                "latency_ms": round(tsz_ok["rust_latency_ms"] + tsz_atk["rust_latency_ms"], 2),
+                "detail": "5G SA S-NSSAI + NAS-5GS COUNT/SUCI + CAMARA 5QI=7 · WKB/GeoJSON + Hilbert-16 + ISOBUS · Pedersen + RangeProof16 + Nullifier + Win10 AF_HYPERV=34/VBS",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1194,6 +1230,7 @@ class WorkbenchRuntime:
                 "/api/workbench/dicom-building-experiment",
                 "/api/workbench/industrial-wallet-aviation",
                 "/api/workbench/media-broadcast-jmap",
+                "/api/workbench/telco-spatial-zk",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1226,6 +1263,7 @@ class WorkbenchRuntime:
                         "linda.enterprise.dicom_building_experiment",
                         "linda.enterprise.industrial_wallet_aviation",
                         "linda.enterprise.media_broadcast_jmap",
+                        "linda.enterprise.telco_spatial_zk",
                     ]
                 },
             )
@@ -1432,6 +1470,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/dicom-building-experiment",
                     "/api/workbench/industrial-wallet-aviation",
                     "/api/workbench/media-broadcast-jmap",
+                    "/api/workbench/telco-spatial-zk",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

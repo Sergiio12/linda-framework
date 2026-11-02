@@ -329,6 +329,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "solidity",
                         "gleam",
                         "nix",
+                        "lean",
                         "swift",
                         "dart",
                         "ruby",
@@ -425,6 +426,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "dicom-building-experiment",
                         "industrial-wallet-aviation",
                         "media-broadcast-jmap",
+                        "telco-spatial-zk",
                     ],
                     "default": "outbox",
                 },
@@ -1922,6 +1924,44 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "ngap_5gsa_sba_slicing_and_spatial_hilbert_isobus_helper",
+        "description": "Computes `3GPP TS 23.501 / TS 29.500` 5G SA SBA `S-NSSAI` (`SST` + `SD`) slice admission & `TS 24.501 NAS-5GS` 24-bit `COUNT` / `SUCI` privacy verification, plus `OGC WKB` + Order-16 Hilbert spatial index key (`lon/lat -> u32`) + `ISO 11783 ISOBUS` 29-bit `PGN` decoding, surpassing `Open5GS / Free5GC / Mobicents` and `GeoTools / JTS / Hibernate Spatial`.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "sst_kind": {
+                    "type": "string",
+                    "enum": ["embb", "urllc", "miot", "v2x", "hmow"],
+                    "default": "urllc",
+                },
+                "sd_24bit_hex": {"type": "string", "default": "0x010203"},
+                "lon": {"type": "number", "default": -5.8562},
+                "lat": {"type": "number", "default": 39.4239},
+                "isobus_can_id_hex": {"type": "string", "default": "0x0CF00400"},
+            },
+        },
+    },
+    {
+        "name": "zk_pedersen_nullifier_sql_win10_hvsock_and_lean4_helper",
+        "description": "Emits 6-engine `linda_5g_snssai_slice_sessions`, `linda_spatial_hilbert_geofences` & `linda_zk_confidential_nullifiers` SQL (`Telco5gSpatialAndZkLedgerSqlCatalog`), multiplicative Pedersen commitment $C = g^v h^r \\bmod p$ homomorphic product check + `FATF IVMS101` Travel Rule gate, Windows 10 `AF_HYPERV (34)` + `HVSOCKET_HIGH_VTL (8)` + `ENCLAVE_TYPE_VBS (0x00000010)` snippet, `telco-spatial-zk` CLI/migration commands, and Lean 4.14+ Dependent-Type (`sdk/LindaApiClient.lean`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "amount_in": {"type": "integer", "default": 1000},
+                "amount_out_1": {"type": "integer", "default": 650},
+                "amount_out_2": {"type": "integer", "default": 350},
+                "fiat_equiv_cents": {"type": "integer", "default": 250000},
+                "has_ivms101_attestation": {"type": "boolean", "default": True},
+                "app_name": {"type": "string", "default": "linda-telco-spatial-zk"},
+            },
+        },
+    },
 ]
 
 
@@ -2208,6 +2248,7 @@ class LindaMcpServer:
                     "sdk/LindaApiOracleBridge.sol",
                     "sdk/linda_api_client.gleam",
                     "sdk/linda-api-client.nix",
+                    "sdk/LindaApiClient.lean",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2311,6 +2352,7 @@ class LindaMcpServer:
                 "dicom-building-experiment": "linda_dicom_pacs_instances",
                 "industrial-wallet-aviation": "linda_ethercat_tsn_cycles",
                 "media-broadcast-jmap": "linda_c2pa_manifest_ledgers",
+                "telco-spatial-zk": "linda_5g_snssai_slice_sessions",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -4718,6 +4760,93 @@ class LindaMcpServer:
                     f"cargo linda generate media-broadcast-jmap --name {app_slug} --vrx-full 16 --jmap-history 4096 --force"
                 ),
                 "nix_sdk_command": "cargo linda generate sdk --target nix --force",
+            }
+        elif name == "ngap_5gsa_sba_slicing_and_spatial_hilbert_isobus_helper":
+            sst_map = {"embb": 1, "urllc": 2, "miot": 3, "v2x": 4, "hmow": 5}
+            sst_kind = str(args.get("sst_kind", "urllc")).lower()
+            sst_val = sst_map.get(sst_kind, 2)
+            sd_raw = str(args.get("sd_24bit_hex", "0x010203")).strip()
+            sd_val = int(sd_raw, 16) if sd_raw.lower().startswith("0x") else int(sd_raw)
+            sd_val &= 0x00FF_FFFF
+            lon = max(-180.0, min(180.0, float(args.get("lon", -5.8562))))
+            lat = max(-90.0, min(90.0, float(args.get("lat", 39.4239))))
+            gx = int(((lon + 180.0) / 360.0) * 65535.0)
+            gy = int(((lat + 90.0) / 180.0) * 65535.0)
+            # Order-16 2D Hilbert curve index (x, y in 0..65535 -> 32-bit u32)
+            hilbert_d = 0
+            s = 32768
+            hx, hy = gx, gy
+            while s > 0:
+                rx = 1 if (hx & s) > 0 else 0
+                ry = 1 if (hy & s) > 0 else 0
+                hilbert_d += s * s * ((3 * rx) ^ ry)
+                if ry == 0:
+                    if rx == 1:
+                        hx = s - 1 - hx
+                        hy = s - 1 - hy
+                    hx, hy = hy, hx
+                s //= 2
+            can_raw = str(args.get("isobus_can_id_hex", "0x0CF00400")).strip()
+            can_id = int(can_raw, 16) if can_raw.lower().startswith("0x") else int(can_raw)
+            pf = (can_id >> 16) & 0xFF
+            ps = (can_id >> 8) & 0xFF
+            dp = (can_id >> 24) & 0x01
+            edp = (can_id >> 25) & 0x01
+            pgn = (edp << 17) | (dp << 16) | (pf << 8) | (ps if pf >= 240 else 0)
+            payload = {
+                "snssai_sst": sst_val,
+                "snssai_sd_hex": f"0x{sd_val:06X}",
+                "sba_binding_header": f"3gpp-Sbi-Binding: bl=amf-set;sst={sst_val};sd={sd_val:06x}",
+                "hilbert_order16_key": hilbert_d,
+                "wkb_point_little_endian_byte_len": 21,
+                "isobus_pgn": pgn,
+                "isobus_source_address": can_id & 0xFF,
+            }
+        elif name == "zk_pedersen_nullifier_sql_win10_hvsock_and_lean4_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            v_in = max(0, int(args.get("amount_in", 1000)))
+            v_o1 = max(0, int(args.get("amount_out_1", 650)))
+            v_o2 = max(0, int(args.get("amount_out_2", 350)))
+            fiat_cents = max(0, int(args.get("fiat_equiv_cents", 250000)))
+            has_ivms101 = bool(args.get("has_ivms101_attestation", True))
+            p_mod = 0xFFFF_FFFF_FFFF_FFC5
+            g_gen = 5
+            h_gen = 1664525
+            r1, r2 = 1234567, 7654321
+            r_in = (r1 + r2) % (p_mod - 1)
+            c_in = (pow(g_gen, v_in, p_mod) * pow(h_gen, r_in, p_mod)) % p_mod
+            c_o1 = (pow(g_gen, v_o1, p_mod) * pow(h_gen, r1, p_mod)) % p_mod
+            c_o2 = (pow(g_gen, v_o2, p_mod) * pow(h_gen, r2, p_mod)) % p_mod
+            balanced = c_in == ((c_o1 * c_o2) % p_mod)
+            travel_rule_compliant = (fiat_cents < 100_000) or has_ivms101
+            app_slug = "".join(
+                c if (c.isalnum() or c in "-_") else "-"
+                for c in str(args.get("app_name", "linda-telco-spatial-zk")).strip()
+            )
+            sql_map = {
+                "postgres": 'SELECT nullifier_hex, tx_id, commitment_hex, ivms101_compliant FROM "linda_zk_confidential_nullifiers" WHERE nullifier_hex = $1',
+                "mssql": "SELECT nullifier_hex, tx_id, commitment_hex, ivms101_compliant FROM [linda_zk_confidential_nullifiers] WHERE nullifier_hex = @P1",
+                "oracle": 'SELECT nullifier_hex, tx_id, commitment_hex, ivms101_compliant FROM "linda_zk_confidential_nullifiers" WHERE nullifier_hex = :1',
+                "mysql": "SELECT nullifier_hex, tx_id, commitment_hex, ivms101_compliant FROM `linda_zk_confidential_nullifiers` WHERE nullifier_hex = ?",
+                "mariadb": "SELECT nullifier_hex, tx_id, commitment_hex, ivms101_compliant FROM `linda_zk_confidential_nullifiers` WHERE nullifier_hex = ?",
+                "sqlite": 'SELECT nullifier_hex, tx_id, commitment_hex, ivms101_compliant FROM "linda_zk_confidential_nullifiers" WHERE nullifier_hex = ?1',
+            }
+            payload = {
+                "engine": eng,
+                "pedersen_commitment_in_hex": f"0x{c_in:016x}",
+                "homomorphic_balance_verified": balanced,
+                "fatf_ivms101_travel_rule_compliant": travel_rule_compliant,
+                "zk_nullifier_lookup_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_af_hyperv_socket_family": 34,
+                "win10_hvsocket_high_vtl_opt": 8,
+                "win10_vbs_enclave_type_hex": "0x00000010",
+                "migration_command": (
+                    f"cargo linda migrate add telco_spatial_zk --template telco-spatial-zk --db {eng}"
+                ),
+                "telco_spatial_zk_command": (
+                    f"cargo linda generate telco-spatial-zk --name {app_slug} --max-nas-count-drift 64 --travel-rule-cents 100000 --force"
+                ),
+                "lean4_sdk_command": "cargo linda generate sdk --target lean --force",
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")

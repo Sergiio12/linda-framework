@@ -4255,6 +4255,122 @@ impl Windows10Direct3D11HardwareVideoDxgiPlan {
     }
 }
 
+/// Win32 `AF_HYPERV` (`34`) address family for zero-TCP Hyper-V / VTL1 enclave sockets on Windows 10.
+pub const WIN32_AF_HYPERV: u32 = 34;
+
+/// `hvsocket.h` `HVSOCKET_HIGH_VTL` (`8`) socket option targeting Windows 10 VTL1 Isolated User Mode.
+pub const WIN32_HVSOCKET_HIGH_VTL: u32 = 8;
+
+/// `enclaveapi.h` `ENCLAVE_TYPE_VBS` (`0x00000010`) Virtualization-Based Security enclave type on Windows 10.
+pub const WIN32_ENCLAVE_TYPE_VBS: u32 = 0x0000_0010;
+
+/// Windows 10 Hyper-V Socket (`AF_HYPERV = 34`, `HV_PROTOCOL_RAW = 1`, `HVSOCKET_HIGH_VTL = 8`) &
+/// Virtualization-Based Security Enclave (`CreateEnclave` / `ENCLAVE_TYPE_VBS = 0x00000010`) Plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10HyperVEnclaveSocketHvsockPlan {
+    enclave_service_name: String,
+    enclave_memory_mb: u32,
+    connect_timeout_ms: u32,
+    high_vtl_target: bool,
+}
+
+impl Windows10HyperVEnclaveSocketHvsockPlan {
+    /// Validates `enclave_service_name` against Win32 DOS names, `enclave_memory_mb` in `16..=4096`,
+    /// and `connect_timeout_ms` in `100..=30_000`.
+    pub fn new(
+        enclave_service_name: &str,
+        enclave_memory_mb: u32,
+        connect_timeout_ms: u32,
+        high_vtl_target: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(enclave_service_name)?;
+        if !(16..=4_096).contains(&enclave_memory_mb)
+            || !(100..=30_000).contains(&connect_timeout_ms)
+        {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            enclave_service_name: ep.name().to_owned(),
+            enclave_memory_mb,
+            connect_timeout_ms,
+            high_vtl_target,
+        })
+    }
+
+    #[must_use]
+    pub fn enclave_service_name(&self) -> &str {
+        &self.enclave_service_name
+    }
+
+    #[must_use]
+    pub const fn enclave_memory_mb(&self) -> u32 {
+        self.enclave_memory_mb
+    }
+
+    #[must_use]
+    pub const fn connect_timeout_ms(&self) -> u32 {
+        self.connect_timeout_ms
+    }
+
+    #[must_use]
+    pub const fn high_vtl_target(&self) -> bool {
+        self.high_vtl_target
+    }
+
+    /// Renders a Win32 C11 helper initializing a `VTL1` `CreateEnclave` (`0x00000010`) + `AF_HYPERV (34)` socket.
+    #[must_use]
+    pub fn render_win32_hvsocket_vbs_enclave_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 AF_HYPERV (34) + CreateEnclave ENCLAVE_TYPE_VBS ({svc}, Mem={mem}MB) */\n\
+             #include <winsock2.h>\n\
+             #include <hvsocket.h>\n\
+             #include <enclaveapi.h>\n\n\
+             SOCKET linda_open_win10_hvsocket_vtl_channel(PVOID *ppEnclave) {{\n\
+                 ENCLAVE_CREATE_INFO_VBS vbs = {{ 0 }}; /* debug flag 0x00000000 hardened */\n\
+                 *ppEnclave = CreateEnclave(GetCurrentProcess(), NULL, {bytes}ULL, 0, 0x{etype:08X}U, &vbs, sizeof(vbs), NULL);\n\
+                 SOCKET s = socket({af}, SOCK_STREAM, HV_PROTOCOL_RAW);\n\
+                 ULONG timeout_ms = {tmo}UL;\n\
+                 ULONG high_vtl = {vtl}UL;\n\
+                 setsockopt(s, HV_PROTOCOL_RAW, HVSOCKET_CONNECT_TIMEOUT, (const char*)&timeout_ms, sizeof(timeout_ms));\n\
+                 setsockopt(s, HV_PROTOCOL_RAW, {hvtl_opt}, (const char*)&high_vtl, sizeof(high_vtl));\n\
+                 return s;\n\
+             }}\n",
+            svc = self.enclave_service_name,
+            mem = self.enclave_memory_mb,
+            bytes = u64::from(self.enclave_memory_mb) * 1024 * 1024,
+            etype = WIN32_ENCLAVE_TYPE_VBS,
+            af = WIN32_AF_HYPERV,
+            tmo = self.connect_timeout_ms,
+            vtl = u32::from(self.high_vtl_target),
+            hvtl_opt = WIN32_HVSOCKET_HIGH_VTL,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 1809+ PowerShell 5.1 `AF_HYPERV` GCS & `ENCLAVE_TYPE_VBS` audit script.
+    #[must_use]
+    pub fn render_windows10_powershell_hvsocket_vbs_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 Hyper-V AF_HYPERV (34) GuestCommunicationServices & VBS Enclave (0x00000010)\n\
+             $EnclaveService = '{svc}'\n\
+             $EnclaveMemoryMb = {mem}\n\
+             $ConnectTimeoutMs = {tmo}\n\
+             $AfHyperV = {af}\n\
+             $EnclaveTypeVbsHex = '0x00000010'\n\
+             $HighVtl = ${vtl}\n\
+             $GcsRegPath = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Virtualization\\GuestCommunicationServices'\n\
+             Write-Output \"[Linda Win10 HvSocket+VBS] Service=$EnclaveService MemMB=$EnclaveMemoryMb Af=$AfHyperV EnclaveType=$EnclaveTypeVbsHex HighVtl=$HighVtl TimeoutMs=$ConnectTimeoutMs Reg=$GcsRegPath\"\n",
+            svc = self.enclave_service_name,
+            mem = self.enclave_memory_mb,
+            tmo = self.connect_timeout_ms,
+            af = WIN32_AF_HYPERV,
+            vtl = if self.high_vtl_target { "true" } else { "false" },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5216,5 +5332,30 @@ mod tests {
         assert!(Windows10Direct3D11HardwareVideoDxgiPlan::new("NUL", 1, true, true).is_err());
         assert!(Windows10Direct3D11HardwareVideoDxgiPlan::new("Pipe0", 0, true, true).is_err());
         assert!(Windows10Direct3D11HardwareVideoDxgiPlan::new("Pipe0", 32, true, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_hyperv_enclave_socket_hvsock_plan_and_rejects_bad_memory_bounds() {
+        let plan =
+            Windows10HyperVEnclaveSocketHvsockPlan::new("Linda-ZK-VTL1-Enclave", 128, 2_500, true)
+                .expect("valid Win10 HvSocket+VBS plan");
+        assert_eq!(plan.enclave_service_name(), "Linda-ZK-VTL1-Enclave");
+        assert_eq!(plan.enclave_memory_mb(), 128);
+        assert_eq!(plan.connect_timeout_ms(), 2_500);
+        assert!(plan.high_vtl_target());
+
+        let c_code = plan.render_win32_hvsocket_vbs_enclave_c_snippet();
+        assert!(c_code.contains("CreateEnclave"));
+        assert!(c_code.contains("0x00000010U"));
+        assert!(c_code.contains("socket(34, SOCK_STREAM, HV_PROTOCOL_RAW)"));
+
+        let ps1 = plan.render_windows10_powershell_hvsocket_vbs_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$AfHyperV = 34"));
+        assert!(ps1.contains("$EnclaveTypeVbsHex = '0x00000010'"));
+
+        assert!(Windows10HyperVEnclaveSocketHvsockPlan::new("CON", 128, 2_500, true).is_err());
+        assert!(Windows10HyperVEnclaveSocketHvsockPlan::new("Enclave0", 4, 2_500, true).is_err());
+        assert!(Windows10HyperVEnclaveSocketHvsockPlan::new("Enclave0", 128, 10, true).is_err());
     }
 }

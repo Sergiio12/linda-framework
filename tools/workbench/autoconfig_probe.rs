@@ -1,5 +1,5 @@
 //! Real Rust auto-configuration probe executing `linda_autoconfigure::enterprise()`
-//! (`52` Spring-grade auto-configurations) and emitting JSON over stdout.
+//! (`53` Spring-grade auto-configurations) and emitting JSON over stdout.
 
 use autoconfig_lib::{autoconfigure, json_string_literal, ApplicationContext, EnvironmentBuilder};
 use std::io::Read;
