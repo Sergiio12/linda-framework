@@ -5328,3 +5328,86 @@ fn generates_netsec_cxl_dora_bundle_agda_dependent_sdk_and_six_engine_migrations
         .expect("verify netsec-cxl-dora migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_quic_lineage_gnss_rocq_sdk_and_six_engine_migrations_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("quic-gnss-app");
+    super::project::create_project_command(&[
+        "quic-gnss-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "quic-lineage-gnss".to_string(),
+        "--qpack-bytes".to_string(),
+        "8192".to_string(),
+        "--gnss-hal-mm".to_string(),
+        "1200".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate quic-lineage-gnss bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("quic-lineage-gnss/quic-lineage-gnss-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("qpack_dynamic_table_bytes = 8192")
+            && toml_cfg.contains("gnss_hal_mm = 1200")
+            && toml_cfg.contains("linda_quic_webtransport_sessions")
+            && toml_cfg.contains("linda_openlineage_wap_contracts")
+            && toml_cfg.contains("linda_rtcm3_raim_gnss_epochs"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("quic-lineage-gnss/Configure-Win10MsQuicOffload.ps1"))
+            .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("msquic") && ps1.contains("443"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "rocq".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Rocq 9.0 / Coq 8.19+ Gallina SDK");
+    let rocq_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiRocqClient.v")).unwrap();
+    assert!(
+        rocq_sdk.contains("Require Import Coq.Strings.String.")
+            && rocq_sdk.contains("String.length tp_header = 55%nat")
+            && rocq_sdk.contains("HttpStatus2xx")
+            && rocq_sdk.contains("LindaProblemDetails"),
+        "{rocq_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("quic_lineage_gnss_{idx}"),
+            "--template".to_string(),
+            "quic-lineage-gnss".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add quic-lineage-gnss migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify quic-lineage-gnss migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

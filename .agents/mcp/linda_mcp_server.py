@@ -298,7 +298,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "polyglot_sdk_preview",
-        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 42 polyglot SDK languages and C/Zig/C# FFI bridges.",
+        "description": "Preview `cargo linda generate sdk`, `generate ffi`, `generate grpc`, `generate loadtest`, `generate k8s`, `generate observability`, and `generate infra` commands across all 53 polyglot SDK languages and C/Zig/C# FFI bridges.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -330,6 +330,9 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "gleam",
                         "nix",
                         "lean",
+                        "idris",
+                        "agda",
+                        "rocq",
                         "swift",
                         "dart",
                         "ruby",
@@ -369,7 +372,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 49 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 54 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -427,6 +430,9 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "industrial-wallet-aviation",
                         "media-broadcast-jmap",
                         "telco-spatial-zk",
+                        "lakehouse-regtech-mls",
+                        "netsec-cxl-dora",
+                        "quic-lineage-gnss",
                     ],
                     "default": "outbox",
                 },
@@ -2036,6 +2042,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "quic_rfc9000_http3_qpack_webtransport_and_win10_msquic_helper",
+        "description": "Evaluates IETF RFC 9000 QUIC varint byte length + BDP flow-control auto-tuning + RFC 9204 QPACK header compression + RFC 9297 HTTP/3 WebTransport datagram MTU budget, plus Windows 10 `MsQuic` (`msquic.dll` `Schannel` TLS 1.3 + WinSock2 `UDP_SEND_MSG_SIZE` `USO` / `UDP_RECV_MAX_COALESCED_SIZE` `URO`) metadata.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "varint_value": {"type": "integer", "default": 1073741825},
+                "rtt_us": {"type": "integer", "default": 20000},
+                "delivery_rate_bps": {"type": "integer", "default": 125000000},
+                "max_udp_payload": {"type": "integer", "default": 1350},
+                "session_id": {"type": "integer", "default": 72},
+                "msquic_workers": {"type": "integer", "default": 8},
+            },
+        },
+    },
+    {
+        "name": "openlineage_odcs_wap_rtcm3_raim_gnss_sql_and_rocq_helper",
+        "description": "Emits 6-engine `linda_quic_webtransport_sessions`, `linda_openlineage_wap_contracts` & `linda_rtcm3_gnss_raim_fixes` SQL (`QuicWebTransportLineageAndGnssSqlCatalog`), LF AI `OpenLineage v2` + `ODCS v3.0` Write-Audit-Publish (`WAP`) promotion verdict, `RTCM 3.3` `CRC-24Q` (`0x1864CFB`) + `RAIM` fault-exclusion status, `quic-lineage-gnss` CLI/migration commands, and Rocq Prover `9.0` / Coq `8.20` (`sdk/LindaApiRocqClient.v`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "null_rate_bps": {"type": "integer", "default": 15},
+                "max_null_rate_bps": {"type": "integer", "default": 50},
+                "duplicate_keys": {"type": "integer", "default": 0},
+                "gnss_satellites": {"type": "integer", "default": 7},
+                "max_residual_cm": {"type": "integer", "default": 420},
+                "app_name": {"type": "string", "default": "linda-quic-lineage-gnss"},
+            },
+        },
+    },
 ]
 
 
@@ -2323,6 +2364,9 @@ class LindaMcpServer:
                     "sdk/linda_api_client.gleam",
                     "sdk/linda-api-client.nix",
                     "sdk/LindaApiClient.lean",
+                    "sdk/LindaApiClient.idr",
+                    "sdk/LindaApiClient.agda",
+                    "sdk/LindaApiRocqClient.v",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2427,6 +2471,9 @@ class LindaMcpServer:
                 "industrial-wallet-aviation": "linda_ethercat_tsn_cycles",
                 "media-broadcast-jmap": "linda_c2pa_manifest_ledgers",
                 "telco-spatial-zk": "linda_5g_snssai_slice_sessions",
+                "lakehouse-regtech-mls": "linda_iceberg_v2_snapshots",
+                "netsec-cxl-dora": "linda_rpki_rov_vrp_entries",
+                "quic-lineage-gnss": "linda_quic_webtransport_sessions",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -5074,6 +5121,85 @@ class LindaMcpServer:
                 ),
                 "agda_sdk_command": "cargo linda generate sdk --target agda --force",
             }
+        elif name == "quic_rfc9000_http3_qpack_webtransport_and_win10_msquic_helper":
+            v = max(0, int(args.get("varint_value", 1073741825)))
+            rtt_us = max(1, int(args.get("rtt_us", 20000)))
+            rate_bps = max(1, int(args.get("delivery_rate_bps", 125000000)))
+            max_udp = max(1200, int(args.get("max_udp_payload", 1350)))
+            sess_id = max(0, int(args.get("session_id", 72)))
+            workers = max(1, int(args.get("msquic_workers", 8)))
+
+            if v <= 63:
+                vlen = 1
+            elif v <= 16383:
+                vlen = 2
+            elif v <= 1073741823:
+                vlen = 4
+            else:
+                vlen = 8
+
+            qsid = sess_id // 4
+            qsid_len = 1 if qsid <= 63 else (2 if qsid <= 16383 else 4)
+            bdp = (rate_bps * rtt_us) // 1_000_000
+            tuned_win = max(65536, min(bdp * 2, 16 * 1024 * 1024))
+            dgram_cap = max(0, max_udp - 29 - qsid_len)
+            payload = {
+                "quic_varint_encoded_bytes": vlen,
+                "quic_bdp_bytes": bdp,
+                "quic_autotuned_receive_window_bytes": tuned_win,
+                "qpack_https_scheme_static_index": 23,
+                "webtransport_quarter_stream_id": qsid,
+                "webtransport_max_datagram_payload_bytes": dgram_cap,
+                "win10_msquic_exec_profile": "QUIC_EXECUTION_PROFILE_TYPE_MAX_THROUGHPUT",
+                "win10_uso_segment_bytes": 1500,
+                "win10_msquic_workers": workers,
+            }
+        elif name == "openlineage_odcs_wap_rtcm3_raim_gnss_sql_and_rocq_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            null_bps = max(0, int(args.get("null_rate_bps", 15)))
+            max_null_bps = max(0, int(args.get("max_null_rate_bps", 50)))
+            dup_keys = max(0, int(args.get("duplicate_keys", 0)))
+            sats = max(0, int(args.get("gnss_satellites", 7)))
+            max_res_cm = max(0, int(args.get("max_residual_cm", 420)))
+            app_slug = str(args.get("app_name", "linda-quic-lineage-gnss"))
+
+            wap_state = (
+                "PublishedProduction"
+                if (null_bps <= max_null_bps and dup_keys == 0)
+                else "QuarantinedAuditFailed"
+            )
+            if sats < 5:
+                raim_status = "InsufficientGeometry"
+            elif max_res_cm <= 150:
+                raim_status = "HealthyAllInView"
+            elif sats >= 6:
+                raim_status = "SingleFaultExcluded"
+            else:
+                raim_status = "UnrecoverableIntegrityAlert"
+
+            sql_map = {
+                "postgres": 'SELECT audit_run_id, dataset_urn, wap_state, failed_assertions FROM "linda_openlineage_wap_contracts" WHERE wap_state = $1 AND evaluated_at_ms >= $2 ORDER BY evaluated_at_ms DESC',
+                "mssql": "SELECT audit_run_id, dataset_urn, wap_state, failed_assertions FROM [linda_openlineage_wap_contracts] WHERE wap_state = @P1 AND evaluated_at_ms >= @P2 ORDER BY evaluated_at_ms DESC",
+                "oracle": 'SELECT audit_run_id, dataset_urn, wap_state, failed_assertions FROM "linda_openlineage_wap_contracts" WHERE wap_state = :1 AND evaluated_at_ms >= :2 ORDER BY evaluated_at_ms DESC',
+                "mysql": "SELECT audit_run_id, dataset_urn, wap_state, failed_assertions FROM `linda_openlineage_wap_contracts` WHERE wap_state = ? AND evaluated_at_ms >= ? ORDER BY evaluated_at_ms DESC",
+                "mariadb": "SELECT audit_run_id, dataset_urn, wap_state, failed_assertions FROM `linda_openlineage_wap_contracts` WHERE wap_state = ? AND evaluated_at_ms >= ? ORDER BY evaluated_at_ms DESC",
+                "sqlite": 'SELECT audit_run_id, dataset_urn, wap_state, failed_assertions FROM "linda_openlineage_wap_contracts" WHERE wap_state = ?1 AND evaluated_at_ms >= ?2 ORDER BY evaluated_at_ms DESC',
+            }
+            payload = {
+                "engine": eng,
+                "openlineage_spec_version": "2-0-2",
+                "odcs_wap_promotion_state": wap_state,
+                "rtcm3_crc24q_poly_hex": "0x1864CFB",
+                "gnss_raim_integrity_status": raim_status,
+                "quarantined_wap_contracts_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add quic_lineage_gnss --template quic-lineage-gnss --db {eng}"
+                ),
+                "quic_lineage_gnss_command": (
+                    f"cargo linda generate quic-lineage-gnss --name {app_slug} --quic-udp-payload 1350 --msquic-workers 8 --force"
+                ),
+                "rocq_sdk_command": "cargo linda generate sdk --target rocq --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5194,8 +5320,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 114
+        assert tools_res and len(tools_res["result"]["tools"]) == 116
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (114 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (116 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

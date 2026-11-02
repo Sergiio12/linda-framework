@@ -67,6 +67,8 @@ pub mod media_broadcast_jmap_sql;
 pub mod netsec_cxl_dora_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
+#[path = "../../crates/starters/linda-starter-data/src/quic_lineage_gnss_sql.rs"]
+pub mod quic_lineage_gnss_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
 pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/telco_spatial_zk_sql.rs"]
@@ -169,6 +171,8 @@ mod project;
 mod proto_gen;
 #[path = "../../crates/linda-cli/src/qr.rs"]
 mod qr;
+#[path = "../../crates/linda-cli/src/quic_lineage_gnss_gen.rs"]
+mod quic_lineage_gnss_gen;
 #[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
 mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/rollout_gen.rs"]
@@ -4856,6 +4860,239 @@ fn handle_netsec_cxl_dora(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_quic_lineage_gnss(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::gnss_rtcm3_ntrip_ubx_dead_reckoning::{
+        ImuOdometryDeadReckoningFuser, RaimFaultDetectionAndExclusion, Rtcm3RtkFrameCodec,
+        SatellitePseudorangeResidual,
+    };
+    use linda_core::openlineage_data_contracts_soda_quality::{
+        ColumnSensitivity, DataQualitySlaCircuitBreaker, LineageRunState, LineageTransformKind,
+        OdcsColumnType, OdcsCompatibilityMode, OdcsFieldSpec, OdcsV3DataContractValidator,
+        OpenLineageV2GraphTracker, WapBatchTelemetry,
+    };
+    use linda_core::quic_rfc9000_http3_qpack_webtransport::{
+        Http3WebTransportMultiplexer, QpackEncodingDisposition, QpackRfc9204DynamicTableCodec,
+        QuicV1InitialPacket, QuicV1VarIntAndHeaderCodec,
+    };
+    use linda_core::windows_ipc::Windows10MsQuicSchannelKernelOffloadPlan;
+    use quic_lineage_gnss_sql::{
+        QuicWebTransportLineageAndGnssSqlCatalog, DEFAULT_RTCM3_RAIM_GNSS_EPOCHS_TABLE,
+    };
+
+    let null_violations_bps = params
+        .get("null_violations_bps")
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(15);
+    let tamper_rtcm_crc = params
+        .get("tamper_rtcm_crc")
+        .map(|s| s.eq_ignore_ascii_case("true") || s == "1")
+        .unwrap_or(false);
+    let sql_dialect = params
+        .get("sql_engine")
+        .and_then(|s| SqlDialect::from_name(s))
+        .unwrap_or(SqlDialect::Postgres);
+
+    // 1. IETF RFC 9000 QUIC v1 + RFC 9204 QPACK HoL-Protection + RFC 9297 HTTP/3 WebTransport
+    let init_pkt = QuicV1InitialPacket {
+        dcid: b"linda_56".to_vec(),
+        scid: b"srv_56".to_vec(),
+        token: Vec::new(),
+        packet_number: 1,
+        crypto_payload: vec![0x06; 1_200],
+    };
+    let quic_initial_roundtrip_ok = QuicV1VarIntAndHeaderCodec::encode_initial_packet(&init_pkt)
+        .and_then(|wire| QuicV1VarIntAndHeaderCodec::decode_initial_packet(&wire))
+        .map(|dec| dec.dcid == b"linda_56" && dec.packet_number == 1)
+        .unwrap_or(false);
+    let quic_pto_micros =
+        QuicV1VarIntAndHeaderCodec::compute_pto_duration_micros(20_000, 5_000, 25_000, 2);
+
+    let mut qpack = match QpackRfc9204DynamicTableCodec::new(256, 1) {
+        Ok(q) => q,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let d0 = qpack.encode_header_field(":authority", "api.linda.es", false);
+    let d1 = qpack.encode_header_field("x-tenant", "caceres-56", false);
+    let qpack_hol_protected_ok = matches!(
+        d0,
+        Ok(QpackEncodingDisposition::DynamicIndexed { absolute_index: 0 })
+    ) && matches!(
+        d1,
+        Ok(QpackEncodingDisposition::LiteralFallbackHoLProtected)
+    );
+
+    let mut wt_mux = Http3WebTransportMultiplexer::new();
+    let quarter_stream_id = wt_mux
+        .accept_session(72, "realtime.linda.es/gnss", 256)
+        .unwrap_or(0);
+    let webtransport_datagram_ok = wt_mux
+        .encode_datagram(72, b"RTK-FIX-EPOCH-56")
+        .and_then(|wire| wt_mux.decode_datagram(&wire))
+        .map(|(sid, route, payload)| {
+            sid == 72 && route == "realtime.linda.es/gnss" && payload == b"RTK-FIX-EPOCH-56"
+        })
+        .unwrap_or(false);
+
+    // 2. LF AI OpenLineage v2 Column-Level PII DAG + ODCS v3.0 + WAP Circuit Breaker
+    let mut lineage = OpenLineageV2GraphTracker::new();
+    let _ = lineage.record_run_event("run-2026-wave56", LineageRunState::Complete);
+    let _ = lineage.register_column(
+        "raw.orders",
+        "customer_dni",
+        ColumnSensitivity::PiiRestricted,
+    );
+    let _ = lineage.register_column(
+        "mart.orders_public",
+        "customer_dni_hash",
+        ColumnSensitivity::Public,
+    );
+    let _ = lineage.add_column_lineage_edge(
+        "raw.orders",
+        "customer_dni",
+        "spark_mask_56",
+        "mart.orders_public",
+        "customer_dni_hash",
+        LineageTransformKind::PseudonymizedMasked,
+    );
+    let openlineage_zero_pii_leak = lineage.verify_zero_unmasked_pii_exposure().is_ok();
+
+    let v1_schema = vec![OdcsFieldSpec {
+        name: "order_id".to_owned(),
+        col_type: OdcsColumnType::Int32,
+        required_without_default: true,
+    }];
+    let v2_schema = vec![
+        OdcsFieldSpec {
+            name: "order_id".to_owned(),
+            col_type: OdcsColumnType::Int64,
+            required_without_default: true,
+        },
+        OdcsFieldSpec {
+            name: "ntrip_mountpoint".to_owned(),
+            col_type: OdcsColumnType::Utf8,
+            required_without_default: false,
+        },
+    ];
+    let odcs_backward_compatible = OdcsV3DataContractValidator::verify_schema_evolution(
+        OdcsCompatibilityMode::Backward,
+        &v1_schema,
+        &v2_schema,
+    )
+    .is_ok();
+
+    let wap_gate = DataQualitySlaCircuitBreaker::new(50, 0, 300);
+    let wap_batch = WapBatchTelemetry {
+        row_count: 25_000,
+        null_violations_bps,
+        duplicate_primary_keys: 0,
+        zscore_drift_centi: 120,
+    };
+    let (wap_promoted, wap_verdict) = match wap_gate.evaluate_wap_gate(&wap_batch) {
+        Ok(v) => (true, v.to_owned()),
+        Err(e) => (false, e.to_string()),
+    };
+
+    // 3. RTCM 10403.3 CRC-24Q (0x1864CFB) + RAIM FDE Single-Fault Isolation + IMU/Wheel DR
+    let mut rtcm_wire = match Rtcm3RtkFrameCodec::encode_frame(1077, b"GPS-MSM7-CACERES") {
+        Ok(w) => w,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    if tamper_rtcm_crc && rtcm_wire.len() > 5 {
+        rtcm_wire[4] ^= 0x5A;
+    }
+    let rtcm3_crc24q_valid = Rtcm3RtkFrameCodec::decode_and_verify_frame(&rtcm_wire)
+        .map(|dec| dec.message_number == 1077 && dec.body_after_header == b"GPS-MSM7-CACERES")
+        .unwrap_or(false);
+
+    let raim = RaimFaultDetectionAndExclusion::new(150, 1_500);
+    let sv_residuals = [
+        SatellitePseudorangeResidual {
+            sv_prn: 3,
+            residual_mm: 40,
+        },
+        SatellitePseudorangeResidual {
+            sv_prn: 7,
+            residual_mm: -35,
+        },
+        SatellitePseudorangeResidual {
+            sv_prn: 11,
+            residual_mm: 25,
+        },
+        SatellitePseudorangeResidual {
+            sv_prn: 19,
+            residual_mm: -20,
+        },
+        SatellitePseudorangeResidual {
+            sv_prn: 24,
+            residual_mm: 4_800,
+        },
+        SatellitePseudorangeResidual {
+            sv_prn: 28,
+            residual_mm: 30,
+        },
+    ];
+    let (raim_integrity_ok, raim_excluded_prn, raim_hpl_mm) =
+        match raim.evaluate_epoch(&sv_residuals, 110) {
+            Ok(rep) => (
+                rep.excluded_faulty_prn == Some(24) && rep.horizontal_protection_level_mm <= 1_500,
+                rep.excluded_faulty_prn.unwrap_or(0),
+                rep.horizontal_protection_level_mm,
+            ),
+            Err(_) => (false, 0, 0),
+        };
+
+    let mut dr = ImuOdometryDeadReckoningFuser::new(250);
+    dr.reset_on_rtk_fix(10_000, 20_000, 0, 15);
+    let dr_tunnel_holdover_ok = dr
+        .propagate_outage_step(2_000, 10, 10, 100)
+        .map(|(e, n, u)| e == 10_000 && n == 22_000 && u <= 250)
+        .unwrap_or(false);
+
+    // 4. Multi-SQL RAIM Epochs + Windows 10 MsQuic Schannel Kernel Offload Plan #50
+    let dialect_gnss_sql =
+        QuicWebTransportLineageAndGnssSqlCatalog::select_degraded_raim_epochs_query(
+            sql_dialect,
+            DEFAULT_RTCM3_RAIM_GNSS_EPOCHS_TABLE,
+            "CACERES_RTK_33",
+            1_500,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_msquic_valid, win10_msquic_c, win10_msquic_ps1) =
+        match Windows10MsQuicSchannelKernelOffloadPlan::new("Intel-E810-Quic0", "h3", 443, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_msquic_c_snippet(),
+                plan.render_windows10_powershell_msquic_offload_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"quic_initial_roundtrip_ok\":{},\"quic_pto_micros\":{},\"qpack_hol_protected_ok\":{},\"quarter_stream_id\":{},\"webtransport_datagram_ok\":{},\"openlineage_zero_pii_leak\":{},\"odcs_backward_compatible\":{},\"wap_promoted\":{},\"wap_verdict\":{},\"rtcm3_crc24q_valid\":{},\"raim_integrity_ok\":{},\"raim_excluded_prn\":{},\"raim_hpl_mm\":{},\"dr_tunnel_holdover_ok\":{},\"dialect_gnss_sql\":{},\"win10_msquic_valid\":{},\"win10_msquic_api_version\":2,\"win10_msquic_c_snippet\":{},\"win10_msquic_ps1\":{}}}",
+        quic_initial_roundtrip_ok,
+        quic_pto_micros,
+        qpack_hol_protected_ok,
+        quarter_stream_id,
+        webtransport_datagram_ok,
+        openlineage_zero_pii_leak,
+        odcs_backward_compatible,
+        wap_promoted,
+        json_str(&wap_verdict),
+        rtcm3_crc24q_valid,
+        raim_integrity_ok,
+        raim_excluded_prn,
+        raim_hpl_mm,
+        dr_tunnel_holdover_ok,
+        json_str(&dialect_gnss_sql),
+        win10_msquic_valid,
+        json_str(&win10_msquic_c),
+        json_str(&win10_msquic_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -4884,6 +5121,7 @@ fn main() {
         "telco-spatial-zk" => handle_telco_spatial_zk(&params),
         "lakehouse-regtech-mls" => handle_lakehouse_regtech_mls(&params),
         "netsec-cxl-dora" => handle_netsec_cxl_dora(&params),
+        "quic-lineage-gnss" => handle_quic_lineage_gnss(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

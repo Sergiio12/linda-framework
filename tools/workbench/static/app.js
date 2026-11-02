@@ -806,6 +806,42 @@
     runNetsecCxlDora();
   });
 
+  // Tab 24: QUIC v1/HTTP3/QPACK/WebTransport + OpenLineage v2/ODCS v3.0/WAP + RTCM 3.3/RAIM/DR + Win10 MsQuic
+  async function runQuicLineageGnss() {
+    const { body } = await apiPost('/api/workbench/quic-lineage-gnss', {
+      null_violations_bps: $('qlg-null').value,
+      tamper_rtcm_crc: $('qlg-crc').value,
+      sql_engine: $('qlg-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.quic_initial_roundtrip_ok &&
+        body.qpack_hol_protected_ok &&
+        body.webtransport_datagram_ok &&
+        body.openlineage_zero_pii_leak &&
+        body.odcs_backward_compatible &&
+        body.wap_promoted &&
+        body.rtcm3_crc24q_valid &&
+        body.raim_integrity_ok &&
+        body.dr_tunnel_holdover_ok &&
+        body.win10_msquic_valid
+    );
+    const verdict = $('qlg-verdict');
+    verdict.textContent = ok
+      ? `QUIC/WebTransport, OpenLineage/WAP & RTCM3/RAIM/MsQuic OK · ${body.rust_latency_ms} ms`
+      : 'CUARENTENA WRITE-AUDIT-PUBLISH O FALLO CRC-24Q RTCM 3.3';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('qlg-output').textContent = pretty(body);
+  }
+  $('run-qlg-btn').addEventListener('click', runQuicLineageGnss);
+  $('qlg-crc').addEventListener('change', runQuicLineageGnss);
+  $('qlg-sql').addEventListener('change', runQuicLineageGnss);
+  $('preset-qlg-atk-btn').addEventListener('click', () => {
+    $('qlg-null').value = '180';
+    $('qlg-crc').value = 'true';
+    runQuicLineageGnss();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -917,6 +953,7 @@
         runTelcoSpatialZk(),
         runLakehouseRegtechMls(),
         runNetsecCxlDora(),
+        runQuicLineageGnss(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

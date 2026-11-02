@@ -73,6 +73,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "lean", "label": "Lean 4.14+ (Dependent-Type & Formal Verification HTTP Client SDK)"},
     {"id": "idris", "label": "Idris 2 0.7+ (QTT 1-Linear Session & Dependent-Type HTTP SDK)"},
     {"id": "agda", "label": "Agda 2.6.4+ (--without-K Intensional Dependent-Type HTTP SDK)"},
+    {"id": "rocq", "label": "Rocq Prover 9.0 / Coq 8.20 (Gallina Proof-Carrying HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -149,6 +150,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "telco-spatial-zk",
     "lakehouse-regtech-mls",
     "netsec-cxl-dora",
+    "quic-lineage-gnss",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -483,10 +485,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 55,
+                "enterprise_autoconfigs": 56,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 53,
+                "cli_generators": 54,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -506,13 +508,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 55 modules
+        # 1. Autoconfiguration 56 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-55",
-                "title": "Autoconfiguración Spring-Grade (55 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 55 and ac.get("matched_modules", 0) >= 53),
+                "id": "autoconfig-enterprise-56",
+                "title": "Autoconfiguración Spring-Grade (56 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 56 and ac.get("matched_modules", 0) >= 54),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -652,8 +654,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 114-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "agda"})
+        # 8. Polyglot SDK Generator + 116-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "rocq"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -661,7 +663,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Agda 2.6.4+ / 52 SDKs) + Servidor MCP (114 Tools)",
+                "title": "Generador Políglota (Rocq Prover 9.0 / 53 SDKs) + Servidor MCP (116 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1167,6 +1169,39 @@ class WorkbenchRuntime:
             }
         )
 
+        # 26. QUIC v1/HTTP3/QPACK/WebTransport + OpenLineage v2/ODCS v3.0/WAP + RTCM 3.3/RAIM/DR + Win10 MsQuic
+        qlg_ok = self.run_engine(
+            "quic-lineage-gnss",
+            {"sql_engine": "mssql", "null_violations_bps": "15", "tamper_rtcm_crc": "false"},
+        )
+        qlg_atk = self.run_engine(
+            "quic-lineage-gnss",
+            {"null_violations_bps": "180", "tamper_rtcm_crc": "true"},
+        )
+        checks.append(
+            {
+                "id": "quic-lineage-gnss-win10",
+                "title": "QUIC v1/HTTP3/QPACK/WebTransport + OpenLineage v2/ODCS/WAP + RTCM3/RAIM/DR + Win10 MsQuic",
+                "passed": bool(
+                    qlg_ok.get("ok")
+                    and qlg_ok.get("quic_initial_roundtrip_ok") is True
+                    and qlg_ok.get("qpack_hol_protected_ok") is True
+                    and qlg_ok.get("webtransport_datagram_ok") is True
+                    and qlg_ok.get("openlineage_zero_pii_leak") is True
+                    and qlg_ok.get("odcs_backward_compatible") is True
+                    and qlg_ok.get("wap_promoted") is True
+                    and qlg_atk.get("wap_promoted") is False
+                    and qlg_ok.get("rtcm3_crc24q_valid") is True
+                    and qlg_atk.get("rtcm3_crc24q_valid") is False
+                    and qlg_ok.get("raim_integrity_ok") is True
+                    and qlg_ok.get("dr_tunnel_holdover_ok") is True
+                    and qlg_ok.get("win10_msquic_valid") is True
+                ),
+                "latency_ms": round(qlg_ok["rust_latency_ms"] + qlg_atk["rust_latency_ms"], 2),
+                "detail": "QUIC v1 + QPACK HoL + WebTransport qid=18 · OpenLineage v2 + ODCS 3.0 + WAP quarantine · RTCM 3.3 CRC-24Q + RAIM PRN 24 + Win10 MsQuic v2",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1299,6 +1334,9 @@ class WorkbenchRuntime:
                 "/api/workbench/industrial-wallet-aviation",
                 "/api/workbench/media-broadcast-jmap",
                 "/api/workbench/telco-spatial-zk",
+                "/api/workbench/lakehouse-regtech-mls",
+                "/api/workbench/netsec-cxl-dora",
+                "/api/workbench/quic-lineage-gnss",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1541,6 +1579,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/telco-spatial-zk",
                     "/api/workbench/lakehouse-regtech-mls",
                     "/api/workbench/netsec-cxl-dora",
+                    "/api/workbench/quic-lineage-gnss",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

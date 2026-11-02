@@ -181,6 +181,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "rocev2-nvmeof-cxl3"
             | "dora-nis2-oscal-cvss4",
         ) => super::netsec_cxl_dora_gen::generate_netsec_cxl_dora(&arguments[1..]),
+        Some(
+            "quic-lineage-gnss"
+            | "quic-http3-webtransport"
+            | "openlineage-odcs-wap"
+            | "rtcm3-raim-gnss",
+        ) => super::quic_lineage_gnss_gen::generate_quic_lineage_gnss(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

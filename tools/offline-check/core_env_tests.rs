@@ -135,6 +135,8 @@ pub mod feature_flags;
 pub mod gdpr_privacy;
 #[path = "../../crates/linda-core/src/geo_federation.rs"]
 pub mod geo_federation;
+#[path = "../../crates/linda-core/src/gnss_rtcm3_ntrip_ubx_dead_reckoning.rs"]
+pub mod gnss_rtcm3_ntrip_ubx_dead_reckoning;
 #[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
 pub mod graphql_federation_dataloader;
 #[path = "../../crates/linda-core/src/hal_hateoas_affordances.rs"]
@@ -201,6 +203,8 @@ pub mod oidc_jwk_federation;
 pub mod openapi;
 #[path = "../../crates/linda-core/src/openfeature_experiment_cuped_sprt.rs"]
 pub mod openfeature_experiment_cuped_sprt;
+#[path = "../../crates/linda-core/src/openlineage_data_contracts_soda_quality.rs"]
+pub mod openlineage_data_contracts_soda_quality;
 #[path = "../../crates/linda-core/src/oran_ptp_pfcp_upf.rs"]
 pub mod oran_ptp_pfcp_upf;
 #[path = "../../crates/linda-core/src/p2c_balancer.rs"]
@@ -213,6 +217,8 @@ pub mod pqc_hybrid_kem_crypto_agility;
 pub mod predicate_dsl;
 #[path = "../../crates/linda-core/src/psi_pir_fhe_mpc_privacy.rs"]
 pub mod psi_pir_fhe_mpc_privacy;
+#[path = "../../crates/linda-core/src/quic_rfc9000_http3_qpack_webtransport.rs"]
+pub mod quic_rfc9000_http3_qpack_webtransport;
 #[path = "../../crates/linda-core/src/rabin_cdc_dedup.rs"]
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]

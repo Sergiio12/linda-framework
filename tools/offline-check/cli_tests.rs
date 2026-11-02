@@ -69,6 +69,8 @@ mod media_broadcast_jmap_gen;
 mod netsec_cxl_dora_gen;
 #[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
 mod payments_attestation_grid_gen;
+#[path = "../../crates/linda-cli/src/quic_lineage_gnss_gen.rs"]
+mod quic_lineage_gnss_gen;
 #[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
 mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]

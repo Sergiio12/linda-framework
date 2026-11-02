@@ -52,6 +52,7 @@ pub mod payments_attestation_grid_sql;
 pub mod pool_config;
 pub mod privacy_sql;
 pub mod query_builder;
+pub mod quic_lineage_gnss_sql;
 pub mod quota_sql;
 pub mod rebac_zanzibar_sql;
 pub mod relational;
@@ -218,6 +219,11 @@ pub use privacy_sql::{PrivacyConsentSqlCatalog, DEFAULT_PRIVACY_CONSENTS_TABLE};
 pub use query_builder::{
     BuiltQuery, DeleteBuilder, InsertBuilder, QueryBuildError, QueryBuilder, SelectBuilder,
     SortDirection, SqlValue, UpdateBuilder, UpsertBuilder,
+};
+pub use quic_lineage_gnss_sql::{
+    PersistedOpenLineageWapRow, PersistedQuicWebTransportRow, PersistedRtcm3RaimEpochRow,
+    QuicWebTransportLineageAndGnssSqlCatalog, DEFAULT_OPENLINEAGE_WAP_CONTRACTS_TABLE,
+    DEFAULT_QUIC_WEBTRANSPORT_SESSIONS_TABLE, DEFAULT_RTCM3_RAIM_GNSS_EPOCHS_TABLE,
 };
 pub use quota_sql::{TenantQuotaSqlCatalog, DEFAULT_TENANT_QUOTAS_TABLE};
 pub use rebac_zanzibar_sql::{

@@ -41,42 +41,45 @@ use linda_core::{
     ConditionEntry, ConfidentialNullifierRegistry, ConfigurationPropertiesError,
     ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
     CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, CvssV40VectorScorer,
-    Cxl3TieredMemoryPlanner, DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
-    DdsSecurityPermissionsGuard, DeadlineBudget, DeficitRoundRobinScheduler,
-    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec,
-    DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver, DiscoveryRegistryPolicy,
-    DmnDecisionTable, DmnHitPolicy, DoraAndNis2IncidentEngine, DpopValidationPolicy, DpopVerifier,
-    DukptCounterGuard, DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault,
-    Environment, EpaxosReplicaEngine, EtherCatLrWDatagramCodec, FastCdcChunker,
-    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
-    FencedTaskLockManager, FileSinkOptions, FixSessionEngine, FrtbMarketAndSaCcrRiskEngine,
-    FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
-    HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
-    HipaaSafeHarborDeIdentifier, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IataOneOrderAndTypeBEngine, IbltSketch, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay,
-    Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipv4Cidr,
-    Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
-    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache,
-    KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
-    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
-    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
-    MlsRfc9420TreeKemGroup, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
+    Cxl3TieredMemoryPlanner, DataQualitySlaCircuitBreaker, DdSketchQuantile,
+    DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard, DeadlineBudget,
+    DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
+    DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
+    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DoraAndNis2IncidentEngine,
+    DpopValidationPolicy, DpopVerifier, DukptCounterGuard, DurableExecutionJournal,
+    EmirRefitUtiAndMifirGate, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
+    EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
+    FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
+    FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits, GeoFederationRouter,
+    HalResourceAssembler, HardwareProfile, HashedTimingWheel, HierarchicalShaperPort,
+    HierarchicalTokenBucket, HilbertSpatialIndexEngine, HipaaSafeHarborDeIdentifier, HnswIndex,
+    HtbClassSpec, Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine,
+    IbltSketch, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
+    Ieee8021QbvTsnTasSchedule, ImuOdometryDeadReckoningFuser, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate,
+    IpfixRfc7011FlowCodec, Ipv4Cidr, Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator,
+    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming,
+    JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch, KnxNetIpGroupTelegramCodec,
+    LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
+    LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, MlsRfc9420TreeKemGroup, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
     Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable, Nas5gsCountSecurityEngine,
     NistOscal112AssessmentVerifier, NvmeOverFabricsTcpFramer, ObjectAclEngine,
-    Ocpp201SmartChargingController, OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier,
-    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator,
-    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
-    ParquetRowGroupPruner, PartitionedStreamBroker, PedersenConfidentialBalanceEngine,
-    PersistedQueryVault, PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig,
-    PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner,
-    PrivacyBudgetAccountant, ProfinetRtIocrWatchdog, PromptInjectionFirewall,
-    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
-    ReedSolomonCodec, RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier,
-    Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine,
-    Rfc9458ObliviousHttpRelayGuard, Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy,
-    RistMainProfileArqBuffer, RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer,
+    Ocpp201SmartChargingController, OdcsV3DataContractValidator, OgcWkbAndRfc7946SpatialCodec,
+    Oid4VpPresentationVerifier, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
+    OpenFeatureContextEvaluator, OpenLineageV2GraphTracker, OprfPrivateSetIntersectionEngine,
+    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, ParquetRowGroupPruner,
+    PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
+    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
+    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
+    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QpackRfc9204DynamicTableCodec,
+    QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec, QuotaLimitSpec, QuotaMetric,
+    RaftNodeEngine, RaimFaultDetectionAndExclusion, ReciprocalRankFusion, ReedSolomonCodec,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
+    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
+    Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
+    RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer, Rtcm3RtkFrameCodec,
     RuntimeTuningPlan, Saml2AssertionVerifier, SbaNrfSliceAdmissionEngine, ScalableBloomFilter,
     SchemaCompatibilityGate, Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine,
     SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
@@ -7350,6 +7353,147 @@ impl AutoConfiguration for EnterpriseBgpRpkiCxlRdmaAndDoraOscalAutoConfiguration
     }
 }
 
+/// Auto-configuration for IETF RFC 9000 `QUIC v1` / RFC 9204 `QPACK` / `HTTP/3 WebTransport`
+/// (`QuicV1VarIntAndHeaderCodec`, `QpackRfc9204DynamicTableCodec`, `Http3WebTransportMultiplexer`),
+/// LF AI & Data `OpenLineage v2` Column PII Taint DAG / `ODCS v3.0` / `WAP` Circuit-Breaker
+/// (`OpenLineageV2GraphTracker`, `OdcsV3DataContractValidator`, `DataQualitySlaCircuitBreaker`),
+/// and `RTCM 10403.3` `CRC-24Q` RTK GNSS / `RAIM FDE` / IMU Dead-Reckoning
+/// (`Rtcm3RtkFrameCodec`, `RaimFaultDetectionAndExclusion`, `ImuOdometryDeadReckoningFuser`)
+/// under `linda.enterprise.quic_lineage_gnss.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseQuicHttp3OpenLineageAndRtcmGnssAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseQuicHttp3OpenLineageAndRtcmGnssAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.quic_lineage_gnss"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.quic_lineage_gnss.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<Http3WebTransportMultiplexer>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let ntrip_secret = env
+            .get("linda.enterprise.quic_lineage_gnss.ntrip-caster-secret")
+            .unwrap_or("linda-default-ntrip2-rtk-caster-secret-2026");
+        if ntrip_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.quic_lineage_gnss.ntrip-caster-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "ntrip-caster-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let qpack_capacity = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.quic_lineage_gnss.qpack-dynamic-table-bytes",
+            4_096,
+            "QPACK dynamic table capacity in 64..=1048576",
+        )? as usize;
+        let qpack_blocked = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.quic_lineage_gnss.qpack-max-blocked-streams",
+            16,
+            "QPACK max blocked streams in 1..=4096",
+        )? as usize;
+        if !(1..=4_096).contains(&qpack_blocked) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.quic_lineage_gnss.qpack-max-blocked-streams".into(),
+                    value: qpack_blocked.to_string(),
+                    expected: "QPACK max blocked streams in 1..=4096",
+                },
+            ));
+        }
+        let wap_max_null_bps = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.quic_lineage_gnss.wap-max-null-bps",
+            50,
+            "WAP max null rate in 0..=10000 bps",
+        )?;
+        if wap_max_null_bps > 10_000 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.quic_lineage_gnss.wap-max-null-bps".into(),
+                    value: wap_max_null_bps.to_string(),
+                    expected: "WAP max null rate in 0..=10000 bps",
+                },
+            ));
+        }
+        let gnss_hal_mm = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.quic_lineage_gnss.gnss-hal-mm",
+            1_500,
+            "GNSS Horizontal Alert Limit in 50..=50000 mm",
+        )?;
+        if !(50..=50_000).contains(&gnss_hal_mm) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.quic_lineage_gnss.gnss-hal-mm".into(),
+                    value: gnss_hal_mm.to_string(),
+                    expected: "GNSS Horizontal Alert Limit in 50..=50000 mm",
+                },
+            ));
+        }
+
+        if !context.contains::<QuicV1VarIntAndHeaderCodec>() {
+            context.register(QuicV1VarIntAndHeaderCodec)?;
+        }
+        if !context.contains::<QpackRfc9204DynamicTableCodec>() {
+            let qpack = QpackRfc9204DynamicTableCodec::new(qpack_capacity, qpack_blocked).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.quic_lineage_gnss.qpack-dynamic-table-bytes"
+                                .into(),
+                            value: qpack_capacity.to_string(),
+                            expected: "QPACK dynamic table capacity >= 64 bytes",
+                        },
+                    )
+                },
+            )?;
+            context.register(qpack)?;
+        }
+        if !context.contains::<Http3WebTransportMultiplexer>() {
+            context.register(Http3WebTransportMultiplexer::new())?;
+        }
+        if !context.contains::<OpenLineageV2GraphTracker>() {
+            context.register(OpenLineageV2GraphTracker::new())?;
+        }
+        if !context.contains::<OdcsV3DataContractValidator>() {
+            context.register(OdcsV3DataContractValidator)?;
+        }
+        if !context.contains::<DataQualitySlaCircuitBreaker>() {
+            context.register(DataQualitySlaCircuitBreaker::new(
+                wap_max_null_bps as u16,
+                0,
+                300,
+            ))?;
+        }
+        if !context.contains::<Rtcm3RtkFrameCodec>() {
+            context.register(Rtcm3RtkFrameCodec)?;
+        }
+        if !context.contains::<RaimFaultDetectionAndExclusion>() {
+            context.register(RaimFaultDetectionAndExclusion::new(350, gnss_hal_mm))?;
+        }
+        if !context.contains::<ImuOdometryDeadReckoningFuser>() {
+            context.register(ImuOdometryDeadReckoningFuser::new(500))?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -7437,6 +7581,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseBgpRpkiCxlRdmaAndDoraOscalAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseQuicHttp3OpenLineageAndRtcmGnssAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -8359,7 +8506,8 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, true, true, false,
+                false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -10363,6 +10511,59 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.netsec_cxl_dora.oscal-signing-secret"));
         assert!(!err.to_string().contains("leak-oscal-55"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_quic_http3_openlineage_and_rtcm_gnss_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.quic_lineage_gnss.qpack-dynamic-table-bytes",
+                    "8192",
+                )
+                .property(
+                    "linda.enterprise.quic_lineage_gnss.qpack-max-blocked-streams",
+                    "32",
+                )
+                .property("linda.enterprise.quic_lineage_gnss.wap-max-null-bps", "25")
+                .property("linda.enterprise.quic_lineage_gnss.gnss-hal-mm", "1200")
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseQuicHttp3OpenLineageAndRtcmGnssAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply quic+lineage+gnss");
+        assert!(applied);
+        assert!(ctx.contains::<QuicV1VarIntAndHeaderCodec>());
+        assert!(ctx.contains::<QpackRfc9204DynamicTableCodec>());
+        assert!(ctx.contains::<Http3WebTransportMultiplexer>());
+        assert!(ctx.contains::<OpenLineageV2GraphTracker>());
+        assert!(ctx.contains::<OdcsV3DataContractValidator>());
+        assert!(ctx.contains::<DataQualitySlaCircuitBreaker>());
+        assert!(ctx.contains::<Rtcm3RtkFrameCodec>());
+        assert!(ctx.contains::<RaimFaultDetectionAndExclusion>());
+        assert!(ctx.contains::<ImuOdometryDeadReckoningFuser>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.quic_lineage_gnss.ntrip-caster-secret",
+                    "leak-ntrip-56",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseQuicHttp3OpenLineageAndRtcmGnssAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short ntrip-caster-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.quic_lineage_gnss.ntrip-caster-secret"));
+        assert!(!err.to_string().contains("leak-ntrip-56"));
         assert!(err.to_string().contains("****"));
     }
 }

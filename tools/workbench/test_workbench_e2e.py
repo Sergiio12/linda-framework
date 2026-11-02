@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_25_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_26_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 25)
-        self.assertEqual(body["total_count"], 25)
+        self.assertEqual(body["passed_count"], 26)
+        self.assertEqual(body["total_count"], 26)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 55)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 52)
-        self.assertEqual(ov["stats"]["cli_generators"], 53)
-        self.assertEqual(ov["stats"]["migration_templates"], 53)
-        self.assertEqual(ov["stats"]["mcp_tools"], 114)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 56)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 53)
+        self.assertEqual(ov["stats"]["cli_generators"], 54)
+        self.assertEqual(ov["stats"]["migration_templates"], 54)
+        self.assertEqual(ov["stats"]["mcp_tools"], 116)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -567,6 +567,48 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g55 = json.loads(raw_g55)
         self.assertEqual(st_g55, 200)
         self.assertGreater(g55["count"], 0)
+
+        # 17. Rocq Prover 9.0 SDK + QUIC v1/HTTP3/QPACK/WebTransport + OpenLineage v2/ODCS/WAP + RTCM 3.3/RAIM/DR + Win10 MsQuic
+        st_rocq, _, rocq_res = self._post_json("/api/workbench/sdk-gen", {"target": "rocq"})
+        self.assertEqual(st_rocq, 200)
+        self.assertTrue(rocq_res["ok"])
+        self.assertTrue(rocq_res["files"][0]["filename"].endswith("LindaApiRocqClient.v"))
+        self.assertIn("tp_valid_len_55 : String.length tp_header = 55%nat", rocq_res["files"][0]["code"])
+
+        st_qlg, _, qlg = self._post_json(
+            "/api/workbench/quic-lineage-gnss",
+            {"sql_engine": "oracle", "null_violations_bps": "15", "tamper_rtcm_crc": "false"},
+        )
+        self.assertEqual(st_qlg, 200)
+        self.assertTrue(qlg["ok"])
+        self.assertTrue(qlg["quic_initial_roundtrip_ok"])
+        self.assertEqual(qlg["quic_pto_micros"], 260000)
+        self.assertTrue(qlg["qpack_hol_protected_ok"])
+        self.assertEqual(qlg["quarter_stream_id"], 18)
+        self.assertTrue(qlg["webtransport_datagram_ok"])
+        self.assertTrue(qlg["openlineage_zero_pii_leak"])
+        self.assertTrue(qlg["odcs_backward_compatible"])
+        self.assertTrue(qlg["wap_promoted"])
+        self.assertTrue(qlg["rtcm3_crc24q_valid"])
+        self.assertTrue(qlg["raim_integrity_ok"])
+        self.assertEqual(qlg["raim_excluded_prn"], 24)
+        self.assertTrue(qlg["dr_tunnel_holdover_ok"])
+        self.assertIn(":1", qlg["dialect_gnss_sql"])
+        self.assertTrue(qlg["win10_msquic_valid"])
+        self.assertEqual(qlg["win10_msquic_api_version"], 2)
+
+        st_qlg_atk, _, qlg_atk = self._post_json(
+            "/api/workbench/quic-lineage-gnss",
+            {"null_violations_bps": "180", "tamper_rtcm_crc": "true"},
+        )
+        self.assertEqual(st_qlg_atk, 200)
+        self.assertFalse(qlg_atk["wap_promoted"])
+        self.assertFalse(qlg_atk["rtcm3_crc24q_valid"])
+
+        st_g56, _, raw_g56 = self._get("/api/workbench/graph-search?q=QuicV1VarIntAndHeaderCodec")
+        g56 = json.loads(raw_g56)
+        self.assertEqual(st_g56, 200)
+        self.assertGreater(g56["count"], 0)
 
 
 if __name__ == "__main__":

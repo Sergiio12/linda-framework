@@ -137,6 +137,8 @@ pub mod feature_flags;
 pub mod gdpr_privacy;
 /// Multi-region geo-locality, sovereign data-residency & EWMA latency failover router.
 pub mod geo_federation;
+/// RTCM 10403.3 (`0xD3` + `CRC-24Q`) RTK GNSS, `RAIM` FDE & IMU/Wheel Dead-Reckoning Holdover.
+pub mod gnss_rtcm3_ntrip_ubx_dead_reckoning;
 /// Request-scoped DataLoader (`N+1` eliminator), APQ allowlist & GraphQL complexity firewall.
 pub mod graphql_federation_dataloader;
 /// Zero-reflection RFC 6570 URI Templates, RFC 8288 Web Linking & security-trimmed `HAL-FORMS`.
@@ -210,6 +212,8 @@ pub mod oidc_jwk_federation;
 pub mod openapi;
 /// CNCF `OpenFeature v1.x` Mutual-Exclusion Layers, `SRM` $\chi^2$, `CUPED` & `mSPRT` Testing.
 pub mod openfeature_experiment_cuped_sprt;
+/// LF AI & Data `OpenLineage v2` Column PII Taint DAG, `ODCS v3.0` Contracts & `WAP` Quality Gate.
+pub mod openlineage_data_contracts_soda_quality;
 /// 5G Open RAN (`O-RAN E2SM-KPM`), `IEEE 1588-2019 PTP` phase servo, and `3GPP N4 PFCP` UPF SDN.
 pub mod oran_ptp_pfcp_upf;
 /// Power-of-Two-Choices (`P2C`) + Peak-EWMA latency-aware upstream load balancer.
@@ -225,6 +229,8 @@ mod property_sources;
 pub mod psi_pir_fhe_mpc_privacy;
 /// QR codes for development URLs (encoder, terminal and SVG renderers).
 pub mod qr;
+/// IETF RFC 9000 `QUIC v1`, RFC 9204 `QPACK` Dynamic Compression & `HTTP/3 WebTransport` Multiplexer.
+pub mod quic_rfc9000_http3_qpack_webtransport;
 /// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
 pub mod raft_quorum;
 /// Datacenter RDMA `RoCEv2` Queue Pair, `NVMe-oF/TCP` Capsule Framer & `CXL 3.0` Tiered Memory Planner.
@@ -562,6 +568,11 @@ pub use gdpr_privacy::{
 pub use geo_federation::{
     GeoFederationPort, GeoFederationRouter, GeoRoutePlan, RegionEndpoint, RegionHealthState,
 };
+pub use gnss_rtcm3_ntrip_ubx_dead_reckoning::{
+    DecodedRtcm3Frame, GnssIntegrityError, ImuOdometryDeadReckoningFuser, RaimEvaluationReport,
+    RaimFaultDetectionAndExclusion, Rtcm3RtkFrameCodec, SatellitePseudorangeResidual,
+    CRC24Q_POLYNOMIAL, RTCM3_PREAMBLE_BYTE,
+};
 pub use graphql_federation_dataloader::{
     BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
     QueryInspectionReport,
@@ -696,6 +707,11 @@ pub use openfeature_experiment_cuped_sprt::{
     CupedAndSrmReport, ExperimentationError, OpenFeatureAssignment, OpenFeatureContextEvaluator,
     SrmAndCupedExperimentAnalyzer, DEFAULT_SRM_CRITICAL_MILLI_CHI2, EXPERIMENT_LAYER_SLOTS_BPS,
 };
+pub use openlineage_data_contracts_soda_quality::{
+    ColumnSensitivity, DataQualitySlaCircuitBreaker, LineageRunState, LineageTransformKind,
+    OdcsColumnType, OdcsCompatibilityMode, OdcsFieldSpec, OdcsV3DataContractValidator,
+    OpenLineageGovernanceError, OpenLineageV2GraphTracker, WapBatchTelemetry,
+};
 pub use oran_ptp_pfcp_upf::{
     Ieee1588PtpBoundaryServo, OranE2SmKpmIndicationGuard, OranSliceControlDecision,
     OranTelecomSdnError, PfcpForwardingAction, PfcpN4UpfSessionEngine, PfcpPacketVerdict,
@@ -726,6 +742,12 @@ pub use psi_pir_fhe_mpc_privacy::{
     MaskedHomomorphicContribution, MpcPrivacyError, OprfPrivateSetIntersectionEngine,
     PsiIntersectionReport, MERSENNE_61_MODULUS, MIN_MPC_SECRET_BYTES,
     MIN_PSI_K_ANONYMITY_THRESHOLD,
+};
+pub use quic_rfc9000_http3_qpack_webtransport::{
+    Http3WebTransportMultiplexer, QpackEncodingDisposition, QpackRfc9204DynamicTableCodec,
+    QuicV1InitialPacket, QuicV1VarIntAndHeaderCodec, QuicWebTransportError,
+    QPACK_ENTRY_OVERHEAD_BYTES, QUIC_ANTI_AMPLIFICATION_FACTOR, QUIC_MAX_CID_LEN, QUIC_MAX_VARINT,
+    QUIC_V1_VERSION,
 };
 pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
@@ -896,7 +918,8 @@ pub use windows_ipc::{
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
     Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
-    Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
+    Windows10MmcssPacketQosDscpPlan, Windows10MsQuicSchannelKernelOffloadPlan,
+    Windows10NamedPipeSddlSecurityPlan, Windows10NamedPipeSddlSecurityPlan,
     Windows10NetworkDirectNdkpiRdmaPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
     Windows10NvmeProtocolCommandPassthroughPlan, Windows10PerCoreSocketShardingPlan,
     Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
@@ -914,15 +937,16 @@ pub use windows_ipc::{
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH, WIN32_FWP_ACTION_BLOCK,
     WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,
-    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA,
-    WIN32_NT_TIMER_RESOLUTION_500US_100NS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
-    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
-    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_MSQUIC_API_VERSION_2, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+    WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA, WIN32_NT_TIMER_RESOLUTION_500US_100NS,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
+    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+    WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_PROTOCOL_TYPE_NVME,
-    WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_SECBUFFER_CHANNEL_BINDINGS,
-    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
-    WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME, WIN32_ROCEV2_PFC_PRIORITY_3,
+    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
     WIN32_VBS_RUNNING_STATUS,

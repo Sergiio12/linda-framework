@@ -122,6 +122,8 @@ pub mod pool_config;
 pub mod privacy_sql;
 #[path = "../../crates/starters/linda-starter-data/src/query_builder.rs"]
 pub mod query_builder;
+#[path = "../../crates/starters/linda-starter-data/src/quic_lineage_gnss_sql.rs"]
+pub mod quic_lineage_gnss_sql;
 #[path = "../../crates/starters/linda-starter-data/src/quota_sql.rs"]
 pub mod quota_sql;
 #[path = "../../crates/starters/linda-starter-data/src/rebac_zanzibar_sql.rs"]

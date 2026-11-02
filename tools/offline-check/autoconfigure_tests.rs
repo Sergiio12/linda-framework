@@ -1047,6 +1047,18 @@ pub use zk_pedersen_range_confidential_ledger::{
     PEDERSEN_GEN_G, PEDERSEN_PRIME_M61,
 };
 
+#[path = "../../crates/linda-core/src/quic_rfc9000_http3_qpack_webtransport.rs"]
+pub mod quic_rfc9000_http3_qpack_webtransport;
+pub use quic_rfc9000_http3_qpack_webtransport::*;
+
+#[path = "../../crates/linda-core/src/openlineage_data_contracts_soda_quality.rs"]
+pub mod openlineage_data_contracts_soda_quality;
+pub use openlineage_data_contracts_soda_quality::*;
+
+#[path = "../../crates/linda-core/src/gnss_rtcm3_ntrip_ubx_dead_reckoning.rs"]
+pub mod gnss_rtcm3_ntrip_ubx_dead_reckoning;
+pub use gnss_rtcm3_ntrip_ubx_dead_reckoning::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v17.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v18.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (25 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (26 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">55</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">56</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">52</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">53</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">114</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">53</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">54</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">116</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (55)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (56)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 53 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 54 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 52 SDKs, MCP (114) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 53 SDKs, MCP (116) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -87,6 +87,7 @@
         <button class="tab-btn" data-tab="tab-telco-spatial-zk" type="button">21. 5G SA Slicing/SUCI, WKB/Hilbert/ISOBUS &amp; ZK/VBS</button>
         <button class="tab-btn" data-tab="tab-lakehouse-regtech-mls" type="button">22. Arrow/Parquet/Iceberg, XBRL/FRTB/EMIR &amp; MLS/OHTTP</button>
         <button class="tab-btn" data-tab="tab-netsec-cxl-dora" type="button">23. BGP-4/RPKI/IPFIX, RoCEv2/NVMe-oF/CXL 3.0 &amp; DORA/OSCAL</button>
+        <button class="tab-btn" data-tab="tab-quic-lineage-gnss" type="button">24. QUIC v1/HTTP3/WebTransport, OpenLineage/WAP &amp; RTCM3/RAIM/MsQuic</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1207,6 +1208,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-ncd-atk-btn" type="button">Simular Secuestro Sub-Prefijo `BGP /24` + Incumplimiento `UE DORA (6h &gt; 4h)`</button>
           </div>
           <div class="output-box" id="ncd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 24: QUIC V1/HTTP3/QPACK/WEBTRANSPORT + OPENLINEAGE V2/ODCS V3.0/WAP + RTCM 3.3/RAIM FDE/DR + WIN10 MSQUIC -->
+      <section class="tab-panel" id="tab-quic-lineage-gnss">
+        <div class="card">
+          <div class="card-header">
+            <h2>IETF RFC 9000 QUIC v1 / RFC 9204 QPACK / RFC 9297 HTTP/3 WebTransport + LF AI OpenLineage v2 / ODCS v3.0 / WAP + RTCM 10403.3 CRC-24Q / RAIM FDE / IMU DR + Win10 MsQuic</h2>
+            <span class="badge badge-pass" id="qlg-verdict">QUIC/WEBTRANSPORT, OPENLINEAGE/WAP &amp; RTCM3/RAIM OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>QuicV1VarIntAndHeaderCodec</code> (<code>RFC 9000 Initial</code> + anti-amplificación 3x + <code>PTO</code>) + <code>QpackRfc9204DynamicTableCodec</code> (fallback anti-bloqueo <code>HoL</code>) + <code>Http3WebTransportMultiplexer</code> (<code>quarter_stream_id = 18</code>), el grafo de linaje <code>OpenLineageV2GraphTracker</code> (<code>ColumnLineage PII</code>) + <code>OdcsV3DataContractValidator</code> + cortacircuitos <code>DataQualitySlaCircuitBreaker</code> (<code>WAP</code>), la cinemática satelital <code>Rtcm3RtkFrameCodec</code> (<code>CRC-24Q 0x1864CFB</code>) + <code>RaimFaultDetectionAndExclusion</code> (<code>FDE PRN 24</code>) + <code>ImuOdometryDeadReckoningFuser</code> y el plan <code>Windows 10 MsQuic v2 (msquic.dll + Schannel TLS 1.3 + Offload)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="qlg-null">Tasa de Nulos del Lote <code>Write-Audit-Publish (SLA &le; 50 bps)</code></label>
+              <input class="mono" type="number" id="qlg-null" value="15" min="0" max="10000" />
+            </div>
+            <div class="field">
+              <label for="qlg-crc">Integridad de Trama Satelital <code>RTCM 10403.3 MSM7 (CRC-24Q)</code></label>
+              <select id="qlg-crc">
+                <option value="false" selected>Íntegra (`0xD3` + `CRC-24Q` Válido)</option>
+                <option value="true">Corromper Byte de Efemérides (`CRC-24Q` Rechazado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="qlg-sql">Motor SQL Catálogo Sesiones QUIC / Contratos WAP / Épocas RAIM GNSS</label>
+              <select id="qlg-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-qlg-btn" type="button">Ejecutar QUIC v1/QPACK/WebTransport + OpenLineage/ODCS/WAP + RTCM 3.3/RAIM/DR + Win10 MsQuic</button>
+            <button class="btn btn-warn" id="preset-qlg-atk-btn" type="button">Simular Cuarentena `WAP (null=180 bps)` + Trama `RTCM 3.3 CRC-24Q` Corrupta</button>
+          </div>
+          <div class="output-box" id="qlg-output"></div>
         </div>
       </section>
     </main>

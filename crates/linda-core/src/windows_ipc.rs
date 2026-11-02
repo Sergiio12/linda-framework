@@ -4602,6 +4602,111 @@ impl Windows10NetworkDirectNdkpiRdmaPlan {
     }
 }
 
+/// Official `MsQuicOpenVersion` API major version (`2`) shipped with Windows `msquic.dll` / `msquic.sys`.
+pub const WIN32_MSQUIC_API_VERSION_2: u32 = 2;
+
+/// `QUIC_EXECUTION_PROFILE_TYPE_REAL_TIME` (`1`) pinning MsQuic worker threads to RSS/XDP cores on Windows 10.
+pub const WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME: u32 = 1;
+
+/// Windows 10 `MsQuic` (`msquic.dll` / `msquic.sys`) + `Schannel TLS 1.3 0-RTT` + NIC `*QuicOffload`
+/// + `UDP Send/Receive Segment Coalescing (USO/URO)` HTTP/3 WebTransport kernel plan (Plan #50).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10MsQuicSchannelKernelOffloadPlan {
+    adapter_alias: String,
+    alpn_protocol: String,
+    udp_listen_port: u16,
+    enable_nic_quic_crypto_offload: bool,
+}
+
+impl Windows10MsQuicSchannelKernelOffloadPlan {
+    pub fn new(
+        adapter_alias: &str,
+        alpn_protocol: &str,
+        udp_listen_port: u16,
+        enable_nic_quic_crypto_offload: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(adapter_alias)?;
+        let alpn = LocalIpcEndpoint::new(alpn_protocol)?;
+        if udp_listen_port == 0 {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            adapter_alias: ep.name().to_owned(),
+            alpn_protocol: alpn.name().to_owned(),
+            udp_listen_port,
+            enable_nic_quic_crypto_offload,
+        })
+    }
+
+    #[must_use]
+    pub fn adapter_alias(&self) -> &str {
+        &self.adapter_alias
+    }
+
+    #[must_use]
+    pub fn alpn_protocol(&self) -> &str {
+        &self.alpn_protocol
+    }
+
+    #[must_use]
+    pub const fn udp_listen_port(&self) -> u16 {
+        self.udp_listen_port
+    }
+
+    #[must_use]
+    pub const fn enable_nic_quic_crypto_offload(&self) -> bool {
+        self.enable_nic_quic_crypto_offload
+    }
+
+    /// Renders a Win32 C11/C++ `MsQuicOpenVersion(2, &MsQuic)` + `QUIC_EXECUTION_PROFILE_TYPE_REAL_TIME` snippet.
+    #[must_use]
+    pub fn render_win32_msquic_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 MsQuic v2 + Schannel TLS 1.3 + NIC *QuicOffload ({nic}, ALPN={alpn}, UDP/{port}) */\n\
+             #include <windows.h>\n\
+             #include <winsock2.h>\n\
+             /* MsQuicOpenVersion(LINDA_MSQUIC_API_V2, (const void**)&MsQuic) over msquic.dll / msquic.sys */\n\
+             #define LINDA_MSQUIC_API_V2 {ver}U\n\
+             #define LINDA_QUIC_EXEC_PROFILE_REAL_TIME {prof}U\n\
+             WORD linda_msquic_udp_listen_port(void) {{ return {port}U; }}\n\
+             const char* linda_msquic_alpn_id(void) {{ return \"{alpn}\"; }}\n",
+            nic = self.adapter_alias,
+            alpn = self.alpn_protocol,
+            port = self.udp_listen_port,
+            ver = WIN32_MSQUIC_API_VERSION_2,
+            prof = WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script configuring NIC `*QuicOffload` and `USO/URO`.
+    #[must_use]
+    pub fn render_windows10_powershell_msquic_offload_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 MsQuic v2 + Schannel TLS 1.3 + NIC *QuicOffload + UDP USO/URO Tuning\n\
+             $AdapterAlias = '{nic}'\n\
+             $AlpnProtocol = '{alpn}'\n\
+             $QuicUdpPort = {port}\n\
+             $MsQuicApiVersion = {ver}\n\
+             $ExecutionProfileRealTime = {prof}\n\
+             $EnableQuicCryptoOffload = ${offload}\n\
+             Write-Output \"[Linda Win10 MsQuic] Adapter=$AdapterAlias ALPN=$AlpnProtocol UDP=$QuicUdpPort ApiV=$MsQuicApiVersion Profile=$ExecutionProfileRealTime CryptoOffload=$EnableQuicCryptoOffload\"\n",
+            nic = self.adapter_alias,
+            alpn = self.alpn_protocol,
+            port = self.udp_listen_port,
+            ver = WIN32_MSQUIC_API_VERSION_2,
+            prof = WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME,
+            offload = if self.enable_nic_quic_crypto_offload {
+                "true"
+            } else {
+                "false"
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5639,5 +5744,29 @@ mod tests {
         assert!(Windows10NetworkDirectNdkpiRdmaPlan::new("COM1", 4096, 256, true).is_err());
         assert!(Windows10NetworkDirectNdkpiRdmaPlan::new("Nic0", 1000, 256, true).is_err());
         assert!(Windows10NetworkDirectNdkpiRdmaPlan::new("Nic0", 4096, 16, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_msquic_schannel_kernel_offload_plan_and_rejects_zero_port() {
+        let plan =
+            Windows10MsQuicSchannelKernelOffloadPlan::new("Intel-E810-Quic0", "h3", 443, true)
+                .expect("valid Win10 MsQuic v2 plan");
+        assert_eq!(plan.adapter_alias(), "Intel-E810-Quic0");
+        assert_eq!(plan.alpn_protocol(), "h3");
+        assert_eq!(plan.udp_listen_port(), 443);
+        assert!(plan.enable_nic_quic_crypto_offload());
+
+        let c_code = plan.render_win32_msquic_c_snippet();
+        assert!(c_code.contains("LINDA_MSQUIC_API_V2 2U"));
+        assert!(c_code.contains("LINDA_QUIC_EXEC_PROFILE_REAL_TIME 1U"));
+        assert!(c_code.contains("\"h3\""));
+
+        let ps1 = plan.render_windows10_powershell_msquic_offload_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$QuicUdpPort = 443"));
+        assert!(ps1.contains("$MsQuicApiVersion = 2"));
+
+        assert!(Windows10MsQuicSchannelKernelOffloadPlan::new("PRN", "h3", 443, true).is_err());
+        assert!(Windows10MsQuicSchannelKernelOffloadPlan::new("Nic0", "h3", 0, true).is_err());
     }
 }
