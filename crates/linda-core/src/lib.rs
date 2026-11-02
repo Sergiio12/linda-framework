@@ -19,6 +19,8 @@ pub mod amqp_quorum_dedup_broker;
 pub mod aop_interceptor_chain;
 /// Clean Architecture domain, use-case, port, and diagnostic safety primitives.
 pub mod architecture;
+/// Apache Arrow IPC (`ARROW1`), Parquet Split-Block Bloom Filter & Iceberg v2 Snapshot Catalog.
+pub mod arrow_ipc_parquet_iceberg_lakehouse;
 /// Cryptographic SHA-256 hash-chained tamper-evident audit ledger.
 pub mod audit_chain;
 /// Multi-Armed Bandit (`MAB`) Thompson Sampling + UCB1 adaptive endpoint router.
@@ -182,6 +184,8 @@ pub mod matter_thread_bacnet_knx_building;
 pub mod merkle_antientropy;
 /// Counters, gauges, histograms, and the tags that tell their series apart.
 pub mod metrics;
+/// IETF RFC 9420 `MLS` Left-Balanced `TreeKEM`, RFC 9458 `OHTTP` & RFC 9576 `Privacy Pass`.
+pub mod mls_rfc9420_oblivious_http_privacy;
 /// Bounded-context architecture verifier and transactional event publication registry.
 pub mod modulith_event_publication;
 /// Dayan, Athanassoulis & Idreos (SIGMOD 2017) `Monkey` Optimal LSM-Tree Bloom Filter Co-Tuner.
@@ -309,6 +313,8 @@ pub mod write_batcher;
 pub mod ws_security_soap_mtom;
 /// Scan-resistant W-TinyLFU multi-tier L1 cache with decaying Count-Min admission sketch.
 pub mod wtinylfu_cache;
+/// XBRL 2.1 Linkbase Auditor, Basel III/IV `FRTB` Expected Shortfall / `SA-CCR` & EMIR Refit `UTI`.
+pub mod xbrl_basel_emir_regtech_risk;
 /// Graf & Lemire (ACM JEA 2020) static 8-bit/16-bit Xor Filter (`XorFilter8`, `XorFilter16`).
 pub mod xor_ribbon_filter;
 /// Zero-Knowledge Pedersen Commitments, 16-Bit `OR`-Sigma Range Proofs & Confidential Ledger.
@@ -345,6 +351,12 @@ pub use architecture::{
     redact_connection_url, AggregateEnvelope, AggregateVersion, AsyncUseCase, Clock, DomainError,
     DomainErrorKind, DomainEventPort, EntityId, EventBusPortAdapter, ExecutionContext, FieldIssue,
     FixedClock, SequenceGenerator, SystemClock, UseCase, UseCaseFuture, ValueObject,
+};
+pub use arrow_ipc_parquet_iceberg_lakehouse::{
+    ArrowInt64ColumnBatch, ArrowIpcRecordBatchCodec, IcebergOperation, IcebergV2Snapshot,
+    IcebergV2SnapshotCatalog, LakehouseEngineError, ParquetRowGroupPruner,
+    ARROW_DEFAULT_BUFFER_ALIGNMENT, ARROW_IPC_CONTINUATION_MARKER, ARROW_IPC_FILE_MAGIC,
+    PARQUET_SBBF_WORDS_PER_BLOCK,
 };
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
@@ -624,6 +636,12 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use mls_rfc9420_oblivious_http_privacy::{
+    DecodedOhttpEncapsulatedRequest, MlsOhttpPrivacyError, MlsRfc9420TreeKemGroup,
+    Rfc9458ObliviousHttpRelayGuard, Rfc9576PrivacyPassRedemptionVerifier,
+    MLS_CIPHERSUITE_X25519_CHACHA20_SHA256, OHTTP_HPKE_KEM_X25519_SHA256,
+    PRIVACY_PASS_TOKEN_TYPE_BLIND_RSA,
+};
 pub use modulith_event_publication::{
     fnv1a64_digest, EventPublicationEntry, ModuleBoundaryGraph, ModulithError,
     ModulithVerificationReport, PublicationStatus, TransactionalEventPublicationRegistry,
@@ -858,7 +876,8 @@ pub use windows_ipc::{
     Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
     Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
-    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan, Windows10PerCoreSocketShardingPlan,
+    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10NvmeProtocolCommandPassthroughPlan, Windows10PerCoreSocketShardingPlan,
     Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
     Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
@@ -872,15 +891,16 @@ pub use windows_ipc::{
     WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
     WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
-    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_HVSOCKET_HIGH_VTL, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
-    WIN32_NT_TIMER_RESOLUTION_500US_100NS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
-    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
-    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH, WIN32_FWP_ACTION_BLOCK,
+    WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,
+    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_NT_TIMER_RESOLUTION_500US_100NS,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
+    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+    WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
-    WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
-    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
-    WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_PROTOCOL_TYPE_NVME,
+    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
     WIN32_VBS_RUNNING_STATUS,
@@ -894,6 +914,11 @@ pub use ws_security_soap_mtom::{
     WsSecurityHeaderEnvelope,
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
+pub use xbrl_basel_emir_regtech_risk::{
+    EmirActionType, EmirRefitUtiAndMifirGate, FrtbAndSaCcrRiskSummary,
+    FrtbMarketAndSaCcrRiskEngine, RegtechRiskError, XbrlCalculationArc,
+    XbrlCalculationLinkbaseVerifier, BASEL_SACCR_ALPHA_BPS, ISO17442_LEI_LEN, MAX_EMIR_UTI_CHARS,
+};
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 pub use zk_pedersen_range_confidential_ledger::{
     BitDecompositionRangeProof, BitOrSigmaProof, ConfidentialNullifierRegistry,

@@ -5153,3 +5153,92 @@ fn generate_telco_spatial_zk_lean4_sdk_and_telco_spatial_zk_migration_succeed() 
         .expect("verify telco-spatial-zk migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_lakehouse_regtech_mls_bundle_idris2_sdk_and_six_engine_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("lakehouse-regtech-core");
+    super::project::create_project_command(&[
+        "lakehouse-regtech-core".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "lakehouse-regtech-mls".to_string(),
+        "--mls-leaves".to_string(),
+        "512".to_string(),
+        "--nvme-qd".to_string(),
+        "512".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate lakehouse-regtech-mls bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("lakehouse-regtech-mls/lakehouse-regtech-mls-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("mls_max_group_leaves = 512")
+            && toml_cfg.contains("nvme_submission_queue_depth = 512")
+            && toml_cfg.contains("linda_iceberg_v2_snapshots")
+            && toml_cfg.contains("linda_emir_xbrl_regulatory_reports")
+            && toml_cfg.contains("linda_mls_treekem_group_epochs"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("lakehouse-regtech-mls/Configure-Win10StorNvmeLakehouse.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("0x002DD380")
+            && ps1.contains("0xC0000000")
+            && ps1.contains("stornvme"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "idris".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Idris 2 QTT SDK");
+    let idr_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.idr")).unwrap();
+    assert!(
+        idr_sdk.contains("module LindaApiClient")
+            && idr_sdk.contains("(1 _ : LinearHttpSession)")
+            && idr_sdk.contains("0 validLength : length header = 55")
+            && idr_sdk.contains("x-linda-ohttp-key-id")
+            && idr_sdk.contains("LindaProblemDetails"),
+        "{idr_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("lakehouse_regtech_mls_{idx}"),
+            "--template".to_string(),
+            "lakehouse-regtech-mls".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add lakehouse-regtech-mls migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify lakehouse-regtech-mls migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

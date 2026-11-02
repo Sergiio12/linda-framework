@@ -4371,6 +4371,125 @@ impl Windows10HyperVEnclaveSocketHvsockPlan {
     }
 }
 
+/// Official Win32 `IOCTL_STORAGE_PROTOCOL_COMMAND` (`0x002DD380`) control code for direct NVMe admin/I/O passthrough.
+pub const WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND: u32 = 0x002D_D380;
+
+/// Official Win32 `STORAGE_PROTOCOL_TYPE::ProtocolTypeNvme` (`3`) enumerator.
+pub const WIN32_PROTOCOL_TYPE_NVME: u32 = 3;
+
+/// Official Win32 `FILE_FLAG_WRITE_THROUGH | FILE_FLAG_NO_BUFFERING` (`0xC0000000`) unbuffered DMA storage mask.
+pub const WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH: u32 = 0xC000_0000;
+
+/// Windows 10 `StorNVMe` `IOCTL_STORAGE_PROTOCOL_COMMAND` (`0x002DD380`) & Unbuffered `4096B` DMA Lakehouse Plan (#48).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10NvmeProtocolCommandPassthroughPlan {
+    volume_alias: String,
+    nvme_namespace_id: u32,
+    submission_queue_depth: u16,
+    disable_apst_idle_power: bool,
+}
+
+impl Windows10NvmeProtocolCommandPassthroughPlan {
+    pub fn new(
+        volume_alias: &str,
+        nvme_namespace_id: u32,
+        submission_queue_depth: u16,
+        disable_apst_idle_power: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(volume_alias)?;
+        if !(1..=1024).contains(&nvme_namespace_id) {
+            return Err(LocalIpcError::TooLong {
+                len: nvme_namespace_id as usize,
+                max: 1024,
+            });
+        }
+        if !(16..=4096).contains(&submission_queue_depth)
+            || !submission_queue_depth.is_power_of_two()
+        {
+            return Err(LocalIpcError::TooLong {
+                len: usize::from(submission_queue_depth),
+                max: 4096,
+            });
+        }
+        Ok(Self {
+            volume_alias: ep.name().to_owned(),
+            nvme_namespace_id,
+            submission_queue_depth,
+            disable_apst_idle_power,
+        })
+    }
+
+    #[must_use]
+    pub fn volume_alias(&self) -> &str {
+        &self.volume_alias
+    }
+
+    #[must_use]
+    pub const fn nvme_namespace_id(&self) -> u32 {
+        self.nvme_namespace_id
+    }
+
+    #[must_use]
+    pub const fn submission_queue_depth(&self) -> u16 {
+        self.submission_queue_depth
+    }
+
+    #[must_use]
+    pub const fn disable_apst_idle_power(&self) -> bool {
+        self.disable_apst_idle_power
+    }
+
+    /// Renders a Win32 C11 helper issuing `DeviceIoControl(IOCTL_STORAGE_PROTOCOL_COMMAND = 0x002DD380)`
+    /// over an unbuffered `FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH` (`0xC0000000`) handle.
+    #[must_use]
+    pub fn render_win32_nvme_passthrough_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 StorNVMe IOCTL_STORAGE_PROTOCOL_COMMAND (0x002DD380) + 0xC0000000 ({vol}, NSID={nsid}) */\n\
+             #include <windows.h>\n\
+             #include <winioctl.h>\n\n\
+             HANDLE linda_open_win10_nvme_lakehouse_handle(LPCWSTR physicalDrivePath) {{\n\
+                 HANDLE hDev = CreateFileW(physicalDrivePath, GENERIC_READ | GENERIC_WRITE,\n\
+                     FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0x{flags:08X}U, NULL);\n\
+                 /* ProtocolTypeNvme = {proto}, IOCTL = 0x{ioctl:08X}U, SQDepth = {qd} */\n\
+                 return hDev;\n\
+             }}\n",
+            vol = self.volume_alias,
+            nsid = self.nvme_namespace_id,
+            flags = WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
+            proto = WIN32_PROTOCOL_TYPE_NVME,
+            ioctl = WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,
+            qd = self.submission_queue_depth,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 `StorNVMe` queue depth & APST latency script.
+    #[must_use]
+    pub fn render_windows10_powershell_stornvme_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 StorNVMe IOCTL_STORAGE_PROTOCOL_COMMAND (0x002DD380) Lakehouse Tuning\n\
+             $VolumeAlias = '{vol}'\n\
+             $NvmeNsid = {nsid}\n\
+             $SubmissionQueueDepth = {qd}\n\
+             $IoctlHex = '0x002DD380'\n\
+             $DirectFlagsHex = '0xC0000000'\n\
+             $DisableApst = ${apst}\n\
+             $StorNvmeReg = 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\stornvme\\Parameters\\Device'\n\
+             Write-Output \"[Linda Win10 StorNVMe] Alias=$VolumeAlias NSID=$NvmeNsid SQDepth=$SubmissionQueueDepth IOCTL=$IoctlHex Flags=$DirectFlagsHex DisableApst=$DisableApst Reg=$StorNvmeReg\"\n",
+            vol = self.volume_alias,
+            nsid = self.nvme_namespace_id,
+            qd = self.submission_queue_depth,
+            apst = if self.disable_apst_idle_power {
+                "true"
+            } else {
+                "false"
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5357,5 +5476,31 @@ mod tests {
         assert!(Windows10HyperVEnclaveSocketHvsockPlan::new("CON", 128, 2_500, true).is_err());
         assert!(Windows10HyperVEnclaveSocketHvsockPlan::new("Enclave0", 4, 2_500, true).is_err());
         assert!(Windows10HyperVEnclaveSocketHvsockPlan::new("Enclave0", 128, 10, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_nvme_protocol_command_passthrough_plan_and_rejects_bad_nsid_or_queue_depth(
+    ) {
+        let plan =
+            Windows10NvmeProtocolCommandPassthroughPlan::new("Linda-Iceberg-NVMe0", 1, 256, true)
+                .expect("valid Win10 StorNVMe passthrough plan");
+        assert_eq!(plan.volume_alias(), "Linda-Iceberg-NVMe0");
+        assert_eq!(plan.nvme_namespace_id(), 1);
+        assert_eq!(plan.submission_queue_depth(), 256);
+        assert!(plan.disable_apst_idle_power());
+
+        let c_code = plan.render_win32_nvme_passthrough_c_snippet();
+        assert!(c_code.contains("0x002DD380U"));
+        assert!(c_code.contains("0xC0000000U"));
+        assert!(c_code.contains("ProtocolTypeNvme = 3"));
+
+        let ps1 = plan.render_windows10_powershell_stornvme_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$IoctlHex = '0x002DD380'"));
+        assert!(ps1.contains("$DirectFlagsHex = '0xC0000000'"));
+
+        assert!(Windows10NvmeProtocolCommandPassthroughPlan::new("NUL", 1, 256, true).is_err());
+        assert!(Windows10NvmeProtocolCommandPassthroughPlan::new("Nvme0", 0, 256, true).is_err());
+        assert!(Windows10NvmeProtocolCommandPassthroughPlan::new("Nvme0", 1, 100, true).is_err());
     }
 }

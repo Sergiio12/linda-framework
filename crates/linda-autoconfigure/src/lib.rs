@@ -29,11 +29,11 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
-    ApplicationContext, AtomicEpochConfigBus, AttributeCondition, AutosarSecOcCanFdVerifier,
-    BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine, BatcherConfig, BbrPacingController,
-    BitemporalLedger, BitstringStatusListRevocationRegistry, Bm25InvertedIndex,
-    BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine,
-    C2paClaimManifestVerifier, CacheManager, CacheProperties, CalvinSequencer,
+    ApplicationContext, ArrowIpcRecordBatchCodec, AtomicEpochConfigBus, AttributeCondition,
+    AutosarSecOcCanFdVerifier, BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine,
+    BatcherConfig, BbrPacingController, BitemporalLedger, BitstringStatusListRevocationRegistry,
+    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
+    BwTreeMappingEngine, C2paClaimManifestVerifier, CacheManager, CacheProperties, CalvinSequencer,
     CamaraQodSessionManager, CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology,
     ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway,
     ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
@@ -44,33 +44,36 @@ use linda_core::{
     DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
     DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
     DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
-    DukptCounterGuard, DurableExecutionJournal, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
-    EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
-    FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
-    FixSessionEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
+    DukptCounterGuard, DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault,
+    Environment, EpaxosReplicaEngine, EtherCatLrWDatagramCodec, FastCdcChunker,
+    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
+    FencedTaskLockManager, FileSinkOptions, FixSessionEngine, FrtbMarketAndSaCcrRiskEngine,
+    FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler, HardwareProfile,
     HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
     HipaaSafeHarborDeIdentifier, HnswIndex, HtbClassSpec, HybridLogicalClock,
-    IataOneOrderAndTypeBEngine, IbltSketch, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
-    Ieee8021QbvTsnTasSchedule, InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger,
-    InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    InTotoSlsaProvenanceGate, Ipv4Cidr, Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator,
-    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming,
-    JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch, KnxNetIpGroupTelegramCodec,
-    LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
-    LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker,
-    MtlsTrustVerifier, MvccMemTable, Nas5gsCountSecurityEngine, ObjectAclEngine,
-    Ocpp201SmartChargingController, OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier,
-    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator,
-    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
+    IataOneOrderAndTypeBEngine, IbltSketch, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay,
+    Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
+    Iso20022SettlementValidator, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
+    ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
+    KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry,
+    LoggingError, LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree,
+    MetricSettings, MetricsRegistry, MlsRfc9420TreeKemGroup, ModuleBoundaryGraph,
+    MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
+    Nas5gsCountSecurityEngine, ObjectAclEngine, Ocpp201SmartChargingController,
+    OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
+    OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OprfPrivateSetIntersectionEngine,
+    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, ParquetRowGroupPruner,
     PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
     PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
     PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
     ProfinetRtIocrWatchdog, PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec,
     QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
     RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
-    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, RingOverflowStrategy,
-    RistMainProfileArqBuffer, RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
+    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
+    Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
+    RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
     SbaNrfSliceAdmissionEngine, ScalableBloomFilter, SchemaCompatibilityGate,
     Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker,
     SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
@@ -83,15 +86,16 @@ use linda_core::{
     ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
     TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry, VersionedConfigLedger,
     WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, WriteBatcher, XorFilter8, ZanzibarRebacEngine, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
-    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_SRM_CRITICAL_MILLI_CHI2,
-    DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
-    DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
+    WorkloadKind, WriteBatcher, XbrlCalculationLinkbaseVerifier, XorFilter8, ZanzibarRebacEngine,
+    ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY,
+    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS,
+    DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS,
+    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS,
+    DEFAULT_SRM_CRITICAL_MILLI_CHI2, DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS,
+    MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    TSN_GATE_MASK_TC7_ISOCHRONOUS,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -7068,6 +7072,163 @@ impl AutoConfiguration for EnterpriseTelco5gSpatialAndZkLedgerAutoConfiguration 
     }
 }
 
+/// Auto-configuration for Apache Arrow IPC (`ARROW1`), Parquet Split-Block Bloom Filter &
+/// Apache Iceberg v2 Snapshot Catalog (`ArrowIpcRecordBatchCodec`, `ParquetRowGroupPruner`,
+/// `IcebergV2SnapshotCatalog`), XBRL 2.1 Linkbase Auditor / Basel III/IV `FRTB` & `SA-CCR` /
+/// EMIR Refit `UTI` (`XbrlCalculationLinkbaseVerifier`, `FrtbMarketAndSaCcrRiskEngine`,
+/// `EmirRefitUtiAndMifirGate`), and IETF RFC 9420 `MLS` `TreeKEM` / RFC 9458 `OHTTP` /
+/// RFC 9576 `Privacy Pass` (`MlsRfc9420TreeKemGroup`, `Rfc9458ObliviousHttpRelayGuard`,
+/// `Rfc9576PrivacyPassRedemptionVerifier`) under `linda.enterprise.lakehouse_regtech_mls.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseLakehouseRegtechAndMlsPrivacyAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseLakehouseRegtechAndMlsPrivacyAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.lakehouse_regtech_mls"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.lakehouse_regtech_mls.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<IcebergV2SnapshotCatalog>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let pp_secret = env
+            .get("linda.enterprise.lakehouse_regtech_mls.privacy-pass-issuer-secret")
+            .unwrap_or("linda-default-rfc9576-privacy-pass-issuer-2026");
+        if pp_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.lakehouse_regtech_mls.privacy-pass-issuer-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "privacy-pass-issuer-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let arrow_align = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.lakehouse_regtech_mls.arrow-batch-alignment-bytes",
+            ARROW_DEFAULT_BUFFER_ALIGNMENT as u32,
+            "power-of-two u32 in 8..=4096",
+        )? as usize;
+        let sbbf_blocks = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.lakehouse_regtech_mls.parquet-bloom-blocks",
+            32,
+            "power-of-two u32 in 1..=4096",
+        )? as usize;
+        let mls_leaves = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.lakehouse_regtech_mls.mls-max-group-leaves",
+            256,
+            "power-of-two u32 in 2..=4096",
+        )? as usize;
+        let reporting_lei = env
+            .get("linda.enterprise.lakehouse_regtech_mls.emir-reporting-lei")
+            .unwrap_or("959800LINDAESREG0019");
+        EmirRefitUtiAndMifirGate::validate_iso17442_lei(reporting_lei.trim()).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.lakehouse_regtech_mls.emir-reporting-lei".into(),
+                    value: reporting_lei.to_owned(),
+                    expected: "20-char ISO 17442 alphanumeric LEI ending in 2 check digits",
+                },
+            )
+        })?;
+
+        if !context.contains::<ArrowIpcRecordBatchCodec>() {
+            let codec = ArrowIpcRecordBatchCodec::new(arrow_align).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.lakehouse_regtech_mls.arrow-batch-alignment-bytes"
+                            .into(),
+                        value: arrow_align.to_string(),
+                        expected: "power-of-two alignment in 8..=4096",
+                    },
+                )
+            })?;
+            context.register(codec)?;
+        }
+        if !context.contains::<ParquetRowGroupPruner>() {
+            let pruner = ParquetRowGroupPruner::new(0, i64::MAX, 0, sbbf_blocks).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.lakehouse_regtech_mls.parquet-bloom-blocks".into(),
+                        value: sbbf_blocks.to_string(),
+                        expected: "power-of-two SBBF block count in 1..=4096",
+                    },
+                )
+            })?;
+            context.register(pruner)?;
+        }
+        if !context.contains::<IcebergV2SnapshotCatalog>() {
+            let catalog =
+                IcebergV2SnapshotCatalog::new("linda_lakehouse.default_v2").map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.lakehouse_regtech_mls.enabled".into(),
+                            value: "true".to_owned(),
+                            expected: "non-empty Iceberg v2 catalog identifier",
+                        },
+                    )
+                })?;
+            context.register(catalog)?;
+        }
+        if !context.contains::<XbrlCalculationLinkbaseVerifier>() {
+            context.register(XbrlCalculationLinkbaseVerifier::new())?;
+        }
+        if !context.contains::<FrtbMarketAndSaCcrRiskEngine>() {
+            context.register(FrtbMarketAndSaCcrRiskEngine)?;
+        }
+        if !context.contains::<EmirRefitUtiAndMifirGate>() {
+            context.register(EmirRefitUtiAndMifirGate::new())?;
+        }
+        if !context.contains::<MlsRfc9420TreeKemGroup>() {
+            let mls = MlsRfc9420TreeKemGroup::new("linda-default-mls-group", mls_leaves).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.lakehouse_regtech_mls.mls-max-group-leaves"
+                                .into(),
+                            value: mls_leaves.to_string(),
+                            expected: "power-of-two MLS group leaf capacity in 2..=4096",
+                        },
+                    )
+                },
+            )?;
+            context.register(mls)?;
+        }
+        if !context.contains::<Rfc9458ObliviousHttpRelayGuard>() {
+            context.register(Rfc9458ObliviousHttpRelayGuard::new())?;
+        }
+        if !context.contains::<Rfc9576PrivacyPassRedemptionVerifier>() {
+            let verifier =
+                Rfc9576PrivacyPassRedemptionVerifier::new(pp_secret.trim().as_bytes(), 0x54)
+                    .map_err(|_| {
+                        linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.lakehouse_regtech_mls.privacy-pass-issuer-secret"
+                            .into(),
+                        value: "****".to_owned(),
+                        expected: "privacy-pass-issuer-secret >= 16 bytes",
+                    },
+                )
+                    })?;
+            context.register(verifier)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -7149,6 +7310,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseTelco5gSpatialAndZkLedgerAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseLakehouseRegtechAndMlsPrivacyAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -8071,7 +8235,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -9971,6 +10135,61 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.telco_spatial_zk.nas-5gs-integrity-secret"));
         assert!(!err.to_string().contains("leak-5g-53"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_lakehouse_regtech_and_mls_privacy_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.lakehouse_regtech_mls.arrow-batch-alignment-bytes",
+                    "64",
+                )
+                .property(
+                    "linda.enterprise.lakehouse_regtech_mls.parquet-bloom-blocks",
+                    "64",
+                )
+                .property(
+                    "linda.enterprise.lakehouse_regtech_mls.mls-max-group-leaves",
+                    "512",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseLakehouseRegtechAndMlsPrivacyAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply lakehouse+regtech+mls");
+        assert!(applied);
+        assert!(ctx.contains::<ArrowIpcRecordBatchCodec>());
+        assert!(ctx.contains::<ParquetRowGroupPruner>());
+        assert!(ctx.contains::<IcebergV2SnapshotCatalog>());
+        assert!(ctx.contains::<XbrlCalculationLinkbaseVerifier>());
+        assert!(ctx.contains::<FrtbMarketAndSaCcrRiskEngine>());
+        assert!(ctx.contains::<EmirRefitUtiAndMifirGate>());
+        assert!(ctx.contains::<MlsRfc9420TreeKemGroup>());
+        assert!(ctx.contains::<Rfc9458ObliviousHttpRelayGuard>());
+        assert!(ctx.contains::<Rfc9576PrivacyPassRedemptionVerifier>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.lakehouse_regtech_mls.privacy-pass-issuer-secret",
+                    "leak-pp-54",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseLakehouseRegtechAndMlsPrivacyAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short privacy-pass-issuer-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.lakehouse_regtech_mls.privacy-pass-issuer-secret"));
+        assert!(!err.to_string().contains("leak-pp-54"));
         assert!(err.to_string().contains("****"));
     }
 }

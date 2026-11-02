@@ -736,6 +736,40 @@
     runTelcoSpatialZk();
   });
 
+  // Tab 22: Apache Arrow IPC/Parquet SBBF/Iceberg v2, XBRL/FRTB/EMIR & MLS RFC 9420/OHTTP/Privacy Pass + Win10 StorNVMe
+  async function runLakehouseRegtechMls() {
+    const { body } = await apiPost('/api/workbench/lakehouse-regtech-mls', {
+      iceberg_expected_seq: String($('lrm-seq').value),
+      inject_privacy_pass_replay: $('lrm-pp').value,
+      sql_engine: $('lrm-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.arrow_roundtrip_ok &&
+        body.parquet_pruned_absent &&
+        body.iceberg_cas_accepted &&
+        body.xbrl_balanced &&
+        body.emir_valid &&
+        body.ohttp_ok &&
+        body.privacy_pass_accepted &&
+        body.win10_nvme_valid
+    );
+    const verdict = $('lrm-verdict');
+    verdict.textContent = ok
+      ? `Arrow/Iceberg v2, XBRL/FRTB/EMIR & MLS/StorNVMe OK · ${body.rust_latency_ms} ms`
+      : 'CONFLICTO ICEBERG V2 CAS O DOBLE CANJE PRIVACY PASS BLOQUEADOS';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('lrm-output').textContent = pretty(body);
+  }
+  $('run-lrm-btn').addEventListener('click', runLakehouseRegtechMls);
+  $('lrm-pp').addEventListener('change', runLakehouseRegtechMls);
+  $('lrm-sql').addEventListener('change', runLakehouseRegtechMls);
+  $('preset-lrm-atk-btn').addEventListener('click', () => {
+    $('lrm-seq').value = '99';
+    $('lrm-pp').value = 'true';
+    runLakehouseRegtechMls();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -845,6 +879,7 @@
         runIndustrialWalletAviation(),
         runMediaBroadcastJmap(),
         runTelcoSpatialZk(),
+        runLakehouseRegtechMls(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

@@ -59,6 +59,8 @@ pub mod avionics_supplychain_oran_sql;
 pub mod dicom_building_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
 pub mod industrial_wallet_aviation_sql;
+#[path = "../../crates/starters/linda-starter-data/src/lakehouse_regtech_mls_sql.rs"]
+pub mod lakehouse_regtech_mls_sql;
 #[path = "../../crates/starters/linda-starter-data/src/media_broadcast_jmap_sql.rs"]
 pub mod media_broadcast_jmap_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
@@ -139,6 +141,8 @@ mod karpenter_vpa_gen;
 mod keda_gen;
 #[path = "../../crates/linda-cli/src/kyverno_opa_gen.rs"]
 mod kyverno_opa_gen;
+#[path = "../../crates/linda-cli/src/lakehouse_regtech_mls_gen.rs"]
+mod lakehouse_regtech_mls_gen;
 #[path = "../../crates/linda-cli/src/media_broadcast_jmap_gen.rs"]
 mod media_broadcast_jmap_gen;
 #[path = "../../crates/linda-cli/src/mesh_gen.rs"]
@@ -4468,6 +4472,190 @@ fn handle_telco_spatial_zk(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_lakehouse_regtech_mls(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use lakehouse_regtech_mls_sql::{
+        LakehouseRegtechAndMlsPrivacySqlCatalog, DEFAULT_ICEBERG_V2_SNAPSHOTS_TABLE,
+    };
+    use linda_core::arrow_ipc_parquet_iceberg_lakehouse::{
+        ArrowIpcRecordBatchCodec, IcebergOperation, IcebergV2SnapshotCatalog,
+        ParquetRowGroupPruner, ARROW_DEFAULT_BUFFER_ALIGNMENT,
+    };
+    use linda_core::mls_rfc9420_oblivious_http_privacy::{
+        MlsRfc9420TreeKemGroup, Rfc9458ObliviousHttpRelayGuard,
+        Rfc9576PrivacyPassRedemptionVerifier,
+    };
+    use linda_core::windows_ipc::Windows10NvmeProtocolCommandPassthroughPlan;
+    use linda_core::xbrl_basel_emir_regtech_risk::{
+        EmirActionType, EmirRefitUtiAndMifirGate, FrtbMarketAndSaCcrRiskEngine,
+        XbrlCalculationLinkbaseVerifier,
+    };
+
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+    let expected_seq: u64 = params
+        .get("iceberg_expected_seq")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let inject_pp_replay = params
+        .get("inject_privacy_pass_replay")
+        .map(|s| s == "true")
+        .unwrap_or(false);
+
+    // 1. Apache Arrow 64B IPC + Parquet 256-bit Split-Block Bloom Filter + Iceberg v2 CAS
+    let arrow_vals = vec![Some(101_i64), None, Some(-500), Some(99_999)];
+    let arrow_roundtrip_ok = ArrowIpcRecordBatchCodec::new(ARROW_DEFAULT_BUFFER_ALIGNMENT)
+        .and_then(|codec| codec.encode_int64_batch("settlement_cents", &arrow_vals))
+        .and_then(|wire| ArrowIpcRecordBatchCodec::decode_int64_batch(&wire))
+        .map(|decoded| decoded.values == arrow_vals && decoded.null_count == 1)
+        .unwrap_or(false);
+
+    let parquet_pruned_absent = ParquetRowGroupPruner::new(1_000, 50_000, 0, 16)
+        .map(|mut pruner| {
+            for k in [1_000_i64, 12_345, 27_777, 50_000] {
+                pruner.insert_i64(k);
+            }
+            !pruner.can_prune_equality(12_345) && pruner.can_prune_equality(33_333)
+        })
+        .unwrap_or(false);
+
+    let mut iceberg = match IcebergV2SnapshotCatalog::new("finance.emir_trades") {
+        Ok(c) => c,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let expected_parent = if expected_seq == 0 {
+        None
+    } else {
+        Some(expected_seq)
+    };
+    let (iceberg_cas_accepted, iceberg_live_rows, iceberg_error) = match iceberg.commit_snapshot(
+        2026_1102_01,
+        expected_parent,
+        IcebergOperation::RowLevelDelete,
+        "s3://lakehouse/emir_trades/metadata/snap-01.avro",
+        10_000,
+        35,
+    ) {
+        Ok(snap) => (
+            snap.sequence_number == 1,
+            snap.net_live_row_delta(),
+            String::new(),
+        ),
+        Err(e) => (false, 0, e.to_string()),
+    };
+
+    // 2. XBRL 2.1 Exact i128 Linkbase + Basel III/IV FRTB ES(97.5%) / SA-CCR + EMIR Refit LEI/UTI
+    let mut xbrl = XbrlCalculationLinkbaseVerifier::new();
+    xbrl.record_fact("ifrs-full:Assets", 100_000_000);
+    xbrl.record_fact("ifrs-full:CurrentAssets", 42_000_000);
+    xbrl.record_fact("ifrs-full:NoncurrentAssets", 58_000_000);
+    let _ = xbrl.add_calculation_arc("ifrs-full:Assets", "ifrs-full:CurrentAssets", 1);
+    let _ = xbrl.add_calculation_arc("ifrs-full:Assets", "ifrs-full:NoncurrentAssets", 1);
+    let xbrl_balanced = xbrl.verify_all_summations(0).is_ok();
+
+    let mut pnls = vec![15_000_i128; 38];
+    pnls.push(-160_000);
+    pnls.push(-200_000);
+    let (frtb_es_minor, saccr_ead_minor) = FrtbMarketAndSaCcrRiskEngine::evaluate_portfolio_risk(
+        &pnls, 9_750, 500_000, 300_000, 100_000,
+    )
+    .map(|r| (r.expected_shortfall_minor, r.saccr_ead_minor))
+    .unwrap_or((0, 0));
+
+    let mut emir_gate = EmirRefitUtiAndMifirGate::new();
+    let emir_valid = emir_gate
+        .record_trade_event("959800MADRIDBANK0019IRS2026110200054", EmirActionType::Newt)
+        .is_ok();
+
+    // 3. IETF RFC 9420 MLS TreeKEM + RFC 9458 Oblivious HTTP + RFC 9576 Privacy Pass
+    let mut mls = match MlsRfc9420TreeKemGroup::new("mls-regtech-room-54", 8) {
+        Ok(g) => g,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = mls.add_member_leaf(0, "kp-alice-54", b"alice-init");
+    let _ = mls.add_member_leaf(2, "kp-carol-54", b"carol-init");
+    let (mls_epoch, dpath) = mls
+        .commit_update_path(2, b"carol-pcs-ratchet-54")
+        .unwrap_or((0, Vec::new()));
+
+    let mut ohttp = Rfc9458ObliviousHttpRelayGuard::new();
+    let pkt = Rfc9458ObliviousHttpRelayGuard::encode_ohttp_request(
+        7,
+        [0x54_u8; 32],
+        b"POST /v1/emir/report HTTP/1.1\r\n\r\n",
+    );
+    let ohttp_ok = ohttp
+        .verify_gateway_encapsulation(&[("Content-Type", "message/ohttp-req")], &pkt)
+        .is_ok();
+
+    let mut pp_vault = match Rfc9576PrivacyPassRedemptionVerifier::new(
+        b"linda-privacypass-issuer-2026-54",
+        0x2A,
+    ) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let nonce = [0x54_u8; 32];
+    let chal = *b"POST /v1/mls/keypackage|es-mad54";
+    let auth = pp_vault.compute_token_authenticator(nonce, chal);
+    let first_pp_ok = pp_vault.verify_and_redeem_token(nonce, chal, &auth).is_ok();
+    let (privacy_pass_accepted, privacy_pass_error) = if inject_pp_replay {
+        match pp_vault.verify_and_redeem_token(nonce, chal, &auth) {
+            Ok(()) => (true, String::new()),
+            Err(e) => (false, e.to_string()),
+        }
+    } else {
+        (first_pp_ok, String::new())
+    };
+
+    // 4. Multi-SQL Iceberg v2 Time-Travel + Windows 10 StorNVMe Protocol Command Plan #48
+    let dialect_iceberg_sql =
+        LakehouseRegtechAndMlsPrivacySqlCatalog::select_iceberg_snapshots_up_to_sequence_query(
+            sql_dialect,
+            DEFAULT_ICEBERG_V2_SNAPSHOTS_TABLE,
+            "finance.emir_trades",
+            10,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_nvme_valid, win10_nvme_c, win10_nvme_ps1) =
+        match Windows10NvmeProtocolCommandPassthroughPlan::new("linda-lakehouse-nvme", 1, 256, true)
+        {
+            Ok(plan) => (
+                true,
+                plan.render_win32_nvme_passthrough_c_snippet(),
+                plan.render_windows10_powershell_stornvme_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"arrow_roundtrip_ok\":{},\"parquet_pruned_absent\":{},\"iceberg_cas_accepted\":{},\"iceberg_live_rows\":{},\"iceberg_error\":{},\"xbrl_balanced\":{},\"frtb_es_minor\":{},\"saccr_ead_minor\":{},\"emir_valid\":{},\"mls_direct_path\":{:?},\"mls_epoch\":{},\"ohttp_ok\":{},\"privacy_pass_accepted\":{},\"privacy_pass_error\":{},\"dialect_iceberg_sql\":{},\"win10_nvme_valid\":{},\"win10_stornvme_ioctl_hex\":\"0x002DD380\",\"win10_direct_flags_hex\":\"0xC0000000\",\"win10_nvme_c_snippet\":{},\"win10_nvme_ps1\":{}}}",
+        arrow_roundtrip_ok,
+        parquet_pruned_absent,
+        iceberg_cas_accepted,
+        iceberg_live_rows,
+        json_str(&iceberg_error),
+        xbrl_balanced,
+        frtb_es_minor,
+        saccr_ead_minor,
+        emir_valid,
+        dpath,
+        mls_epoch,
+        ohttp_ok,
+        privacy_pass_accepted,
+        json_str(&privacy_pass_error),
+        json_str(&dialect_iceberg_sql),
+        win10_nvme_valid,
+        json_str(&win10_nvme_c),
+        json_str(&win10_nvme_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -4494,6 +4682,7 @@ fn main() {
         "industrial-wallet-aviation" => handle_industrial_wallet_aviation(&params),
         "media-broadcast-jmap" => handle_media_broadcast_jmap(&params),
         "telco-spatial-zk" => handle_telco_spatial_zk(&params),
+        "lakehouse-regtech-mls" => handle_lakehouse_regtech_mls(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

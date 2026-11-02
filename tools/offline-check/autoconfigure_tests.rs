@@ -580,6 +580,15 @@ pub mod spatial_rtree_h3_geojson_isobus;
 #[path = "../../crates/linda-core/src/zk_pedersen_range_confidential_ledger.rs"]
 pub mod zk_pedersen_range_confidential_ledger;
 
+#[path = "../../crates/linda-core/src/arrow_ipc_parquet_iceberg_lakehouse.rs"]
+pub mod arrow_ipc_parquet_iceberg_lakehouse;
+
+#[path = "../../crates/linda-core/src/mls_rfc9420_oblivious_http_privacy.rs"]
+pub mod mls_rfc9420_oblivious_http_privacy;
+
+#[path = "../../crates/linda-core/src/xbrl_basel_emir_regtech_risk.rs"]
+pub mod xbrl_basel_emir_regtech_risk;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -606,6 +615,12 @@ pub use amqp_quorum_dedup_broker::{
 pub use aop_interceptor_chain::{
     AroundInterceptor, InterceptorTraceEntry, LifecycleComponentSpec, NextCursor,
     PhasedParallelStartupPlanner, StartupWave, TypedAroundChain,
+};
+pub use arrow_ipc_parquet_iceberg_lakehouse::{
+    ArrowInt64ColumnBatch, ArrowIpcRecordBatchCodec, IcebergOperation, IcebergV2Snapshot,
+    IcebergV2SnapshotCatalog, LakehouseEngineError, ParquetRowGroupPruner,
+    ARROW_DEFAULT_BUFFER_ALIGNMENT, ARROW_IPC_CONTINUATION_MARKER, ARROW_IPC_FILE_MAGIC,
+    PARQUET_SBBF_WORDS_PER_BLOCK,
 };
 pub use audit_chain::{
     compute_audit_entry_hash, verify_audit_chain, AuditChainViolation, AuditLogPort,
@@ -821,6 +836,12 @@ pub use metrics::{
     MetricMeasurement, MetricSettings, MetricSnapshot, MetricTagError, MetricsRegistry,
     COMMON_TAGS_PREFIX, DEFAULT_MAX_URI_TAGS, MAX_URI_TAGS_PROPERTY, METRICS_PREFIX, TAG_PARAMETER,
 };
+pub use mls_rfc9420_oblivious_http_privacy::{
+    DecodedOhttpEncapsulatedRequest, MlsOhttpPrivacyError, MlsRfc9420TreeKemGroup,
+    Rfc9458ObliviousHttpRelayGuard, Rfc9576PrivacyPassRedemptionVerifier,
+    MLS_CIPHERSUITE_X25519_CHACHA20_SHA256, OHTTP_HPKE_KEM_X25519_SHA256,
+    PRIVACY_PASS_TOKEN_TYPE_BLIND_RSA,
+};
 pub use modulith_event_publication::{
     fnv1a64_digest, EventPublicationEntry, ModuleBoundaryGraph, ModulithError,
     ModulithVerificationReport, PublicationStatus, TransactionalEventPublicationRegistry,
@@ -990,6 +1011,11 @@ pub use ws_security_soap_mtom::{
     WsSecurityHeaderEnvelope,
 };
 pub use wtinylfu_cache::{TieredCachePort, WTinyLfuCache, WTinyLfuStats};
+pub use xbrl_basel_emir_regtech_risk::{
+    EmirActionType, EmirRefitUtiAndMifirGate, FrtbAndSaCcrRiskSummary,
+    FrtbMarketAndSaCcrRiskEngine, RegtechRiskError, XbrlCalculationArc,
+    XbrlCalculationLinkbaseVerifier, BASEL_SACCR_ALPHA_BPS, ISO17442_LEI_LEN, MAX_EMIR_UTI_CHARS,
+};
 pub use xor_ribbon_filter::{XorFilter16, XorFilter8, MAX_XOR_PEELING_ATTEMPTS};
 pub use zk_pedersen_range_confidential_ledger::{
     BitDecompositionRangeProof, BitOrSigmaProof, ConfidentialNullifierRegistry,

@@ -7,7 +7,7 @@ bridging HTTP `/api/workbench/*` and all 18 `/actuator/*` endpoints directly to:
 1. Compiled native Rust binaries (`linda_workbench_engine` & `linda_autoconfig_probe`)
    built from the real `linda-core`, `linda-autoconfigure`, `linda-starter-data`,
    `linda-starter-validation`, and `linda-cli` crates.
-2. The real 110-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
+2. The real 112-tool `LindaMcpServer` (`.agents/mcp/linda_mcp_server.py`).
 3. The local SQLite Knowledge Graph (`.agents/graph/knowledge_graph.sqlite`).
 """
 
@@ -71,6 +71,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "gleam", "label": "Gleam 1.6+ (Type-Safe BEAM Erlang/OTP & JavaScript SDK)"},
     {"id": "nix", "label": "Nix 2.24+ / NixOS Flakes (Reproducible Derivation + C2PA Header SDK)"},
     {"id": "lean", "label": "Lean 4.14+ (Dependent-Type & Formal Verification HTTP Client SDK)"},
+    {"id": "idris", "label": "Idris 2 0.7+ (QTT 1-Linear Session & Dependent-Type HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -145,6 +146,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "industrial-wallet-aviation",
     "media-broadcast-jmap",
     "telco-spatial-zk",
+    "lakehouse-regtech-mls",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -479,10 +481,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 53,
+                "enterprise_autoconfigs": 54,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 51,
+                "cli_generators": 52,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -502,13 +504,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 53 modules
+        # 1. Autoconfiguration 54 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-53",
-                "title": "Autoconfiguración Spring-Grade (53 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 53 and ac.get("matched_modules", 0) >= 51),
+                "id": "autoconfig-enterprise-54",
+                "title": "Autoconfiguración Spring-Grade (54 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 54 and ac.get("matched_modules", 0) >= 52),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -648,8 +650,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 110-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "lean"})
+        # 8. Polyglot SDK Generator + 112-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "idris"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -657,7 +659,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Lean 4.14+ / 50 SDKs) + Servidor MCP (110 Tools)",
+                "title": "Generador Políglota (Idris 2 QTT / 51 SDKs) + Servidor MCP (112 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1099,6 +1101,37 @@ class WorkbenchRuntime:
             }
         )
 
+        # 24. Arrow IPC/Parquet Bloom/Iceberg v2 + XBRL/FRTB/SA-CCR/EMIR + MLS RFC 9420/OHTTP/Privacy Pass + Win10 StorNVMe
+        lrm_ok = self.run_engine(
+            "lakehouse-regtech-mls",
+            {"sql_engine": "mssql", "iceberg_expected_seq": "0", "inject_privacy_pass_replay": "false"},
+        )
+        lrm_atk = self.run_engine(
+            "lakehouse-regtech-mls",
+            {"iceberg_expected_seq": "99", "inject_privacy_pass_replay": "true"},
+        )
+        checks.append(
+            {
+                "id": "lakehouse-regtech-mls-win10",
+                "title": "Arrow/Parquet/Iceberg v2 + XBRL/FRTB/EMIR + MLS RFC 9420/OHTTP/PrivacyPass + Win10 StorNVMe",
+                "passed": bool(
+                    lrm_ok.get("ok")
+                    and lrm_ok.get("arrow_roundtrip_ok") is True
+                    and lrm_ok.get("parquet_pruned_absent") is True
+                    and lrm_ok.get("iceberg_cas_accepted") is True
+                    and lrm_atk.get("iceberg_cas_accepted") is False
+                    and lrm_ok.get("xbrl_balanced") is True
+                    and lrm_ok.get("emir_valid") is True
+                    and lrm_ok.get("ohttp_ok") is True
+                    and lrm_ok.get("privacy_pass_accepted") is True
+                    and lrm_atk.get("privacy_pass_accepted") is False
+                    and lrm_ok.get("win10_nvme_valid") is True
+                ),
+                "latency_ms": round(lrm_ok["rust_latency_ms"] + lrm_atk["rust_latency_ms"], 2),
+                "detail": "ARROW1 64B + Parquet SBBF + Iceberg v2 CAS · XBRL i128 + FRTB/SA-CCR + EMIR LEI/UTI · MLS TreeKEM + OHTTP + PrivacyPass + Win10 StorNVMe 0x002DD380",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1471,6 +1504,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/industrial-wallet-aviation",
                     "/api/workbench/media-broadcast-jmap",
                     "/api/workbench/telco-spatial-zk",
+                    "/api/workbench/lakehouse-regtech-mls",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

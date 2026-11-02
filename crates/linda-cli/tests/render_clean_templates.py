@@ -155,6 +155,9 @@ mod media_broadcast_jmap_gen;
 #[path = "{root}/crates/linda-cli/src/telco_spatial_zk_gen.rs"]
 #[allow(dead_code)]
 mod telco_spatial_zk_gen;
+#[path = "{root}/crates/linda-cli/src/lakehouse_regtech_mls_gen.rs"]
+#[allow(dead_code)]
+mod lakehouse_regtech_mls_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -410,6 +413,8 @@ def main() -> None:
             assert (variant / "sdk/LindaApiOracleBridge.sol").is_file()
             assert (variant / "sdk/linda_api_client.gleam").is_file()
             assert (variant / "sdk/linda-api-client.nix").is_file()
+            assert (variant / "sdk/LindaApiClient.lean").is_file()
+            assert (variant / "sdk/LindaApiClient.idr").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

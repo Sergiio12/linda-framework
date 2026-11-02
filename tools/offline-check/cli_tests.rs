@@ -61,6 +61,8 @@ mod identity_amqp_hal_gen;
 mod industrial_wallet_aviation_gen;
 #[path = "../../crates/linda-cli/src/iot_edi_pqc_gen.rs"]
 mod iot_edi_pqc_gen;
+#[path = "../../crates/linda-cli/src/lakehouse_regtech_mls_gen.rs"]
+mod lakehouse_regtech_mls_gen;
 #[path = "../../crates/linda-cli/src/media_broadcast_jmap_gen.rs"]
 mod media_broadcast_jmap_gen;
 #[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]

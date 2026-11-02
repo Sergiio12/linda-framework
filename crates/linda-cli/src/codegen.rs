@@ -169,6 +169,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "wkb-hilbert-isobus"
             | "zk-pedersen-confidential",
         ) => super::telco_spatial_zk_gen::generate_telco_spatial_zk(&arguments[1..]),
+        Some(
+            "lakehouse-regtech-mls"
+            | "arrow-parquet-iceberg"
+            | "xbrl-frtb-emir"
+            | "mls-ohttp-privacypass",
+        ) => super::lakehouse_regtech_mls_gen::generate_lakehouse_regtech_mls(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

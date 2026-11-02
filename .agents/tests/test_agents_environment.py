@@ -1374,6 +1374,39 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 101,
+                "method": "tools/call",
+                "params": {
+                    "name": "arrow_parquet_iceberg_and_xbrl_frtb_emir_helper",
+                    "arguments": {
+                        "row_count": 1024,
+                        "alignment_bytes": 64,
+                        "iceberg_added_rows": 10000,
+                        "iceberg_pos_deletes": 35,
+                        "mtm_minor": 500000,
+                        "collateral_minor": 300000,
+                        "pfe_minor": 100000,
+                        "emir_uti": "959800LINDAESREG0019IRS2026110200054",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 102,
+                "method": "tools/call",
+                "params": {
+                    "name": "mls_rfc9420_ohttp_sql_win10_stornvme_and_idris2_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "leaf_capacity": 8,
+                        "committer_leaf": 2,
+                        "nvme_queue_depth": 256,
+                        "app_name": "linda-lakehouse-regtech-mls",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1383,9 +1416,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 100)  # notification yields no response
+        self.assertEqual(len(responses), 102)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 110)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 112)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1845,6 +1878,19 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_zk_confidential_nullifiers", zk_lean["zk_nullifier_lookup_sql"])
         self.assertIn("generate telco-spatial-zk", zk_lean["telco_spatial_zk_command"])
         self.assertIn("--target lean", zk_lean["lean4_sdk_command"])
+
+        lake_reg = json.loads(responses[100]["result"]["content"][0]["text"])
+        self.assertEqual(lake_reg["arrow_ipc_magic"], "ARROW1")
+        self.assertEqual(lake_reg["iceberg_v2_net_live_rows"], 9965)
+        self.assertEqual(lake_reg["saccr_ead_minor"], 420000)
+        self.assertTrue(lake_reg["emir_refit_uti_valid"])
+
+        mls_idr = json.loads(responses[101]["result"]["content"][0]["text"])
+        self.assertEqual(mls_idr["mls_direct_path_indices"], [5, 3, 7])
+        self.assertEqual(mls_idr["win10_stornvme_ioctl_hex"], "0x002DD380")
+        self.assertIn("linda_iceberg_v2_snapshots", mls_idr["iceberg_time_travel_sql"])
+        self.assertIn("generate lakehouse-regtech-mls", mls_idr["lakehouse_regtech_mls_command"])
+        self.assertIn("--target idris", mls_idr["idris2_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

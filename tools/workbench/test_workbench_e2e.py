@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_23_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_24_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 23)
-        self.assertEqual(body["total_count"], 23)
+        self.assertEqual(body["passed_count"], 24)
+        self.assertEqual(body["total_count"], 24)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 53)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 50)
-        self.assertEqual(ov["stats"]["cli_generators"], 51)
-        self.assertEqual(ov["stats"]["migration_templates"], 51)
-        self.assertEqual(ov["stats"]["mcp_tools"], 110)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 54)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 51)
+        self.assertEqual(ov["stats"]["cli_generators"], 52)
+        self.assertEqual(ov["stats"]["migration_templates"], 52)
+        self.assertEqual(ov["stats"]["mcp_tools"], 112)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -482,6 +482,48 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g53 = json.loads(raw_g53)
         self.assertEqual(st_g53, 200)
         self.assertGreater(g53["count"], 0)
+
+        # 15. Idris 2 QTT SDK + Arrow/Parquet/Iceberg v2 + XBRL/FRTB/EMIR + MLS RFC 9420/OHTTP/PrivacyPass + Win10 StorNVMe
+        st_idr, _, idr_res = self._post_json("/api/workbench/sdk-gen", {"target": "idris"})
+        self.assertEqual(st_idr, 200)
+        self.assertTrue(idr_res["ok"])
+        self.assertTrue(idr_res["files"][0]["filename"].endswith("LindaApiClient.idr"))
+        self.assertIn("(1 _ : LinearHttpSession)", idr_res["files"][0]["code"])
+
+        st_lrm, _, lrm = self._post_json(
+            "/api/workbench/lakehouse-regtech-mls",
+            {"sql_engine": "oracle", "iceberg_expected_seq": "0", "inject_privacy_pass_replay": "false"},
+        )
+        self.assertEqual(st_lrm, 200)
+        self.assertTrue(lrm["ok"])
+        self.assertTrue(lrm["arrow_roundtrip_ok"])
+        self.assertTrue(lrm["parquet_pruned_absent"])
+        self.assertTrue(lrm["iceberg_cas_accepted"])
+        self.assertEqual(lrm["iceberg_live_rows"], 9965)
+        self.assertTrue(lrm["xbrl_balanced"])
+        self.assertEqual(lrm["frtb_es_minor"], 200000)
+        self.assertEqual(lrm["saccr_ead_minor"], 420000)
+        self.assertTrue(lrm["emir_valid"])
+        self.assertEqual(lrm["mls_direct_path"], [5, 3, 7])
+        self.assertEqual(lrm["mls_epoch"], 3)
+        self.assertTrue(lrm["ohttp_ok"])
+        self.assertTrue(lrm["privacy_pass_accepted"])
+        self.assertIn(":1", lrm["dialect_iceberg_sql"])
+        self.assertEqual(lrm["win10_stornvme_ioctl_hex"], "0x002DD380")
+        self.assertEqual(lrm["win10_direct_flags_hex"], "0xC0000000")
+
+        st_lrm_atk, _, lrm_atk = self._post_json(
+            "/api/workbench/lakehouse-regtech-mls",
+            {"iceberg_expected_seq": "99", "inject_privacy_pass_replay": "true"},
+        )
+        self.assertEqual(st_lrm_atk, 200)
+        self.assertFalse(lrm_atk["iceberg_cas_accepted"])
+        self.assertFalse(lrm_atk["privacy_pass_accepted"])
+
+        st_g54, _, raw_g54 = self._get("/api/workbench/graph-search?q=IcebergV2SnapshotCatalog")
+        g54 = json.loads(raw_g54)
+        self.assertEqual(st_g54, 200)
+        self.assertGreater(g54["count"], 0)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v15.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v16.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">53</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">54</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">50</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">51</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">110</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">51</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">52</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">112</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (53)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (54)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 51 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 52 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 50 SDKs, MCP (110) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 51 SDKs, MCP (112) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -85,6 +85,7 @@
         <button class="tab-btn" data-tab="tab-industrial-wallet-aviation" type="button">19. EtherCAT/PROFINET/TSN, DID/OID4VP &amp; NDC/AIS</button>
         <button class="tab-btn" data-tab="tab-media-broadcast-jmap" type="button">20. C2PA/JUMBF, SMPTE 2110/SCTE-35 &amp; JMAP/CalDAV</button>
         <button class="tab-btn" data-tab="tab-telco-spatial-zk" type="button">21. 5G SA Slicing/SUCI, WKB/Hilbert/ISOBUS &amp; ZK/VBS</button>
+        <button class="tab-btn" data-tab="tab-lakehouse-regtech-mls" type="button">22. Arrow/Parquet/Iceberg, XBRL/FRTB/EMIR &amp; MLS/OHTTP</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -165,8 +166,8 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-header">
-              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (51 Módulos)</h2>
-              <span class="badge badge-info" id="autoconfig-latency-badge">51 Módulos</span>
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (54 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">54 Módulos</span>
             </div>
             <p class="card-desc">
               Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
@@ -1121,6 +1122,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-tsz-atk-btn" type="button">Simular Replay `NAS-5GS COUNT = 10` + Doble Gasto `ZK Nullifier`</button>
           </div>
           <div class="output-box" id="tsz-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 22: APACHE ARROW IPC / PARQUET SBBF / ICEBERG V2, XBRL 2.1 / BASEL FRTB & SA-CCR / EMIR REFIT & MLS RFC 9420 / OHTTP / PRIVACY PASS + WIN10 STORNVME -->
+      <section class="tab-panel" id="tab-lakehouse-regtech-mls">
+        <div class="card">
+          <div class="card-header">
+            <h2>Apache Arrow IPC (64B) / Parquet SBBF / Iceberg v2 CAS + XBRL 2.1 / Basel FRTB &amp; SA-CCR / EMIR Refit + IETF RFC 9420 MLS TreeKEM / OHTTP / Privacy Pass + Win10 StorNVMe</h2>
+            <span class="badge badge-pass" id="lrm-verdict">Arrow/Iceberg v2, XBRL/FRTB/EMIR &amp; MLS/StorNVMe OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec columnar <code>ArrowIpcInt64BatchCodec</code> (<code>ARROW1</code> alineado a 64B) + <code>ParquetSplitBlockBloomFilter256</code> (poda de grupos de filas) + <code>IcebergV2MetadataCatalog</code> (<code>MoR</code> CAS), el motor regulatorio <code>XbrlCalculationLinkbaseVerifier</code> (<code>i128</code> exacto) + <code>FrtbAndSaCcrRiskEngine</code> (<code>97.5% ES</code> + <code>1.4x EAD</code>) + <code>EmirRefitRegulatoryValidator</code> (<code>LEI/UTI</code>), el motor de privacidad <code>MlsTreeKemGroupEngine</code> (<code>RFC 9420 TreeKEM</code>) + <code>ObliviousHttpRelayGuard</code> (<code>RFC 9458</code>) + <code>PrivacyPassTokenRedemptionVault</code> (<code>RFC 9576</code>) y el plan <code>Windows 10 StorNVMe IOCTL_STORAGE_PROTOCOL_COMMAND (0x002DD380) + 0xC0000000</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="lrm-seq">Secuencia Esperada <code>Apache Iceberg v2 CAS</code> (Actual en catálogo: <code>0</code>)</label>
+              <input class="mono" type="number" id="lrm-seq" value="0" min="0" max="999" />
+            </div>
+            <div class="field">
+              <label for="lrm-pp">Redención de Token Anónimo <code>RFC 9576 Privacy Pass</code></label>
+              <select id="lrm-pp">
+                <option value="false" selected>Nonce Único 32-Byte (`REDEEMED`)</option>
+                <option value="true">Inyectar Doble Canje de Nonce (`PrivacyPassDoubleSpend`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lrm-sql">Motor SQL Catálogo Iceberg v2 Time-Travel / EMIR / MLS</label>
+              <select id="lrm-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-lrm-btn" type="button">Ejecutar Arrow/Iceberg v2 + XBRL/FRTB/EMIR + MLS/OHTTP/PrivacyPass + Win10 StorNVMe</button>
+            <button class="btn btn-warn" id="preset-lrm-atk-btn" type="button">Simular Conflicto `Iceberg CAS (seq=99)` + Doble Canje `Privacy Pass`</button>
+          </div>
+          <div class="output-box" id="lrm-output"></div>
         </div>
       </section>
     </main>

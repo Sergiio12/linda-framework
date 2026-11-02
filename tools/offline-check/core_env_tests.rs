@@ -31,6 +31,8 @@ pub mod amqp_quorum_dedup_broker;
 pub mod aop_interceptor_chain;
 #[path = "../../crates/linda-core/src/architecture.rs"]
 pub mod architecture;
+#[path = "../../crates/linda-core/src/arrow_ipc_parquet_iceberg_lakehouse.rs"]
+pub mod arrow_ipc_parquet_iceberg_lakehouse;
 #[path = "../../crates/linda-core/src/audit_chain.rs"]
 pub mod audit_chain;
 #[path = "../../crates/linda-core/src/bandit_thompson_router.rs"]
@@ -173,6 +175,8 @@ pub mod masstree_trie_btree;
 pub mod matter_thread_bacnet_knx_building;
 #[path = "../../crates/linda-core/src/merkle_antientropy.rs"]
 pub mod merkle_antientropy;
+#[path = "../../crates/linda-core/src/mls_rfc9420_oblivious_http_privacy.rs"]
+pub mod mls_rfc9420_oblivious_http_privacy;
 #[path = "../../crates/linda-core/src/modulith_event_publication.rs"]
 pub mod modulith_event_publication;
 #[path = "../../crates/linda-core/src/monkey_lsm_tuning.rs"]
@@ -295,6 +299,8 @@ pub mod write_batcher;
 pub mod ws_security_soap_mtom;
 #[path = "../../crates/linda-core/src/wtinylfu_cache.rs"]
 pub mod wtinylfu_cache;
+#[path = "../../crates/linda-core/src/xbrl_basel_emir_regtech_risk.rs"]
+pub mod xbrl_basel_emir_regtech_risk;
 #[path = "../../crates/linda-core/src/xor_ribbon_filter.rs"]
 pub mod xor_ribbon_filter;
 #[path = "../../crates/linda-core/src/zk_pedersen_range_confidential_ledger.rs"]

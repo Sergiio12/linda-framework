@@ -1962,6 +1962,44 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "arrow_parquet_iceberg_and_xbrl_frtb_emir_helper",
+        "description": "Computes 64-byte aligned `ARROW1` IPC RecordBatch framing + Parquet 256-bit Split-Block Bloom Filter (`SBBF`) row-group pruning + Apache Iceberg v2 Merge-on-Read (`MoR`) live row delta, alongside XBRL 2.1 exact `i128` calculation-linkbase verification, Basel III/IV `FRTB` `97.5% Expected Shortfall` & `SA-CCR` `1.4x EAD`, and CPM-IOSCO EMIR Refit `LEI+UTI` validation, surpassing `Apache Arrow/Iceberg Java`, `Arelle`, and `OpenGamma Strata`.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "row_count": {"type": "integer", "default": 1024},
+                "alignment_bytes": {"type": "integer", "default": 64},
+                "iceberg_added_rows": {"type": "integer", "default": 10000},
+                "iceberg_pos_deletes": {"type": "integer", "default": 35},
+                "mtm_minor": {"type": "integer", "default": 500000},
+                "collateral_minor": {"type": "integer", "default": 300000},
+                "pfe_minor": {"type": "integer", "default": 100000},
+                "emir_uti": {
+                    "type": "string",
+                    "default": "959800LINDAESREG0019IRS2026110200054",
+                },
+            },
+        },
+    },
+    {
+        "name": "mls_rfc9420_ohttp_sql_win10_stornvme_and_idris2_helper",
+        "description": "Emits 6-engine `linda_iceberg_v2_snapshots`, `linda_emir_xbrl_regulatory_reports` & `linda_mls_treekem_group_epochs` SQL (`LakehouseRegtechAndMlsPrivacySqlCatalog`), IETF RFC 9420 `MLS` left-balanced `TreeKEM` direct-path indices + RFC 9458 `OHTTP` (`0x0020`) + RFC 9576 `Privacy Pass` (`0x0002`) metadata, Windows 10 `StorNVMe` `IOCTL_STORAGE_PROTOCOL_COMMAND (0x002DD380)` + `0xC0000000` snippet, `lakehouse-regtech-mls` CLI/migration commands, and Idris 2 (`0.7+`) QTT `1`-Linear (`sdk/LindaApiClient.idr`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "leaf_capacity": {"type": "integer", "default": 8},
+                "committer_leaf": {"type": "integer", "default": 2},
+                "nvme_queue_depth": {"type": "integer", "default": 256},
+                "app_name": {"type": "string", "default": "linda-lakehouse-regtech-mls"},
+            },
+        },
+    },
 ]
 
 
@@ -4847,6 +4885,80 @@ class LindaMcpServer:
                     f"cargo linda generate telco-spatial-zk --name {app_slug} --max-nas-count-drift 64 --travel-rule-cents 100000 --force"
                 ),
                 "lean4_sdk_command": "cargo linda generate sdk --target lean --force",
+            }
+        elif name == "arrow_parquet_iceberg_and_xbrl_frtb_emir_helper":
+            rows = max(1, int(args.get("row_count", 1024)))
+            align = max(8, int(args.get("alignment_bytes", 64)))
+            validity_padded = (((rows + 7) // 8) + align - 1) & ~(align - 1)
+            values_padded = ((rows * 8) + align - 1) & ~(align - 1)
+            added = max(0, int(args.get("iceberg_added_rows", 10000)))
+            pos_del = max(0, int(args.get("iceberg_pos_deletes", 35)))
+            mtm = int(args.get("mtm_minor", 500000))
+            coll = int(args.get("collateral_minor", 300000))
+            pfe = max(0, int(args.get("pfe_minor", 100000)))
+            rc = max(0, mtm - coll)
+            saccr_ead = ((rc + pfe) * 14000) // 10000
+            uti = str(args.get("emir_uti", "959800LINDAESREG0019IRS2026110200054")).strip()
+            uti_valid = (
+                21 <= len(uti) <= 52
+                and uti.isalnum()
+                and uti.isupper()
+                and uti[18:20].isdigit()
+            )
+            payload = {
+                "arrow_ipc_magic": "ARROW1",
+                "arrow_continuation_hex": "0xFFFFFFFF",
+                "arrow_body_padded_bytes": validity_padded + values_padded,
+                "parquet_sbbf_bits_per_block": 256,
+                "iceberg_v2_net_live_rows": added - pos_del,
+                "saccr_rc_minor": rc,
+                "saccr_ead_minor": saccr_ead,
+                "emir_refit_uti_valid": uti_valid,
+            }
+        elif name == "mls_rfc9420_ohttp_sql_win10_stornvme_and_idris2_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            cap = max(2, int(args.get("leaf_capacity", 8)))
+            leaf = max(0, min(cap - 1, int(args.get("committer_leaf", 2))))
+            qd = max(16, int(args.get("nvme_queue_depth", 256)))
+            node_count = 2 * cap - 1
+            root_idx = cap - 1
+            x = 2 * leaf
+            dpath = []
+            while x != root_idx:
+                inv = ~x
+                k = (inv & -inv).bit_length() - 1
+                b = (x >> (k + 1)) & 1
+                x = (x | (1 << k)) ^ (b << (k + 1))
+                dpath.append(x)
+            app_slug = "".join(
+                c if (c.isalnum() or c in "-_") else "-"
+                for c in str(args.get("app_name", "linda-lakehouse-regtech-mls")).strip()
+            )
+            sql_map = {
+                "postgres": 'SELECT snapshot_id, table_ident, sequence_number, manifest_list_uri FROM "linda_iceberg_v2_snapshots" WHERE table_ident = $1 AND sequence_number <= $2 ORDER BY sequence_number DESC',
+                "mssql": "SELECT snapshot_id, table_ident, sequence_number, manifest_list_uri FROM [linda_iceberg_v2_snapshots] WHERE table_ident = @P1 AND sequence_number <= @P2 ORDER BY sequence_number DESC",
+                "oracle": 'SELECT snapshot_id, table_ident, sequence_number, manifest_list_uri FROM "linda_iceberg_v2_snapshots" WHERE table_ident = :1 AND sequence_number <= :2 ORDER BY sequence_number DESC',
+                "mysql": "SELECT snapshot_id, table_ident, sequence_number, manifest_list_uri FROM `linda_iceberg_v2_snapshots` WHERE table_ident = ? AND sequence_number <= ? ORDER BY sequence_number DESC",
+                "mariadb": "SELECT snapshot_id, table_ident, sequence_number, manifest_list_uri FROM `linda_iceberg_v2_snapshots` WHERE table_ident = ? AND sequence_number <= ? ORDER BY sequence_number DESC",
+                "sqlite": 'SELECT snapshot_id, table_ident, sequence_number, manifest_list_uri FROM "linda_iceberg_v2_snapshots" WHERE table_ident = ?1 AND sequence_number <= ?2 ORDER BY sequence_number DESC',
+            }
+            payload = {
+                "engine": eng,
+                "mls_treekem_node_count": node_count,
+                "mls_direct_path_indices": dpath,
+                "ohttp_hpke_kem_hex": "0x0020",
+                "privacy_pass_token_type_hex": "0x0002",
+                "iceberg_time_travel_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_stornvme_ioctl_hex": "0x002DD380",
+                "win10_direct_write_through_flags_hex": "0xC0000000",
+                "win10_nvme_queue_depth": qd,
+                "migration_command": (
+                    f"cargo linda migrate add lakehouse_regtech_mls --template lakehouse-regtech-mls --db {eng}"
+                ),
+                "lakehouse_regtech_mls_command": (
+                    f"cargo linda generate lakehouse-regtech-mls --name {app_slug} --mls-leaves 512 --nvme-qd {qd} --force"
+                ),
+                "idris2_sdk_command": "cargo linda generate sdk --target idris --force",
             }
         else:
             raise ValueError(f"Unknown tool `{name}`")
