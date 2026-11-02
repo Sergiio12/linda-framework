@@ -589,6 +589,15 @@ pub mod mls_rfc9420_oblivious_http_privacy;
 #[path = "../../crates/linda-core/src/xbrl_basel_emir_regtech_risk.rs"]
 pub mod xbrl_basel_emir_regtech_risk;
 
+#[path = "../../crates/linda-core/src/bgp4_rpki_roapfx_netflow_ipfix.rs"]
+pub mod bgp4_rpki_roapfx_netflow_ipfix;
+
+#[path = "../../crates/linda-core/src/rdma_rocev2_nvmeof_cxl_tiered_mem.rs"]
+pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
+
+#[path = "../../crates/linda-core/src/dora_nis2_oscal_cyber_resilience.rs"]
+pub mod dora_nis2_oscal_cyber_resilience;
+
 pub use abac_policy::{
     AbacPolicyEngine, AbacRule, AttributeCondition, Ipv4Cidr, PolicyDecision, PolicyEffect,
     PolicyEnginePort, PolicyEnvironment, ResourceDescriptor, ResourceSensitivity,
@@ -628,6 +637,11 @@ pub use audit_chain::{
 };
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
+pub use bgp4_rpki_roapfx_netflow_ipfix::{
+    Bgp4BestPathAndFlapDampener, Bgp4RouteCandidate, BgpOriginKind, BgpRpkiIpfixError,
+    DecodedIpfixPacket, IpfixIpv4FlowRecord, IpfixRfc7011FlowCodec, RovValidity,
+    RpkiRovPrefixTable, ValidatedRoaPayload, BGP_FLAP_PENALTY_INCREMENT, IPFIX_VERSION_10,
+};
 pub use bitemporal_audit_ledger::{
     BitemporalError, BitemporalLedger, BitemporalRevision, BITEMPORAL_OPEN_END_SECS,
     DEFAULT_MAX_BITEMPORAL_REVISIONS,
@@ -712,6 +726,11 @@ pub use distributed_session_vault::{
 pub use dmn_hit_policy_engine::{
     DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
     FeelCondition,
+};
+pub use dora_nis2_oscal_cyber_resilience::{
+    CvssV40Severity, CvssV40VectorScorer, DoraAndNis2IncidentEngine, DoraIncidentSeverity,
+    DoraNis2SlaAssessment, DoraOscalCvssError, NistOscal112AssessmentVerifier, OscalFindingState,
+    OscalPoamMilestone, DORA_INITIAL_NOTIFICATION_SLA_MS, NIS2_EARLY_WARNING_SLA_MS,
 };
 pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
@@ -897,6 +916,11 @@ pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
+pub use rdma_rocev2_nvmeof_cxl_tiered_mem::{
+    Cxl3TieredMemoryPlanner, CxlMemoryTier, DecodedNvmeofCapsuleCmd, NvmeOverFabricsTcpFramer,
+    RdmaNvmeofCxlError, RoceQpState, RoceV2QueuePairEngine, NVMEOF_PDU_TYPE_CAPSULE_CMD,
+    ROCEV2_PSN_MASK, ROCEV2_UDP_PORT,
+};
 pub use reactive_gateway_filter::{
     ApiGatewayError, CompiledApiGateway, GatewayDispatchDecision, GatewayInboundRequest,
     GatewayRouteSpec, DEFAULT_MAX_GATEWAY_ROUTES, GATEWAY_CANARY_BPS_SCALE,

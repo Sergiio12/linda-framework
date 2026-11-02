@@ -175,6 +175,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "xbrl-frtb-emir"
             | "mls-ohttp-privacypass",
         ) => super::lakehouse_regtech_mls_gen::generate_lakehouse_regtech_mls(&arguments[1..]),
+        Some(
+            "netsec-cxl-dora"
+            | "bgp-rpki-ipfix"
+            | "rocev2-nvmeof-cxl3"
+            | "dora-nis2-oscal-cvss4",
+        ) => super::netsec_cxl_dora_gen::generate_netsec_cxl_dora(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

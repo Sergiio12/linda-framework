@@ -63,6 +63,8 @@ pub mod industrial_wallet_aviation_sql;
 pub mod lakehouse_regtech_mls_sql;
 #[path = "../../crates/starters/linda-starter-data/src/media_broadcast_jmap_sql.rs"]
 pub mod media_broadcast_jmap_sql;
+#[path = "../../crates/starters/linda-starter-data/src/netsec_cxl_dora_sql.rs"]
+pub mod netsec_cxl_dora_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
@@ -149,6 +151,8 @@ mod media_broadcast_jmap_gen;
 mod mesh_gen;
 #[path = "../../crates/linda-cli/src/migration.rs"]
 mod migration;
+#[path = "../../crates/linda-cli/src/netsec_cxl_dora_gen.rs"]
+mod netsec_cxl_dora_gen;
 #[path = "../../crates/linda-cli/src/obs_gen.rs"]
 mod obs_gen;
 #[path = "../../crates/linda-cli/src/openapi_gen.rs"]
@@ -4656,6 +4660,202 @@ fn handle_lakehouse_regtech_mls(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_netsec_cxl_dora(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::bgp4_rpki_roapfx_netflow_ipfix::{
+        Bgp4BestPathAndFlapDampener, Bgp4RouteCandidate, BgpOriginKind, IpfixIpv4FlowRecord,
+        IpfixRfc7011FlowCodec, RovValidity, RpkiRovPrefixTable,
+    };
+    use linda_core::dora_nis2_oscal_cyber_resilience::{
+        CvssV40Severity, CvssV40VectorScorer, DoraAndNis2IncidentEngine,
+        NistOscal112AssessmentVerifier, OscalFindingState, OscalPoamMilestone,
+    };
+    use linda_core::rdma_rocev2_nvmeof_cxl_tiered_mem::{
+        Cxl3TieredMemoryPlanner, CxlMemoryTier, NvmeOverFabricsTcpFramer, RoceQpState,
+        RoceV2QueuePairEngine, RDMA_ACCESS_LOCAL_WRITE, RDMA_ACCESS_REMOTE_WRITE,
+    };
+    use linda_core::windows_ipc::Windows10NetworkDirectNdkpiRdmaPlan;
+    use netsec_cxl_dora_sql::{
+        NetsecBgpCxlAndDoraOscalSqlCatalog, DEFAULT_DORA_NIS2_OSCAL_INCIDENTS_TABLE,
+    };
+    use std::net::Ipv4Addr;
+
+    let announced_prefix_len = params
+        .get("announced_prefix_len")
+        .and_then(|s| s.parse::<u8>().ok())
+        .unwrap_or(23);
+    let dora_elapsed_hours = params
+        .get("dora_elapsed_hours")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(2);
+    let sql_dialect = params
+        .get("sql_engine")
+        .and_then(|s| SqlDialect::from_name(s))
+        .unwrap_or(SqlDialect::Postgres);
+
+    // 1. Carrier BGP-4 Best-Path + RPKI ROV (ROA 198.51.100.0/22 maxLength /23 AS64501) + IPFIX RFC 7011
+    let mut rov = RpkiRovPrefixTable::new();
+    let _ = rov.insert_vrp(Ipv4Addr::new(198, 51, 100, 0), 22, 23, 64_501);
+    let rov_validity = rov
+        .validate_route_origin(Ipv4Addr::new(198, 51, 102, 0), announced_prefix_len, 64_501)
+        .unwrap_or(RovValidity::NotFound);
+    let rpki_rov_valid = rov_validity == RovValidity::Valid;
+
+    let mut bgp = match Bgp4BestPathAndFlapDampener::new(65_001, true) {
+        Ok(b) => b,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let candidates = vec![Bgp4RouteCandidate {
+        path_id: "transit-es-caceres-1".to_owned(),
+        prefix: Ipv4Addr::new(198, 51, 102, 0),
+        prefix_len: announced_prefix_len,
+        weight: 0,
+        local_pref: 200,
+        locally_originated: false,
+        as_path: vec![65_010, 64_501],
+        origin: BgpOriginKind::Igp,
+        med: 10,
+        is_ebgp: true,
+        igp_metric_to_nexthop: 5,
+        peer_bgp_id: Ipv4Addr::new(10, 55, 0, 1),
+    }];
+    let (bgp_route_accepted, bgp_error) = match bgp.select_best_path(&candidates, &rov) {
+        Ok(best) => (best.path_id == "transit-es-caceres-1", String::new()),
+        Err(e) => (false, e.to_string()),
+    };
+
+    let mut ipfix_codec = IpfixRfc7011FlowCodec::new();
+    let flows = vec![IpfixIpv4FlowRecord {
+        src_ip: Ipv4Addr::new(10, 55, 1, 10),
+        dst_ip: Ipv4Addr::new(198, 51, 102, 9),
+        octet_delta_count: 256_000,
+        packet_delta_count: 200,
+        protocol_identifier: 17,
+    }];
+    let ipfix_roundtrip_ok =
+        IpfixRfc7011FlowCodec::encode_ipfix_packet(1_762_041_600, 1, 55, 256, &flows)
+            .and_then(|wire| ipfix_codec.decode_and_verify_ipfix(&wire))
+            .map(|pkt| pkt.records == flows && pkt.template_id == 256)
+            .unwrap_or(false);
+
+    // 2. RoCEv2 Queue Pair (24-bit PSN wrap) + NVMe-oF/TCP CapsuleCmd + CXL 3.0 Tiered Memory
+    let mut qp = RoceV2QueuePairEngine::new(0x0155, 0x00FF_FFFF);
+    let _ = qp.transition_state(RoceQpState::Init);
+    let _ = qp.transition_state(RoceQpState::ReadyToReceive);
+    let _ = qp.transition_state(RoceQpState::ReadyToSend);
+    qp.register_memory_region(
+        0xCAFE_5501,
+        0x7FFF_1000_0000,
+        4_096,
+        RDMA_ACCESS_LOCAL_WRITE | RDMA_ACCESS_REMOTE_WRITE,
+    );
+    let rocev2_psn_wrapped_ok = qp
+        .validate_inbound_rdma_op(
+            0x00FF_FFFF,
+            0xCAFE_5501,
+            0x7FFF_1000_0000,
+            1_024,
+            RDMA_ACCESS_REMOTE_WRITE,
+        )
+        .map(|next_psn| next_psn == 0x0000_0000)
+        .unwrap_or(false);
+
+    let nvmeof_wire = NvmeOverFabricsTcpFramer::encode_capsule_cmd(0x01, 55, 1, b"CXL3_TIER0_4K");
+    let nvmeof_crc32c_ok = NvmeOverFabricsTcpFramer::decode_capsule_cmd(&nvmeof_wire)
+        .map(|cmd| cmd.command_id == 55 && cmd.inline_data == b"CXL3_TIER0_4K")
+        .unwrap_or(false);
+
+    let mut cxl = match Cxl3TieredMemoryPlanner::new(2, 4) {
+        Ok(p) => p,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = cxl.record_page_access(100);
+    let _ = cxl.record_page_access(200);
+    for _ in 0..5 {
+        let _ = cxl.record_page_access(300);
+    }
+    let (cxl_promoted, cxl_demoted) = cxl.rebalance_epoch();
+    let cxl_hot_in_ddr5 = cxl.page_tier(300) == Some(CxlMemoryTier::LocalDdr5Tier0);
+
+    // 3. EU DORA (4h SLA) & NIS2 (24h SLA) + NIST OSCAL 1.1.2 ATO + FIRST CVSS v4.0
+    let dora_res = match DoraAndNis2IncidentEngine::evaluate_incident(
+        "INC-2026-DORA-55",
+        true,
+        true,
+        2_500,
+        1_000_000,
+        1_000_000 + dora_elapsed_hours * 3_600 * 1_000,
+        false,
+    ) {
+        Ok(r) => r,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let dora_sla_compliant = !dora_res.dora_initial_overdue && !dora_res.nis2_early_warning_overdue;
+
+    let mut oscal = NistOscal112AssessmentVerifier::new();
+    let sha = "b".repeat(64);
+    let _ = oscal.record_control_finding("AC-2", OscalFindingState::Satisfied, &sha);
+    let _ = oscal.record_control_finding("SC-7", OscalFindingState::NotSatisfied, &sha);
+    let _ = oscal.register_poam_milestone(
+        "SC-7",
+        OscalPoamMilestone {
+            poam_uuid: "poam-sc7-wave55".to_owned(),
+            target_completion_ms: 90_000,
+            compensating_control_active: true,
+        },
+    );
+    let oscal_ato_granted = oscal.verify_authorization_to_operate(30_000).is_ok();
+
+    let (cvss_tenth, cvss_is_critical) = CvssV40VectorScorer::score_base_vector(
+        "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+    )
+    .map(|(s, sev)| (s, sev == CvssV40Severity::Critical))
+    .unwrap_or((0, false));
+
+    // 4. Multi-SQL Overdue DORA Incidents + Windows 10 NetworkDirect v2 (NDv2) RoCEv2 Plan #49
+    let dialect_dora_sql = NetsecBgpCxlAndDoraOscalSqlCatalog::select_overdue_dora_incidents_query(
+        sql_dialect,
+        DEFAULT_DORA_NIS2_OSCAL_INCIDENTS_TABLE,
+        "PENDING_INITIAL_4H",
+        1_762_110_000,
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+
+    let (win10_ndv2_valid, win10_ndv2_c, win10_ndv2_ps1) =
+        match Windows10NetworkDirectNdkpiRdmaPlan::new("Mellanox-ConnectX6-Slot1", 4096, 256, true)
+        {
+            Ok(plan) => (
+                true,
+                plan.render_win32_ndv2_rdma_c_snippet(),
+                plan.render_windows10_powershell_ndv2_rocev2_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"rpki_rov_valid\":{},\"bgp_route_accepted\":{},\"bgp_error\":{},\"ipfix_roundtrip_ok\":{},\"rocev2_psn_wrapped_ok\":{},\"nvmeof_crc32c_ok\":{},\"cxl_promoted\":{},\"cxl_demoted\":{},\"cxl_hot_in_ddr5\":{},\"dora_sla_compliant\":{},\"dora_initial_overdue\":{},\"oscal_ato_granted\":{},\"cvss_tenth\":{},\"cvss_is_critical\":{},\"dialect_dora_sql\":{},\"win10_ndv2_valid\":{},\"win10_ndv2_in_order_dma_hex\":\"0x00000001\",\"win10_rocev2_pfc_priority\":3,\"win10_ndv2_c_snippet\":{},\"win10_ndv2_ps1\":{}}}",
+        rpki_rov_valid,
+        bgp_route_accepted,
+        json_str(&bgp_error),
+        ipfix_roundtrip_ok,
+        rocev2_psn_wrapped_ok,
+        nvmeof_crc32c_ok,
+        cxl_promoted,
+        cxl_demoted,
+        cxl_hot_in_ddr5,
+        dora_sla_compliant,
+        dora_res.dora_initial_overdue,
+        oscal_ato_granted,
+        cvss_tenth,
+        cvss_is_critical,
+        json_str(&dialect_dora_sql),
+        win10_ndv2_valid,
+        json_str(&win10_ndv2_c),
+        json_str(&win10_ndv2_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -4683,6 +4883,7 @@ fn main() {
         "media-broadcast-jmap" => handle_media_broadcast_jmap(&params),
         "telco-spatial-zk" => handle_telco_spatial_zk(&params),
         "lakehouse-regtech-mls" => handle_lakehouse_regtech_mls(&params),
+        "netsec-cxl-dora" => handle_netsec_cxl_dora(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

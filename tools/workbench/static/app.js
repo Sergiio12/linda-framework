@@ -770,6 +770,42 @@
     runLakehouseRegtechMls();
   });
 
+  // Tab 23: BGP-4/RPKI/IPFIX + RoCEv2/NVMe-oF/CXL 3.0 + EU DORA/NIS2/OSCAL 1.1.2/CVSS v4.0 + Win10 NDv2 RDMA
+  async function runNetsecCxlDora() {
+    const { body } = await apiPost('/api/workbench/netsec-cxl-dora', {
+      announced_prefix_len: $('ncd-plen').value,
+      dora_elapsed_hours: $('ncd-hours').value,
+      sql_engine: $('ncd-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.rpki_rov_valid &&
+        body.bgp_route_accepted &&
+        body.ipfix_roundtrip_ok &&
+        body.rocev2_psn_wrapped_ok &&
+        body.nvmeof_crc32c_ok &&
+        body.cxl_hot_in_ddr5 &&
+        body.dora_sla_compliant &&
+        body.oscal_ato_granted &&
+        body.cvss_is_critical &&
+        body.win10_ndv2_valid
+    );
+    const verdict = $('ncd-verdict');
+    verdict.textContent = ok
+      ? `BGP/RPKI, RoCEv2/CXL 3.0 & DORA/OSCAL/NDv2 OK · ${body.rust_latency_ms} ms`
+      : 'SECUESTRO SUB-PREFIJO RPKI ROV O SLA UE DORA 4H INCUMPLIDO';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('ncd-output').textContent = pretty(body);
+  }
+  $('run-ncd-btn').addEventListener('click', runNetsecCxlDora);
+  $('ncd-plen').addEventListener('change', runNetsecCxlDora);
+  $('ncd-sql').addEventListener('change', runNetsecCxlDora);
+  $('preset-ncd-atk-btn').addEventListener('click', () => {
+    $('ncd-plen').value = '24';
+    $('ncd-hours').value = '6';
+    runNetsecCxlDora();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -880,6 +916,7 @@
         runMediaBroadcastJmap(),
         runTelcoSpatialZk(),
         runLakehouseRegtechMls(),
+        runNetsecCxlDora(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

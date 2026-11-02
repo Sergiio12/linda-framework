@@ -38,6 +38,7 @@ mod lakehouse_regtech_mls_gen;
 mod media_broadcast_jmap_gen;
 mod mesh_gen;
 mod migration;
+mod netsec_cxl_dora_gen;
 mod obs_gen;
 mod openapi_gen;
 mod otelcol_gen;

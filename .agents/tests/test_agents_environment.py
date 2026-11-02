@@ -1407,6 +1407,40 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 103,
+                "method": "tools/call",
+                "params": {
+                    "name": "bgp4_rpki_ipfix_and_rocev2_nvmeof_cxl3_helper",
+                    "arguments": {
+                        "roa_prefix_len": 16,
+                        "roa_max_len": 20,
+                        "roa_asn": 64512,
+                        "announced_prefix_len": 24,
+                        "announced_asn": 64512,
+                        "initial_psn": 16777215,
+                        "cxl_tier0_budget": 2,
+                        "hot_page_hits": 6,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 104,
+                "method": "tools/call",
+                "params": {
+                    "name": "dora_nis2_oscal_cvss4_sql_win10_ndv2_and_agda_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "affected_clients": 15000,
+                        "elapsed_hours": 5,
+                        "cvss_tenth": 93,
+                        "ndv2_cq_depth": 4096,
+                        "app_name": "linda-netsec-cxl-dora",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1416,9 +1450,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 102)  # notification yields no response
+        self.assertEqual(len(responses), 104)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 112)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 114)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1891,6 +1925,20 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_iceberg_v2_snapshots", mls_idr["iceberg_time_travel_sql"])
         self.assertIn("generate lakehouse-regtech-mls", mls_idr["lakehouse_regtech_mls_command"])
         self.assertIn("--target idris", mls_idr["idris2_sdk_command"])
+
+        bgp_cxl = json.loads(responses[102]["result"]["content"][0]["text"])
+        self.assertEqual(bgp_cxl["rpki_rov_validity"], "InvalidMaxLength")
+        self.assertTrue(bgp_cxl["bgp_drops_route"])
+        self.assertEqual(bgp_cxl["rocev2_next_psn_24bit"], 0)
+        self.assertEqual(bgp_cxl["cxl3_promoted_page_tier"], "LocalDdr5Tier0")
+
+        dora_agda = json.loads(responses[103]["result"]["content"][0]["text"])
+        self.assertTrue(dora_agda["dora_4h_initial_overdue"])
+        self.assertEqual(dora_agda["cvss_v40_severity"], "Critical")
+        self.assertEqual(dora_agda["win10_ndv2_in_order_dma_hex"], "0x00000001")
+        self.assertIn("linda_dora_nis2_oscal_incidents", dora_agda["overdue_dora_incidents_sql"])
+        self.assertIn("generate netsec-cxl-dora", dora_agda["netsec_cxl_dora_command"])
+        self.assertIn("--target agda", dora_agda["agda_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

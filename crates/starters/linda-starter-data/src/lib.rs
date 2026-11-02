@@ -43,6 +43,7 @@ pub mod media_broadcast_jmap_sql;
 pub mod mfa_sql;
 pub mod migration_engine;
 pub mod modulith_bitemporal_sql;
+pub mod netsec_cxl_dora_sql;
 pub mod online_migration_sql;
 pub mod outbox;
 pub mod partition_retention_sql;
@@ -190,6 +191,11 @@ pub use migration_engine::{
 pub use modulith_bitemporal_sql::{
     ModulithAndBitemporalSqlCatalog, PersistedEventPublicationRow,
     DEFAULT_BITEMPORAL_REVISIONS_TABLE, DEFAULT_EVENT_PUBLICATIONS_TABLE,
+};
+pub use netsec_cxl_dora_sql::{
+    NetsecBgpCxlAndDoraOscalSqlCatalog, PersistedCxlNvmeofAllocationRow,
+    PersistedDoraOscalIncidentRow, PersistedRpkiVrpRow, DEFAULT_CXL_NVMEOF_TIER_ALLOCATIONS_TABLE,
+    DEFAULT_DORA_NIS2_OSCAL_INCIDENTS_TABLE, DEFAULT_RPKI_ROV_VRP_ENTRIES_TABLE,
 };
 pub use online_migration_sql::{
     BackfillProgressRecord, OnlineMigrationSqlCatalog, DEFAULT_BACKFILL_PROGRESS_TABLE,

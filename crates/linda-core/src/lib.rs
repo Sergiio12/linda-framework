@@ -27,6 +27,8 @@ pub mod audit_chain;
 pub mod bandit_thompson_router;
 /// Cardwell et al. (ACM Queue 2016) BBR bottleneck-bandwidth & RTT pacing controller.
 pub mod bbr_pacing;
+/// Carrier BGP-4 Best-Path & Flap Dampening (`RFC 4271`), `RPKI` ROV (`RFC 6811`) & `IPFIX` (`RFC 7011`).
+pub mod bgp4_rpki_roapfx_netflow_ipfix;
 /// Bi-temporal (`valid_time` + `tx_time`) entity audit & retroactive correction ledger.
 pub mod bitemporal_audit_ledger;
 /// Clean Architecture object/blob storage port, NTFS-safe keys, and presigned URLs.
@@ -99,6 +101,8 @@ pub mod distributed_scheduler_lock;
 pub mod distributed_session_vault;
 /// Zero-reflection OMG DMN 1.4 Decision Table & FEEL unary tests rule engine.
 pub mod dmn_hit_policy_engine;
+/// EU `DORA` & `NIS2` ICT Incident SLA Engine, NIST `OSCAL 1.1.2` Verifier & `CVSS v4.0` Scorer.
+pub mod dora_nis2_oscal_cyber_resilience;
 /// `.env` files read as variables that are not exported.
 pub mod dotenv;
 /// Immutable Pacioli double-entry financial ledger (`ISO 4217` minor units & reversals).
@@ -223,6 +227,8 @@ pub mod psi_pir_fhe_mpc_privacy;
 pub mod qr;
 /// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
 pub mod raft_quorum;
+/// Datacenter RDMA `RoCEv2` Queue Pair, `NVMe-oF/TCP` Capsule Framer & `CXL 3.0` Tiered Memory Planner.
+pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 /// Compiled zero-regex API Gateway route predicate, canary traffic splitter, and path rewrite filter.
 pub mod reactive_gateway_filter;
 /// Systematic Galois Field GF(2^8) Reed-Solomon `(k + m)` erasure coding for cold storage.
@@ -364,6 +370,11 @@ pub use audit_chain::{
 };
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
+pub use bgp4_rpki_roapfx_netflow_ipfix::{
+    Bgp4BestPathAndFlapDampener, Bgp4RouteCandidate, BgpOriginKind, BgpRpkiIpfixError,
+    DecodedIpfixPacket, IpfixIpv4FlowRecord, IpfixRfc7011FlowCodec, RovValidity,
+    RpkiRovPrefixTable, ValidatedRoaPayload, BGP_FLAP_PENALTY_INCREMENT, IPFIX_VERSION_10,
+};
 pub use bitemporal_audit_ledger::{
     BitemporalError, BitemporalLedger, BitemporalRevision, BITEMPORAL_OPEN_END_SECS,
     DEFAULT_MAX_BITEMPORAL_REVISIONS,
@@ -473,6 +484,11 @@ pub use distributed_session_vault::{
 pub use dmn_hit_policy_engine::{
     DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
     FeelCondition,
+};
+pub use dora_nis2_oscal_cyber_resilience::{
+    CvssV40Severity, CvssV40VectorScorer, DoraAndNis2IncidentEngine, DoraIncidentSeverity,
+    DoraNis2SlaAssessment, DoraOscalCvssError, NistOscal112AssessmentVerifier, OscalFindingState,
+    OscalPoamMilestone, DORA_INITIAL_NOTIFICATION_SLA_MS, NIS2_EARLY_WARNING_SLA_MS,
 };
 pub use dotenv::DotEnvError;
 pub use double_entry_ledger::{
@@ -715,6 +731,11 @@ pub use rabin_cdc_dedup::{
     ChunkDescriptor, ContentAddressedChunkStore, DeduplicationRecipe, FastCdcChunker,
 };
 pub use raft_quorum::{LogEntryTermIndex, RaftNodeEngine, RaftQuorumPort, RaftRole, VoteDecision};
+pub use rdma_rocev2_nvmeof_cxl_tiered_mem::{
+    Cxl3TieredMemoryPlanner, CxlMemoryTier, DecodedNvmeofCapsuleCmd, NvmeOverFabricsTcpFramer,
+    RdmaNvmeofCxlError, RoceQpState, RoceV2QueuePairEngine, NVMEOF_PDU_TYPE_CAPSULE_CMD,
+    ROCEV2_PSN_MASK, ROCEV2_UDP_PORT,
+};
 pub use reactive_gateway_filter::{
     ApiGatewayError, CompiledApiGateway, GatewayDispatchDecision, GatewayInboundRequest,
     GatewayRouteSpec, DEFAULT_MAX_GATEWAY_ROUTES, GATEWAY_CANARY_BPS_SCALE,
@@ -876,7 +897,7 @@ pub use windows_ipc::{
     Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
     Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
-    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10NetworkDirectNdkpiRdmaPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
     Windows10NvmeProtocolCommandPassthroughPlan, Windows10PerCoreSocketShardingPlan,
     Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
@@ -893,14 +914,15 @@ pub use windows_ipc::{
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH, WIN32_FWP_ACTION_BLOCK,
     WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,
-    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_NT_TIMER_RESOLUTION_500US_100NS,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
-    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
-    WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA,
+    WIN32_NT_TIMER_RESOLUTION_500US_100NS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_PROTOCOL_TYPE_NVME,
-    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
+    WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
     WIN32_VBS_RUNNING_STATUS,

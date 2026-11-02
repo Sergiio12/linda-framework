@@ -65,6 +65,8 @@ mod iot_edi_pqc_gen;
 mod lakehouse_regtech_mls_gen;
 #[path = "../../crates/linda-cli/src/media_broadcast_jmap_gen.rs"]
 mod media_broadcast_jmap_gen;
+#[path = "../../crates/linda-cli/src/netsec_cxl_dora_gen.rs"]
+mod netsec_cxl_dora_gen;
 #[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
 mod payments_attestation_grid_gen;
 #[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]

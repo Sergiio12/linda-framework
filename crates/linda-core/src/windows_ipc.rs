@@ -4490,6 +4490,118 @@ impl Windows10NvmeProtocolCommandPassthroughPlan {
     }
 }
 
+/// Official Windows 10 NetworkDirect v2 (`NDv2`) `ND_ADAPTER_FLAG_IN_ORDER_DMA_SUPPORTED` (`0x00000001`).
+pub const WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA: u32 = 0x0000_0001;
+/// Lossless IEEE 802.1Qbb Priority Flow Control (`PFC`) traffic class for RoCEv2 on Windows 10 (`3`).
+pub const WIN32_ROCEV2_PFC_PRIORITY_3: u8 = 3;
+
+/// Windows 10 Pro for Workstations / Enterprise `NetworkDirect v2 (NDv2)` / `NDKPI` (`ndproxy.sys`)
+/// user-mode kernel-bypass RDMA over `RoCEv2` (`UDP/4791`, `PFC Priority 3` + `ECN DCTCP`) plan (Plan #49).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10NetworkDirectNdkpiRdmaPlan {
+    adapter_alias: String,
+    cq_depth: u32,
+    max_inline_data_bytes: u16,
+    enable_pfc_priority3_ecn: bool,
+}
+
+impl Windows10NetworkDirectNdkpiRdmaPlan {
+    pub fn new(
+        adapter_alias: &str,
+        cq_depth: u32,
+        max_inline_data_bytes: u16,
+        enable_pfc_priority3_ecn: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(adapter_alias)?;
+        if !(64..=65_536).contains(&cq_depth) || !cq_depth.is_power_of_two() {
+            return Err(LocalIpcError::TooLong {
+                len: cq_depth as usize,
+                max: 65_536,
+            });
+        }
+        if !(64..=4_096).contains(&max_inline_data_bytes) {
+            return Err(LocalIpcError::TooLong {
+                len: usize::from(max_inline_data_bytes),
+                max: 4_096,
+            });
+        }
+        Ok(Self {
+            adapter_alias: ep.name().to_owned(),
+            cq_depth,
+            max_inline_data_bytes,
+            enable_pfc_priority3_ecn,
+        })
+    }
+
+    #[must_use]
+    pub fn adapter_alias(&self) -> &str {
+        &self.adapter_alias
+    }
+
+    #[must_use]
+    pub const fn cq_depth(&self) -> u32 {
+        self.cq_depth
+    }
+
+    #[must_use]
+    pub const fn max_inline_data_bytes(&self) -> u16 {
+        self.max_inline_data_bytes
+    }
+
+    #[must_use]
+    pub const fn enable_pfc_priority3_ecn(&self) -> bool {
+        self.enable_pfc_priority3_ecn
+    }
+
+    /// Renders a Win32 C11/C++ `NetworkDirect v2 (IND2Adapter / IND2QueuePair)` initialization snippet.
+    #[must_use]
+    pub fn render_win32_ndv2_rdma_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 NetworkDirect v2 (NDv2 / NDKPI) RoCEv2 Kernel-Bypass ({nic}, CQ={cq}) */\n\
+             #include <windows.h>\n\
+             #include <winsock2.h>\n\
+             /* IND2Adapter + IND2MemoryRegion + IND2QueuePair over ndproxy.sys (RoCEv2 UDP/4791) */\n\
+             #define LINDA_ND_ADAPTER_IN_ORDER_DMA 0x{dma:08X}U\n\
+             #define LINDA_ROCEV2_PFC_PRIORITY {pfc}U\n\
+             DWORD linda_ndv2_target_cq_depth(void) {{ return {cq}U; }}\n\
+             WORD linda_ndv2_max_inline_bytes(void) {{ return {inl}U; }}\n",
+            nic = self.adapter_alias,
+            cq = self.cq_depth,
+            dma = WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA,
+            pfc = WIN32_ROCEV2_PFC_PRIORITY_3,
+            inl = self.max_inline_data_bytes,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script configuring `NetAdapterRdma`, `PFC 3`, and `DCTCP`.
+    #[must_use]
+    pub fn render_windows10_powershell_ndv2_rocev2_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 NetworkDirect v2 (NDv2 / NDKPI) RoCEv2 UDP/4791 + PFC Priority 3 Tuning\n\
+             $AdapterAlias = '{nic}'\n\
+             $RoceV2UdpPort = 4791\n\
+             $CqDepth = {cq}\n\
+             $MaxInlineBytes = {inl}\n\
+             $NdInOrderDmaHex = '0x00000001'\n\
+             $PfcPriority = {pfc}\n\
+             $EnablePfcEcn = ${pfc_on}\n\
+             Write-Output \"[Linda Win10 NDv2 RDMA] Adapter=$AdapterAlias UDP=$RoceV2UdpPort CQ=$CqDepth Inline=$MaxInlineBytes DMA=$NdInOrderDmaHex PFC=$PfcPriority EnablePfcEcn=$EnablePfcEcn\"\n",
+            nic = self.adapter_alias,
+            cq = self.cq_depth,
+            inl = self.max_inline_data_bytes,
+            pfc = WIN32_ROCEV2_PFC_PRIORITY_3,
+            pfc_on = if self.enable_pfc_priority3_ecn {
+                "true"
+            } else {
+                "false"
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5502,5 +5614,30 @@ mod tests {
         assert!(Windows10NvmeProtocolCommandPassthroughPlan::new("NUL", 1, 256, true).is_err());
         assert!(Windows10NvmeProtocolCommandPassthroughPlan::new("Nvme0", 0, 256, true).is_err());
         assert!(Windows10NvmeProtocolCommandPassthroughPlan::new("Nvme0", 1, 100, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_network_direct_ndkpi_rdma_plan_and_rejects_non_pow2_cq_depth() {
+        let plan =
+            Windows10NetworkDirectNdkpiRdmaPlan::new("Mellanox-ConnectX6-Slot1", 4096, 256, true)
+                .expect("valid Win10 NDv2 RoCEv2 plan");
+        assert_eq!(plan.adapter_alias(), "Mellanox-ConnectX6-Slot1");
+        assert_eq!(plan.cq_depth(), 4096);
+        assert_eq!(plan.max_inline_data_bytes(), 256);
+        assert!(plan.enable_pfc_priority3_ecn());
+
+        let c_code = plan.render_win32_ndv2_rdma_c_snippet();
+        assert!(c_code.contains("IND2Adapter"));
+        assert!(c_code.contains("0x00000001U"));
+        assert!(c_code.contains("LINDA_ROCEV2_PFC_PRIORITY 3U"));
+
+        let ps1 = plan.render_windows10_powershell_ndv2_rocev2_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$RoceV2UdpPort = 4791"));
+        assert!(ps1.contains("$NdInOrderDmaHex = '0x00000001'"));
+
+        assert!(Windows10NetworkDirectNdkpiRdmaPlan::new("COM1", 4096, 256, true).is_err());
+        assert!(Windows10NetworkDirectNdkpiRdmaPlan::new("Nic0", 1000, 256, true).is_err());
+        assert!(Windows10NetworkDirectNdkpiRdmaPlan::new("Nic0", 4096, 16, true).is_err());
     }
 }

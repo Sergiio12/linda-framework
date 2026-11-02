@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_24_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_25_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 24)
-        self.assertEqual(body["total_count"], 24)
+        self.assertEqual(body["passed_count"], 25)
+        self.assertEqual(body["total_count"], 25)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 54)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 51)
-        self.assertEqual(ov["stats"]["cli_generators"], 52)
-        self.assertEqual(ov["stats"]["migration_templates"], 52)
-        self.assertEqual(ov["stats"]["mcp_tools"], 112)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 55)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 52)
+        self.assertEqual(ov["stats"]["cli_generators"], 53)
+        self.assertEqual(ov["stats"]["migration_templates"], 53)
+        self.assertEqual(ov["stats"]["mcp_tools"], 114)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -524,6 +524,49 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g54 = json.loads(raw_g54)
         self.assertEqual(st_g54, 200)
         self.assertGreater(g54["count"], 0)
+
+        # 16. Agda 2.6.4+ SDK + BGP-4/RPKI ROV/IPFIX + RoCEv2/NVMe-oF/CXL 3.0 + EU DORA/NIS2/OSCAL/CVSS v4.0 + Win10 NDv2 RDMA
+        st_agda, _, agda_res = self._post_json("/api/workbench/sdk-gen", {"target": "agda"})
+        self.assertEqual(st_agda, 200)
+        self.assertTrue(agda_res["ok"])
+        self.assertTrue(agda_res["files"][0]["filename"].endswith("LindaApiClient.agda"))
+        self.assertIn("{-# OPTIONS --without-K #-}", agda_res["files"][0]["code"])
+
+        st_ncd, _, ncd = self._post_json(
+            "/api/workbench/netsec-cxl-dora",
+            {"sql_engine": "oracle", "announced_prefix_len": "23", "dora_elapsed_hours": "2"},
+        )
+        self.assertEqual(st_ncd, 200)
+        self.assertTrue(ncd["ok"])
+        self.assertTrue(ncd["rpki_rov_valid"])
+        self.assertTrue(ncd["bgp_route_accepted"])
+        self.assertTrue(ncd["ipfix_roundtrip_ok"])
+        self.assertTrue(ncd["rocev2_psn_wrapped_ok"])
+        self.assertTrue(ncd["nvmeof_crc32c_ok"])
+        self.assertEqual(ncd["cxl_promoted"], 1)
+        self.assertEqual(ncd["cxl_demoted"], 1)
+        self.assertTrue(ncd["cxl_hot_in_ddr5"])
+        self.assertTrue(ncd["dora_sla_compliant"])
+        self.assertTrue(ncd["oscal_ato_granted"])
+        self.assertEqual(ncd["cvss_tenth"], 100)
+        self.assertTrue(ncd["cvss_is_critical"])
+        self.assertIn(":1", ncd["dialect_dora_sql"])
+        self.assertEqual(ncd["win10_ndv2_in_order_dma_hex"], "0x00000001")
+        self.assertEqual(ncd["win10_rocev2_pfc_priority"], 3)
+
+        st_ncd_atk, _, ncd_atk = self._post_json(
+            "/api/workbench/netsec-cxl-dora",
+            {"announced_prefix_len": "24", "dora_elapsed_hours": "6"},
+        )
+        self.assertEqual(st_ncd_atk, 200)
+        self.assertFalse(ncd_atk["rpki_rov_valid"])
+        self.assertFalse(ncd_atk["bgp_route_accepted"])
+        self.assertTrue(ncd_atk["dora_initial_overdue"])
+
+        st_g55, _, raw_g55 = self._get("/api/workbench/graph-search?q=RpkiRovPrefixTable")
+        g55 = json.loads(raw_g55)
+        self.assertEqual(st_g55, 200)
+        self.assertGreater(g55["count"], 0)
 
 
 if __name__ == "__main__":

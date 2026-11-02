@@ -34,6 +34,8 @@ pub mod audit_chain;
 pub mod bandit_thompson_router;
 #[path = "../../crates/linda-core/src/bbr_pacing.rs"]
 pub mod bbr_pacing;
+#[path = "../../crates/linda-core/src/bgp4_rpki_roapfx_netflow_ipfix.rs"]
+pub mod bgp4_rpki_roapfx_netflow_ipfix;
 #[path = "../../crates/linda-core/src/bitemporal_audit_ledger.rs"]
 pub mod bitemporal_audit_ledger;
 #[path = "../../crates/linda-core/src/blob_storage.rs"]
@@ -98,6 +100,8 @@ pub mod distributed_scheduler_lock;
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
 pub mod dmn_hit_policy_engine;
+#[path = "../../crates/linda-core/src/dora_nis2_oscal_cyber_resilience.rs"]
+pub mod dora_nis2_oscal_cyber_resilience;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
 #[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
@@ -206,6 +210,8 @@ pub mod psi_pir_fhe_mpc_privacy;
 pub mod rabin_cdc_dedup;
 #[path = "../../crates/linda-core/src/raft_quorum.rs"]
 pub mod raft_quorum;
+#[path = "../../crates/linda-core/src/rdma_rocev2_nvmeof_cxl_tiered_mem.rs"]
+pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 #[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
 pub mod reactive_gateway_filter;
 #[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]

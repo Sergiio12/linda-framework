@@ -72,6 +72,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "nix", "label": "Nix 2.24+ / NixOS Flakes (Reproducible Derivation + C2PA Header SDK)"},
     {"id": "lean", "label": "Lean 4.14+ (Dependent-Type & Formal Verification HTTP Client SDK)"},
     {"id": "idris", "label": "Idris 2 0.7+ (QTT 1-Linear Session & Dependent-Type HTTP SDK)"},
+    {"id": "agda", "label": "Agda 2.6.4+ (--without-K Intensional Dependent-Type HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -147,6 +148,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "media-broadcast-jmap",
     "telco-spatial-zk",
     "lakehouse-regtech-mls",
+    "netsec-cxl-dora",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -481,10 +483,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 54,
+                "enterprise_autoconfigs": 55,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 52,
+                "cli_generators": 53,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -504,13 +506,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 54 modules
+        # 1. Autoconfiguration 55 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-54",
-                "title": "Autoconfiguración Spring-Grade (54 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 54 and ac.get("matched_modules", 0) >= 52),
+                "id": "autoconfig-enterprise-55",
+                "title": "Autoconfiguración Spring-Grade (55 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 55 and ac.get("matched_modules", 0) >= 53),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -650,8 +652,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 112-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "idris"})
+        # 8. Polyglot SDK Generator + 114-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "agda"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -659,7 +661,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Idris 2 QTT / 51 SDKs) + Servidor MCP (112 Tools)",
+                "title": "Generador Políglota (Agda 2.6.4+ / 52 SDKs) + Servidor MCP (114 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1132,6 +1134,39 @@ class WorkbenchRuntime:
             }
         )
 
+        # 25. BGP-4/RPKI ROV/IPFIX + RoCEv2/NVMe-oF/CXL 3.0 + EU DORA/NIS2/OSCAL 1.1.2/CVSS v4.0 + Win10 NDv2 RDMA
+        ncd_ok = self.run_engine(
+            "netsec-cxl-dora",
+            {"sql_engine": "mssql", "announced_prefix_len": "23", "dora_elapsed_hours": "2"},
+        )
+        ncd_atk = self.run_engine(
+            "netsec-cxl-dora",
+            {"announced_prefix_len": "24", "dora_elapsed_hours": "6"},
+        )
+        checks.append(
+            {
+                "id": "netsec-cxl-dora-win10",
+                "title": "BGP-4/RPKI/IPFIX + RoCEv2/NVMe-oF/CXL 3.0 + EU DORA/NIS2/OSCAL/CVSS v4.0 + Win10 NDv2 RDMA",
+                "passed": bool(
+                    ncd_ok.get("ok")
+                    and ncd_ok.get("rpki_rov_valid") is True
+                    and ncd_ok.get("bgp_route_accepted") is True
+                    and ncd_atk.get("bgp_route_accepted") is False
+                    and ncd_ok.get("ipfix_roundtrip_ok") is True
+                    and ncd_ok.get("rocev2_psn_wrapped_ok") is True
+                    and ncd_ok.get("nvmeof_crc32c_ok") is True
+                    and ncd_ok.get("cxl_hot_in_ddr5") is True
+                    and ncd_ok.get("dora_sla_compliant") is True
+                    and ncd_atk.get("dora_initial_overdue") is True
+                    and ncd_ok.get("oscal_ato_granted") is True
+                    and ncd_ok.get("cvss_is_critical") is True
+                    and ncd_ok.get("win10_ndv2_valid") is True
+                ),
+                "latency_ms": round(ncd_ok["rust_latency_ms"] + ncd_atk["rust_latency_ms"], 2),
+                "detail": "BGP-4 + RPKI ROV (/24 hijack drop) + IPFIX 0x000A · RoCEv2 PSN + NVMe-oF CRC-32C + CXL 3.0 · DORA 4h + OSCAL 1.1.2 + CVSS 4.0 + Win10 NDv2",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1505,6 +1540,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/media-broadcast-jmap",
                     "/api/workbench/telco-spatial-zk",
                     "/api/workbench/lakehouse-regtech-mls",
+                    "/api/workbench/netsec-cxl-dora",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

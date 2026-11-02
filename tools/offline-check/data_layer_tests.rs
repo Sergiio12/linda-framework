@@ -104,6 +104,8 @@ pub mod mfa_sql;
 pub mod migration_engine;
 #[path = "../../crates/starters/linda-starter-data/src/modulith_bitemporal_sql.rs"]
 pub mod modulith_bitemporal_sql;
+#[path = "../../crates/starters/linda-starter-data/src/netsec_cxl_dora_sql.rs"]
+pub mod netsec_cxl_dora_sql;
 #[path = "../../crates/starters/linda-starter-data/src/online_migration_sql.rs"]
 pub mod online_migration_sql;
 #[path = "../../crates/starters/linda-starter-data/src/outbox.rs"]

@@ -31,19 +31,21 @@ use linda_core::{
     AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
     ApplicationContext, ArrowIpcRecordBatchCodec, AtomicEpochConfigBus, AttributeCondition,
     AutosarSecOcCanFdVerifier, BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine,
-    BatcherConfig, BbrPacingController, BitemporalLedger, BitstringStatusListRevocationRegistry,
-    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
-    BwTreeMappingEngine, C2paClaimManifestVerifier, CacheManager, CacheProperties, CalvinSequencer,
-    CamaraQodSessionManager, CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology,
-    ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway,
-    ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
-    ConcurrentTDigest, ConditionEntry, ConfidentialNullifierRegistry, ConfigurationPropertiesError,
+    BatcherConfig, BbrPacingController, Bgp4BestPathAndFlapDampener, BitemporalLedger,
+    BitstringStatusListRevocationRegistry, Bm25InvertedIndex, BoundedCorrelationAggregator,
+    BoundedMpmcRing, BoundedSessionVault, BwTreeMappingEngine, C2paClaimManifestVerifier,
+    CacheManager, CacheProperties, CalvinSequencer, CamaraQodSessionManager,
+    CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
+    CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
+    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
+    ConditionEntry, ConfidentialNullifierRegistry, ConfigurationPropertiesError,
     ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
-    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, DdSketchQuantile,
-    DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard, DeadlineBudget,
-    DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
-    DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
-    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DpopValidationPolicy, DpopVerifier,
+    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, CvssV40VectorScorer,
+    Cxl3TieredMemoryPlanner, DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile,
+    DdsSecurityPermissionsGuard, DeadlineBudget, DeficitRoundRobinScheduler,
+    DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec,
+    DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver, DiscoveryRegistryPolicy,
+    DmnDecisionTable, DmnHitPolicy, DoraAndNis2IncidentEngine, DpopValidationPolicy, DpopVerifier,
     DukptCounterGuard, DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault,
     Environment, EpaxosReplicaEngine, EtherCatLrWDatagramCodec, FastCdcChunker,
     FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
@@ -54,30 +56,31 @@ use linda_core::{
     IataOneOrderAndTypeBEngine, IbltSketch, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay,
     Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule, InMemoryAuditLedger, InMemoryBlobStore,
     InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
-    Iso20022SettlementValidator, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
-    ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
-    KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry,
-    LoggingError, LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree,
-    MetricSettings, MetricsRegistry, MlsRfc9420TreeKemGroup, ModuleBoundaryGraph,
-    MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
-    Nas5gsCountSecurityEngine, ObjectAclEngine, Ocpp201SmartChargingController,
-    OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
-    OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OprfPrivateSetIntersectionEngine,
-    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, ParquetRowGroupPruner,
-    PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
-    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
-    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
-    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QueryComplexityFirewall, QuotaLimitSpec,
-    QuotaMetric, RaftNodeEngine, ReciprocalRankFusion, ReedSolomonCodec,
-    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
-    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
-    Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
-    RsocketStreamMultiplexer, RuntimeTuningPlan, Saml2AssertionVerifier,
-    SbaNrfSliceAdmissionEngine, ScalableBloomFilter, SchemaCompatibilityGate,
-    Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker,
-    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
-    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipv4Cidr,
+    Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
+    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache,
+    KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
+    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
+    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
+    MlsRfc9420TreeKemGroup, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
+    Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable, Nas5gsCountSecurityEngine,
+    NistOscal112AssessmentVerifier, NvmeOverFabricsTcpFramer, ObjectAclEngine,
+    Ocpp201SmartChargingController, OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier,
+    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator,
+    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
+    ParquetRowGroupPruner, PartitionedStreamBroker, PedersenConfidentialBalanceEngine,
+    PersistedQueryVault, PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig,
+    PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner,
+    PrivacyBudgetAccountant, ProfinetRtIocrWatchdog, PromptInjectionFirewall,
+    QueryComplexityFirewall, QuotaLimitSpec, QuotaMetric, RaftNodeEngine, ReciprocalRankFusion,
+    ReedSolomonCodec, RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier,
+    Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine,
+    Rfc9458ObliviousHttpRelayGuard, Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy,
+    RistMainProfileArqBuffer, RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer,
+    RuntimeTuningPlan, Saml2AssertionVerifier, SbaNrfSliceAdmissionEngine, ScalableBloomFilter,
+    SchemaCompatibilityGate, Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine,
+    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
+    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
     SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel, SnapshotCutCoordinator,
     SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
     SomeIpServiceDiscoveryEngine, SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer,
@@ -7229,6 +7232,124 @@ impl AutoConfiguration for EnterpriseLakehouseRegtechAndMlsPrivacyAutoConfigurat
     }
 }
 
+/// Auto-configuration for Carrier BGP-4 Best-Path / `RPKI` ROV (`RFC 6811`) / `IPFIX` (`RFC 7011`)
+/// (`Bgp4BestPathAndFlapDampener`, `RpkiRovPrefixTable`, `IpfixRfc7011FlowCodec`), Datacenter
+/// `RoCEv2` RDMA / `NVMe-oF/TCP` / `CXL 3.0` Tiered Memory (`RoceV2QueuePairEngine`,
+/// `NvmeOverFabricsTcpFramer`, `Cxl3TieredMemoryPlanner`), and EU `DORA` & `NIS2` / NIST
+/// `OSCAL 1.1.2` / `CVSS v4.0` (`DoraAndNis2IncidentEngine`, `NistOscal112AssessmentVerifier`,
+/// `CvssV40VectorScorer`) under `linda.enterprise.netsec_cxl_dora.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseBgpRpkiCxlRdmaAndDoraOscalAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseBgpRpkiCxlRdmaAndDoraOscalAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.netsec_cxl_dora"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.netsec_cxl_dora.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<RpkiRovPrefixTable>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let oscal_secret = env
+            .get("linda.enterprise.netsec_cxl_dora.oscal-signing-secret")
+            .unwrap_or("linda-default-nist-oscal-112-signing-secret-2026");
+        if oscal_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.netsec_cxl_dora.oscal-signing-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "oscal-signing-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let local_asn = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.netsec_cxl_dora.local-bgp-asn",
+            65_001,
+            "valid 32-bit ASN in 1..=4294967294",
+        )?;
+        let ddr5_pages = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.netsec_cxl_dora.cxl-ddr5-tier0-max-pages",
+            4_096,
+            "positive Tier-0 page budget in 1..=1048576",
+        )? as usize;
+        let dora_client_threshold = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.netsec_cxl_dora.dora-affected-clients-threshold",
+            1_000,
+            "positive affected client threshold >= 1",
+        )?;
+        if dora_client_threshold == 0 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.netsec_cxl_dora.dora-affected-clients-threshold".into(),
+                    value: "0".to_owned(),
+                    expected: "positive DORA materiality threshold >= 1",
+                },
+            ));
+        }
+
+        if !context.contains::<Bgp4BestPathAndFlapDampener>() {
+            let bgp = Bgp4BestPathAndFlapDampener::new(local_asn, true).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.netsec_cxl_dora.local-bgp-asn".into(),
+                        value: local_asn.to_string(),
+                        expected: "valid 32-bit ASN in 1..=4294967294",
+                    },
+                )
+            })?;
+            context.register(bgp)?;
+        }
+        if !context.contains::<RpkiRovPrefixTable>() {
+            context.register(RpkiRovPrefixTable::new())?;
+        }
+        if !context.contains::<IpfixRfc7011FlowCodec>() {
+            context.register(IpfixRfc7011FlowCodec::new())?;
+        }
+        if !context.contains::<RoceV2QueuePairEngine>() {
+            context.register(RoceV2QueuePairEngine::new(0x0000_1001, 100))?;
+        }
+        if !context.contains::<NvmeOverFabricsTcpFramer>() {
+            context.register(NvmeOverFabricsTcpFramer)?;
+        }
+        if !context.contains::<Cxl3TieredMemoryPlanner>() {
+            let cxl = Cxl3TieredMemoryPlanner::new(ddr5_pages, 4).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.netsec_cxl_dora.cxl-ddr5-tier0-max-pages".into(),
+                        value: ddr5_pages.to_string(),
+                        expected: "positive Tier-0 page budget >= 1",
+                    },
+                )
+            })?;
+            context.register(cxl)?;
+        }
+        if !context.contains::<DoraAndNis2IncidentEngine>() {
+            context.register(DoraAndNis2IncidentEngine)?;
+        }
+        if !context.contains::<NistOscal112AssessmentVerifier>() {
+            context.register(NistOscal112AssessmentVerifier::new())?;
+        }
+        if !context.contains::<CvssV40VectorScorer>() {
+            context.register(CvssV40VectorScorer)?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -7313,6 +7434,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseLakehouseRegtechAndMlsPrivacyAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseBgpRpkiCxlRdmaAndDoraOscalAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -8235,7 +8359,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -10190,6 +10314,55 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.lakehouse_regtech_mls.privacy-pass-issuer-secret"));
         assert!(!err.to_string().contains("leak-pp-54"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_bgp_rpki_cxl_rdma_and_dora_oscal_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.netsec_cxl_dora.local-bgp-asn", "65100")
+                .property(
+                    "linda.enterprise.netsec_cxl_dora.cxl-ddr5-tier0-max-pages",
+                    "8192",
+                )
+                .property(
+                    "linda.enterprise.netsec_cxl_dora.dora-affected-clients-threshold",
+                    "500",
+                )
+                .build(),
+        );
+        let applied = apply(&EnterpriseBgpRpkiCxlRdmaAndDoraOscalAutoConfiguration, &ctx)
+            .expect("apply netsec+cxl+dora");
+        assert!(applied);
+        assert!(ctx.contains::<Bgp4BestPathAndFlapDampener>());
+        assert!(ctx.contains::<RpkiRovPrefixTable>());
+        assert!(ctx.contains::<IpfixRfc7011FlowCodec>());
+        assert!(ctx.contains::<RoceV2QueuePairEngine>());
+        assert!(ctx.contains::<NvmeOverFabricsTcpFramer>());
+        assert!(ctx.contains::<Cxl3TieredMemoryPlanner>());
+        assert!(ctx.contains::<DoraAndNis2IncidentEngine>());
+        assert!(ctx.contains::<NistOscal112AssessmentVerifier>());
+        assert!(ctx.contains::<CvssV40VectorScorer>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.netsec_cxl_dora.oscal-signing-secret",
+                    "leak-oscal-55",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseBgpRpkiCxlRdmaAndDoraOscalAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short oscal-signing-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.netsec_cxl_dora.oscal-signing-secret"));
+        assert!(!err.to_string().contains("leak-oscal-55"));
         assert!(err.to_string().contains("****"));
     }
 }

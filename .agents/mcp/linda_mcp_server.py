@@ -2000,6 +2000,42 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "bgp4_rpki_ipfix_and_rocev2_nvmeof_cxl3_helper",
+        "description": "Evaluates Carrier BGP-4 RFC 4271 best-path / RFC 6811 RPKI ROV sub-prefix hijack detection / RFC 7011 IPFIX (`0x000A`) framing, plus IBTA RoCEv2 (`UDP/4791`) 24-bit PSN, NVMe-oF/TCP `CapsuleCmd` (`0x04`) header/data digests, and CXL 3.0 DDR5 Tier-0 vs Fabric Pool Tier-1 epoch promotion.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "roa_prefix_len": {"type": "integer", "default": 16},
+                "roa_max_len": {"type": "integer", "default": 20},
+                "roa_asn": {"type": "integer", "default": 64512},
+                "announced_prefix_len": {"type": "integer", "default": 24},
+                "announced_asn": {"type": "integer", "default": 64512},
+                "initial_psn": {"type": "integer", "default": 16777215},
+                "cxl_tier0_budget": {"type": "integer", "default": 2},
+                "hot_page_hits": {"type": "integer", "default": 6},
+            },
+        },
+    },
+    {
+        "name": "dora_nis2_oscal_cvss4_sql_win10_ndv2_and_agda_helper",
+        "description": "Emits 6-engine `linda_rpki_rov_vrp_entries`, `linda_cxl_nvmeof_tier_allocations` & `linda_dora_nis2_oscal_incidents` SQL (`NetsecBgpCxlAndDoraOscalSqlCatalog`), EU `DORA` (`4h`/`72h`/`30d`) & `NIS2` (`24h`/`72h`/`30d`) SLA verdict + `CVSS v4.0` severity, Windows 10 `NetworkDirect v2 (NDv2 / NDKPI)` `RoCEv2` (`UDP/4791`, `PFC Priority 3`, `0x00000001`) metadata, `netsec-cxl-dora` CLI/migration commands, and Agda 2.6.4+ `--without-K` (`sdk/LindaApiClient.agda`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "affected_clients": {"type": "integer", "default": 15000},
+                "elapsed_hours": {"type": "integer", "default": 5},
+                "cvss_tenth": {"type": "integer", "default": 93},
+                "ndv2_cq_depth": {"type": "integer", "default": 4096},
+                "app_name": {"type": "string", "default": "linda-netsec-cxl-dora"},
+            },
+        },
+    },
 ]
 
 
@@ -4960,6 +4996,84 @@ class LindaMcpServer:
                 ),
                 "idris2_sdk_command": "cargo linda generate sdk --target idris --force",
             }
+        elif name == "bgp4_rpki_ipfix_and_rocev2_nvmeof_cxl3_helper":
+            roa_plen = int(args.get("roa_prefix_len", 16))
+            roa_mlen = int(args.get("roa_max_len", 20))
+            roa_asn = int(args.get("roa_asn", 64512))
+            ann_plen = int(args.get("announced_prefix_len", 24))
+            ann_asn = int(args.get("announced_asn", 64512))
+            init_psn = int(args.get("initial_psn", 0x00FF_FFFF))
+            tier0_budget = max(1, int(args.get("cxl_tier0_budget", 2)))
+            hot_hits = int(args.get("hot_page_hits", 6))
+
+            if ann_plen < roa_plen:
+                rov_status = "NotFound"
+            elif ann_asn != roa_asn:
+                rov_status = "InvalidOriginAsn"
+            elif ann_plen > roa_mlen:
+                rov_status = "InvalidMaxLength"
+            else:
+                rov_status = "Valid"
+
+            next_psn = (init_psn + 1) & 0x00FF_FFFF
+            promoted_tier = "LocalDdr5Tier0" if hot_hits >= 4 and tier0_budget >= 1 else "CxlFabricPoolTier1"
+            payload = {
+                "rpki_rov_validity": rov_status,
+                "bgp_drops_route": rov_status.startswith("Invalid"),
+                "ipfix_version_hex": "0x000A",
+                "rocev2_udp_port": 4791,
+                "rocev2_next_psn_24bit": next_psn,
+                "nvmeof_capsule_cmd_pdu_hex": "0x04",
+                "cxl3_promoted_page_tier": promoted_tier,
+            }
+        elif name == "dora_nis2_oscal_cvss4_sql_win10_ndv2_and_agda_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            clients = int(args.get("affected_clients", 15000))
+            elapsed_h = int(args.get("elapsed_hours", 5))
+            cvss_tenth = max(0, min(100, int(args.get("cvss_tenth", 93))))
+            cq = max(64, int(args.get("ndv2_cq_depth", 4096)))
+            app_slug = str(args.get("app_name", "linda-netsec-cxl-dora"))
+
+            is_major_dora = clients >= 1000
+            dora_4h_overdue = is_major_dora and elapsed_h > 4
+            nis2_24h_overdue = is_major_dora and elapsed_h > 24
+            if cvss_tenth >= 90:
+                cvss_sev = "Critical"
+            elif cvss_tenth >= 70:
+                cvss_sev = "High"
+            elif cvss_tenth >= 40:
+                cvss_sev = "Medium"
+            elif cvss_tenth >= 1:
+                cvss_sev = "Low"
+            else:
+                cvss_sev = "None"
+
+            sql_map = {
+                "postgres": 'SELECT incident_id, oscal_ssp_id, cvss_v40_tenth, initial_deadline_sec FROM "linda_dora_nis2_oscal_incidents" WHERE reported_status = $1 AND initial_deadline_sec < $2 ORDER BY initial_deadline_sec ASC',
+                "mssql": "SELECT incident_id, oscal_ssp_id, cvss_v40_tenth, initial_deadline_sec FROM [linda_dora_nis2_oscal_incidents] WHERE reported_status = @P1 AND initial_deadline_sec < @P2 ORDER BY initial_deadline_sec ASC",
+                "oracle": 'SELECT incident_id, oscal_ssp_id, cvss_v40_tenth, initial_deadline_sec FROM "linda_dora_nis2_oscal_incidents" WHERE reported_status = :1 AND initial_deadline_sec < :2 ORDER BY initial_deadline_sec ASC',
+                "mysql": "SELECT incident_id, oscal_ssp_id, cvss_v40_tenth, initial_deadline_sec FROM `linda_dora_nis2_oscal_incidents` WHERE reported_status = ? AND initial_deadline_sec < ? ORDER BY initial_deadline_sec ASC",
+                "mariadb": "SELECT incident_id, oscal_ssp_id, cvss_v40_tenth, initial_deadline_sec FROM `linda_dora_nis2_oscal_incidents` WHERE reported_status = ? AND initial_deadline_sec < ? ORDER BY initial_deadline_sec ASC",
+                "sqlite": 'SELECT incident_id, oscal_ssp_id, cvss_v40_tenth, initial_deadline_sec FROM "linda_dora_nis2_oscal_incidents" WHERE reported_status = ?1 AND initial_deadline_sec < ?2 ORDER BY initial_deadline_sec ASC',
+            }
+            payload = {
+                "engine": eng,
+                "dora_is_major_incident": is_major_dora,
+                "dora_4h_initial_overdue": dora_4h_overdue,
+                "nis2_24h_early_warning_overdue": nis2_24h_overdue,
+                "cvss_v40_severity": cvss_sev,
+                "overdue_dora_incidents_sql": sql_map.get(eng, sql_map["postgres"]),
+                "win10_ndv2_in_order_dma_hex": "0x00000001",
+                "win10_rocev2_pfc_priority": 3,
+                "win10_ndv2_cq_depth": cq,
+                "migration_command": (
+                    f"cargo linda migrate add netsec_cxl_dora --template netsec-cxl-dora --db {eng}"
+                ),
+                "netsec_cxl_dora_command": (
+                    f"cargo linda generate netsec-cxl-dora --name {app_slug} --bgp-asn 65001 --ndv2-cq {cq} --force"
+                ),
+                "agda_sdk_command": "cargo linda generate sdk --target agda --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5080,8 +5194,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 108
+        assert tools_res and len(tools_res["result"]["tools"]) == 114
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (108 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (114 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

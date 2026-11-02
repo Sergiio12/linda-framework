@@ -5242,3 +5242,89 @@ fn generates_lakehouse_regtech_mls_bundle_idris2_sdk_and_six_engine_migrations()
         .expect("verify lakehouse-regtech-mls migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_netsec_cxl_dora_bundle_agda_dependent_sdk_and_six_engine_migrations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("netsec-cxl-dora-core");
+    super::project::create_project_command(&[
+        "netsec-cxl-dora-core".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "netsec-cxl-dora".to_string(),
+        "--bgp-asn".to_string(),
+        "65300".to_string(),
+        "--ndv2-cq".to_string(),
+        "8192".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate netsec-cxl-dora bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("netsec-cxl-dora/netsec-cxl-dora-policy.toml")).unwrap();
+    assert!(
+        toml_cfg.contains("local_bgp_asn = 65300")
+            && toml_cfg.contains("ndv2_completion_queue_depth = 8192")
+            && toml_cfg.contains("linda_rpki_rov_vrp_entries")
+            && toml_cfg.contains("linda_cxl_nvmeof_tier_allocations")
+            && toml_cfg.contains("linda_dora_nis2_oscal_incidents"),
+        "{toml_cfg}"
+    );
+    let ps1 =
+        std::fs::read_to_string(dest.join("netsec-cxl-dora/Configure-Win10Ndv2RoceV2Rdma.ps1"))
+            .unwrap();
+    assert!(
+        ps1.is_ascii()
+            && ps1.contains("4791")
+            && ps1.contains("0x00000001")
+            && ps1.contains("ndproxy"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "agda".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Agda 2.6.4+ dependent-type SDK");
+    let agda_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.agda")).unwrap();
+    assert!(
+        agda_sdk.contains("{-# OPTIONS --without-K #-}")
+            && agda_sdk.contains("module LindaApiClient where")
+            && agda_sdk.contains("validLength55 : listLength (primStringToList header) ≡ 55")
+            && agda_sdk.contains("x-linda-dora-incident-id")
+            && agda_sdk.contains("LindaProblemDetails"),
+        "{agda_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("netsec_cxl_dora_{idx}"),
+            "--template".to_string(),
+            "netsec-cxl-dora".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add netsec-cxl-dora migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify netsec-cxl-dora migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

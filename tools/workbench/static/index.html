@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v16.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v17.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (23 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (25 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">54</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">55</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">51</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">52</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">112</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">52</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">53</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">114</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (54)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (55)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 52 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 53 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 51 SDKs, MCP (112) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 52 SDKs, MCP (114) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -86,6 +86,7 @@
         <button class="tab-btn" data-tab="tab-media-broadcast-jmap" type="button">20. C2PA/JUMBF, SMPTE 2110/SCTE-35 &amp; JMAP/CalDAV</button>
         <button class="tab-btn" data-tab="tab-telco-spatial-zk" type="button">21. 5G SA Slicing/SUCI, WKB/Hilbert/ISOBUS &amp; ZK/VBS</button>
         <button class="tab-btn" data-tab="tab-lakehouse-regtech-mls" type="button">22. Arrow/Parquet/Iceberg, XBRL/FRTB/EMIR &amp; MLS/OHTTP</button>
+        <button class="tab-btn" data-tab="tab-netsec-cxl-dora" type="button">23. BGP-4/RPKI/IPFIX, RoCEv2/NVMe-oF/CXL 3.0 &amp; DORA/OSCAL</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1164,6 +1165,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-lrm-atk-btn" type="button">Simular Conflicto `Iceberg CAS (seq=99)` + Doble Canje `Privacy Pass`</button>
           </div>
           <div class="output-box" id="lrm-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 23: BGP-4/RPKI/IPFIX + ROCEV2/NVME-OF/CXL 3.0 + EU DORA/NIS2/OSCAL 1.1.2/CVSS V4.0 + WIN10 NDV2 RDMA -->
+      <section class="tab-panel" id="tab-netsec-cxl-dora">
+        <div class="card">
+          <div class="card-header">
+            <h2>Carrier BGP-4 / RPKI ROV (RFC 6811) / IPFIX (RFC 7011) + RoCEv2 / NVMe-oF TCP / CXL 3.0 Tiered Memory + EU DORA / NIS2 / NIST OSCAL 1.1.2 / CVSS v4.0 + Win10 NDv2 RDMA</h2>
+            <span class="badge badge-pass" id="ncd-verdict">BGP/RPKI, ROCEV2/CXL 3.0 &amp; DORA/OSCAL OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor carrier <code>Bgp4BestPathAndFlapDampener</code> (<code>RFC 4271</code> + amortiguación <code>RFC 2439</code>) + <code>RpkiRovPrefixTable</code> (<code>ROA 198.51.100.0/22 maxLength /23</code>) + <code>IpfixRfc7011FlowCodec</code> (<code>0x000A</code>), el tejido <code>RoceV2QueuePairEngine</code> (<code>UDP/4791</code> PSN 24-bit) + <code>NvmeOverFabricsTcpFramer</code> (<code>CapsuleCmd CRC-32C</code>) + <code>Cxl3TieredMemoryPlanner</code> (<code>LocalDdr5Tier0 / CxlFabricPoolTier1</code>), el motor regulatorio <code>DoraAndNis2IncidentEngine</code> (<code>4h / 24h / 72h / 30d</code>) + <code>NistOscal112AssessmentVerifier</code> (<code>ATO + POA&amp;M</code>) + <code>CvssV40VectorScorer</code> y el plan <code>Windows 10 NetworkDirect v2 (NDv2 / ndproxy.sys) + PFC Priority 3 (0x00000001)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="ncd-plen">Longitud de Prefijo Anunciado <code>BGP-4 / RPKI ROV</code> (<code>maxLength = /23</code>)</label>
+              <select id="ncd-plen">
+                <option value="23" selected>/23 Autorizado por ROA (`RovValidity::Valid`)</option>
+                <option value="24">/24 Sub-Prefix Hijack (`InvalidPrefixLength` — Drop)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ncd-hours">Horas Transcurridas sin Notificación Inicial <code>UE DORA (SLA &le; 4h)</code></label>
+              <input class="mono" type="number" id="ncd-hours" value="2" min="0" max="120" />
+            </div>
+            <div class="field">
+              <label for="ncd-sql">Motor SQL Catálogo RPKI VRP / CXL 3.0 / Incidentes DORA-OSCAL</label>
+              <select id="ncd-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-ncd-btn" type="button">Ejecutar BGP-4/RPKI/IPFIX + RoCEv2/NVMe-oF/CXL 3.0 + DORA/OSCAL/CVSS v4.0 + Win10 NDv2</button>
+            <button class="btn btn-warn" id="preset-ncd-atk-btn" type="button">Simular Secuestro Sub-Prefijo `BGP /24` + Incumplimiento `UE DORA (6h &gt; 4h)`</button>
+          </div>
+          <div class="output-box" id="ncd-output"></div>
         </div>
       </section>
     </main>
