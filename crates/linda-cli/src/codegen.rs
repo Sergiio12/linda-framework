@@ -187,6 +187,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "openlineage-odcs-wap"
             | "rtcm3-raim-gnss",
         ) => super::quic_lineage_gnss_gen::generate_quic_lineage_gnss(&arguments[1..]),
+        Some(
+            "webrtc-bmc-fab"
+            | "webrtc-ice-turn-srtp"
+            | "redfish-spdm-cdu"
+            | "secs-gem-hsms-fab",
+        ) => super::webrtc_bmc_fab_gen::generate_webrtc_bmc_fab(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

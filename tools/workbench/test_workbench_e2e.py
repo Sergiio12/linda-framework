@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_26_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_27_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 26)
-        self.assertEqual(body["total_count"], 26)
+        self.assertEqual(body["passed_count"], 27)
+        self.assertEqual(body["total_count"], 27)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 56)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 53)
-        self.assertEqual(ov["stats"]["cli_generators"], 54)
-        self.assertEqual(ov["stats"]["migration_templates"], 54)
-        self.assertEqual(ov["stats"]["mcp_tools"], 116)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 57)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 54)
+        self.assertEqual(ov["stats"]["cli_generators"], 55)
+        self.assertEqual(ov["stats"]["migration_templates"], 55)
+        self.assertEqual(ov["stats"]["mcp_tools"], 118)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -609,6 +609,51 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g56 = json.loads(raw_g56)
         self.assertEqual(st_g56, 200)
         self.assertGreater(g56["count"], 0)
+
+        # 18. Project Everest F* SDK + Carrier WebRTC ICE/STUN/SRTP + Redfish/SPDM/CDU + SEMI HSMS/GEM/SPC + Win10 qWAVE
+        st_fst, _, fst_res = self._post_json("/api/workbench/sdk-gen", {"target": "fstar"})
+        self.assertEqual(st_fst, 200)
+        self.assertTrue(fst_res["ok"])
+        self.assertTrue(fst_res["files"][0]["filename"].endswith("LindaApiClient.fst"))
+        self.assertIn("strlen s = 55", fst_res["files"][0]["code"])
+
+        st_wbf, _, wbf = self._post_json(
+            "/api/workbench/webrtc-bmc-fab",
+            {"sql_engine": "oracle", "spc_sample_pm": "14120", "tamper_spdm_hash": "false"},
+        )
+        self.assertEqual(st_wbf, 200)
+        self.assertTrue(wbf["ok"])
+        self.assertTrue(wbf["stun_fingerprint_ok"])
+        self.assertTrue(wbf["turn_channel_ok"])
+        self.assertTrue(wbf["ice_symmetric_pair_ok"])
+        self.assertTrue(wbf["srtp_replay_blocked"])
+        self.assertTrue(wbf["srtp_roc_rollover_ok"])
+        self.assertTrue(wbf["dcep_open_ok"])
+        self.assertTrue(wbf["spdm_attested_ok"])
+        self.assertTrue(wbf["redfish_etag_reset_ok"])
+        self.assertTrue(wbf["ipmi_rmcp_plus_ok"])
+        self.assertTrue(wbf["cdu_condensation_safe"])
+        self.assertEqual(wbf["cdu_pue_milli"], 1080)
+        self.assertTrue(wbf["hsms_secs2_roundtrip_ok"])
+        self.assertTrue(wbf["gem_lot_started_ok"])
+        self.assertEqual(wbf["wafer_yield_bps"], 9000)
+        self.assertTrue(wbf["spc_in_control"])
+        self.assertIn(":1", wbf["dialect_wafer_spc_sql"])
+        self.assertTrue(wbf["win10_qwave_valid"])
+        self.assertEqual(wbf["win10_qwave_dscp_ef"], 46)
+
+        st_wbf_atk, _, wbf_atk = self._post_json(
+            "/api/workbench/webrtc-bmc-fab",
+            {"spc_sample_pm": "14900", "tamper_spdm_hash": "true"},
+        )
+        self.assertEqual(st_wbf_atk, 200)
+        self.assertFalse(wbf_atk["spc_in_control"])
+        self.assertFalse(wbf_atk["spdm_attested_ok"])
+
+        st_g57, _, raw_g57 = self._get("/api/workbench/graph-search?q=StunTurnRfc8489Codec")
+        g57 = json.loads(raw_g57)
+        self.assertEqual(st_g57, 200)
+        self.assertGreater(g57["count"], 0)
 
 
 if __name__ == "__main__":

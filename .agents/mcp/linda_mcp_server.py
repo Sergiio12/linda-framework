@@ -333,6 +333,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "idris",
                         "agda",
                         "rocq",
+                        "fstar",
                         "swift",
                         "dart",
                         "ruby",
@@ -372,7 +373,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 54 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 55 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -433,6 +434,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "lakehouse-regtech-mls",
                         "netsec-cxl-dora",
                         "quic-lineage-gnss",
+                        "webrtc-bmc-fab",
                     ],
                     "default": "outbox",
                 },
@@ -2077,6 +2079,43 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "webrtc_ice_stun_turn_srtp_and_redfish_spdm_cdu_helper",
+        "description": "Evaluates IETF RFC 8445 ICE `pair_priority` + RFC 5389 STUN `0x2112A442` `XOR-MAPPED-ADDRESS` + RFC 3711 SRTP `ROC` packet index, plus DMTF Redfish `DSP0266` / SPDM v1.3 `DSP0274` BMC attestation and liquid-cooled AI rack CDU thermal kW + partial PUE.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "controlling_priority": {"type": "integer", "default": 2130706431},
+                "controlled_priority": {"type": "integer", "default": 1694498815},
+                "srtp_roc": {"type": "integer", "default": 3},
+                "srtp_seq": {"type": "integer", "default": 4096},
+                "flow_ml_per_min": {"type": "integer", "default": 85000},
+                "inlet_milli_c": {"type": "integer", "default": 22000},
+                "outlet_milli_c": {"type": "integer", "default": 34000},
+                "it_power_watts": {"type": "integer", "default": 72000},
+                "cooling_pump_watts": {"type": "integer", "default": 3600},
+            },
+        },
+    },
+    {
+        "name": "secs_gem_hsms_wafer_spc_sql_win10_qwave_and_fstar_helper",
+        "description": "Emits 6-engine `linda_webrtc_ice_turn_sessions`, `linda_redfish_spdm_cdu_telemetry` & `linda_secs_gem_wafer_spc_lots` SQL (`WebRtcRedfishBmcAndSecsGemFabSqlCatalog`), SEMI E37 HSMS + E5 SECS-II + E30 GEM + Western Electric 300mm Wafer `SPC` (`Cpk` bps & OOC verdict), Windows 10 `qWAVE` (`QOS2.dll` `DSCP 46` + `SIO_UDP_CONNRESET`) metadata, `webrtc-bmc-fab` CLI/migration commands, and Project Everest `F*` / `HACL*` / `Low*` (`sdk/LindaApiClient.fst`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "target_cd_pm": {"type": "integer", "default": 13500},
+                "sigma_cd_pm": {"type": "integer", "default": 150},
+                "measured_cd_pm": {"type": "integer", "default": 13620},
+                "pacing_kbps": {"type": "integer", "default": 25000},
+                "app_name": {"type": "string", "default": "linda-webrtc-bmc-fab"},
+            },
+        },
+    },
 ]
 
 
@@ -2367,6 +2406,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.idr",
                     "sdk/LindaApiClient.agda",
                     "sdk/LindaApiRocqClient.v",
+                    "sdk/LindaApiClient.fst",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2474,6 +2514,7 @@ class LindaMcpServer:
                 "lakehouse-regtech-mls": "linda_iceberg_v2_snapshots",
                 "netsec-cxl-dora": "linda_rpki_rov_vrp_entries",
                 "quic-lineage-gnss": "linda_quic_webtransport_sessions",
+                "webrtc-bmc-fab": "linda_webrtc_ice_turn_sessions",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -5200,6 +5241,73 @@ class LindaMcpServer:
                 ),
                 "rocq_sdk_command": "cargo linda generate sdk --target rocq --force",
             }
+        elif name == "webrtc_ice_stun_turn_srtp_and_redfish_spdm_cdu_helper":
+            g_prio = max(1, int(args.get("controlling_priority", 2130706431)))
+            d_prio = max(1, int(args.get("controlled_priority", 1694498815)))
+            roc = max(0, int(args.get("srtp_roc", 3)))
+            seq = max(0, min(65535, int(args.get("srtp_seq", 4096))))
+            flow_ml_min = max(1, int(args.get("flow_ml_per_min", 85000)))
+            inlet_mc = int(args.get("inlet_milli_c", 22000))
+            outlet_mc = int(args.get("outlet_milli_c", 34000))
+            it_watts = max(1, int(args.get("it_power_watts", 72000)))
+            pump_watts = max(0, int(args.get("cooling_pump_watts", 3600)))
+
+            pair_prio = (1 << 32) * min(g_prio, d_prio) + 2 * max(g_prio, d_prio) + (1 if g_prio > d_prio else 0)
+            srtp_pkt_idx = (roc << 16) | seq
+            delta_mc = max(0, outlet_mc - inlet_mc)
+            # Q_W = (flow_L/min * 4186 J/(kg*K) * delta_K) / 60s = flow_ml_min * 4186 * delta_mc / 60_000_000
+            heat_rejected_watts = (flow_ml_min * 4186 * delta_mc) // 60_000_000
+            pue_bps = ((it_watts + pump_watts) * 10_000) // it_watts
+            payload = {
+                "stun_magic_cookie_hex": "0x2112A442",
+                "ice_pair_priority": pair_prio,
+                "srtp_packet_index_48bit": srtp_pkt_idx,
+                "spdm_negotiated_version": "1.3",
+                "cdu_heat_rejected_watts": heat_rejected_watts,
+                "cdu_partial_pue_bps": pue_bps,
+                "cdu_thermal_verdict": "NominalLiquidLoop" if outlet_mc <= 45000 else "CriticalThermalThrottle",
+            }
+        elif name == "secs_gem_hsms_wafer_spc_sql_win10_qwave_and_fstar_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            target_pm = int(args.get("target_cd_pm", 13500))
+            sigma_pm = max(1, int(args.get("sigma_cd_pm", 150)))
+            meas_pm = int(args.get("measured_cd_pm", 13620))
+            pacing_kbps = max(64, int(args.get("pacing_kbps", 25000)))
+            app_slug = str(args.get("app_name", "linda-webrtc-bmc-fab"))
+
+            dev_pm = abs(meas_pm - target_pm)
+            ucl_pm = target_pm + 3 * sigma_pm
+            lcl_pm = target_pm - 3 * sigma_pm
+            cpk_bps = (min(ucl_pm - meas_pm, meas_pm - lcl_pm) * 10_000) // (3 * sigma_pm)
+            spc_verdict = (
+                "OutOfControlRule1Beyond3Sigma"
+                if dev_pm > 3 * sigma_pm
+                else "InStatisticalControl"
+            )
+            sql_map = {
+                "postgres": 'SELECT lot_audit_id, equipment_id, lot_id, spc_verdict, cpk_bps FROM "linda_secs_gem_wafer_spc_lots" WHERE spc_verdict = $1 AND cpk_bps < $2 ORDER BY recorded_at_ms DESC',
+                "mssql": "SELECT lot_audit_id, equipment_id, lot_id, spc_verdict, cpk_bps FROM [linda_secs_gem_wafer_spc_lots] WHERE spc_verdict = @P1 AND cpk_bps < @P2 ORDER BY recorded_at_ms DESC",
+                "oracle": 'SELECT lot_audit_id, equipment_id, lot_id, spc_verdict, cpk_bps FROM "linda_secs_gem_wafer_spc_lots" WHERE spc_verdict = :1 AND cpk_bps < :2 ORDER BY recorded_at_ms DESC',
+                "mysql": "SELECT lot_audit_id, equipment_id, lot_id, spc_verdict, cpk_bps FROM `linda_secs_gem_wafer_spc_lots` WHERE spc_verdict = ? AND cpk_bps < ? ORDER BY recorded_at_ms DESC",
+                "mariadb": "SELECT lot_audit_id, equipment_id, lot_id, spc_verdict, cpk_bps FROM `linda_secs_gem_wafer_spc_lots` WHERE spc_verdict = ? AND cpk_bps < ? ORDER BY recorded_at_ms DESC",
+                "sqlite": 'SELECT lot_audit_id, equipment_id, lot_id, spc_verdict, cpk_bps FROM "linda_secs_gem_wafer_spc_lots" WHERE spc_verdict = ?1 AND cpk_bps < ?2 ORDER BY recorded_at_ms DESC',
+            }
+            payload = {
+                "engine": eng,
+                "semi_hsms_standard": "SEMI-E37-HSMS-SS",
+                "wafer_spc_verdict": spc_verdict,
+                "wafer_cpk_bps": cpk_bps,
+                "win10_qwave_dscp_ef": 46,
+                "win10_sio_udp_connreset_hex": "0x9800000C",
+                "out_of_control_wafer_lots_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add webrtc_bmc_fab --template webrtc-bmc-fab --db {eng}"
+                ),
+                "webrtc_bmc_fab_command": (
+                    f"cargo linda generate webrtc-bmc-fab --name {app_slug} --pacing-kbps {pacing_kbps} --spc-cd-pm {target_pm} --force"
+                ),
+                "fstar_sdk_command": "cargo linda generate sdk --target fstar --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5320,8 +5428,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 116
+        assert tools_res and len(tools_res["result"]["tools"]) == 118
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (116 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (118 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

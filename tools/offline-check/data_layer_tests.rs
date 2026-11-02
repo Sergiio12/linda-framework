@@ -160,5 +160,7 @@ pub mod threshold_quorum_sql;
 pub mod timeseries_rollup_sql;
 #[path = "../../crates/starters/linda-starter-data/src/vector_similarity_sql.rs"]
 pub mod vector_similarity_sql;
+#[path = "../../crates/starters/linda-starter-data/src/webrtc_bmc_fab_sql.rs"]
+pub mod webrtc_bmc_fab_sql;
 #[path = "../../crates/starters/linda-starter-data/src/xa_two_phase_sql.rs"]
 pub mod xa_two_phase_sql;

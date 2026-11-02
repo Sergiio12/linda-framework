@@ -45,23 +45,25 @@ use linda_core::{
     DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard, DeadlineBudget,
     DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
     DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
-    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DoraAndNis2IncidentEngine,
-    DpopValidationPolicy, DpopVerifier, DukptCounterGuard, DurableExecutionJournal,
-    EmirRefitUtiAndMifirGate, EnvelopeKmsVault, Environment, EpaxosReplicaEngine,
-    EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy,
-    FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions,
-    FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits, GeoFederationRouter,
-    HalResourceAssembler, HardwareProfile, HashedTimingWheel, HierarchicalShaperPort,
-    HierarchicalTokenBucket, HilbertSpatialIndexEngine, HipaaSafeHarborDeIdentifier, HnswIndex,
-    HtbClassSpec, Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine,
-    IbltSketch, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
-    Ieee8021QbvTsnTasSchedule, ImuOdometryDeadReckoningFuser, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
-    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate,
-    IpfixRfc7011FlowCodec, Ipv4Cidr, Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator,
-    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming,
-    JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch, KnxNetIpGroupTelegramCodec,
-    LdapSafeQueryBuilder, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
+    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DmtfRedfishAndSpdmHardwareGuard,
+    DoraAndNis2IncidentEngine, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
+    DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault, Environment,
+    EpaxosReplicaEngine, EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine,
+    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
+    FileSinkOptions, FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits,
+    GeoFederationRouter, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
+    HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec, HtbClassSpec,
+    Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine, IbltSketch,
+    IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay,
+    Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule, ImuOdometryDeadReckoningFuser,
+    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr,
+    Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
+    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache,
+    KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
+    LiquidCoolingCduAndPueGovernor, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
     LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings,
     MetricsRegistry, MlsRfc9420TreeKemGroup, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
     Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable, Nas5gsCountSecurityEngine,
@@ -82,17 +84,19 @@ use linda_core::{
     RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer, Rtcm3RtkFrameCodec,
     RuntimeTuningPlan, Saml2AssertionVerifier, SbaNrfSliceAdmissionEngine, ScalableBloomFilter,
     SchemaCompatibilityGate, Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine,
-    SemanticSentenceChunker, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
-    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel, SnapshotCutCoordinator,
-    SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
-    SomeIpServiceDiscoveryEngine, SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer,
-    SsiConflictManager, StompTopicBroker, SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger,
-    TapirCoordinatorEngine, TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch,
-    ThompsonBetaRouter, TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
-    TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry, VersionedConfigLedger,
-    WTinyLfuCache, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier,
-    WorkloadKind, WriteBatcher, XbrlCalculationLinkbaseVerifier, XorFilter8, ZanzibarRebacEngine,
+    SemanticSentenceChunker, SemiE30GemControlStateMachine, SessionConcurrencyPolicy,
+    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel,
+    SnapshotCutCoordinator, SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy,
+    SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
+    SrmAndCupedExperimentAnalyzer, SrtpReplayWindowAndSctpDataChannel, SsiConflictManager,
+    StompTopicBroker, StunTurnRfc8489Codec, SuccinctRangeFilter, SwimGossipEngine,
+    TailLatencyHedger, TapirCoordinatorEngine, TeeAttestationQuoteVerifier, TenantTierPlan,
+    ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
+    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
+    TsnGateControlEntry, VersionedConfigLedger, WTinyLfuCache, WaferMapAndSpcRunRulesEngine,
+    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
+    WriteBatcher, XbrlCalculationLinkbaseVerifier, XorFilter8, ZanzibarRebacEngine,
     ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY,
     DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
     DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS,
@@ -7494,6 +7498,156 @@ impl AutoConfiguration for EnterpriseQuicHttp3OpenLineageAndRtcmGnssAutoConfigur
     }
 }
 
+/// Auto-configuration (#57) for Carrier WebRTC Media & Data-Channel Transport
+/// (`StunTurnRfc8489Codec`, `IceRfc8445ConnectivityEngine`, `SrtpReplayWindowAndSctpDataChannel`),
+/// Bare-Metal BMC / DMTF Redfish & SPDM v1.2 / Liquid-Cooling AI Pod `CDU` `PUE` Governance
+/// (`DmtfRedfishAndSpdmHardwareGuard`, `Ipmi20lanPlusRmcpSessionFramer`,
+/// `LiquidCoolingCduAndPueGovernor`), and 300mm Semiconductor Fab Automation
+/// (`HsmsSemiE37AndSecs2Codec`, `SemiE30GemControlStateMachine`, `WaferMapAndSpcRunRulesEngine`)
+/// under `linda.enterprise.webrtc_bmc_fab.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseWebRtcRedfishBmcAndSecsGemFabAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseWebRtcRedfishBmcAndSecsGemFabAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.webrtc_bmc_fab"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.webrtc_bmc_fab.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<StunTurnRfc8489Codec>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let turn_secret = env
+            .get("linda.enterprise.webrtc_bmc_fab.turn-shared-secret")
+            .unwrap_or("linda-default-coturn-hmac-sha1-shared-secret-2026");
+        if turn_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.webrtc_bmc_fab.turn-shared-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "turn-shared-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let bmc_system_id = env
+            .get("linda.enterprise.webrtc_bmc_fab.bmc-system-id")
+            .unwrap_or("linda-hgx-b200-pod-01");
+        let ipmi_suite = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.webrtc_bmc_fab.ipmi-cipher-suite",
+            17,
+            "IPMI v2.0 RMCP+ Cipher Suite 17",
+        )?;
+        if ipmi_suite != 17 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.webrtc_bmc_fab.ipmi-cipher-suite".into(),
+                    value: ipmi_suite.to_string(),
+                    expected: "IPMI v2.0 RMCP+ Cipher Suite 17 (SHA-256 + AES-CBC-128)",
+                },
+            ));
+        }
+
+        let cdu_dew_margin_dc = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.webrtc_bmc_fab.cdu-dew-point-margin-decideg-c",
+            20,
+            "CDU dew-point safety margin in 10..=150 decidegrees C",
+        )?;
+        if !(10..=150).contains(&cdu_dew_margin_dc) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.webrtc_bmc_fab.cdu-dew-point-margin-decideg-c".into(),
+                    value: cdu_dew_margin_dc.to_string(),
+                    expected: "CDU dew-point safety margin in 10..=150 decidegrees C",
+                },
+            ));
+        }
+
+        let spc_target_cd_pm = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.webrtc_bmc_fab.spc-target-cd-pm",
+            14_000,
+            "EUV lithography target critical dimension in 1000..=1000000 pm",
+        )?;
+        if !(1_000..=1_000_000).contains(&spc_target_cd_pm) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.webrtc_bmc_fab.spc-target-cd-pm".into(),
+                    value: spc_target_cd_pm.to_string(),
+                    expected: "EUV lithography target critical dimension in 1000..=1000000 pm",
+                },
+            ));
+        }
+
+        if !context.contains::<StunTurnRfc8489Codec>() {
+            context.register(StunTurnRfc8489Codec::new())?;
+        }
+        if !context.contains::<IceRfc8445ConnectivityEngine>() {
+            context.register(IceRfc8445ConnectivityEngine::new(true))?;
+        }
+        if !context.contains::<SrtpReplayWindowAndSctpDataChannel>() {
+            context.register(SrtpReplayWindowAndSctpDataChannel::new())?;
+        }
+        if !context.contains::<DmtfRedfishAndSpdmHardwareGuard>() {
+            let redfish = DmtfRedfishAndSpdmHardwareGuard::new(bmc_system_id).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.webrtc_bmc_fab.bmc-system-id".into(),
+                        value: bmc_system_id.to_owned(),
+                        expected: "non-empty Redfish ComputerSystem identifier",
+                    },
+                )
+            })?;
+            context.register(redfish)?;
+        }
+        if !context.contains::<Ipmi20lanPlusRmcpSessionFramer>() {
+            let ipmi = Ipmi20lanPlusRmcpSessionFramer::new(0x5700_0001, ipmi_suite as u8).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.webrtc_bmc_fab.ipmi-cipher-suite".into(),
+                            value: ipmi_suite.to_string(),
+                            expected: "Cipher Suite 17",
+                        },
+                    )
+                },
+            )?;
+            context.register(ipmi)?;
+        }
+        if !context.contains::<LiquidCoolingCduAndPueGovernor>() {
+            context.register(LiquidCoolingCduAndPueGovernor::new(
+                cdu_dew_margin_dc as i32,
+                520,
+            ))?;
+        }
+        if !context.contains::<HsmsSemiE37AndSecs2Codec>() {
+            context.register(HsmsSemiE37AndSecs2Codec::new())?;
+        }
+        if !context.contains::<SemiE30GemControlStateMachine>() {
+            context.register(SemiE30GemControlStateMachine::new())?;
+        }
+        if !context.contains::<WaferMapAndSpcRunRulesEngine>() {
+            context.register(WaferMapAndSpcRunRulesEngine::new(
+                spc_target_cd_pm as i64,
+                100,
+            ))?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -7584,6 +7738,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseQuicHttp3OpenLineageAndRtcmGnssAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseWebRtcRedfishBmcAndSecsGemFabAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -8506,8 +8663,8 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, true, false,
-                false
+                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -10564,6 +10721,59 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.quic_lineage_gnss.ntrip-caster-secret"));
         assert!(!err.to_string().contains("leak-ntrip-56"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_webrtc_redfish_bmc_and_secs_gem_fab_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.webrtc_bmc_fab.bmc-system-id",
+                    "hgx-b200-blade-57",
+                )
+                .property("linda.enterprise.webrtc_bmc_fab.ipmi-cipher-suite", "17")
+                .property(
+                    "linda.enterprise.webrtc_bmc_fab.cdu-dew-point-margin-decideg-c",
+                    "25",
+                )
+                .property("linda.enterprise.webrtc_bmc_fab.spc-target-cd-pm", "13500")
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseWebRtcRedfishBmcAndSecsGemFabAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply webrtc+bmc+fab");
+        assert!(applied);
+        assert!(ctx.contains::<StunTurnRfc8489Codec>());
+        assert!(ctx.contains::<IceRfc8445ConnectivityEngine>());
+        assert!(ctx.contains::<SrtpReplayWindowAndSctpDataChannel>());
+        assert!(ctx.contains::<DmtfRedfishAndSpdmHardwareGuard>());
+        assert!(ctx.contains::<Ipmi20lanPlusRmcpSessionFramer>());
+        assert!(ctx.contains::<LiquidCoolingCduAndPueGovernor>());
+        assert!(ctx.contains::<HsmsSemiE37AndSecs2Codec>());
+        assert!(ctx.contains::<SemiE30GemControlStateMachine>());
+        assert!(ctx.contains::<WaferMapAndSpcRunRulesEngine>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.webrtc_bmc_fab.turn-shared-secret",
+                    "leak-turn-57",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseWebRtcRedfishBmcAndSecsGemFabAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short turn-shared-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.webrtc_bmc_fab.turn-shared-secret"));
+        assert!(!err.to_string().contains("leak-turn-57"));
         assert!(err.to_string().contains("****"));
     }
 }

@@ -1474,6 +1474,41 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 107,
+                "method": "tools/call",
+                "params": {
+                    "name": "webrtc_ice_stun_turn_srtp_and_redfish_spdm_cdu_helper",
+                    "arguments": {
+                        "controlling_priority": 2130706431,
+                        "controlled_priority": 1694498815,
+                        "srtp_roc": 3,
+                        "srtp_seq": 4096,
+                        "flow_ml_per_min": 85000,
+                        "inlet_milli_c": 22000,
+                        "outlet_milli_c": 34000,
+                        "it_power_watts": 72000,
+                        "cooling_pump_watts": 3600,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 108,
+                "method": "tools/call",
+                "params": {
+                    "name": "secs_gem_hsms_wafer_spc_sql_win10_qwave_and_fstar_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "target_cd_pm": 13500,
+                        "sigma_cd_pm": 150,
+                        "measured_cd_pm": 13620,
+                        "pacing_kbps": 25000,
+                        "app_name": "linda-webrtc-bmc-fab",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1483,9 +1518,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 106)  # notification yields no response
+        self.assertEqual(len(responses), 108)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 116)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 118)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -1985,6 +2020,18 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate quic-lineage-gnss", wap_rocq["quic_lineage_gnss_command"])
         self.assertIn("--target rocq", wap_rocq["rocq_sdk_command"])
 
+        webrtc_bmc = json.loads(responses[106]["result"]["content"][0]["text"])
+        self.assertEqual(webrtc_bmc["stun_magic_cookie_hex"], "0x2112A442")
+        self.assertEqual(webrtc_bmc["srtp_packet_index_48bit"], (3 << 16) | 4096)
+        self.assertEqual(webrtc_bmc["cdu_partial_pue_bps"], 10500)
+
+        fab_fstar = json.loads(responses[107]["result"]["content"][0]["text"])
+        self.assertEqual(fab_fstar["wafer_spc_verdict"], "InStatisticalControl")
+        self.assertEqual(fab_fstar["win10_qwave_dscp_ef"], 46)
+        self.assertIn("linda_secs_gem_wafer_spc_lots", fab_fstar["out_of_control_wafer_lots_sql"])
+        self.assertIn("generate webrtc-bmc-fab", fab_fstar["webrtc_bmc_fab_command"])
+        self.assertIn("--target fstar", fab_fstar["fstar_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -2026,12 +2073,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 53 SDK files must appear in polyglot_sdk_preview and all 53+all in enum
+        # 1. All 54 SDK files must appear in polyglot_sdk_preview and all 54+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 54)  # 53 languages + "all"
-        for lang in ("rocq", "agda", "idris", "lean", "nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 55)  # 54 languages + "all"
+        for lang in ("fstar", "rocq", "agda", "idris", "lean", "nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -2040,12 +2087,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "rocq", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "fstar", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 53)
+        self.assertEqual(len(sdk_files), 54)
+        self.assertIn("sdk/LindaApiClient.fst", sdk_files)
         self.assertIn("sdk/LindaApiRocqClient.v", sdk_files)
         self.assertIn("sdk/LindaApiClient.agda", sdk_files)
         self.assertIn("sdk/LindaApiClient.idr", sdk_files)
@@ -2066,10 +2114,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 54 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 55 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 54)
+        self.assertEqual(len(mig_enum), 55)
         for tmpl, expected_table in [
+            ("webrtc-bmc-fab", "linda_webrtc_ice_turn_sessions"),
             ("quic-lineage-gnss", "linda_quic_webtransport_sessions"),
             ("netsec-cxl-dora", "linda_rpki_rov_vrp_entries"),
             ("lakehouse-regtech-mls", "linda_iceberg_v2_snapshots"),

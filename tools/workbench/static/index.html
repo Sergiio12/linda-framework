@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v18.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v19.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (26 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (27 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">56</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">57</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">53</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">54</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">116</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">54</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">55</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">118</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (56)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (57)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 54 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 55 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 53 SDKs, MCP (116) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 54 SDKs, MCP (118) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -88,6 +88,7 @@
         <button class="tab-btn" data-tab="tab-lakehouse-regtech-mls" type="button">22. Arrow/Parquet/Iceberg, XBRL/FRTB/EMIR &amp; MLS/OHTTP</button>
         <button class="tab-btn" data-tab="tab-netsec-cxl-dora" type="button">23. BGP-4/RPKI/IPFIX, RoCEv2/NVMe-oF/CXL 3.0 &amp; DORA/OSCAL</button>
         <button class="tab-btn" data-tab="tab-quic-lineage-gnss" type="button">24. QUIC v1/HTTP3/WebTransport, OpenLineage/WAP &amp; RTCM3/RAIM/MsQuic</button>
+        <button class="tab-btn" data-tab="tab-webrtc-bmc-fab" type="button">25. WebRTC ICE/STUN/SRTP, Redfish/SPDM/CDU &amp; SEMI SECS/GEM/SPC/qWAVE</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1250,6 +1251,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-qlg-atk-btn" type="button">Simular Cuarentena `WAP (null=180 bps)` + Trama `RTCM 3.3 CRC-24Q` Corrupta</button>
           </div>
           <div class="output-box" id="qlg-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 25: WEBRTC ICE/STUN/TURN/SRTP/DCEP + DMTF REDFISH/SPDM/IPMI/CDU LIQUID COOLING + SEMI E37 HSMS/E30 GEM/SPC + WIN10 QWAVE -->
+      <section class="tab-panel" id="tab-webrtc-bmc-fab">
+        <div class="card">
+          <div class="card-header">
+            <h2>IETF RFC 8445 ICE / RFC 8489 STUN / RFC 8656 TURN / RFC 3711 SRTP / RFC 8832 DCEP + DMTF Redfish / SPDM v1.2 / IPMI RMCP+ / CDU Liquid-Cooling PUE + SEMI E37 HSMS / E30 GEM / Western Electric SPC + Win10 qWAVE</h2>
+            <span class="badge badge-pass" id="wbf-verdict">WEBRTC/SRTP, REDFISH/SPDM/CDU &amp; SECS/GEM/SPC OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>StunTurnRfc8489Codec</code> (<code>0x2112A442</code> + <code>CRC-32</code> fingerprint + <code>TURN ChannelData</code>) + <code>IceRfc8445ConnectivityEngine</code> + <code>SrtpReplayWindowAndSctpDataChannel</code> (<code>ROC</code> 48-bit + <code>DCEP 0x03</code>), el gobernador bare-metal <code>DmtfRedfishAndSpdmHardwareGuard</code> (<code>ETag</code> CAS + atestación silicio <code>SPDM v1.2</code>) + <code>Ipmi20lanPlusRmcpSessionFramer</code> (<code>Suite 17</code>) + <code>LiquidCoolingCduAndPueGovernor</code> (anti-condensación + <code>milli-PUE</code>), la automatización de sala blanca 300mm <code>HsmsSemiE37AndSecs2Codec</code> (<code>S6F11</code>) + <code>SemiE30GemControlStateMachine</code> + <code>WaferMapAndSpcRunRulesEngine</code> (<code>WECO 3&sigma;</code>) y el plan <code>Windows 10 WinSock2 qWAVE (QOS2.dll DSCP 46 EF)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="wbf-spc">Dimensión Crítica Litografía EUV <code>CD (pm)</code> (Objetivo <code>14000 pm</code>, <code>3&sigma; = &plusmn;450 pm</code>)</label>
+              <input class="mono" type="number" id="wbf-spc" value="14120" min="10000" max="20000" />
+            </div>
+            <div class="field">
+              <label for="wbf-spdm">Atestación de Silicio Bare-Metal <code>DMTF SPDM v1.2 Slot Measurement</code></label>
+              <select id="wbf-spdm">
+                <option value="false" selected>Golden Hash Íntegro (`GPU-NVLink-Slot0` Válido)</option>
+                <option value="true">Simular Firmware Comprometido (`SPDM` Rechazado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wbf-sql">Motor SQL Catálogo WebRTC ICE / Redfish SPDM CDU / Lotes Wafer SPC</label>
+              <select id="wbf-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-wbf-btn" type="button">Ejecutar WebRTC ICE/STUN/SRTP + Redfish/SPDM/CDU + SEMI HSMS/GEM/SPC + Win10 qWAVE</button>
+            <button class="btn btn-warn" id="preset-wbf-atk-btn" type="button">Simular Deriva Litográfica `SPC &gt; 3&sigma; (14900 pm)` + Firmware `SPDM` Comprometido</button>
+          </div>
+          <div class="output-box" id="wbf-output"></div>
         </div>
       </section>
     </main>

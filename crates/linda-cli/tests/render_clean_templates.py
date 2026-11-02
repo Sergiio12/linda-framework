@@ -164,6 +164,9 @@ mod netsec_cxl_dora_gen;
 #[path = "{root}/crates/linda-cli/src/quic_lineage_gnss_gen.rs"]
 #[allow(dead_code)]
 mod quic_lineage_gnss_gen;
+#[path = "{root}/crates/linda-cli/src/webrtc_bmc_fab_gen.rs"]
+#[allow(dead_code)]
+mod webrtc_bmc_fab_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -423,6 +426,7 @@ def main() -> None:
             assert (variant / "sdk/LindaApiClient.idr").is_file()
             assert (variant / "sdk/LindaApiClient.agda").is_file()
             assert (variant / "sdk/LindaApiRocqClient.v").is_file()
+            assert (variant / "sdk/LindaApiClient.fst").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

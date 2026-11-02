@@ -74,6 +74,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "idris", "label": "Idris 2 0.7+ (QTT 1-Linear Session & Dependent-Type HTTP SDK)"},
     {"id": "agda", "label": "Agda 2.6.4+ (--without-K Intensional Dependent-Type HTTP SDK)"},
     {"id": "rocq", "label": "Rocq Prover 9.0 / Coq 8.20 (Gallina Proof-Carrying HTTP SDK)"},
+    {"id": "fstar", "label": "Project Everest F* / HACL* / Low* (Refinement-Typed HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -151,6 +152,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "lakehouse-regtech-mls",
     "netsec-cxl-dora",
     "quic-lineage-gnss",
+    "webrtc-bmc-fab",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -485,10 +487,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 56,
+                "enterprise_autoconfigs": 57,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 54,
+                "cli_generators": 55,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -508,13 +510,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 56 modules
+        # 1. Autoconfiguration 57 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-56",
-                "title": "Autoconfiguración Spring-Grade (56 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 56 and ac.get("matched_modules", 0) >= 54),
+                "id": "autoconfig-enterprise-57",
+                "title": "Autoconfiguración Spring-Grade (57 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 57 and ac.get("matched_modules", 0) >= 55),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -654,8 +656,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 116-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "rocq"})
+        # 8. Polyglot SDK Generator + 118-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "fstar"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -663,7 +665,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Rocq Prover 9.0 / 53 SDKs) + Servidor MCP (116 Tools)",
+                "title": "Generador Políglota (Project Everest F* / 54 SDKs) + Servidor MCP (118 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1202,6 +1204,43 @@ class WorkbenchRuntime:
             }
         )
 
+        # 27. Carrier WebRTC ICE/STUN/TURN/SRTP/DCEP + Redfish/SPDM/IPMI/CDU PUE + SEMI HSMS/GEM/SPC + Win10 qWAVE
+        wbf_ok = self.run_engine(
+            "webrtc-bmc-fab",
+            {"sql_engine": "mssql", "spc_sample_pm": "14120", "tamper_spdm_hash": "false"},
+        )
+        wbf_atk = self.run_engine(
+            "webrtc-bmc-fab",
+            {"spc_sample_pm": "14900", "tamper_spdm_hash": "true"},
+        )
+        checks.append(
+            {
+                "id": "webrtc-bmc-fab-win10",
+                "title": "Carrier WebRTC ICE/STUN/TURN/SRTP + Redfish/SPDM/IPMI/CDU + SEMI HSMS/GEM/SPC + Win10 qWAVE",
+                "passed": bool(
+                    wbf_ok.get("ok")
+                    and wbf_ok.get("stun_fingerprint_ok") is True
+                    and wbf_ok.get("turn_channel_ok") is True
+                    and wbf_ok.get("ice_symmetric_pair_ok") is True
+                    and wbf_ok.get("srtp_replay_blocked") is True
+                    and wbf_ok.get("srtp_roc_rollover_ok") is True
+                    and wbf_ok.get("dcep_open_ok") is True
+                    and wbf_ok.get("spdm_attested_ok") is True
+                    and wbf_atk.get("spdm_attested_ok") is False
+                    and wbf_ok.get("redfish_etag_reset_ok") is True
+                    and wbf_ok.get("ipmi_rmcp_plus_ok") is True
+                    and wbf_ok.get("cdu_condensation_safe") is True
+                    and wbf_ok.get("hsms_secs2_roundtrip_ok") is True
+                    and wbf_ok.get("gem_lot_started_ok") is True
+                    and wbf_ok.get("spc_in_control") is True
+                    and wbf_atk.get("spc_in_control") is False
+                    and wbf_ok.get("win10_qwave_valid") is True
+                ),
+                "latency_ms": round(wbf_ok["rust_latency_ms"] + wbf_atk["rust_latency_ms"], 2),
+                "detail": "STUN 0x2112A442 + ICE + SRTP ROC · Redfish ETag + SPDM + IPMI RMCP+ + CDU PUE=1.080 · HSMS S6F11 + GEM + SPC 3sigma + Win10 qWAVE DSCP 46",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1580,6 +1619,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/lakehouse-regtech-mls",
                     "/api/workbench/netsec-cxl-dora",
                     "/api/workbench/quic-lineage-gnss",
+                    "/api/workbench/webrtc-bmc-fab",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

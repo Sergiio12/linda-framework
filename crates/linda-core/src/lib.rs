@@ -237,6 +237,8 @@ pub mod raft_quorum;
 pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 /// Compiled zero-regex API Gateway route predicate, canary traffic splitter, and path rewrite filter.
 pub mod reactive_gateway_filter;
+/// DMTF Redfish (`DSP0266`), SPDM v1.2 (`DSP0274`), IPMI v2.0 `RMCP+` & Liquid-Cooling `CDU` `PUE` Governor.
+pub mod redfish_ipmi_bmc_dcim_liquid_cooling;
 /// Systematic Galois Field GF(2^8) Reed-Solomon `(k + m)` erasure coding for cold storage.
 pub mod reed_solomon_ec;
 mod refresh;
@@ -257,6 +259,8 @@ pub mod sbe_itch_ouch_orderbook;
 mod schedule;
 /// Enterprise RFC 7643 / RFC 7644 SCIM 2.0 user provisioning & filter parser.
 pub mod scim_provisioning;
+/// SEMI E37 `HSMS-SS`, SEMI E5 `SECS-II`, SEMI E30 `GEM` & Western Electric `SPC` 300mm Fab Engine.
+pub mod secs_gem_hsms_eda_semiconductor_fab;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
 /// Lease-backed service discovery registry, self-preservation guard & locality-aware failover.
@@ -315,6 +319,8 @@ pub mod wal_group_commit;
 pub mod webauthn_passkey;
 /// FIPS 180-4 SHA-256, RFC 2104 HMAC-SHA256, and replay-safe Standard Webhooks signer/verifier.
 pub mod webhook;
+/// Carrier WebRTC Transport (`STUN`/`TURN` RFC 8489/8656, `ICE` RFC 8445, `SRTP` RFC 3711 & `DCEP` RFC 8832).
+pub mod webrtc_ice_stun_turn_srtp_sctp;
 /// Pure-`std` RFC 6455 WebSocket handshake, CSWSH `Origin` guard, frame codec, and pub/sub hub.
 pub mod websocket_frame;
 /// Windows 10 Named Pipes (`\\.\pipe\<name>`) and POSIX socket local IPC addressing.
@@ -763,6 +769,11 @@ pub use reactive_gateway_filter::{
     GatewayRouteSpec, DEFAULT_MAX_GATEWAY_ROUTES, GATEWAY_CANARY_BPS_SCALE,
     X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
 };
+pub use redfish_ipmi_bmc_dcim_liquid_cooling::{
+    BmcDcimGovernanceError, CduPueAssessment, DmtfRedfishAndSpdmHardwareGuard,
+    Ipmi20lanPlusRmcpSessionFramer, LiquidCoolingCduAndPueGovernor, RedfishPowerState,
+    RedfishResetType,
+};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use refresh::{
     ConfigurationSignature, ConfigurationSources, ConfigurationWatcher, EnvironmentChangeEvent,
@@ -809,6 +820,11 @@ pub use schedule::{
 pub use scim_provisioning::{
     InMemoryScimDirectory, ScimFilterExpr, ScimFilterOp, ScimProvisioningPort, ScimUserResource,
     SCIM_CORE_USER_SCHEMA, SCIM_LIST_RESPONSE_SCHEMA,
+};
+pub use secs_gem_hsms_eda_semiconductor_fab::{
+    DecodedHsmsFrame, GemControlState, HsmsSemiE37AndSecs2Codec, Secs2Item, SecsGemFabError,
+    SemiE30GemControlStateMachine, WaferMapAndSpcRunRulesEngine, HSMS_STYPE_DATA_MESSAGE,
+    HSMS_STYPE_LINKTEST_REQ, HSMS_STYPE_LINKTEST_RSP, HSMS_STYPE_SELECT_REQ, HSMS_STYPE_SELECT_RSP,
 };
 pub use security_policy::{
     constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
@@ -902,6 +918,12 @@ pub use webhook::{
     WebhookVerifier, DEFAULT_WEBHOOK_TOLERANCE_SECS, MIN_WEBHOOK_SECRET_BYTES, WEBHOOK_ID_HEADER,
     WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER,
 };
+pub use webrtc_ice_stun_turn_srtp_sctp::{
+    DecodedStunBindingSuccess, IceCandidateKind, IceRfc8445ConnectivityEngine,
+    SrtpReplayWindowAndSctpDataChannel, StunTurnRfc8489Codec, WebRtcTransportError,
+    STUN_ATTR_FINGERPRINT, STUN_ATTR_XOR_MAPPED_ADDRESS, STUN_BINDING_REQUEST_TYPE,
+    STUN_BINDING_SUCCESS_TYPE, STUN_FINGERPRINT_XOR_MASK, STUN_RFC8489_MAGIC_COOKIE,
+};
 pub use websocket_frame::{
     compute_websocket_accept, validate_websocket_origin, InMemoryWebSocketHub, WebSocketHubPort,
     WsFrame, WsOpcode, WsTopicMessage, DEFAULT_MAX_WS_FRAME_BYTES, WEBSOCKET_GUID,
@@ -919,8 +941,8 @@ pub use windows_ipc::{
     Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
     Windows10LargePagesWorkingSetPlan, Windows10LowLatencyNicTsnTuningPlan,
     Windows10MmcssPacketQosDscpPlan, Windows10MsQuicSchannelKernelOffloadPlan,
-    Windows10NamedPipeSddlSecurityPlan, Windows10NamedPipeSddlSecurityPlan,
-    Windows10NetworkDirectNdkpiRdmaPlan, Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
+    Windows10NamedPipeSddlSecurityPlan, Windows10NetworkDirectNdkpiRdmaPlan,
+    Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
     Windows10NvmeProtocolCommandPassthroughPlan, Windows10PerCoreSocketShardingPlan,
     Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
@@ -930,9 +952,9 @@ pub use windows_ipc::{
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AF_HYPERV,
-    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockQwaveAudioVideoRtcPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    WIN32_AF_HYPERV, WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
     WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH, WIN32_FWP_ACTION_BLOCK,
@@ -944,7 +966,8 @@ pub use windows_ipc::{
     WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_PROTOCOL_TYPE_NVME,
-    WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME, WIN32_ROCEV2_PFC_PRIORITY_3,
+    WIN32_QOS_TRAFFIC_TYPE_AUDIO_VIDEO, WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME,
+    WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_ROCEV2_PFC_PRIORITY_3,
     WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
     WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,

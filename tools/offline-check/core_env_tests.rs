@@ -227,6 +227,8 @@ pub mod raft_quorum;
 pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 #[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
 pub mod reactive_gateway_filter;
+#[path = "../../crates/linda-core/src/redfish_ipmi_bmc_dcim_liquid_cooling.rs"]
+pub mod redfish_ipmi_bmc_dcim_liquid_cooling;
 #[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
 pub mod reed_solomon_ec;
 #[path = "../../crates/linda-core/src/resilience.rs"]
@@ -245,6 +247,8 @@ pub mod saga;
 pub mod sbe_itch_ouch_orderbook;
 #[path = "../../crates/linda-core/src/scim_provisioning.rs"]
 pub mod scim_provisioning;
+#[path = "../../crates/linda-core/src/secs_gem_hsms_eda_semiconductor_fab.rs"]
+pub mod secs_gem_hsms_eda_semiconductor_fab;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 #[path = "../../crates/linda-core/src/service_discovery_lease_ring.rs"]
@@ -301,6 +305,8 @@ pub mod wal_group_commit;
 pub mod webauthn_passkey;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
+#[path = "../../crates/linda-core/src/webrtc_ice_stun_turn_srtp_sctp.rs"]
+pub mod webrtc_ice_stun_turn_srtp_sctp;
 #[path = "../../crates/linda-core/src/websocket_frame.rs"]
 pub mod websocket_frame;
 #[path = "../../crates/linda-core/src/windows_ipc.rs"]

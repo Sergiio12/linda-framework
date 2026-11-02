@@ -842,6 +842,46 @@
     runQuicLineageGnss();
   });
 
+  // Tab 25: Carrier WebRTC ICE/STUN/TURN/SRTP/DCEP + Redfish/SPDM/IPMI/CDU + SEMI HSMS/GEM/SPC + Win10 qWAVE
+  async function runWebrtcBmcFab() {
+    const { body } = await apiPost('/api/workbench/webrtc-bmc-fab', {
+      spc_sample_pm: $('wbf-spc').value,
+      tamper_spdm_hash: $('wbf-spdm').value,
+      sql_engine: $('wbf-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.stun_fingerprint_ok &&
+        body.turn_channel_ok &&
+        body.ice_symmetric_pair_ok &&
+        body.srtp_replay_blocked &&
+        body.srtp_roc_rollover_ok &&
+        body.dcep_open_ok &&
+        body.spdm_attested_ok &&
+        body.redfish_etag_reset_ok &&
+        body.ipmi_rmcp_plus_ok &&
+        body.cdu_condensation_safe &&
+        body.hsms_secs2_roundtrip_ok &&
+        body.gem_lot_started_ok &&
+        body.spc_in_control &&
+        body.win10_qwave_valid
+    );
+    const verdict = $('wbf-verdict');
+    verdict.textContent = ok
+      ? `WebRTC/SRTP, Redfish/SPDM/CDU & SECS/GEM/SPC/qWAVE OK · ${body.rust_latency_ms} ms`
+      : 'DERIVA LITOGRÁFICA SPC > 3 SIGMA O FALLO ATESTACIÓN SPDM';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('wbf-output').textContent = pretty(body);
+  }
+  $('run-wbf-btn').addEventListener('click', runWebrtcBmcFab);
+  $('wbf-spdm').addEventListener('change', runWebrtcBmcFab);
+  $('wbf-sql').addEventListener('change', runWebrtcBmcFab);
+  $('preset-wbf-atk-btn').addEventListener('click', () => {
+    $('wbf-spc').value = '14900';
+    $('wbf-spdm').value = 'true';
+    runWebrtcBmcFab();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -954,6 +994,7 @@
         runLakehouseRegtechMls(),
         runNetsecCxlDora(),
         runQuicLineageGnss(),
+        runWebrtcBmcFab(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

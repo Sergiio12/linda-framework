@@ -73,6 +73,7 @@ pub mod tenant_isolation;
 pub mod threshold_quorum_sql;
 pub mod timeseries_rollup_sql;
 pub mod vector_similarity_sql;
+pub mod webrtc_bmc_fab_sql;
 pub mod xa_two_phase_sql;
 
 pub use ai_rag_session_sql::{
@@ -291,6 +292,11 @@ pub use timeseries_rollup_sql::{
 };
 pub use vector_similarity_sql::{
     EmbeddingVector, VectorSimilaritySqlCatalog, MAX_EMBEDDING_DIMENSIONS,
+};
+pub use webrtc_bmc_fab_sql::{
+    PersistedRedfishSpdmCduRow, PersistedSecsGemWaferSpcRow, PersistedWebRtcIceTurnRow,
+    WebRtcRedfishBmcAndSecsGemFabSqlCatalog, DEFAULT_REDFISH_SPDM_CDU_TELEMETRY_TABLE,
+    DEFAULT_SECS_GEM_WAFER_SPC_LOTS_TABLE, DEFAULT_WEBRTC_ICE_TURN_SESSIONS_TABLE,
 };
 pub use xa_two_phase_sql::{
     XaBranchState, XaGlobalTransactionRecord, XaTwoPhaseSqlCatalog, DEFAULT_XA_COORDINATOR_TABLE,

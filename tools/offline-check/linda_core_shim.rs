@@ -220,6 +220,8 @@ pub mod raft_quorum;
 pub mod rdma_rocev2_nvmeof_cxl_tiered_mem;
 #[path = "../../crates/linda-core/src/reactive_gateway_filter.rs"]
 pub mod reactive_gateway_filter;
+#[path = "../../crates/linda-core/src/redfish_ipmi_bmc_dcim_liquid_cooling.rs"]
+pub mod redfish_ipmi_bmc_dcim_liquid_cooling;
 #[path = "../../crates/linda-core/src/reed_solomon_ec.rs"]
 pub mod reed_solomon_ec;
 #[path = "../../crates/linda-core/src/resilience.rs"]
@@ -238,6 +240,8 @@ pub mod saga;
 pub mod sbe_itch_ouch_orderbook;
 #[path = "../../crates/linda-core/src/scim_provisioning.rs"]
 pub mod scim_provisioning;
+#[path = "../../crates/linda-core/src/secs_gem_hsms_eda_semiconductor_fab.rs"]
+pub mod secs_gem_hsms_eda_semiconductor_fab;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 #[path = "../../crates/linda-core/src/service_discovery_lease_ring.rs"]
@@ -292,6 +296,8 @@ pub mod wal_group_commit;
 pub mod webauthn_passkey;
 #[path = "../../crates/linda-core/src/webhook.rs"]
 pub mod webhook;
+#[path = "../../crates/linda-core/src/webrtc_ice_stun_turn_srtp_sctp.rs"]
+pub mod webrtc_ice_stun_turn_srtp_sctp;
 #[path = "../../crates/linda-core/src/websocket_frame.rs"]
 pub mod websocket_frame;
 #[path = "../../crates/linda-core/src/windows_ipc.rs"]
@@ -501,6 +507,11 @@ pub use reactive_gateway_filter::{
     GatewayRouteSpec, DEFAULT_MAX_GATEWAY_ROUTES, GATEWAY_CANARY_BPS_SCALE,
     X_LINDA_CANARY_LANE_HEADER, X_LINDA_GATEWAY_ROUTE_HEADER,
 };
+pub use redfish_ipmi_bmc_dcim_liquid_cooling::{
+    BmcDcimGovernanceError, CduPueAssessment, DmtfRedfishAndSpdmHardwareGuard,
+    Ipmi20lanPlusRmcpSessionFramer, LiquidCoolingCduAndPueGovernor, RedfishPowerState,
+    RedfishResetType,
+};
 pub use reed_solomon_ec::ReedSolomonCodec;
 pub use ros2_dds_rtps_robotics::{
     DdsAccessAction, DdsDurabilityKind, DdsPermissionGrant, DdsQosHistoryAndDeadlineEngine,
@@ -520,6 +531,11 @@ pub use sbe_itch_ouch_orderbook::{
     LobExecutionReport, OrderSide, OrderTimeInForce, Ouch50EnterOrder, SbeDecodedFrame,
     SbeMessageHeaderCodec, SbeOrderBookError, ITCH50_ADD_ORDER_BYTES, ITCH_PRICE_TICKS_PER_UNIT,
     OUCH50_ENTER_ORDER_BYTES, SBE_MESSAGE_HEADER_BYTES,
+};
+pub use secs_gem_hsms_eda_semiconductor_fab::{
+    DecodedHsmsFrame, GemControlState, HsmsSemiE37AndSecs2Codec, Secs2Item, SecsGemFabError,
+    SemiE30GemControlStateMachine, WaferMapAndSpcRunRulesEngine, HSMS_STYPE_DATA_MESSAGE,
+    HSMS_STYPE_LINKTEST_REQ, HSMS_STYPE_LINKTEST_RSP, HSMS_STYPE_SELECT_REQ, HSMS_STYPE_SELECT_RSP,
 };
 pub use service_discovery_lease_ring::{
     DiscoveryRegistryError, DiscoveryRegistryPolicy, LeaseRegistrationSpec,
@@ -555,6 +571,12 @@ pub use versioned_config_epoch::{
     CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
     ConfigPropertyDelta, VersionedConfigLedger,
 };
+pub use webrtc_ice_stun_turn_srtp_sctp::{
+    DecodedStunBindingSuccess, IceCandidateKind, IceRfc8445ConnectivityEngine,
+    SrtpReplayWindowAndSctpDataChannel, StunTurnRfc8489Codec, WebRtcTransportError,
+    STUN_ATTR_FINGERPRINT, STUN_ATTR_XOR_MAPPED_ADDRESS, STUN_BINDING_REQUEST_TYPE,
+    STUN_BINDING_SUCCESS_TYPE, STUN_FINGERPRINT_XOR_MASK, STUN_RFC8489_MAGIC_COOKIE,
+};
 pub use windows_ipc::{
     Windows10AlpcFastIpcPortPlan, Windows10AppContainerLpacSandboxPlan,
     Windows10CetAcgMitigationPlan, Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan,
@@ -567,7 +589,8 @@ pub use windows_ipc::{
     Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
     Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
     Windows10WaitOnAddressFutexPlan, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_AVRT_PRIORITY_CRITICAL,
+    Windows10WinsockQwaveAudioVideoRtcPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_AVRT_PRIORITY_CRITICAL,
     WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
     WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,

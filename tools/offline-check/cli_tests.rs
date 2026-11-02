@@ -79,6 +79,8 @@ mod shedlock_federation_gen;
 mod soap_fix_discovery_gen;
 #[path = "../../crates/linda-cli/src/telco_spatial_zk_gen.rs"]
 mod telco_spatial_zk_gen;
+#[path = "../../crates/linda-cli/src/webrtc_bmc_fab_gen.rs"]
+mod webrtc_bmc_fab_gen;
 
 #[path = "../../crates/linda-cli/src/chaos_gen.rs"]
 mod chaos_gen;

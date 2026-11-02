@@ -1059,6 +1059,18 @@ pub use openlineage_data_contracts_soda_quality::*;
 pub mod gnss_rtcm3_ntrip_ubx_dead_reckoning;
 pub use gnss_rtcm3_ntrip_ubx_dead_reckoning::*;
 
+#[path = "../../crates/linda-core/src/webrtc_ice_stun_turn_srtp_sctp.rs"]
+pub mod webrtc_ice_stun_turn_srtp_sctp;
+pub use webrtc_ice_stun_turn_srtp_sctp::*;
+
+#[path = "../../crates/linda-core/src/redfish_ipmi_bmc_dcim_liquid_cooling.rs"]
+pub mod redfish_ipmi_bmc_dcim_liquid_cooling;
+pub use redfish_ipmi_bmc_dcim_liquid_cooling::*;
+
+#[path = "../../crates/linda-core/src/secs_gem_hsms_eda_semiconductor_fab.rs"]
+pub mod secs_gem_hsms_eda_semiconductor_fab;
+pub use secs_gem_hsms_eda_semiconductor_fab::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

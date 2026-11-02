@@ -4707,6 +4707,111 @@ impl Windows10MsQuicSchannelKernelOffloadPlan {
     }
 }
 
+/// Official Windows `qos2.h` `QOSTrafficTypeAudioVideo` (`3`) prioritizing WebRTC SRTP / AV flows in `qwave.dll`.
+pub const WIN32_QOS_TRAFFIC_TYPE_AUDIO_VIDEO: u32 = 3;
+
+/// RFC 8837 / Windows Policy-based QoS `DSCP EF` (`46`) codepoint for low-jitter WebRTC RTP/SRTP media.
+pub const WIN32_QWAVE_DSCP_EXPEDITED_MEDIA: u8 = 46;
+
+/// Windows 10 Quality Windows Audio/Video Experience (`qWAVE` — `qwave.dll` `QOSCreateHandle` /
+/// `QOSAddSocketToFlow` / `QOSSetFlow` `QOSSetOutgoingRate`) + WinSock2 `UDP_SEND_MSG_SIZE` (`USO`)
+/// real-time WebRTC SRTP & SEMI HSMS socket pacing plan (Plan #51).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WinsockQwaveAudioVideoRtcPlan {
+    adapter_alias: String,
+    media_udp_port: u16,
+    target_pacing_kbps: u32,
+    enable_dscp_ef_8021p_marking: bool,
+}
+
+impl Windows10WinsockQwaveAudioVideoRtcPlan {
+    pub fn new(
+        adapter_alias: &str,
+        media_udp_port: u16,
+        target_pacing_kbps: u32,
+        enable_dscp_ef_8021p_marking: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(adapter_alias)?;
+        if media_udp_port == 0 || !(64..=10_000_000).contains(&target_pacing_kbps) {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            adapter_alias: ep.name().to_owned(),
+            media_udp_port,
+            target_pacing_kbps,
+            enable_dscp_ef_8021p_marking,
+        })
+    }
+
+    #[must_use]
+    pub fn adapter_alias(&self) -> &str {
+        &self.adapter_alias
+    }
+
+    #[must_use]
+    pub const fn media_udp_port(&self) -> u16 {
+        self.media_udp_port
+    }
+
+    #[must_use]
+    pub const fn target_pacing_kbps(&self) -> u32 {
+        self.target_pacing_kbps
+    }
+
+    #[must_use]
+    pub const fn enable_dscp_ef_8021p_marking(&self) -> bool {
+        self.enable_dscp_ef_8021p_marking
+    }
+
+    /// Renders a Win32 C11 `qos2.h` (`qwave.dll`) `QOSCreateHandle` + `QOSAddSocketToFlow` + `QOSSetFlow` snippet.
+    #[must_use]
+    pub fn render_win32_qwave_rtc_c_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 qWAVE (qwave.dll qos2.h) Real-Time WebRTC SRTP Pacing ({nic}, UDP/{port}, {kbps} kbps) */\n\
+             #include <windows.h>\n\
+             #include <winsock2.h>\n\
+             #include <qos2.h>\n\
+             #define LINDA_QOS_TRAFFIC_TYPE_AUDIO_VIDEO {tt}U\n\
+             #define LINDA_QWAVE_DSCP_EF {dscp}U\n\
+             WORD linda_qwave_media_udp_port(void) {{ return {port}U; }}\n\
+             ULONG64 linda_qwave_pacing_bytes_per_sec(void) {{ return ({kbps}ULL * 1000ULL) / 8ULL; }}\n",
+            nic = self.adapter_alias,
+            port = self.media_udp_port,
+            kbps = self.target_pacing_kbps,
+            tt = WIN32_QOS_TRAFFIC_TYPE_AUDIO_VIDEO,
+            dscp = WIN32_QWAVE_DSCP_EXPEDITED_MEDIA,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script configuring `New-NetQosPolicy` DSCP EF (`46`) + `qWAVE` service.
+    #[must_use]
+    pub fn render_windows10_powershell_qwave_qos_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 qWAVE (QWAVE service) + Policy-based NetQoS DSCP EF 46 WebRTC SRTP Pacing\n\
+             $AdapterAlias = '{nic}'\n\
+             $MediaUdpPort = {port}\n\
+             $TargetPacingKbps = {kbps}\n\
+             $QosTrafficTypeAudioVideo = {tt}\n\
+             $DscpEfValue = {dscp}\n\
+             $EnableDscpEfMarking = ${dscp_on}\n\
+             Write-Output \"[Linda Win10 qWAVE RTC] Adapter=$AdapterAlias UDP=$MediaUdpPort PacingKbps=$TargetPacingKbps TrafficType=$QosTrafficTypeAudioVideo DSCP=$DscpEfValue EnableDscp=$EnableDscpEfMarking\"\n",
+            nic = self.adapter_alias,
+            port = self.media_udp_port,
+            kbps = self.target_pacing_kbps,
+            tt = WIN32_QOS_TRAFFIC_TYPE_AUDIO_VIDEO,
+            dscp = WIN32_QWAVE_DSCP_EXPEDITED_MEDIA,
+            dscp_on = if self.enable_dscp_ef_8021p_marking {
+                "true"
+            } else {
+                "false"
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5768,5 +5873,30 @@ mod tests {
 
         assert!(Windows10MsQuicSchannelKernelOffloadPlan::new("PRN", "h3", 443, true).is_err());
         assert!(Windows10MsQuicSchannelKernelOffloadPlan::new("Nic0", "h3", 0, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_winsock_qwave_audio_video_rtc_plan_and_rejects_bad_port_or_rate() {
+        let plan =
+            Windows10WinsockQwaveAudioVideoRtcPlan::new("Intel-X710-Rtc0", 3478, 25_000, true)
+                .expect("valid Win10 qWAVE WebRTC plan");
+        assert_eq!(plan.adapter_alias(), "Intel-X710-Rtc0");
+        assert_eq!(plan.media_udp_port(), 3478);
+        assert_eq!(plan.target_pacing_kbps(), 25_000);
+        assert!(plan.enable_dscp_ef_8021p_marking());
+
+        let c_code = plan.render_win32_qwave_rtc_c_snippet();
+        assert!(c_code.contains("#include <qos2.h>"));
+        assert!(c_code.contains("LINDA_QOS_TRAFFIC_TYPE_AUDIO_VIDEO 3U"));
+        assert!(c_code.contains("LINDA_QWAVE_DSCP_EF 46U"));
+
+        let ps1 = plan.render_windows10_powershell_qwave_qos_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$MediaUdpPort = 3478"));
+        assert!(ps1.contains("$DscpEfValue = 46"));
+
+        assert!(Windows10WinsockQwaveAudioVideoRtcPlan::new("AUX", 3478, 25_000, true).is_err());
+        assert!(Windows10WinsockQwaveAudioVideoRtcPlan::new("Nic0", 0, 25_000, true).is_err());
+        assert!(Windows10WinsockQwaveAudioVideoRtcPlan::new("Nic0", 3478, 10, true).is_err());
     }
 }

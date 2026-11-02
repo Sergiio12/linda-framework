@@ -60,6 +60,7 @@ mod telco_spatial_zk_gen;
 mod terraform_gen;
 mod ui;
 mod wasm_plugin_gen;
+mod webrtc_bmc_fab_gen;
 mod winget_gen;
 
 #[cfg(test)]
@@ -119,6 +120,7 @@ USAGE:\n\
   cargo linda generate robotics-hft-mpc [--name <app>] [--dds-deadline-us 1000] [--psi-min-k 5] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate dicom-building-experiment [--name <app>] [--dicom-shift-days -120] [--msprt-tau-bps 400] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate industrial-wallet-aviation [--name <app>] [--tsn-cycle-ns 1000000] [--expected-wkc 6] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate webrtc-bmc-fab [--name <app>] [--pacing-kbps 25000] [--spc-cd-pm 14000] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

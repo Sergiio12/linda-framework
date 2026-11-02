@@ -73,6 +73,8 @@ pub mod quic_lineage_gnss_sql;
 pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/telco_spatial_zk_sql.rs"]
 pub mod telco_spatial_zk_sql;
+#[path = "../../crates/starters/linda-starter-data/src/webrtc_bmc_fab_sql.rs"]
+pub mod webrtc_bmc_fab_sql;
 
 // --- Real `linda-cli` generators, auditor & migration engine ---
 #[path = "../../crates/linda-cli/src/ai_gateway_gen.rs"]
@@ -195,6 +197,8 @@ mod telco_spatial_zk_gen;
 mod terraform_gen;
 #[path = "../../crates/linda-cli/src/wasm_plugin_gen.rs"]
 mod wasm_plugin_gen;
+#[path = "../../crates/linda-cli/src/webrtc_bmc_fab_gen.rs"]
+mod webrtc_bmc_fab_gen;
 #[path = "../../crates/linda-cli/src/winget_gen.rs"]
 mod winget_gen;
 
@@ -5093,6 +5097,214 @@ fn handle_quic_lineage_gnss(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_webrtc_bmc_fab(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::redfish_ipmi_bmc_dcim_liquid_cooling::{
+        DmtfRedfishAndSpdmHardwareGuard, Ipmi20lanPlusRmcpSessionFramer,
+        LiquidCoolingCduAndPueGovernor, RedfishPowerState, RedfishResetType,
+    };
+    use linda_core::secs_gem_hsms_eda_semiconductor_fab::{
+        GemControlState, HsmsSemiE37AndSecs2Codec, Secs2Item, SemiE30GemControlStateMachine,
+        WaferMapAndSpcRunRulesEngine,
+    };
+    use linda_core::webrtc_ice_stun_turn_srtp_sctp::{
+        IceCandidateKind, IceRfc8445ConnectivityEngine, SrtpReplayWindowAndSctpDataChannel,
+        StunTurnRfc8489Codec,
+    };
+    use linda_core::windows_ipc::Windows10WinsockQwaveAudioVideoRtcPlan;
+    use std::net::Ipv4Addr;
+    use webrtc_bmc_fab_sql::{
+        WebRtcRedfishBmcAndSecsGemFabSqlCatalog, DEFAULT_SECS_GEM_WAFER_SPC_LOTS_TABLE,
+    };
+
+    let spc_sample_pm: i64 = params
+        .get("spc_sample_pm")
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(14_120);
+    let tamper_spdm_hash = params
+        .get("tamper_spdm_hash")
+        .map(|s| s.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+
+    // 1. Carrier WebRTC: RFC 8489 STUN + RFC 8656 TURN + RFC 8445 ICE + RFC 3711 SRTP ROC + RFC 8832 DCEP
+    let stun_tx = *b"LINDA_RTC_57";
+    let stun_wire = StunTurnRfc8489Codec::encode_binding_success_ipv4(
+        stun_tx,
+        Ipv4Addr::new(203, 0, 113, 57),
+        54_321,
+    );
+    let stun_fingerprint_ok = StunTurnRfc8489Codec::decode_binding_success_ipv4(&stun_wire)
+        .map(|d| {
+            d.fingerprint_verified
+                && d.reflexive_ipv4 == Ipv4Addr::new(203, 0, 113, 57)
+                && d.reflexive_port == 54_321
+        })
+        .unwrap_or(false);
+    let turn_channel_ok = StunTurnRfc8489Codec::encode_turn_channel_data(0x4001, b"OPUS_AUDIO")
+        .and_then(|w| {
+            let (ch, body) = StunTurnRfc8489Codec::decode_turn_channel_data(&w)?;
+            Ok(ch == 0x4001 && body == b"OPUS_AUDIO")
+        })
+        .unwrap_or(false);
+
+    let host_p =
+        IceRfc8445ConnectivityEngine::candidate_priority(IceCandidateKind::Host, 65_535, 1)
+            .unwrap_or(0);
+    let relay_p =
+        IceRfc8445ConnectivityEngine::candidate_priority(IceCandidateKind::Relayed, 65_535, 1)
+            .unwrap_or(0);
+    let ice_ctrl = IceRfc8445ConnectivityEngine::new(true);
+    let ice_ctld = IceRfc8445ConnectivityEngine::new(false);
+    let ice_symmetric_pair_ok = host_p > relay_p
+        && ice_ctrl.pair_priority(host_p, relay_p) == ice_ctld.pair_priority(relay_p, host_p);
+
+    let mut srtp = SrtpReplayWindowAndSctpDataChannel::new();
+    let _ = srtp.accept_srtp_sequence(65_535);
+    let srtp_replay_blocked = srtp.accept_srtp_sequence(65_535).is_err();
+    let srtp_roc_rollover_ok = srtp
+        .accept_srtp_sequence(0)
+        .map(|idx| idx == 65_536 && srtp.rollover_counter() == 1)
+        .unwrap_or(false);
+    let dcep_open_ok = SrtpReplayWindowAndSctpDataChannel::encode_dcep_open_message(
+        0x00,
+        256,
+        0,
+        "fab-telemetry",
+        "json",
+    )
+    .map(|m| m.first() == Some(&0x03))
+    .unwrap_or(false);
+
+    // 2. Hyperscale Bare-Metal BMC: DMTF Redfish ETag + SPDM v1.2 + IPMI RMCP+ + CDU Liquid-Cooling PUE
+    let golden_spdm = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822c";
+    let presented_spdm = if tamper_spdm_hash {
+        "deadbeef0000000000000000000000000000000000000000"
+    } else {
+        golden_spdm
+    };
+    let (spdm_attested_ok, redfish_etag_reset_ok) =
+        match DmtfRedfishAndSpdmHardwareGuard::new("hgx-b200-blade-07") {
+            Ok(mut guard) => {
+                let _ = guard.enroll_golden_spdm_measurement("GPU-NVLink-Slot0", golden_spdm);
+                let spdm_ok = guard
+                    .verify_spdm_slot_measurement("GPU-NVLink-Slot0", presented_spdm)
+                    .is_ok();
+                let stale_blocked = guard
+                    .execute_reset_action("W/\"stale\"", RedfishResetType::On)
+                    .is_err();
+                let etag = guard.current_etag();
+                let reset_ok = guard.execute_reset_action(&etag, RedfishResetType::On)
+                    == Ok(RedfishPowerState::On);
+                (spdm_ok, stale_blocked && reset_ok)
+            }
+            Err(_) => (false, false),
+        };
+
+    let ipmi_rmcp_plus_ok = Ipmi20lanPlusRmcpSessionFramer::new(0x5700_0001, 17)
+        .and_then(|mut ipmi| {
+            let pkt = ipmi.encode_rmcp_plus_packet(1, 0x00, b"GET_DEVICE_ID");
+            let (ptype, body) = ipmi.decode_and_accept_rmcp_plus(&pkt)?;
+            let accepted = ptype == 0x00 && body == b"GET_DEVICE_ID";
+            let replay_blocked = ipmi.decode_and_accept_rmcp_plus(&pkt).is_err();
+            Ok(accepted && replay_blocked)
+        })
+        .unwrap_or(false);
+
+    let cdu_gov = LiquidCoolingCduAndPueGovernor::new(30, 520);
+    let (cdu_condensation_safe, cdu_pue_milli) =
+        match cdu_gov.evaluate_pod_thermals(240, 380, 180, 108_000, 100_000) {
+            Ok(rep) => (rep.gpu_power_cap_pct == 100, rep.pue_milli),
+            Err(_) => (false, 0),
+        };
+
+    // 3. Semiconductor 300mm Fab: SEMI E37 HSMS / E5 SECS-II + E30 GEM + E142 Wafer Yield + Western Electric SPC
+    let s6f11 = Secs2Item::List(vec![
+        Secs2Item::U4(4_201),
+        Secs2Item::U4(1_057),
+        Secs2Item::Ascii("EUV-CHAMBER-A2".to_owned()),
+    ]);
+    let hsms_secs2_roundtrip_ok = HsmsSemiE37AndSecs2Codec::encode_hsms_data_message(
+        1,
+        6,
+        true,
+        11,
+        0x0057_0001,
+        Some(&s6f11),
+    )
+    .and_then(|w| {
+        let dec = HsmsSemiE37AndSecs2Codec::decode_hsms_frame(&w)?;
+        Ok(dec.stream == 6 && dec.function == 11 && dec.secs2_body == Some(s6f11))
+    })
+    .unwrap_or(false);
+
+    let mut gem = SemiE30GemControlStateMachine::new();
+    let offline_blocked = gem.host_select_recipe("EUV-2NM-GAA").is_err();
+    gem.transition_control_state(GemControlState::OnlineRemote);
+    gem.set_active_alarms(0);
+    let gem_lot_started_ok = offline_blocked
+        && gem.host_select_recipe("EUV-2NM-GAA").is_ok()
+        && gem.host_start_wafer_lot("FOUP-LOT-2026-57").is_ok();
+
+    let wafer_yield_bps =
+        WaferMapAndSpcRunRulesEngine::compute_wafer_yield_bps(&[1, 1, 1, 1, 1, 1, 1, 1, 1, 2])
+            .unwrap_or(0);
+    let mut spc = WaferMapAndSpcRunRulesEngine::new(14_000, 150);
+    let (spc_in_control, spc_verdict) = match spc.record_cd_measurement_pm(spc_sample_pm) {
+        Ok(()) => (true, "IN_STATISTICAL_CONTROL".to_owned()),
+        Err(e) => (false, e.to_string()),
+    };
+
+    // 4. Multi-SQL Wafer SPC Lots + Windows 10 WinSock2 qWAVE Audio/Video RTC Plan #51
+    let dialect_wafer_spc_sql =
+        WebRtcRedfishBmcAndSecsGemFabSqlCatalog::select_low_yield_wafer_lots_query(
+            sql_dialect,
+            DEFAULT_SECS_GEM_WAFER_SPC_LOTS_TABLE,
+            "EUV-CHAMBER-A2",
+            9_500,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_qwave_valid, win10_qwave_c, win10_qwave_ps1) =
+        match Windows10WinsockQwaveAudioVideoRtcPlan::new("Intel-X710-Rtc0", 3478, 25_000, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_qwave_rtc_c_snippet(),
+                plan.render_windows10_powershell_qwave_qos_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"stun_fingerprint_ok\":{},\"turn_channel_ok\":{},\"ice_symmetric_pair_ok\":{},\"srtp_replay_blocked\":{},\"srtp_roc_rollover_ok\":{},\"dcep_open_ok\":{},\"spdm_attested_ok\":{},\"redfish_etag_reset_ok\":{},\"ipmi_rmcp_plus_ok\":{},\"cdu_condensation_safe\":{},\"cdu_pue_milli\":{},\"hsms_secs2_roundtrip_ok\":{},\"gem_lot_started_ok\":{},\"wafer_yield_bps\":{},\"spc_in_control\":{},\"spc_verdict\":{},\"dialect_wafer_spc_sql\":{},\"win10_qwave_valid\":{},\"win10_qwave_dscp_ef\":46,\"win10_qwave_c_snippet\":{},\"win10_qwave_ps1\":{}}}",
+        stun_fingerprint_ok,
+        turn_channel_ok,
+        ice_symmetric_pair_ok,
+        srtp_replay_blocked,
+        srtp_roc_rollover_ok,
+        dcep_open_ok,
+        spdm_attested_ok,
+        redfish_etag_reset_ok,
+        ipmi_rmcp_plus_ok,
+        cdu_condensation_safe,
+        cdu_pue_milli,
+        hsms_secs2_roundtrip_ok,
+        gem_lot_started_ok,
+        wafer_yield_bps,
+        spc_in_control,
+        json_str(&spc_verdict),
+        json_str(&dialect_wafer_spc_sql),
+        win10_qwave_valid,
+        json_str(&win10_qwave_c),
+        json_str(&win10_qwave_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -5122,6 +5334,7 @@ fn main() {
         "lakehouse-regtech-mls" => handle_lakehouse_regtech_mls(&params),
         "netsec-cxl-dora" => handle_netsec_cxl_dora(&params),
         "quic-lineage-gnss" => handle_quic_lineage_gnss(&params),
+        "webrtc-bmc-fab" => handle_webrtc_bmc_fab(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))
