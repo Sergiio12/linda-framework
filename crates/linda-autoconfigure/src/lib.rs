@@ -40,12 +40,14 @@ use linda_core::{
     ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
     ConditionEntry, ConfidentialNullifierRegistry, ConfigurationPropertiesError,
     ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
-    CreditFlowController, CryptoAgilityPolicyGate, CuckooFilter, CurrencyCode, CvssV40VectorScorer,
-    Cxl3TieredMemoryPlanner, DataQualitySlaCircuitBreaker, DdSketchQuantile,
-    DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard, DeadlineBudget,
-    DeficitRoundRobinScheduler, DeterministicL3OrderBook, Diameter3gppRoRfSessionEngine,
-    DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine, DidKeyAndWebResolver,
-    DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy, DmtfRedfishAndSpdmHardwareGuard,
+    CreditFlowController, CrisprCas9SpacerOffTargetGuard, CryptoAgilityPolicyGate,
+    CtRfc6962SctDiversityPolicyEngine, CuckooFilter, CurrencyCode, CvssV40VectorScorer,
+    Cxl3TieredMemoryPlanner, DaneTlsaRfc6698AndCaaGuard, DataQualitySlaCircuitBreaker,
+    DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard,
+    DeadlineBudget, DeficitRoundRobinScheduler, DeterministicL3OrderBook,
+    Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine,
+    DidKeyAndWebResolver, DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy,
+    DmtfRedfishAndSpdmHardwareGuard, Dnp3SecureAuthV5OutstationGuard, DnsWireCodecAndDnssecKeyTag,
     DoraAndNis2IncidentEngine, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
     DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault, Environment,
     EpaxosReplicaEngine, EtherCatLrWDatagramCodec, FastCdcChunker, FasterHybridLogEngine,
@@ -56,56 +58,59 @@ use linda_core::{
     HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec, HtbClassSpec,
     Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine, IbltSketch,
     IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay,
-    Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule, ImuOdometryDeadReckoningFuser,
-    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr,
-    Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator, Iso8583BitmapMessageCodec,
-    Itch50Ouch50Gateway, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache,
-    KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
-    LiquidCoolingCduAndPueGovernor, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
-    LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, MlsRfc9420TreeKemGroup, ModuleBoundaryGraph, MonkeyLsmBudgetPlanner,
-    Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable, Nas5gsCountSecurityEngine,
-    NistOscal112AssessmentVerifier, NvmeOverFabricsTcpFramer, ObjectAclEngine,
-    Ocpp201SmartChargingController, OdcsV3DataContractValidator, OgcWkbAndRfc7946SpatialCodec,
-    Oid4VpPresentationVerifier, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
-    OpenFeatureContextEvaluator, OpenLineageV2GraphTracker, OprfPrivateSetIntersectionEngine,
-    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, ParquetRowGroupPruner,
-    PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
-    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
-    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
-    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QpackRfc9204DynamicTableCodec,
-    QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec, QuotaLimitSpec, QuotaMetric,
-    RaftNodeEngine, RaimFaultDetectionAndExclusion, ReciprocalRankFusion, ReedSolomonCodec,
-    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
-    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
+    Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule, IeeeC37118SynchrophasorPmuEngine,
+    ImuOdometryDeadReckoningFuser, InMemoryAuditLedger, InMemoryBlobStore,
+    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
+    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec,
+    Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
+    Iso20022SettlementValidator, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
+    ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
+    KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LiquidCoolingCduAndPueGovernor,
+    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
+    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
+    MlsRfc9420TreeKemGroup, ModbusTcpExceptionFirewall, ModuleBoundaryGraph,
+    MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
+    Nas5gsCountSecurityEngine, NistOscal112AssessmentVerifier, NvmeOverFabricsTcpFramer,
+    ObjectAclEngine, Ocpp201SmartChargingController, OdcsV3DataContractValidator,
+    OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
+    OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OpenLineageV2GraphTracker,
+    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
+    ParquetRowGroupPruner, PartitionedStreamBroker, PedersenConfidentialBalanceEngine,
+    PersistedQueryVault, PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig,
+    PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner,
+    PrivacyBudgetAccountant, ProfinetRtIocrWatchdog, PromptInjectionFirewall,
+    QpackRfc9204DynamicTableCodec, QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec,
+    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RaimFaultDetectionAndExclusion,
+    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
+    Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine,
+    Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
     Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
     RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer, Rtcm3RtkFrameCodec,
-    RuntimeTuningPlan, Saml2AssertionVerifier, SbaNrfSliceAdmissionEngine, ScalableBloomFilter,
-    SchemaCompatibilityGate, Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine,
-    SemanticSentenceChunker, SemiE30GemControlStateMachine, SessionConcurrencyPolicy,
-    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
-    SlabObjectPool, SloSpec, SloTracker, SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel,
-    SnapshotCutCoordinator, SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy,
-    SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
-    SrmAndCupedExperimentAnalyzer, SrtpReplayWindowAndSctpDataChannel, SsiConflictManager,
-    StompTopicBroker, StunTurnRfc8489Codec, SuccinctRangeFilter, SwimGossipEngine,
-    TailLatencyHedger, TapirCoordinatorEngine, TeeAttestationQuoteVerifier, TenantTierPlan,
-    ThetaSketch, ThompsonBetaRouter, TokenCostBudgetLedger, Tracer,
-    TransactionalEventPublicationRegistry, TransactionalInboxDeduplicator, TransitKeyRing,
-    TsnGateControlEntry, VersionedConfigLedger, WTinyLfuCache, WaferMapAndSpcRunRulesEngine,
-    WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind,
-    WriteBatcher, XbrlCalculationLinkbaseVerifier, XorFilter8, ZanzibarRebacEngine,
-    ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY,
-    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS,
-    DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS,
-    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS,
-    DEFAULT_SRM_CRITICAL_MILLI_CHI2, DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS,
-    MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
-    TSN_GATE_MASK_TC7_ISOCHRONOUS,
+    RuntimeTuningPlan, SamCigarAndPhredQualityEngine, Saml2AssertionVerifier,
+    SbaNrfSliceAdmissionEngine, ScalableBloomFilter, SchemaCompatibilityGate,
+    Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker,
+    SemiE30GemControlStateMachine, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
+    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel, SnapshotCutCoordinator,
+    SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
+    SomeIpServiceDiscoveryEngine, SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer,
+    SrtpReplayWindowAndSctpDataChannel, SsiConflictManager, StompTopicBroker, StunTurnRfc8489Codec,
+    SuccinctRangeFilter, SwimGossipEngine, TailLatencyHedger, TapirCoordinatorEngine,
+    TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch, ThompsonBetaRouter,
+    TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
+    TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry,
+    Vcf43VariantNormalizerAndHardyWeinberg, VersionedConfigLedger, WTinyLfuCache,
+    WaferMapAndSpcRunRulesEngine, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
+    WebhookVerifier, WorkloadKind, WriteBatcher, XbrlCalculationLinkbaseVerifier, XorFilter8,
+    ZanzibarRebacEngine, ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_SRM_CRITICAL_MILLI_CHI2,
+    DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+    DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -7648,6 +7653,194 @@ impl AutoConfiguration for EnterpriseWebRtcRedfishBmcAndSecsGemFabAutoConfigurat
     }
 }
 
+/// Auto-configures Utility Substation SCADA & Synchrophasor Grid
+/// (`ModbusTcpExceptionFirewall`, `Dnp3SecureAuthV5OutstationGuard`,
+/// `IeeeC37118SynchrophasorPmuEngine`), Clinical Precision Genomics & CRISPR Safety
+/// (`SamCigarAndPhredQualityEngine`, `Vcf43VariantNormalizerAndHardyWeinberg`,
+/// `CrisprCas9SpacerOffTargetGuard`), and Authoritative DNSSEC / DANE / CT Governance
+/// (`DnsWireCodecAndDnssecKeyTag`, `DaneTlsaRfc6698AndCaaGuard`,
+/// `CtRfc6962SctDiversityPolicyEngine`) under `linda.enterprise.scada_genomics_dnssec.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseScadaDnp3GenomicsAndDnssecDaneAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseScadaDnp3GenomicsAndDnssecDaneAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.scada_genomics_dnssec"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.scada_genomics_dnssec.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<ModbusTcpExceptionFirewall>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let dnp3_secret = env
+            .get("linda.enterprise.scada_genomics_dnssec.dnp3-sav5-update-key-secret")
+            .unwrap_or("linda-default-dnp3-sav5-aes256-update-key-2026");
+        if dnp3_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scada_genomics_dnssec.dnp3-sav5-update-key-secret"
+                        .into(),
+                    value: "****".to_owned(),
+                    expected: "dnp3-sav5-update-key-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let tsig_secret = env
+            .get("linda.enterprise.scada_genomics_dnssec.dnssec-tsig-hmac-secret")
+            .unwrap_or("linda-default-dnssec-rfc8945-tsig-hmac-sha256-2026");
+        if tsig_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scada_genomics_dnssec.dnssec-tsig-hmac-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "dnssec-tsig-hmac-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let modbus_min_reg = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.scada_genomics_dnssec.modbus-writable-min-reg",
+            4_000,
+            "Modbus writable holding-register start in 0..=65535",
+        )?;
+        let modbus_max_reg = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.scada_genomics_dnssec.modbus-writable-max-reg",
+            4_099,
+            "Modbus writable holding-register end in 0..=65535",
+        )?;
+        if modbus_max_reg > 65_535 || modbus_min_reg > modbus_max_reg {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scada_genomics_dnssec.modbus-writable-max-reg".into(),
+                    value: modbus_max_reg.to_string(),
+                    expected: "modbus-writable-min-reg <= modbus-writable-max-reg <= 65535",
+                },
+            ));
+        }
+
+        let dnp3_sbo_timeout_ms = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.scada_genomics_dnssec.dnp3-sbo-timeout-ms",
+            3_000,
+            "DNP3 CROB Select-Before-Operate window in 250..=30000 ms",
+        )?;
+        if !(250..=30_000).contains(&dnp3_sbo_timeout_ms) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scada_genomics_dnssec.dnp3-sbo-timeout-ms".into(),
+                    value: dnp3_sbo_timeout_ms.to_string(),
+                    expected: "DNP3 CROB SBO timeout in 250..=30000 ms",
+                },
+            ));
+        }
+
+        let pmu_max_rocof_mhz_s = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.scada_genomics_dnssec.pmu-max-rocof-mhz-per-sec",
+            1_000,
+            "IEEE C37.118.2 ROCOF anti-islanding threshold in 100..=10000 mHz/s",
+        )?;
+        if !(100..=10_000).contains(&pmu_max_rocof_mhz_s) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scada_genomics_dnssec.pmu-max-rocof-mhz-per-sec".into(),
+                    value: pmu_max_rocof_mhz_s.to_string(),
+                    expected: "ROCOF threshold in 100..=10000 mHz/s",
+                },
+            ));
+        }
+
+        let crispr_min_spec_bps = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.scada_genomics_dnssec.crispr-min-specificity-bps",
+            6_000,
+            "SpCas9 seed off-target specificity minimum in 1000..=10000 bps",
+        )?;
+        if !(1_000..=10_000).contains(&crispr_min_spec_bps) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scada_genomics_dnssec.crispr-min-specificity-bps".into(),
+                    value: crispr_min_spec_bps.to_string(),
+                    expected: "CRISPR specificity minimum in 1000..=10000 bps",
+                },
+            ));
+        }
+
+        let ct_min_operators = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.scada_genomics_dnssec.ct-required-distinct-operators",
+            2,
+            "RFC 6962 Certificate Transparency distinct operator quorum in 2..=8",
+        )?;
+        if !(2..=8).contains(&ct_min_operators) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.scada_genomics_dnssec.ct-required-distinct-operators"
+                        .into(),
+                    value: ct_min_operators.to_string(),
+                    expected: "CT distinct operator quorum in 2..=8",
+                },
+            ));
+        }
+
+        let caa_issuer = env
+            .get("linda.enterprise.scada_genomics_dnssec.caa-primary-issuer")
+            .unwrap_or("letsencrypt.org");
+
+        if !context.contains::<ModbusTcpExceptionFirewall>() {
+            context.register(ModbusTcpExceptionFirewall::new(
+                modbus_min_reg as u16,
+                modbus_max_reg as u16,
+            ))?;
+        }
+        if !context.contains::<Dnp3SecureAuthV5OutstationGuard>() {
+            context.register(Dnp3SecureAuthV5OutstationGuard::new(dnp3_sbo_timeout_ms))?;
+        }
+        if !context.contains::<IeeeC37118SynchrophasorPmuEngine>() {
+            context.register(IeeeC37118SynchrophasorPmuEngine::new(
+                pmu_max_rocof_mhz_s as i16,
+                -500,
+            ))?;
+        }
+        if !context.contains::<SamCigarAndPhredQualityEngine>() {
+            context.register(SamCigarAndPhredQualityEngine::new())?;
+        }
+        if !context.contains::<Vcf43VariantNormalizerAndHardyWeinberg>() {
+            context.register(Vcf43VariantNormalizerAndHardyWeinberg::new())?;
+        }
+        if !context.contains::<CrisprCas9SpacerOffTargetGuard>() {
+            context.register(CrisprCas9SpacerOffTargetGuard::new(
+                crispr_min_spec_bps as u16,
+            ))?;
+        }
+        if !context.contains::<DnsWireCodecAndDnssecKeyTag>() {
+            context.register(DnsWireCodecAndDnssecKeyTag::new())?;
+        }
+        if !context.contains::<DaneTlsaRfc6698AndCaaGuard>() {
+            context.register(DaneTlsaRfc6698AndCaaGuard::new(&[caa_issuer]))?;
+        }
+        if !context.contains::<CtRfc6962SctDiversityPolicyEngine>() {
+            context.register(CtRfc6962SctDiversityPolicyEngine::new(
+                ct_min_operators as usize,
+            ))?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -7741,6 +7934,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseWebRtcRedfishBmcAndSecsGemFabAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseScadaDnp3GenomicsAndDnssecDaneAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -8663,7 +8859,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, true, true, true, true, true, true,
+                true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 false, false
             ]
         );
@@ -10774,6 +10970,73 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.webrtc_bmc_fab.turn-shared-secret"));
         assert!(!err.to_string().contains("leak-turn-57"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_scada_dnp3_genomics_and_dnssec_dane_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.scada_genomics_dnssec.modbus-writable-min-reg",
+                    "4100",
+                )
+                .property(
+                    "linda.enterprise.scada_genomics_dnssec.modbus-writable-max-reg",
+                    "4199",
+                )
+                .property(
+                    "linda.enterprise.scada_genomics_dnssec.dnp3-sbo-timeout-ms",
+                    "2500",
+                )
+                .property(
+                    "linda.enterprise.scada_genomics_dnssec.pmu-max-rocof-mhz-per-sec",
+                    "1200",
+                )
+                .property(
+                    "linda.enterprise.scada_genomics_dnssec.crispr-min-specificity-bps",
+                    "7200",
+                )
+                .property(
+                    "linda.enterprise.scada_genomics_dnssec.ct-required-distinct-operators",
+                    "2",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseScadaDnp3GenomicsAndDnssecDaneAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply scada+genomics+dnssec");
+        assert!(applied);
+        assert!(ctx.contains::<ModbusTcpExceptionFirewall>());
+        assert!(ctx.contains::<Dnp3SecureAuthV5OutstationGuard>());
+        assert!(ctx.contains::<IeeeC37118SynchrophasorPmuEngine>());
+        assert!(ctx.contains::<SamCigarAndPhredQualityEngine>());
+        assert!(ctx.contains::<Vcf43VariantNormalizerAndHardyWeinberg>());
+        assert!(ctx.contains::<CrisprCas9SpacerOffTargetGuard>());
+        assert!(ctx.contains::<DnsWireCodecAndDnssecKeyTag>());
+        assert!(ctx.contains::<DaneTlsaRfc6698AndCaaGuard>());
+        assert!(ctx.contains::<CtRfc6962SctDiversityPolicyEngine>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.scada_genomics_dnssec.dnp3-sav5-update-key-secret",
+                    "leak-sav5-58",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseScadaDnp3GenomicsAndDnssecDaneAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short dnp3-sav5-update-key-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.scada_genomics_dnssec.dnp3-sav5-update-key-secret"));
+        assert!(!err.to_string().contains("leak-sav5-58"));
         assert!(err.to_string().contains("****"));
     }
 }

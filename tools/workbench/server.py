@@ -75,6 +75,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "agda", "label": "Agda 2.6.4+ (--without-K Intensional Dependent-Type HTTP SDK)"},
     {"id": "rocq", "label": "Rocq Prover 9.0 / Coq 8.20 (Gallina Proof-Carrying HTTP SDK)"},
     {"id": "fstar", "label": "Project Everest F* / HACL* / Low* (Refinement-Typed HTTP SDK)"},
+    {"id": "dafny", "label": "AWS Dafny 4.9+ (Hoare-Logic Z3 Pre/Postcondition HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -153,6 +154,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "netsec-cxl-dora",
     "quic-lineage-gnss",
     "webrtc-bmc-fab",
+    "scada-genomics-dnssec",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -487,10 +489,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 57,
+                "enterprise_autoconfigs": 58,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 55,
+                "cli_generators": 56,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -510,13 +512,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 57 modules
+        # 1. Autoconfiguration 58 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-57",
-                "title": "Autoconfiguración Spring-Grade (57 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 57 and ac.get("matched_modules", 0) >= 55),
+                "id": "autoconfig-enterprise-58",
+                "title": "Autoconfiguración Spring-Grade (58 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 58 and ac.get("matched_modules", 0) >= 56),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -656,8 +658,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 118-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "fstar"})
+        # 8. Polyglot SDK Generator + 120-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "dafny"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -665,7 +667,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Project Everest F* / 54 SDKs) + Servidor MCP (118 Tools)",
+                "title": "Generador Políglota (AWS Dafny 4.9+ / 55 SDKs) + Servidor MCP (120 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1241,6 +1243,42 @@ class WorkbenchRuntime:
             }
         )
 
+        # 28. Utility Substation SCADA DNP3/Modbus/C37.118 PMU + Genomics SAM/VCF/CRISPR + DNSSEC/DANE/CT + Win10 DirectML
+        sgd_ok = self.run_engine(
+            "scada-genomics-dnssec",
+            {"sql_engine": "mssql", "pmu_rocof_mhz_s": "-40", "tamper_dane_spki": "false"},
+        )
+        sgd_atk = self.run_engine(
+            "scada-genomics-dnssec",
+            {"pmu_rocof_mhz_s": "-1450", "tamper_dane_spki": "true"},
+        )
+        checks.append(
+            {
+                "id": "scada-genomics-dnssec-win10",
+                "title": "Subestación SCADA DNP3/Modbus/C37.118 PMU + Genómica SAM/VCF/CRISPR + DNSSEC/DANE/CT + Win10 DirectML",
+                "passed": bool(
+                    sgd_ok.get("ok")
+                    and sgd_ok.get("modbus_firewall_ok") is True
+                    and sgd_ok.get("dnp3_crc16_ok") is True
+                    and sgd_ok.get("dnp3_sbo_sav5_ok") is True
+                    and sgd_ok.get("pmu_crc_verified") is True
+                    and sgd_ok.get("pmu_verdict") == "NOMINAL_GRID_SYNC"
+                    and sgd_atk.get("pmu_verdict") == "ROCOF_ANTI_ISLANDING_TRIP"
+                    and sgd_ok.get("sam_q30_ok") is True
+                    and sgd_ok.get("vcf_left_aligned_ok") is True
+                    and sgd_ok.get("hwe_equilibrium_ok") is True
+                    and sgd_ok.get("crispr_clinical_safe") is True
+                    and sgd_ok.get("dns_name_and_loop_guard_ok") is True
+                    and sgd_ok.get("dane_tlsa_ok") is True
+                    and sgd_atk.get("dane_tlsa_ok") is False
+                    and sgd_ok.get("ct_operator_diversity_ok") is True
+                    and sgd_ok.get("win10_directml_valid") is True
+                ),
+                "latency_ms": round(sgd_ok["rust_latency_ms"] + sgd_atk["rust_latency_ms"], 2),
+                "detail": "DNP3 0x0564 SBO/SAv5 + Modbus FW + C37.118 ROCOF · SAM Q30 + VCF HWE + CRISPR · DNSSEC + DANE TLSA + CT Diversity + Win10 DirectML 0x5000",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1620,6 +1658,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/netsec-cxl-dora",
                     "/api/workbench/quic-lineage-gnss",
                     "/api/workbench/webrtc-bmc-fab",
+                    "/api/workbench/scada-genomics-dnssec",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

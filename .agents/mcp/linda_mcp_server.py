@@ -334,6 +334,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "agda",
                         "rocq",
                         "fstar",
+                        "dafny",
                         "swift",
                         "dart",
                         "ruby",
@@ -373,7 +374,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     },
     {
         "name": "migration_ddl_preview",
-        "description": "Preview dialect-specific SQL migration DDL across all 55 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
+        "description": "Preview dialect-specific SQL migration DDL across all 56 enterprise templates and `cargo linda migrate` commands for SQLite, PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -435,6 +436,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "netsec-cxl-dora",
                         "quic-lineage-gnss",
                         "webrtc-bmc-fab",
+                        "scada-genomics-dnssec",
                     ],
                     "default": "outbox",
                 },
@@ -2116,6 +2118,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "dnp3_sav5_modbus_c37118_pmu_and_genomics_crispr_helper",
+        "description": "Evaluates Substation SCADA (`Modbus TCP` register allowlist + `IEEE 1815 DNP3-SAv5` SBO/KSQ + `IEEE C37.118.2 PMU` `ROCOF` anti-islanding relay) and Clinical Precision Genomics (`SAMv1 CIGAR`/`Phred+33 Q30`, `VCF v4.3` Hardy-Weinberg `milli-chi2`, and `SpCas9` 20-nt `NGG` seed-weighted off-target specificity).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "pmu_rocof_mhz_per_sec": {"type": "integer", "default": -1350},
+                "max_abs_rocof_mhz_per_sec": {"type": "integer", "default": 1000},
+                "n_hom_ref": {"type": "integer", "default": 25},
+                "n_het": {"type": "integer", "default": 50},
+                "n_hom_alt": {"type": "integer", "default": 25},
+                "spacer_20nt": {"type": "string", "default": "GAGTCCGAGCAGAAGAAGAA"},
+                "offtarget_20nt": {"type": "string", "default": "GAGTCCGAGCAGTTCCTGAA"},
+            },
+        },
+    },
+    {
+        "name": "dnssec_dane_ct_sql_win10_directml_and_dafny_helper",
+        "description": "Emits 6-engine `linda_scada_dnp3_pmu_events`, `linda_genomics_vcf_crispr_calls` & `linda_dnssec_dane_ct_audits` SQL (`ScadaDnp3GenomicsAndDnssecDaneSqlCatalog`), `RFC 4034 DNSKEY` KeyTag + `RFC 6698 DANE TLSA` + `RFC 6962 CT` multi-operator quorum verdict, Windows 10 `DirectML` (`0x00005000`) + `DXCore` MCDM compute metadata, `scada-genomics-dnssec` CLI/migration commands, and `Dafny 4.9+` Z3 Hoare-logic (`sdk/LindaApiClient.dfy`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "substation_id": {"type": "string", "default": "CACERES-400KV-SUB01"},
+                "rocof_threshold_mhz_s": {"type": "integer", "default": 1000},
+                "ct_distinct_operators": {"type": "integer", "default": 2},
+                "dml_heap_views": {"type": "integer", "default": 65536},
+                "app_name": {"type": "string", "default": "linda-scada-genomics-dnssec"},
+            },
+        },
+    },
 ]
 
 
@@ -2407,6 +2444,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.agda",
                     "sdk/LindaApiRocqClient.v",
                     "sdk/LindaApiClient.fst",
+                    "sdk/LindaApiClient.dfy",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2515,6 +2553,7 @@ class LindaMcpServer:
                 "netsec-cxl-dora": "linda_rpki_rov_vrp_entries",
                 "quic-lineage-gnss": "linda_quic_webtransport_sessions",
                 "webrtc-bmc-fab": "linda_webrtc_ice_turn_sessions",
+                "scada-genomics-dnssec": "linda_scada_dnp3_pmu_events",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -5308,6 +5347,81 @@ class LindaMcpServer:
                 ),
                 "fstar_sdk_command": "cargo linda generate sdk --target fstar --force",
             }
+        elif name == "dnp3_sav5_modbus_c37118_pmu_and_genomics_crispr_helper":
+            rocof = int(args.get("pmu_rocof_mhz_per_sec", -1350))
+            max_rocof = max(100, int(args.get("max_abs_rocof_mhz_per_sec", 1000)))
+            n_aa = max(0, int(args.get("n_hom_ref", 25)))
+            n_ab = max(0, int(args.get("n_het", 50)))
+            n_bb = max(0, int(args.get("n_hom_alt", 25)))
+            spacer = str(args.get("spacer_20nt", "GAGTCCGAGCAGAAGAAGAA")).upper()[:20]
+            offtarget = str(args.get("offtarget_20nt", "GAGTCCGAGCAGTTCCTGAA")).upper()[:20]
+
+            n_tot = max(1, n_aa + n_ab + n_bb)
+            p_al = 2 * n_aa + n_ab
+            q_al = 2 * n_bb + n_ab
+            if p_al == 0 or q_al == 0:
+                hwe_milli_chi2 = 0
+            else:
+                def _term(obs: int, exp_4n: int) -> int:
+                    diff = abs(obs * 4 * n_tot - exp_4n)
+                    return (1000 * diff * diff) // (4 * n_tot * exp_4n)
+                hwe_milli_chi2 = (
+                    _term(n_aa, p_al * p_al)
+                    + _term(n_ab, 2 * p_al * q_al)
+                    + _term(n_bb, q_al * q_al)
+                )
+
+            spec_pts = 0
+            for idx, (g_ch, o_ch) in enumerate(zip(spacer, offtarget)):
+                if g_ch != o_ch:
+                    spec_pts += 3000 if idx >= 12 else 1200
+            spec_bps = min(10_000, spec_pts)
+            pmu_verdict = (
+                "RocofAntiIslandingTrip"
+                if abs(rocof) >= max_rocof
+                else "NominalGridSync"
+            )
+            payload = {
+                "dnp3_start_bytes_hex": "0x0564",
+                "c37118_data_sync_hex": "0xAA01",
+                "pmu_protection_verdict": pmu_verdict,
+                "hwe_milli_chi2": hwe_milli_chi2,
+                "hwe_passes_p001": hwe_milli_chi2 <= 10828,
+                "crispr_seed_specificity_bps": spec_bps,
+                "crispr_safe_for_clinical": spec_bps >= 6000 and "TTTT" not in spacer,
+            }
+        elif name == "dnssec_dane_ct_sql_win10_directml_and_dafny_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            sub_id = _sql_str(str(args.get("substation_id", "CACERES-400KV-SUB01")).strip() or "CACERES-400KV-SUB01")
+            rocof_lim = max(100, int(args.get("rocof_threshold_mhz_s", 1000)))
+            ct_ops = max(1, int(args.get("ct_distinct_operators", 2)))
+            dml_heap = max(256, int(args.get("dml_heap_views", 65536)))
+            app_slug = str(args.get("app_name", "linda-scada-genomics-dnssec"))
+
+            sql_map = {
+                "postgres": f'SELECT event_id, substation_id, dnp3_sav5_ksq, pmu_idcode, rocof_mhz_per_sec, protection_verdict FROM "linda_scada_dnp3_pmu_events" WHERE substation_id = $1 AND (rocof_mhz_per_sec >= $2 OR rocof_mhz_per_sec <= $3) ORDER BY dnp3_sav5_ksq DESC /* sub={sub_id} */',
+                "mssql": f"SELECT event_id, substation_id, dnp3_sav5_ksq, pmu_idcode, rocof_mhz_per_sec, protection_verdict FROM [linda_scada_dnp3_pmu_events] WHERE substation_id = @P1 AND (rocof_mhz_per_sec >= @P2 OR rocof_mhz_per_sec <= @P3) ORDER BY dnp3_sav5_ksq DESC /* sub={sub_id} */",
+                "oracle": f'SELECT event_id, substation_id, dnp3_sav5_ksq, pmu_idcode, rocof_mhz_per_sec, protection_verdict FROM "linda_scada_dnp3_pmu_events" WHERE substation_id = :1 AND (rocof_mhz_per_sec >= :2 OR rocof_mhz_per_sec <= :3) ORDER BY dnp3_sav5_ksq DESC /* sub={sub_id} */',
+                "mysql": f"SELECT event_id, substation_id, dnp3_sav5_ksq, pmu_idcode, rocof_mhz_per_sec, protection_verdict FROM `linda_scada_dnp3_pmu_events` WHERE substation_id = ? AND (rocof_mhz_per_sec >= ? OR rocof_mhz_per_sec <= ?) ORDER BY dnp3_sav5_ksq DESC /* sub={sub_id} */",
+                "mariadb": f"SELECT event_id, substation_id, dnp3_sav5_ksq, pmu_idcode, rocof_mhz_per_sec, protection_verdict FROM `linda_scada_dnp3_pmu_events` WHERE substation_id = ? AND (rocof_mhz_per_sec >= ? OR rocof_mhz_per_sec <= ?) ORDER BY dnp3_sav5_ksq DESC /* sub={sub_id} */",
+                "sqlite": f'SELECT event_id, substation_id, dnp3_sav5_ksq, pmu_idcode, rocof_mhz_per_sec, protection_verdict FROM "linda_scada_dnp3_pmu_events" WHERE substation_id = ?1 AND (rocof_mhz_per_sec >= ?2 OR rocof_mhz_per_sec <= ?3) ORDER BY dnp3_sav5_ksq DESC /* sub={sub_id} */',
+            }
+            payload = {
+                "engine": eng,
+                "dnssec_algorithm_ecdsap256": 13,
+                "dane_usage_ee": 3,
+                "ct_diversity_verdict": "QuorumSatisfied" if ct_ops >= 2 else "InsufficientCtOperatorDiversity",
+                "win10_directml_feature_level_hex": "0x00005000",
+                "win10_d3d12_compute_queue_type": 3,
+                "rocof_islanding_trips_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add scada_genomics_dnssec --template scada-genomics-dnssec --db {eng}"
+                ),
+                "scada_genomics_dnssec_command": (
+                    f"cargo linda generate scada-genomics-dnssec --name {app_slug} --rocof-mhz-s {rocof_lim} --dml-heap-views {dml_heap} --force"
+                ),
+                "dafny_sdk_command": "cargo linda generate sdk --target dafny --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5428,8 +5542,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 118
+        assert tools_res and len(tools_res["result"]["tools"]) == 120
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (118 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (120 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

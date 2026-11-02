@@ -71,6 +71,8 @@ pub mod payments_attestation_grid_sql;
 pub mod quic_lineage_gnss_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
 pub mod robotics_hft_mpc_sql;
+#[path = "../../crates/starters/linda-starter-data/src/scada_genomics_dnssec_sql.rs"]
+pub mod scada_genomics_dnssec_sql;
 #[path = "../../crates/starters/linda-starter-data/src/telco_spatial_zk_sql.rs"]
 pub mod telco_spatial_zk_sql;
 #[path = "../../crates/starters/linda-starter-data/src/webrtc_bmc_fab_sql.rs"]
@@ -181,6 +183,8 @@ mod robotics_hft_mpc_gen;
 mod rollout_gen;
 #[path = "../../crates/linda-cli/src/sbom_gen.rs"]
 mod sbom_gen;
+#[path = "../../crates/linda-cli/src/scada_genomics_dnssec_gen.rs"]
+mod scada_genomics_dnssec_gen;
 #[path = "../../crates/linda-cli/src/sdk_gen.rs"]
 mod sdk_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
@@ -2828,7 +2832,7 @@ fn handle_payments_attestation_grid(params: &HashMap<String, String>) -> String 
         .unwrap_or(false);
 
     // 1. ISO 8583 128-bit Bitmap + PCI-DSS v4.0 PAN Mask + ANSI X9.24 DUKPT + 3GPP Diameter OCS
-    let mut codec = Iso8583BitmapMessageCodec::new(true);
+    let codec = Iso8583BitmapMessageCodec::new(true);
     let mut fields = BTreeMap::new();
     fields.insert(2, "4532015112830366".to_owned());
     fields.insert(3, "000000".to_owned());
@@ -4544,7 +4548,7 @@ fn handle_lakehouse_regtech_mls(params: &HashMap<String, String>) -> String {
         Some(expected_seq)
     };
     let (iceberg_cas_accepted, iceberg_live_rows, iceberg_error) = match iceberg.commit_snapshot(
-        2026_1102_01,
+        2_026_110_201,
         expected_parent,
         IcebergOperation::RowLevelDelete,
         "s3://lakehouse/emir_trades/metadata/snap-01.avro",
@@ -4709,7 +4713,7 @@ fn handle_netsec_cxl_dora(params: &HashMap<String, String>) -> String {
         .unwrap_or(RovValidity::NotFound);
     let rpki_rov_valid = rov_validity == RovValidity::Valid;
 
-    let mut bgp = match Bgp4BestPathAndFlapDampener::new(65_001, true) {
+    let bgp = match Bgp4BestPathAndFlapDampener::new(65_001, true) {
         Ok(b) => b,
         Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
     };
@@ -5305,6 +5309,185 @@ fn handle_webrtc_bmc_fab(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_scada_genomics_dnssec(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::dnp3_modbus_synchrophasor_scada::{
+        Dnp3SecureAuthV5OutstationGuard, IeeeC37118SynchrophasorPmuEngine,
+        ModbusTcpExceptionFirewall, SynchrophasorProtectionVerdict,
+    };
+    use linda_core::dnssec_dane_doh_sct_transparency::{
+        CtRfc6962SctDiversityPolicyEngine, DaneTlsaRfc6698AndCaaGuard, DnsWireCodecAndDnssecKeyTag,
+        DANE_USAGE_DOMAIN_ISSUED_EE, DNSSEC_ALG_ECDSAP256SHA256,
+    };
+    use linda_core::genomics_sam_vcf_crispr_bioinformatics::{
+        CrisprCas9SpacerOffTargetGuard, SamCigarAndPhredQualityEngine,
+        Vcf43VariantNormalizerAndHardyWeinberg,
+    };
+    use linda_core::windows_ipc::Windows10DirectMlDxcoreNpuComputePlan;
+    use scada_genomics_dnssec_sql::{
+        ScadaDnp3GenomicsAndDnssecDaneSqlCatalog, DEFAULT_SCADA_DNP3_PMU_EVENTS_TABLE,
+    };
+
+    let pmu_rocof_mhz_s: i16 = params
+        .get("pmu_rocof_mhz_s")
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(-1_350);
+    let tamper_dane_spki = params
+        .get("tamper_dane_spki")
+        .map(|s| s.trim().eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(String::as_str)
+        .unwrap_or("postgres");
+    let sql_dialect = SqlDialect::from_name(sql_engine).unwrap_or(SqlDialect::Postgres);
+
+    // 1. Utility Substation SCADA & Synchrophasor Grid: Modbus TCP Firewall + DNP3 SBO/SAv5 + IEEE C37.118.2 PMU
+    let modbus_fw = ModbusTcpExceptionFirewall::new(4_000, 4_099);
+    let modbus_firewall_ok =
+        ModbusTcpExceptionFirewall::encode_write_multiple_registers(91, 1, 4_010, &[1_500, 2_500])
+            .ok()
+            .and_then(|ok_w| modbus_fw.inspect_frame(&ok_w).ok())
+            .is_some()
+            && ModbusTcpExceptionFirewall::encode_write_multiple_registers(92, 1, 3_999, &[1])
+                .ok()
+                .is_some_and(|bad_w| modbus_fw.inspect_frame(&bad_w).is_err());
+
+    let dnp3_hdr = Dnp3SecureAuthV5OutstationGuard::encode_link_header(0xC4, 102, 1, 12);
+    let dnp3_crc16_ok =
+        Dnp3SecureAuthV5OutstationGuard::verify_link_header(&dnp3_hdr) == Ok((102, 1));
+    let mut dnp3_guard = Dnp3SecureAuthV5OutstationGuard::new(3_000);
+    let unarmed_blocked = dnp3_guard.execute_crob_operate(1, 7, 1_000).is_err();
+    let _ = dnp3_guard.arm_crob_select(10, 7, 1_000);
+    let replay_blocked = dnp3_guard.execute_crob_operate(10, 7, 1_200).is_err();
+    let dnp3_sbo_sav5_ok =
+        unarmed_blocked && replay_blocked && dnp3_guard.execute_crob_operate(11, 7, 2_500).is_ok();
+
+    let pmu_engine = IeeeC37118SynchrophasorPmuEngine::new(1_000, -500);
+    let pmu_frame = IeeeC37118SynchrophasorPmuEngine::encode_data_frame(
+        401,
+        1_762_000_000,
+        180,
+        -120,
+        pmu_rocof_mhz_s,
+    );
+    let (pmu_crc_verified, pmu_verdict) = match pmu_engine.decode_and_evaluate(&pmu_frame) {
+        Ok(dec) => {
+            let label = match dec.verdict {
+                SynchrophasorProtectionVerdict::NominalGridSync => "NOMINAL_GRID_SYNC",
+                SynchrophasorProtectionVerdict::RocofAntiIslandingTrip => {
+                    "ROCOF_ANTI_ISLANDING_TRIP"
+                }
+                SynchrophasorProtectionVerdict::UnderFrequencyLoadShedding => {
+                    "UNDER_FREQUENCY_LOAD_SHEDDING"
+                }
+            };
+            (true, label.to_owned())
+        }
+        Err(e) => (false, e.to_string()),
+    };
+
+    // 2. Clinical Precision Genomics: SAM CIGAR/Phred+33 + VCF v4.3/Hardy-Weinberg + CRISPR-Cas9 Safety
+    let sam_q30_ok =
+        SamCigarAndPhredQualityEngine::evaluate_alignment("2S6M2D2I", "ACGTACGTAC", b"IIIIIIIIII")
+            .map(|qc| qc.query_consumed_bp == 10 && qc.q30_bases_bps == 10_000)
+            .unwrap_or(false);
+    let vcf_left_aligned_ok =
+        Vcf43VariantNormalizerAndHardyWeinberg::normalize_indel(b"GCACACAT", 5, b"ACA", b"A")
+            .map(|n| n.pos_1based == 1 && n.ref_allele == "GCA" && n.alt_allele == "G")
+            .unwrap_or(false);
+    let hwe_equilibrium_ok =
+        Vcf43VariantNormalizerAndHardyWeinberg::evaluate_hardy_weinberg_milli_chi2(25, 50, 25)
+            == Ok((0, true));
+    let crispr_guard = CrisprCas9SpacerOffTargetGuard::new(6_000);
+    let (crispr_specificity_bps, crispr_clinical_safe) = crispr_guard
+        .evaluate_guide_and_offtarget("GAGTCCGAGCAGAAGAAGAA", "TGG", "GAGTCCGAGCAGTTCCTGAA")
+        .unwrap_or((0, false));
+
+    // 3. Authoritative DNSSEC, DANE TLSA & RFC 6962 Certificate Transparency Multi-Operator Quorum
+    let mut dns_pkt = b"\x05linda\x03dev\x00\x03api\xC0\x00".to_vec();
+    let dns_name_ok = DnsWireCodecAndDnssecKeyTag::decode_wire_domain_name(&dns_pkt, 11)
+        .map(|(n, _)| n == "api.linda.dev")
+        .unwrap_or(false);
+    dns_pkt[0] = 0xC0;
+    dns_pkt[1] = 0x00;
+    let dns_loop_blocked =
+        DnsWireCodecAndDnssecKeyTag::decode_wire_domain_name(&dns_pkt, 0).is_err();
+    let dnssec_key_tag = DnsWireCodecAndDnssecKeyTag::compute_rfc4034_key_tag(
+        257,
+        3,
+        DNSSEC_ALG_ECDSAP256SHA256,
+        &[0x11, 0x22, 0x33, 0x44],
+    );
+
+    let expected_spki = [0x58_u8; 32];
+    let mut presented_spki = expected_spki;
+    if tamper_dane_spki {
+        presented_spki[31] ^= 0xFF;
+    }
+    let dane_tlsa_ok = DaneTlsaRfc6698AndCaaGuard::verify_dane_tlsa_spki_sha256(
+        DANE_USAGE_DOMAIN_ISSUED_EE,
+        1,
+        1,
+        &expected_spki,
+        &presented_spki,
+    )
+    .is_ok();
+
+    let mut ct = CtRfc6962SctDiversityPolicyEngine::new(2);
+    let log_google = [0xAA_u8; 32];
+    let log_cf = [0xCC_u8; 32];
+    ct.register_usable_ct_log(log_google, "Google Trust Services");
+    ct.register_usable_ct_log(log_cf, "Cloudflare");
+    let sct_g = CtRfc6962SctDiversityPolicyEngine::encode_sct_v1(log_google, 1_700_000, &[1, 2]);
+    let sct_c = CtRfc6962SctDiversityPolicyEngine::encode_sct_v1(log_cf, 1_700_020, &[5, 6]);
+    let ct_operator_diversity_ok = ct.verify_embedded_scts(&[sct_g, sct_c], 2_000_000) == Ok(2);
+
+    // 4. Multi-SQL SCADA PMU ROCOF Trips + Windows 10 DirectML + DXCore NPU/GPU Compute Plan #52
+    let dialect_scada_rocof_sql =
+        ScadaDnp3GenomicsAndDnssecDaneSqlCatalog::select_rocof_islanding_trips_query(
+            sql_dialect,
+            DEFAULT_SCADA_DNP3_PMU_EVENTS_TABLE,
+            "CACERES-400KV-SUB01",
+            1_000,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_directml_valid, win10_directml_cpp, win10_directml_ps1) =
+        match Windows10DirectMlDxcoreNpuComputePlan::new("Qualcomm-Hexagon-MCDM0", 65_536, 32, true)
+        {
+            Ok(plan) => (
+                true,
+                plan.render_win32_directml_dxcore_cpp_snippet(),
+                plan.render_windows10_powershell_directml_dxcore_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"modbus_firewall_ok\":{},\"dnp3_crc16_ok\":{},\"dnp3_sbo_sav5_ok\":{},\"pmu_crc_verified\":{},\"pmu_verdict\":{},\"sam_q30_ok\":{},\"vcf_left_aligned_ok\":{},\"hwe_equilibrium_ok\":{},\"crispr_specificity_bps\":{},\"crispr_clinical_safe\":{},\"dns_name_and_loop_guard_ok\":{},\"dnssec_key_tag\":{},\"dane_tlsa_ok\":{},\"ct_operator_diversity_ok\":{},\"dialect_scada_rocof_sql\":{},\"win10_directml_valid\":{},\"win10_directml_feature_level_hex\":\"0x00005000\",\"win10_directml_cpp_snippet\":{},\"win10_directml_ps1\":{}}}",
+        modbus_firewall_ok,
+        dnp3_crc16_ok,
+        dnp3_sbo_sav5_ok,
+        pmu_crc_verified,
+        json_str(&pmu_verdict),
+        sam_q30_ok,
+        vcf_left_aligned_ok,
+        hwe_equilibrium_ok,
+        crispr_specificity_bps,
+        crispr_clinical_safe,
+        dns_name_ok && dns_loop_blocked,
+        dnssec_key_tag,
+        dane_tlsa_ok,
+        ct_operator_diversity_ok,
+        json_str(&dialect_scada_rocof_sql),
+        win10_directml_valid,
+        json_str(&win10_directml_cpp),
+        json_str(&win10_directml_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -5335,6 +5518,7 @@ fn main() {
         "netsec-cxl-dora" => handle_netsec_cxl_dora(&params),
         "quic-lineage-gnss" => handle_quic_lineage_gnss(&params),
         "webrtc-bmc-fab" => handle_webrtc_bmc_fab(&params),
+        "scada-genomics-dnssec" => handle_scada_genomics_dnssec(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

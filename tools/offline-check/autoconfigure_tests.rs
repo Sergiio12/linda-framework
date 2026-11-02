@@ -1071,6 +1071,18 @@ pub use redfish_ipmi_bmc_dcim_liquid_cooling::*;
 pub mod secs_gem_hsms_eda_semiconductor_fab;
 pub use secs_gem_hsms_eda_semiconductor_fab::*;
 
+#[path = "../../crates/linda-core/src/dnp3_modbus_synchrophasor_scada.rs"]
+pub mod dnp3_modbus_synchrophasor_scada;
+pub use dnp3_modbus_synchrophasor_scada::*;
+
+#[path = "../../crates/linda-core/src/genomics_sam_vcf_crispr_bioinformatics.rs"]
+pub mod genomics_sam_vcf_crispr_bioinformatics;
+pub use genomics_sam_vcf_crispr_bioinformatics::*;
+
+#[path = "../../crates/linda-core/src/dnssec_dane_doh_sct_transparency.rs"]
+pub mod dnssec_dane_doh_sct_transparency;
+pub use dnssec_dane_doh_sct_transparency::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

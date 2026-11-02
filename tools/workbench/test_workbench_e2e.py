@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_27_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_28_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 27)
-        self.assertEqual(body["total_count"], 27)
+        self.assertEqual(body["passed_count"], 28)
+        self.assertEqual(body["total_count"], 28)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 57)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 54)
-        self.assertEqual(ov["stats"]["cli_generators"], 55)
-        self.assertEqual(ov["stats"]["migration_templates"], 55)
-        self.assertEqual(ov["stats"]["mcp_tools"], 118)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 58)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 55)
+        self.assertEqual(ov["stats"]["cli_generators"], 56)
+        self.assertEqual(ov["stats"]["migration_templates"], 56)
+        self.assertEqual(ov["stats"]["mcp_tools"], 120)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -654,6 +654,49 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g57 = json.loads(raw_g57)
         self.assertEqual(st_g57, 200)
         self.assertGreater(g57["count"], 0)
+
+        # 19. AWS Dafny 4.9+ SDK + Substation SCADA DNP3/Modbus/PMU + Genomics SAM/VCF/CRISPR + DNSSEC/DANE/CT + Win10 DirectML
+        st_dfy, _, dfy_res = self._post_json("/api/workbench/sdk-gen", {"target": "dafny"})
+        self.assertEqual(st_dfy, 200)
+        self.assertTrue(dfy_res["ok"])
+        self.assertTrue(dfy_res["files"][0]["filename"].endswith("LindaApiClient.dfy"))
+        self.assertIn("|tp| == 55", dfy_res["files"][0]["code"])
+
+        st_sgd, _, sgd = self._post_json(
+            "/api/workbench/scada-genomics-dnssec",
+            {"sql_engine": "oracle", "pmu_rocof_mhz_s": "-40", "tamper_dane_spki": "false"},
+        )
+        self.assertEqual(st_sgd, 200)
+        self.assertTrue(sgd["ok"])
+        self.assertTrue(sgd["modbus_firewall_ok"])
+        self.assertTrue(sgd["dnp3_crc16_ok"])
+        self.assertTrue(sgd["dnp3_sbo_sav5_ok"])
+        self.assertTrue(sgd["pmu_crc_verified"])
+        self.assertEqual(sgd["pmu_verdict"], "NOMINAL_GRID_SYNC")
+        self.assertTrue(sgd["sam_q30_ok"])
+        self.assertTrue(sgd["vcf_left_aligned_ok"])
+        self.assertTrue(sgd["hwe_equilibrium_ok"])
+        self.assertEqual(sgd["crispr_specificity_bps"], 10000)
+        self.assertTrue(sgd["crispr_clinical_safe"])
+        self.assertTrue(sgd["dns_name_and_loop_guard_ok"])
+        self.assertTrue(sgd["dane_tlsa_ok"])
+        self.assertTrue(sgd["ct_operator_diversity_ok"])
+        self.assertIn(":1", sgd["dialect_scada_rocof_sql"])
+        self.assertTrue(sgd["win10_directml_valid"])
+        self.assertEqual(sgd["win10_directml_feature_level_hex"], "0x00005000")
+
+        st_sgd_atk, _, sgd_atk = self._post_json(
+            "/api/workbench/scada-genomics-dnssec",
+            {"pmu_rocof_mhz_s": "-1450", "tamper_dane_spki": "true"},
+        )
+        self.assertEqual(st_sgd_atk, 200)
+        self.assertEqual(sgd_atk["pmu_verdict"], "ROCOF_ANTI_ISLANDING_TRIP")
+        self.assertFalse(sgd_atk["dane_tlsa_ok"])
+
+        st_g58, _, raw_g58 = self._get("/api/workbench/graph-search?q=Dnp3SecureAuthV5OutstationGuard")
+        g58 = json.loads(raw_g58)
+        self.assertEqual(st_g58, 200)
+        self.assertGreater(g58["count"], 0)
 
 
 if __name__ == "__main__":

@@ -51,6 +51,7 @@ mod quic_lineage_gnss_gen;
 mod robotics_hft_mpc_gen;
 mod rollout_gen;
 mod sbom_gen;
+mod scada_genomics_dnssec_gen;
 mod sdk_gen;
 mod shedlock_federation_gen;
 mod soap_fix_discovery_gen;
@@ -121,6 +122,7 @@ USAGE:\n\
   cargo linda generate dicom-building-experiment [--name <app>] [--dicom-shift-days -120] [--msprt-tau-bps 400] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate industrial-wallet-aviation [--name <app>] [--tsn-cycle-ns 1000000] [--expected-wkc 6] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate webrtc-bmc-fab [--name <app>] [--pacing-kbps 25000] [--spc-cd-pm 14000] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate scada-genomics-dnssec [--name <app>] [--rocof-mhz-s 1000] [--dml-heap-views 65536] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

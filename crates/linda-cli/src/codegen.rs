@@ -193,6 +193,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "redfish-spdm-cdu"
             | "secs-gem-hsms-fab",
         ) => super::webrtc_bmc_fab_gen::generate_webrtc_bmc_fab(&arguments[1..]),
+        Some(
+            "scada-genomics-dnssec"
+            | "dnp3-modbus-c37118-pmu"
+            | "genomics-vcf-crispr"
+            | "dnssec-dane-ct",
+        ) => super::scada_genomics_dnssec_gen::generate_scada_genomics_dnssec(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

@@ -882,6 +882,45 @@
     runWebrtcBmcFab();
   });
 
+  // Tab 26: Utility Substation SCADA DNP3/Modbus/PMU + Genomics SAM/VCF/CRISPR + DNSSEC/DANE/CT + Win10 DirectML
+  async function runScadaGenomicsDnssec() {
+    const { body } = await apiPost('/api/workbench/scada-genomics-dnssec', {
+      pmu_rocof_mhz_s: $('sgd-rocof').value,
+      tamper_dane_spki: $('sgd-dane').value,
+      sql_engine: $('sgd-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.modbus_firewall_ok &&
+        body.dnp3_crc16_ok &&
+        body.dnp3_sbo_sav5_ok &&
+        body.pmu_crc_verified &&
+        body.pmu_verdict === 'NOMINAL_GRID_SYNC' &&
+        body.sam_q30_ok &&
+        body.vcf_left_aligned_ok &&
+        body.hwe_equilibrium_ok &&
+        body.crispr_clinical_safe &&
+        body.dns_name_and_loop_guard_ok &&
+        body.dane_tlsa_ok &&
+        body.ct_operator_diversity_ok &&
+        body.win10_directml_valid
+    );
+    const verdict = $('sgd-verdict');
+    verdict.textContent = ok
+      ? `SCADA DNP3/PMU, Genómica/CRISPR & DNSSEC/DANE/DirectML OK · ${body.rust_latency_ms} ms`
+      : 'DISPARO ANTI-ISLA PMU ROCOF O SUPLANTACIÓN DANE TLSA DETECTADA';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('sgd-output').textContent = pretty(body);
+  }
+  $('run-sgd-btn').addEventListener('click', runScadaGenomicsDnssec);
+  $('sgd-dane').addEventListener('change', runScadaGenomicsDnssec);
+  $('sgd-sql').addEventListener('change', runScadaGenomicsDnssec);
+  $('preset-sgd-atk-btn').addEventListener('click', () => {
+    $('sgd-rocof').value = '-1450';
+    $('sgd-dane').value = 'true';
+    runScadaGenomicsDnssec();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -995,6 +1034,7 @@
         runNetsecCxlDora(),
         runQuicLineageGnss(),
         runWebrtcBmcFab(),
+        runScadaGenomicsDnssec(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

@@ -100,6 +100,10 @@ pub mod distributed_scheduler_lock;
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
 pub mod dmn_hit_policy_engine;
+#[path = "../../crates/linda-core/src/dnp3_modbus_synchrophasor_scada.rs"]
+pub mod dnp3_modbus_synchrophasor_scada;
+#[path = "../../crates/linda-core/src/dnssec_dane_doh_sct_transparency.rs"]
+pub mod dnssec_dane_doh_sct_transparency;
 #[path = "../../crates/linda-core/src/dora_nis2_oscal_cyber_resilience.rs"]
 pub mod dora_nis2_oscal_cyber_resilience;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
@@ -126,6 +130,8 @@ pub mod faster_hybrid_log;
 pub mod feature_flags;
 #[path = "../../crates/linda-core/src/gdpr_privacy.rs"]
 pub mod gdpr_privacy;
+#[path = "../../crates/linda-core/src/genomics_sam_vcf_crispr_bioinformatics.rs"]
+pub mod genomics_sam_vcf_crispr_bioinformatics;
 #[path = "../../crates/linda-core/src/geo_federation.rs"]
 pub mod geo_federation;
 #[path = "../../crates/linda-core/src/gnss_rtcm3_ntrip_ubx_dead_reckoning.rs"]
@@ -388,6 +394,18 @@ pub use dmn_hit_policy_engine::{
     DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
     FeelCondition,
 };
+pub use dnp3_modbus_synchrophasor_scada::{
+    compute_c37118_crc16_ccitt, compute_dnp3_crc16, DecodedPmuSynchrophasor,
+    Dnp3SecureAuthV5OutstationGuard, IeeeC37118SynchrophasorPmuEngine, ModbusTcpExceptionFirewall,
+    ScadaSynchrophasorError, SynchrophasorProtectionVerdict, VerifiedModbusCommand,
+    DNP3_START_BYTES, IEEE_C37_118_DATA_SYNC, MODBUS_FC_READ_HOLDING_REGISTERS,
+    MODBUS_FC_WRITE_MULTIPLE_REGISTERS, MODBUS_TCP_PROTOCOL_ID,
+};
+pub use dnssec_dane_doh_sct_transparency::{
+    CtRfc6962SctDiversityPolicyEngine, DaneTlsaRfc6698AndCaaGuard, DecodedSctV1,
+    DnsWireCodecAndDnssecKeyTag, DnssecDaneCtError, DANE_USAGE_DOMAIN_ISSUED_EE,
+    DNSSEC_ALG_ECDSAP256SHA256, DNSSEC_ALG_ED25519, MAX_DNS_COMPRESSION_JUMPS,
+};
 pub use durable_workflow_timer::{
     DurableExecutionJournal, DurableWorkflowError, InboxDedupVerdict, JournalEntry,
     StepExecutionMode, TimerBarrierStatus, TransactionalInboxDeduplicator, DEFAULT_INBOX_CAPACITY,
@@ -413,6 +431,11 @@ pub use ewma_pid_autoscaler::{AutoscalerDecision, PidAutoscalerConfig, Predictiv
 pub use faster_hybrid_log::{
     EpochProtectionTable, FasterHybridLogEngine, FasterReadStatus, FasterUpsertPath,
     HybridLogRegion,
+};
+pub use genomics_sam_vcf_crispr_bioinformatics::{
+    CrisprCas9SpacerOffTargetGuard, GenomicsBioinformaticsError, NormalizedVcfVariant,
+    SamAlignmentQcSummary, SamCigarAndPhredQualityEngine, Vcf43VariantNormalizerAndHardyWeinberg,
+    HWE_P001_CRITICAL_MILLI_CHI2,
 };
 pub use graphql_federation_dataloader::{
     BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
@@ -580,22 +603,24 @@ pub use webrtc_ice_stun_turn_srtp_sctp::{
 pub use windows_ipc::{
     Windows10AlpcFastIpcPortPlan, Windows10AppContainerLpacSandboxPlan,
     Windows10CetAcgMitigationPlan, Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan,
-    Windows10DpapiCngTpmSealPlan, Windows10EtwKernelPmcTracePlan,
-    Windows10FibersUmsCooperativePlan, Windows10HighResWaitableTimerPlan,
-    Windows10LargePagesWorkingSetPlan, Windows10MmcssPacketQosDscpPlan,
-    Windows10NamedPipeSddlSecurityPlan, Windows10PerCoreSocketShardingPlan,
-    Windows10ProcessorGroupIdealCpuPlan, Windows10PtpHardwareTimestampingPlan,
-    Windows10RegisteredIoPlan, Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
+    Windows10DirectMlDxcoreNpuComputePlan, Windows10DpapiCngTpmSealPlan,
+    Windows10EtwKernelPmcTracePlan, Windows10FibersUmsCooperativePlan,
+    Windows10HighResWaitableTimerPlan, Windows10LargePagesWorkingSetPlan,
+    Windows10MmcssPacketQosDscpPlan, Windows10NamedPipeSddlSecurityPlan,
+    Windows10PerCoreSocketShardingPlan, Windows10ProcessorGroupIdealCpuPlan,
+    Windows10PtpHardwareTimestampingPlan, Windows10RegisteredIoPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
     Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
     Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
     Windows10WaitOnAddressFutexPlan, Windows10WfpCalloutLoopbackIsolationPlan,
     Windows10WinsockQwaveAudioVideoRtcPlan, Windows10WinsockUdpUsoUroPlan,
     MAX_WIN10_RSS_SOCKET_SHARDS, WIN32_AVRT_PRIORITY_CRITICAL,
-    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_DSCP_EXPEDITED_FORWARDING,
-    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT,
-    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
-    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
-    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
+    WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_EVENT_TRACE_BUFFERING_MODE,
+    WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
+    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
+    WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_SECBUFFER_CHANNEL_BINDINGS,
     WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,

@@ -1509,6 +1509,39 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 109,
+                "method": "tools/call",
+                "params": {
+                    "name": "dnp3_sav5_modbus_c37118_pmu_and_genomics_crispr_helper",
+                    "arguments": {
+                        "pmu_rocof_mhz_per_sec": -1350,
+                        "max_abs_rocof_mhz_per_sec": 1000,
+                        "n_hom_ref": 25,
+                        "n_het": 50,
+                        "n_hom_alt": 25,
+                        "spacer_20nt": "GAGTCCGAGCAGAAGAAGAA",
+                        "offtarget_20nt": "GAGTCCGAGCAGTTCCTGAA",
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 110,
+                "method": "tools/call",
+                "params": {
+                    "name": "dnssec_dane_ct_sql_win10_directml_and_dafny_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "substation_id": "CACERES-400KV-SUB01",
+                        "rocof_threshold_mhz_s": 1000,
+                        "ct_distinct_operators": 2,
+                        "dml_heap_views": 65536,
+                        "app_name": "linda-scada-genomics-dnssec",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1518,9 +1551,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 108)  # notification yields no response
+        self.assertEqual(len(responses), 110)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 118)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 120)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -2032,6 +2065,19 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate webrtc-bmc-fab", fab_fstar["webrtc_bmc_fab_command"])
         self.assertIn("--target fstar", fab_fstar["fstar_sdk_command"])
 
+        scada_gen = json.loads(responses[108]["result"]["content"][0]["text"])
+        self.assertEqual(scada_gen["dnp3_start_bytes_hex"], "0x0564")
+        self.assertEqual(scada_gen["pmu_protection_verdict"], "RocofAntiIslandingTrip")
+        self.assertEqual(scada_gen["hwe_milli_chi2"], 0)
+        self.assertTrue(scada_gen["crispr_safe_for_clinical"])
+
+        dnssec_dafny = json.loads(responses[109]["result"]["content"][0]["text"])
+        self.assertEqual(dnssec_dafny["ct_diversity_verdict"], "QuorumSatisfied")
+        self.assertEqual(dnssec_dafny["win10_directml_feature_level_hex"], "0x00005000")
+        self.assertIn("linda_scada_dnp3_pmu_events", dnssec_dafny["rocof_islanding_trips_sql"])
+        self.assertIn("generate scada-genomics-dnssec", dnssec_dafny["scada_genomics_dnssec_command"])
+        self.assertIn("--target dafny", dnssec_dafny["dafny_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -2073,12 +2119,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         srv = LindaMcpServer()
         handle_request = srv.handle_rpc
 
-        # 1. All 54 SDK files must appear in polyglot_sdk_preview and all 54+all in enum
+        # 1. All 55 SDK files must appear in polyglot_sdk_preview and all 55+all in enum
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 55)  # 54 languages + "all"
-        for lang in ("fstar", "rocq", "agda", "idris", "lean", "nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 56)  # 55 languages + "all"
+        for lang in ("dafny", "fstar", "rocq", "agda", "idris", "lean", "nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -2087,12 +2133,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "fstar", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "dafny", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 54)
+        self.assertEqual(len(sdk_files), 55)
+        self.assertIn("sdk/LindaApiClient.dfy", sdk_files)
         self.assertIn("sdk/LindaApiClient.fst", sdk_files)
         self.assertIn("sdk/LindaApiRocqClient.v", sdk_files)
         self.assertIn("sdk/LindaApiClient.agda", sdk_files)
@@ -2114,10 +2161,11 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("sdk/linda_api_client.f90", sdk_files)
         self.assertIn("sdk/linda_api_client.ads", sdk_files)
 
-        # 2. All 55 migration templates must be mapped accurately in migration_ddl_preview
+        # 2. All 56 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 55)
+        self.assertEqual(len(mig_enum), 56)
         for tmpl, expected_table in [
+            ("scada-genomics-dnssec", "linda_scada_dnp3_pmu_events"),
             ("webrtc-bmc-fab", "linda_webrtc_ice_turn_sessions"),
             ("quic-lineage-gnss", "linda_quic_webtransport_sessions"),
             ("netsec-cxl-dora", "linda_rpki_rov_vrp_entries"),

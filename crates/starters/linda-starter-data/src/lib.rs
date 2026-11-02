@@ -58,6 +58,7 @@ pub mod rebac_zanzibar_sql;
 pub mod relational;
 mod repository;
 pub mod robotics_hft_mpc_sql;
+pub mod scada_genomics_dnssec_sql;
 pub mod scheduler_lock_oidc_sql;
 pub mod schema_introspect;
 pub mod sharding_routing_sql;
@@ -243,6 +244,11 @@ pub use robotics_hft_mpc_sql::{
     PersistedDdsRtpsQosRow, PersistedMpcPsiCohortRow, PersistedSbeLobExecutionRow,
     RoboticsHftAndMpcPrivacySqlCatalog, DEFAULT_DDS_RTPS_QOS_EVENTS_TABLE,
     DEFAULT_MPC_PSI_COHORT_AUDITS_TABLE, DEFAULT_SBE_LOB_EXECUTIONS_TABLE,
+};
+pub use scada_genomics_dnssec_sql::{
+    PersistedDnssecDaneCtRow, PersistedGenomicsVcfCrisprRow, PersistedScadaDnp3PmuRow,
+    ScadaDnp3GenomicsAndDnssecDaneSqlCatalog, DEFAULT_DNSSEC_DANE_CT_AUDITS_TABLE,
+    DEFAULT_GENOMICS_VCF_CRISPR_CALLS_TABLE, DEFAULT_SCADA_DNP3_PMU_EVENTS_TABLE,
 };
 pub use scheduler_lock_oidc_sql::{
     DistributedLockAndOidcJwkSqlCatalog, PersistedFencedLockRow, DEFAULT_GRAPHQL_APQ_TABLE,

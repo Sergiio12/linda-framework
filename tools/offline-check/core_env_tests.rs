@@ -107,6 +107,10 @@ pub mod distributed_scheduler_lock;
 pub mod distributed_session_vault;
 #[path = "../../crates/linda-core/src/dmn_hit_policy_engine.rs"]
 pub mod dmn_hit_policy_engine;
+#[path = "../../crates/linda-core/src/dnp3_modbus_synchrophasor_scada.rs"]
+pub mod dnp3_modbus_synchrophasor_scada;
+#[path = "../../crates/linda-core/src/dnssec_dane_doh_sct_transparency.rs"]
+pub mod dnssec_dane_doh_sct_transparency;
 #[path = "../../crates/linda-core/src/dora_nis2_oscal_cyber_resilience.rs"]
 pub mod dora_nis2_oscal_cyber_resilience;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
@@ -133,6 +137,8 @@ pub mod faster_hybrid_log;
 pub mod feature_flags;
 #[path = "../../crates/linda-core/src/gdpr_privacy.rs"]
 pub mod gdpr_privacy;
+#[path = "../../crates/linda-core/src/genomics_sam_vcf_crispr_bioinformatics.rs"]
+pub mod genomics_sam_vcf_crispr_bioinformatics;
 #[path = "../../crates/linda-core/src/geo_federation.rs"]
 pub mod geo_federation;
 #[path = "../../crates/linda-core/src/gnss_rtcm3_ntrip_ubx_dead_reckoning.rs"]

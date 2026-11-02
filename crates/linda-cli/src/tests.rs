@@ -5493,3 +5493,88 @@ fn generate_webrtc_bmc_fab_fstar_sdk_and_six_engine_migrations_succeed() {
         .expect("verify webrtc-bmc-fab migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generate_scada_genomics_dnssec_dafny_sdk_and_six_engine_migrations_succeed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = dir.path().join("scada-genomics-app");
+    super::project::create_project_command(&[
+        "scada-genomics-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "scada-genomics-dnssec".to_string(),
+        "--rocof-mhz-s".to_string(),
+        "1300".to_string(),
+        "--dml-heap-views".to_string(),
+        "32768".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate scada-genomics-dnssec bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("scada-genomics-dnssec/scada-genomics-dnssec-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("pmu_max_rocof_mhz_per_sec = 1300")
+            && toml_cfg.contains("descriptor_heap_views = 32768")
+            && toml_cfg.contains("linda_scada_dnp3_pmu_events")
+            && toml_cfg.contains("linda_genomics_vcf_crispr_calls")
+            && toml_cfg.contains("linda_dnssec_dane_ct_audits"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("scada-genomics-dnssec/Configure-Win10DirectMlScadaGenomics.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("0x00005000") && ps1.contains("20000"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "dafny".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Dafny 4.9+ Z3 Hoare-logic SDK");
+    let dafny_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.dfy")).unwrap();
+    assert!(
+        dafny_sdk.contains("module LindaApiClient")
+            && dafny_sdk.contains("|tp| == 55")
+            && dafny_sdk.contains("ValidOutcomeBounds")
+            && dafny_sdk.contains("LindaProblemDetails"),
+        "{dafny_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("scada_genomics_dnssec_{idx}"),
+            "--template".to_string(),
+            "scada-genomics-dnssec".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add scada-genomics-dnssec migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify scada-genomics-dnssec migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

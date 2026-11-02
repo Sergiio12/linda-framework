@@ -101,6 +101,10 @@ pub mod distributed_scheduler_lock;
 pub mod distributed_session_vault;
 /// Zero-reflection OMG DMN 1.4 Decision Table & FEEL unary tests rule engine.
 pub mod dmn_hit_policy_engine;
+/// Utility Substation SCADA (`Modbus TCP` + `IEEE 1815 DNP3-SAv5`) & `IEEE C37.118.2 PMU` Grid.
+pub mod dnp3_modbus_synchrophasor_scada;
+/// Authoritative `DNSSEC` (`RFC 4034`), `DANE TLSA` (`RFC 6698`), `CAA` & `RFC 6962 CT` Diversity.
+pub mod dnssec_dane_doh_sct_transparency;
 /// EU `DORA` & `NIS2` ICT Incident SLA Engine, NIST `OSCAL 1.1.2` Verifier & `CVSS v4.0` Scorer.
 pub mod dora_nis2_oscal_cyber_resilience;
 /// `.env` files read as variables that are not exported.
@@ -135,6 +139,8 @@ pub mod faster_hybrid_log;
 pub mod feature_flags;
 /// Enterprise GDPR / ISO 27701 privacy consent, legal basis, and Art. 17 Right-to-Erasure governance.
 pub mod gdpr_privacy;
+/// Clinical Precision Genomics (`SAM CIGAR`/`Phred+33`, `VCF v4.3`/`HWE`) & `SpCas9 CRISPR` Safety.
+pub mod genomics_sam_vcf_crispr_bioinformatics;
 /// Multi-region geo-locality, sovereign data-residency & EWMA latency failover router.
 pub mod geo_federation;
 /// RTCM 10403.3 (`0xD3` + `CRC-24Q`) RTK GNSS, `RAIM` FDE & IMU/Wheel Dead-Reckoning Holdover.
@@ -497,6 +503,18 @@ pub use dmn_hit_policy_engine::{
     DmnDecisionError, DmnDecisionTable, DmnEvaluationResult, DmnFactValue, DmnHitPolicy, DmnRule,
     FeelCondition,
 };
+pub use dnp3_modbus_synchrophasor_scada::{
+    compute_c37118_crc16_ccitt, compute_dnp3_crc16, DecodedPmuSynchrophasor,
+    Dnp3SecureAuthV5OutstationGuard, IeeeC37118SynchrophasorPmuEngine, ModbusTcpExceptionFirewall,
+    ScadaSynchrophasorError, SynchrophasorProtectionVerdict, VerifiedModbusCommand,
+    DNP3_START_BYTES, IEEE_C37_118_DATA_SYNC, MODBUS_FC_READ_HOLDING_REGISTERS,
+    MODBUS_FC_WRITE_MULTIPLE_REGISTERS, MODBUS_TCP_PROTOCOL_ID,
+};
+pub use dnssec_dane_doh_sct_transparency::{
+    CtRfc6962SctDiversityPolicyEngine, DaneTlsaRfc6698AndCaaGuard, DecodedSctV1,
+    DnsWireCodecAndDnssecKeyTag, DnssecDaneCtError, DANE_USAGE_DOMAIN_ISSUED_EE,
+    DNSSEC_ALG_ECDSAP256SHA256, DNSSEC_ALG_ED25519, MAX_DNS_COMPRESSION_JUMPS,
+};
 pub use dora_nis2_oscal_cyber_resilience::{
     CvssV40Severity, CvssV40VectorScorer, DoraAndNis2IncidentEngine, DoraIncidentSeverity,
     DoraNis2SlaAssessment, DoraOscalCvssError, NistOscal112AssessmentVerifier, OscalFindingState,
@@ -570,6 +588,11 @@ pub use feature_flags::{
 pub use gdpr_privacy::{
     ConsentGrant, ErasureRequest, ErasureState, InMemoryPrivacyRegistry, LegalBasis,
     PrivacyGovernancePort, ProcessingPurpose, DEFAULT_PRIVACY_RETENTION_DAYS,
+};
+pub use genomics_sam_vcf_crispr_bioinformatics::{
+    CrisprCas9SpacerOffTargetGuard, GenomicsBioinformaticsError, NormalizedVcfVariant,
+    SamAlignmentQcSummary, SamCigarAndPhredQualityEngine, Vcf43VariantNormalizerAndHardyWeinberg,
+    HWE_P001_CRITICAL_MILLI_CHI2,
 };
 pub use geo_federation::{
     GeoFederationPort, GeoFederationRouter, GeoRoutePlan, RegionEndpoint, RegionHealthState,
@@ -934,8 +957,9 @@ pub use windows_ipc::{
     Windows10AppContainerLpacSandboxPlan, Windows10CetAcgMitigationPlan,
     Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan,
     Windows10CredentialPersist, Windows10Direct3D11HardwareVideoDxgiPlan,
-    Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan, Windows10DpapiScope,
-    Windows10DpapiSecretVaultPlan, Windows10EtwKernelPmcTracePlan, Windows10EtwTraceSessionPlan,
+    Windows10DirectMlDxcoreNpuComputePlan, Windows10DirectStorageIoRingPlan,
+    Windows10DpapiCngTpmSealPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
+    Windows10EtwKernelPmcTracePlan, Windows10EtwTraceSessionPlan,
     Windows10FibersUmsCooperativePlan, Windows10FirewallRulePlan,
     Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
     Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
@@ -955,7 +979,8 @@ pub use windows_ipc::{
     Windows10WinsockLoopbackFastPathPlan, Windows10WinsockQwaveAudioVideoRtcPlan,
     Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
     WIN32_AF_HYPERV, WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
-    WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_DSCP_EXPEDITED_FORWARDING,
+    WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
+    WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH, WIN32_FWP_ACTION_BLOCK,
     WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,

@@ -4812,6 +4812,116 @@ impl Windows10WinsockQwaveAudioVideoRtcPlan {
     }
 }
 
+/// Official `DirectML.h` `DML_FEATURE_LEVEL_5_0` (`0x5000`) tensor compute level for Windows 10 DirectML (`DirectML.dll`).
+pub const WIN32_DML_FEATURE_LEVEL_5_0: u32 = 0x0000_5000;
+
+/// Official `d3d12.h` `D3D12_COMMAND_LIST_TYPE_COMPUTE` (`3`) headless compute queue type for MCDM / WDDM 2.6+ adapters.
+pub const WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE: u32 = 3;
+
+/// Windows 10 `DirectML` (`DirectML.dll` `DMLCreateDevice1`) + `DXCore` (`dxcore.dll`
+/// `DXCoreCreateAdapterFactory` `DXCORE_ADAPTER_ATTRIBUTE_D3D12_CORE_COMPUTE`) headless MCDM
+/// GPU/NPU tensor compute & descriptor-heap plan for Genomics CRISPR / SCADA PMU inference (Plan #52).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10DirectMlDxcoreNpuComputePlan {
+    adapter_alias: String,
+    descriptor_heap_views: u32,
+    micro_batch_size: u16,
+    allow_fp16_npu_metacommands: bool,
+}
+
+impl Windows10DirectMlDxcoreNpuComputePlan {
+    pub fn new(
+        adapter_alias: &str,
+        descriptor_heap_views: u32,
+        micro_batch_size: u16,
+        allow_fp16_npu_metacommands: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let ep = LocalIpcEndpoint::new(adapter_alias)?;
+        if !(256..=1_000_000).contains(&descriptor_heap_views)
+            || !descriptor_heap_views.is_power_of_two()
+            || micro_batch_size == 0
+            || micro_batch_size > 4096
+        {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            adapter_alias: ep.name().to_owned(),
+            descriptor_heap_views,
+            micro_batch_size,
+            allow_fp16_npu_metacommands,
+        })
+    }
+
+    #[must_use]
+    pub fn adapter_alias(&self) -> &str {
+        &self.adapter_alias
+    }
+
+    #[must_use]
+    pub const fn descriptor_heap_views(&self) -> u32 {
+        self.descriptor_heap_views
+    }
+
+    #[must_use]
+    pub const fn micro_batch_size(&self) -> u16 {
+        self.micro_batch_size
+    }
+
+    #[must_use]
+    pub const fn allow_fp16_npu_metacommands(&self) -> bool {
+        self.allow_fp16_npu_metacommands
+    }
+
+    /// Renders a C++17 / Win32 `dxcore.h` + `d3d12.h` + `DirectML.h` headless compute initialization snippet.
+    #[must_use]
+    pub fn render_win32_directml_dxcore_cpp_snippet(&self) -> String {
+        format!(
+            "/* Linda Win10 DirectML + DXCore Headless MCDM Compute ({dev}, Heap={heap}, Batch={batch}) */\n\
+             #include <windows.h>\n\
+             #include <dxcore.h>\n\
+             #include <d3d12.h>\n\
+             #include <DirectML.h>\n\
+             #define LINDA_DML_FEATURE_LEVEL_5_0 0x{fl:08X}U\n\
+             #define LINDA_D3D12_CMD_LIST_TYPE_COMPUTE {qtype}U\n\
+             UINT32 linda_dml_descriptor_heap_views(void) {{ return {heap}U; }}\n\
+             UINT16 linda_dml_micro_batch_size(void) {{ return {batch}U; }}\n",
+            dev = self.adapter_alias,
+            heap = self.descriptor_heap_views,
+            batch = self.micro_batch_size,
+            fl = WIN32_DML_FEATURE_LEVEL_5_0,
+            qtype = WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script auditing WDDM 2.6+ / MCDM `DXCore` & `DirectML.dll` readiness.
+    #[must_use]
+    pub fn render_windows10_powershell_directml_dxcore_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 1903+ / 22H2 DXCore MCDM + DirectML DML_FEATURE_LEVEL_5_0 Headless Compute Audit\n\
+             $AdapterAlias = '{dev}'\n\
+             $DmlFeatureLevelHex = '0x{fl:08X}'\n\
+             $D3d12ComputeQueueType = {qtype}\n\
+             $DescriptorHeapViews = {heap}\n\
+             $MicroBatchSize = {batch}\n\
+             $AllowFp16MetaCommands = ${fp16}\n\
+             Write-Output \"[Linda Win10 DirectML DXCore] Adapter=$AdapterAlias FeatureLevel=$DmlFeatureLevelHex QueueType=$D3d12ComputeQueueType HeapViews=$DescriptorHeapViews Batch=$MicroBatchSize Fp16Meta=$AllowFp16MetaCommands\"\n",
+            dev = self.adapter_alias,
+            fl = WIN32_DML_FEATURE_LEVEL_5_0,
+            qtype = WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
+            heap = self.descriptor_heap_views,
+            batch = self.micro_batch_size,
+            fp16 = if self.allow_fp16_npu_metacommands {
+                "true"
+            } else {
+                "false"
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5898,5 +6008,30 @@ mod tests {
         assert!(Windows10WinsockQwaveAudioVideoRtcPlan::new("AUX", 3478, 25_000, true).is_err());
         assert!(Windows10WinsockQwaveAudioVideoRtcPlan::new("Nic0", 0, 25_000, true).is_err());
         assert!(Windows10WinsockQwaveAudioVideoRtcPlan::new("Nic0", 3478, 10, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_directml_dxcore_npu_compute_plan_and_rejects_non_pow2_heap() {
+        let plan =
+            Windows10DirectMlDxcoreNpuComputePlan::new("Qualcomm-Hexagon-MCDM0", 65_536, 32, true)
+                .expect("valid Win10 DirectML DXCore compute plan");
+        assert_eq!(plan.adapter_alias(), "Qualcomm-Hexagon-MCDM0");
+        assert_eq!(plan.descriptor_heap_views(), 65_536);
+        assert_eq!(plan.micro_batch_size(), 32);
+        assert!(plan.allow_fp16_npu_metacommands());
+
+        let cpp = plan.render_win32_directml_dxcore_cpp_snippet();
+        assert!(cpp.contains("#include <DirectML.h>"));
+        assert!(cpp.contains("0x00005000U"));
+        assert!(cpp.contains("LINDA_D3D12_CMD_LIST_TYPE_COMPUTE 3U"));
+
+        let ps1 = plan.render_windows10_powershell_directml_dxcore_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$DmlFeatureLevelHex = '0x00005000'"));
+        assert!(ps1.contains("$DescriptorHeapViews = 65536"));
+
+        assert!(Windows10DirectMlDxcoreNpuComputePlan::new("LPT1", 65_536, 32, true).is_err());
+        assert!(Windows10DirectMlDxcoreNpuComputePlan::new("Npu0", 1_000, 32, true).is_err());
+        assert!(Windows10DirectMlDxcoreNpuComputePlan::new("Npu0", 4_096, 0, true).is_err());
     }
 }
