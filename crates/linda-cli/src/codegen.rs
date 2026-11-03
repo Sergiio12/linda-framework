@@ -229,6 +229,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "multicore-scalability-bench"
             | "noisy-neighbor-ddos",
         ) => super::security_scale_audit_gen::generate_security_scale_audit(&arguments[1..]),
+        Some(
+            "bft-sandbox-chaos"
+            | "hotstuff-bft"
+            | "seccomp-landlock-wasi"
+            | "zipf-jepsen-chaos",
+        ) => super::bft_sandbox_chaos_gen::generate_bft_sandbox_chaos(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

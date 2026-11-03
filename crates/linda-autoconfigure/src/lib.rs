@@ -61,18 +61,19 @@ use linda_core::{
     FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits, GeoFederationRouter,
     Gs1Sgtin96EpcGen2v2SingulationGuard, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
     HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
-    HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec, HtbClassSpec,
-    Http3WebTransportMultiplexer, HttpEdgeWafAndRequestSmugglingGuard, HybridLogicalClock,
-    IataOneOrderAndTypeBEngine, IbltSketch, IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog,
-    Icrp103AlaraDosimetrySievertLedger, Iec60601DrugLibraryDoseErrorReductionGuard,
-    Iec61513TwoOutOfFourReactorTripVoter, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
-    Ieee8021QbvTsnTasSchedule, IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser,
-    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr,
-    Iso11783IsobusTelemetryCodec, Iso13628SubseaBopEdsAndDeadmanShearRamEngine,
-    Iso20022SettlementValidator, Iso7816SmartcardApduSecureChannel, Iso8583BitmapMessageCodec,
-    Itch50Ouch50Gateway, ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
+    HipaaSafeHarborDeIdentifier, HnswIndex, HotStuffThreeChainBftEngine, HsmsSemiE37AndSecs2Codec,
+    HtbClassSpec, Http3WebTransportMultiplexer, HttpEdgeWafAndRequestSmugglingGuard,
+    HybridLogicalClock, IataOneOrderAndTypeBEngine, IbltSketch, IceRfc8445ConnectivityEngine,
+    IcebergV2SnapshotCatalog, Icrp103AlaraDosimetrySievertLedger,
+    Iec60601DrugLibraryDoseErrorReductionGuard, Iec61513TwoOutOfFourReactorTripVoter,
+    Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule,
+    IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate,
+    IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
+    Iso13628SubseaBopEdsAndDeadmanShearRamEngine, Iso20022SettlementValidator,
+    Iso7816SmartcardApduSecureChannel, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
+    ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
     ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
     KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LiquidCoolingCduAndPueGovernor,
     LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LorawanTs001FrameMicAndAdrEngine,
@@ -8721,6 +8722,119 @@ impl AutoConfiguration for EnterpriseSecurityPentestWafAndScalabilityBenchAutoCo
     }
 }
 
+/// Auto-configuration (#64) for Linear Chained `HotStuff` BFT Consensus (`3f + 1`),
+/// Zero-Trust `Seccomp-BPF` / `Landlock ABI v4` / `WASI Preview 2` Sandbox, and
+/// Skewed `Zipf(s)` Hotspot Coalescer + `Jepsen` Linearizability Chaos Verifier under
+/// `linda.enterprise.bft_sandbox_chaos.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.bft_sandbox_chaos"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.bft_sandbox_chaos.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<HotStuffThreeChainBftEngine>::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        use linda_core::{
+            ZeroTrustSyscallAndCapabilitySandbox, ZipfianHotspotCoalescerAndChaosVerifier,
+        };
+
+        let env = context.environment();
+        let bft_secret = env
+            .get("linda.enterprise.bft_sandbox_chaos.bft-domain-secret")
+            .unwrap_or("linda-default-hotstuff-bft-domain-secret-2026");
+        if bft_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.bft_sandbox_chaos.bft-domain-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "bft-domain-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let validator_count = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.bft_sandbox_chaos.validator-count",
+            7,
+            "HotStuff BFT validator count in 4..=512",
+        )? as usize;
+        let wasi_max_mem_mib = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.bft_sandbox_chaos.wasi-max-memory-mib",
+            64,
+            "WASI linear memory cap in 1..=4096 MiB",
+        )?;
+        let keyspace_cardinality = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.bft_sandbox_chaos.zipf-keyspace",
+            2_048,
+            "Zipf keyspace cardinality in 16..=100_000",
+        )? as usize;
+
+        let bft_engine =
+            HotStuffThreeChainBftEngine::new(validator_count, bft_secret.as_bytes(), 150, 4_800)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.bft_sandbox_chaos.validator-count".into(),
+                            value: validator_count.to_string(),
+                            expected: "validator-count in 4..=512",
+                        },
+                    )
+                })?;
+
+        let sandbox = ZeroTrustSyscallAndCapabilitySandbox::enterprise_strict(
+            vec!["/app/config".to_owned(), "/etc/ssl/certs".to_owned()],
+            vec!["/var/lib/linda".to_owned(), "/tmp/linda-work".to_owned()],
+            vec![8080, 8088, 4321],
+            vec![443, 5432, 3306, 6379],
+            wasi_max_mem_mib,
+            10_000_000,
+        )
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.bft_sandbox_chaos.wasi-max-memory-mib".into(),
+                    value: wasi_max_mem_mib.to_string(),
+                    expected: "wasi-max-memory-mib in 1..=4096",
+                },
+            )
+        })?;
+
+        let zipf_chaos =
+            ZipfianHotspotCoalescerAndChaosVerifier::new(keyspace_cardinality, 1.08, 128, 250)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.bft_sandbox_chaos.zipf-keyspace".into(),
+                            value: keyspace_cardinality.to_string(),
+                            expected: "zipf-keyspace in 16..=100_000",
+                        },
+                    )
+                })?;
+
+        context.register(bft_engine)?;
+        if !context.contains::<ZeroTrustSyscallAndCapabilitySandbox>() {
+            context.register(sandbox)?;
+        }
+        if !context.contains::<ZipfianHotspotCoalescerAndChaosVerifier>() {
+            context.register(zipf_chaos)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -8832,6 +8946,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -9755,7 +9872,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, false, false
+                true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -12386,5 +12503,121 @@ mod tests {
             &bad_waf,
         )
         .is_err());
+    }
+
+    #[test]
+    fn enterprise_bft_hotstuff_sandbox_and_zipf_chaos_registers_all_three_engines() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.bft_sandbox_chaos.bft-domain-secret",
+                    "hotstuff-production-quorum-secret-2026",
+                )
+                .property("linda.enterprise.bft_sandbox_chaos.validator-count", "10")
+                .property(
+                    "linda.enterprise.bft_sandbox_chaos.wasi-max-memory-mib",
+                    "128",
+                )
+                .property("linda.enterprise.bft_sandbox_chaos.zipf-keyspace", "4096")
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply bft+sandbox+chaos"));
+        let bft = ctx
+            .get::<linda_core::HotStuffThreeChainBftEngine>()
+            .expect("bft bean");
+        assert_eq!(bft.validator_count(), 10);
+        assert_eq!(bft.max_byzantine_faults(), 3);
+        assert_eq!(bft.quorum_threshold(), 7);
+        assert!(ctx.contains::<linda_core::ZeroTrustSyscallAndCapabilitySandbox>());
+        assert!(ctx.contains::<linda_core::ZipfianHotspotCoalescerAndChaosVerifier>());
+    }
+
+    #[test]
+    fn enterprise_bft_hotstuff_sandbox_masks_short_secret_and_rejects_under_quorum_validators() {
+        let short_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.bft_sandbox_chaos.bft-domain-secret",
+                    "weak-key",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &short_secret,
+        )
+        .expect_err("short secret must fail");
+        assert!(err.to_string().contains("****"));
+        assert!(!err.to_string().contains("weak-key"));
+
+        let too_few_validators = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.bft_sandbox_chaos.validator-count", "3")
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &too_few_validators,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn enterprise_bft_hotstuff_sandbox_respects_disabled_flag_and_rejects_bad_wasi_or_zipf_bounds()
+    {
+        let disabled = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.bft_sandbox_chaos.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &disabled,
+        )
+        .expect("disabled toggle"));
+
+        let bad_wasi = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.bft_sandbox_chaos.wasi-max-memory-mib",
+                    "0",
+                )
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &bad_wasi,
+        )
+        .is_err());
+
+        let bad_zipf = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.bft_sandbox_chaos.zipf-keyspace", "4")
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &bad_zipf,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn enterprise_bft_hotstuff_sandbox_is_idempotent_when_bft_bean_already_registered() {
+        let ctx = ApplicationContext::default();
+        assert!(apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &ctx,
+        )
+        .expect("first apply"));
+        assert!(!apply(
+            &EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+            &ctx,
+        )
+        .expect("second apply is skipped via MissingComponentCondition"));
     }
 }

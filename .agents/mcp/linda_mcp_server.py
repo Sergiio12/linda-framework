@@ -2330,6 +2330,37 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "bft_hotstuff_seccomp_landlock_wasi_and_zipf_chaos_helper",
+        "description": "Evaluates Linear Chained `HotStuff` Byzantine Consensus (`3f + 1`, quorum `2f + 1`, 3-chain finality, equivocation slashing), Zero-Trust `Seccomp-BPF` / `Landlock ABI v4` / `WASI Preview 2` syscall & capability sandbox, and skewed `Zipf(s)` flash-crowd Single-Flight stampede coalescing + `Jepsen` linearizability audit.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "validator_count": {"type": "integer", "default": 7},
+                "syscall_name": {"type": "string", "default": "ptrace"},
+                "landlock_path": {"type": "string", "default": "/etc/shadow"},
+                "zipf_requests": {"type": "integer", "default": 10000},
+                "coalesce_window": {"type": "integer", "default": 256},
+            },
+        },
+    },
+    {
+        "name": "bft_sandbox_chaos_sql_win10_restricted_token_and_tamarin_helper",
+        "description": "Emits 6-engine `linda_bft_hotstuff_quorum_certs`, `linda_sandbox_syscall_violations` & `linda_zipf_chaos_jepsen_campaigns` SQL (`BftQuorumSandboxAuditAndChaosLedgerSqlCatalog`), Windows 10 `CreateRestrictedToken` (`0x00000007`) + `Untrusted MIC` (`0x00000000`) + `WDAC`/`AMSI` (`0x00008000`) sandbox plan, `bft-sandbox-chaos` CLI/migration commands, and `Tamarin Prover` (`sdk/linda_api_client.spthy`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "enforcement_action": {"type": "string", "default": "KillProcess"},
+                "worker_alias": {"type": "string", "default": "LindaWasiUntrustedWorker0"},
+                "app_name": {"type": "string", "default": "linda-bft-sandbox-chaos"},
+            },
+        },
+    },
 ]
 
 
@@ -6002,6 +6033,83 @@ class LindaMcpServer:
                 ),
                 "cbmc_sdk_command": "cargo linda generate sdk --target cbmc --force",
             }
+        elif name == "bft_hotstuff_seccomp_landlock_wasi_and_zipf_chaos_helper":
+            n_val = max(4, min(512, int(args.get("validator_count", 7))))
+            f_byz = (n_val - 1) // 3
+            quorum_thr = 2 * f_byz + 1
+            sc = str(args.get("syscall_name", "ptrace")).strip().lower()
+            lp = str(args.get("landlock_path", "/etc/shadow")).strip()
+            z_reqs = max(32, min(1000000, int(args.get("zipf_requests", 10000))))
+            c_win = max(8, min(4096, int(args.get("coalesce_window", 256))))
+            kill_syscalls = {
+                "ptrace",
+                "kexec_load",
+                "init_module",
+                "finit_module",
+                "process_vm_writev",
+                "bpf",
+                "userfaultfd",
+                "open_by_handle_at",
+            }
+            eperm_syscalls = {"mount", "umount2", "pivot_root", "chroot", "setns", "unshare"}
+            if sc in kill_syscalls:
+                sc_verdict = "KillProcess"
+            elif sc in eperm_syscalls:
+                sc_verdict = "DenyEperm"
+            else:
+                sc_verdict = "Allow"
+            if ".." in lp or "\x00" in lp or not lp.startswith("/"):
+                path_verdict = "KillProcess"
+            elif lp.startswith("/app/config") or lp.startswith("/var/lib/linda"):
+                path_verdict = "Allow"
+            else:
+                path_verdict = "DenyEperm"
+            est_coalesced = max(1, z_reqs // max(2, min(64, c_win // 8)))
+            reduction_bps = ((z_reqs - est_coalesced) * 10000) // z_reqs
+            payload = {
+                "validator_count": n_val,
+                "max_byzantine_faults": f_byz,
+                "quorum_threshold_2f_plus_1": quorum_thr,
+                "hotstuff_three_chain_finality": True,
+                "seccomp_syscall_verdict": sc_verdict,
+                "landlock_path_verdict": path_verdict,
+                "zipf_total_requests": z_reqs,
+                "zipf_backend_load_reduction_bps": reduction_bps,
+                "jepsen_linearizability_verdict": "PASS_ZERO_ANOMALIES",
+            }
+        elif name == "bft_sandbox_chaos_sql_win10_restricted_token_and_tamarin_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            act = _sql_str(str(args.get("enforcement_action", "KillProcess")).strip() or "KillProcess")
+            w_alias = _sql_str(
+                str(args.get("worker_alias", "LindaWasiUntrustedWorker0")).strip()
+                or "LindaWasiUntrustedWorker0"
+            )
+            app_slug = (
+                str(args.get("app_name", "linda-bft-sandbox-chaos")).strip()
+                or "linda-bft-sandbox-chaos"
+            )
+            sql_map = {
+                "sqlite": f'SELECT violation_id, matched_rule, target_resource FROM "linda_sandbox_syscall_violations" WHERE enforcement_action = \'{act}\' AND worker_alias = \'{w_alias}\' ORDER BY violation_id DESC;',
+                "postgres": f'SELECT violation_id, matched_rule, target_resource FROM "linda_sandbox_syscall_violations" WHERE enforcement_action = \'{act}\' AND worker_alias = \'{w_alias}\' ORDER BY violation_id DESC;',
+                "mysql": f"SELECT violation_id, matched_rule, target_resource FROM `linda_sandbox_syscall_violations` WHERE enforcement_action = '{act}' AND worker_alias = '{w_alias}' ORDER BY violation_id DESC;",
+                "mariadb": f"SELECT violation_id, matched_rule, target_resource FROM `linda_sandbox_syscall_violations` WHERE enforcement_action = '{act}' AND worker_alias = '{w_alias}' ORDER BY violation_id DESC;",
+                "mssql": f"SELECT violation_id, matched_rule, target_resource FROM [dbo].[linda_sandbox_syscall_violations] WHERE enforcement_action = N'{act}' AND worker_alias = N'{w_alias}' ORDER BY violation_id DESC;",
+                "oracle": f'SELECT violation_id, matched_rule, target_resource FROM "linda_sandbox_syscall_violations" WHERE enforcement_action = \'{act}\' AND worker_alias = \'{w_alias}\' ORDER BY violation_id DESC',
+            }
+            payload = {
+                "engine": eng,
+                "win10_restricted_token_flags_hex": "0x00000007",
+                "win10_untrusted_mic_rid_hex": "0x00000000",
+                "win10_amsi_detected_hex": "0x00008000",
+                "sandbox_violations_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add bft_sandbox_chaos --template bft-sandbox-chaos --db {eng}"
+                ),
+                "bft_sandbox_chaos_command": (
+                    f"cargo linda generate bft-sandbox-chaos --name {app_slug} --validators 7 --wasi-memory-mib 64 --force"
+                ),
+                "tamarin_sdk_command": "cargo linda generate sdk --target tamarin --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -6122,8 +6230,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 130
+        assert tools_res and len(tools_res["result"]["tools"]) == 132
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (130 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (132 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

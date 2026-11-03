@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v24.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v26.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (30 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (34 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">62</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">64</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">59</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">60</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">128</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">61</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">62</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">132</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -95,6 +95,7 @@
         <button class="tab-btn" data-tab="tab-aviation-medical-uds" type="button">29. Aviación ADS-B/TCAS/RVSM, Médico IEC 60601/ARDSNet/AID &amp; DoIP/UDS/XCP/WinUSB</button>
         <button class="tab-btn" data-tab="tab-space-subsea-logistics" type="button">30. Espacio DTN BPv7/CCSDS CDM, Subsea BOP/Pipeline/NACE &amp; GS1/VDA5050/ColdChain/RS485</button>
         <button class="tab-btn" data-tab="tab-security-scale-audit" type="button">31. Seguridad Red-Team OWASP, Edge WAF RFC 9112, Escalabilidad Multi-Core &amp; Win10 DDoS</button>
+        <button class="tab-btn" data-tab="tab-bft-sandbox-chaos" type="button">32. Consenso BFT HotStuff, Sandbox Seccomp/Landlock/WASI, Zipf/Jepsen &amp; Win10 WDAC</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1562,6 +1563,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-ssa-atk-btn" type="button">Simular Ataque RFC 9112 `CL.TE Smuggling`</button>
           </div>
           <div class="output-box" id="ssa-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 32: BFT HOTSTUFF, SECCOMP/LANDLOCK/WASI SANDBOX, ZIPF/JEPSEN CHAOS & WIN10 RESTRICTED TOKEN -->
+      <section class="tab-panel" id="tab-bft-sandbox-chaos">
+        <div class="card">
+          <div class="card-header">
+            <h2>Consenso Bizantino `HotStuff` 3-Chain (`3f+1` + Slashing) + Sandbox Zero-Trust (`Seccomp-BPF / Landlock ABI v4 / WASI Preview 2`) + Estampida `Zipf(s)` Single-Flight + Linealizabilidad `Jepsen` + Win10 `CreateRestrictedToken / WDAC / AMSI`</h2>
+            <span class="badge badge-pass" id="bsc-verdict">BFT HOTSTUFF, SANDBOX ZERO-TRUST &amp; CAOS ZIPF/JEPSEN OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor de consenso bizantino <code>HotStuffThreeChainBftEngine</code>, el cortafuegos de syscalls y capacidades <code>ZeroTrustSyscallAndCapabilitySandbox</code>, el coalescedor de avalanchas <code>ZipfianHotspotCoalescerAndChaosVerifier</code>, el catálogo 6-SQL <code>BftQuorumSandboxAuditAndChaosLedgerSqlCatalog</code> y el plan <code>Windows 10 CreateRestrictedToken (0x00000007) + WDAC + AMSI (0x00008000)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="bsc-esc">Syscall Evaluada en Sandbox <code>Seccomp-BPF</code></label>
+              <select id="bsc-esc">
+                <option value="false" selected>Syscall I/O Permitida (`epoll_wait`)</option>
+                <option value="true">Intento Escape Kernel (`ptrace` · `SECCOMP_RET_KILL_PROCESS`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bsc-vals">Validadores BFT <code>3f + 1</code></label>
+              <input class="mono" type="number" id="bsc-vals" value="7" min="4" max="64" />
+            </div>
+            <div class="field">
+              <label for="bsc-sql">Motor SQL Auditoría BFT &amp; Sandbox</label>
+              <select id="bsc-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-bsc-btn" type="button">Ejecutar BFT HotStuff + Sandbox Seccomp/Landlock/WASI + Zipf/Jepsen + Win10 WDAC</button>
+            <button class="btn btn-warn" id="preset-bsc-atk-btn" type="button">Simular Escape de Contenedor `ptrace`</button>
+          </div>
+          <div class="output-box" id="bsc-output"></div>
         </div>
       </section>
     </main>

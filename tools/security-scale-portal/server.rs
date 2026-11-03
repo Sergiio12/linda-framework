@@ -19,10 +19,22 @@ pub mod query_builder;
 #[path = "../../crates/starters/linda-starter-data/src/security_scale_audit_sql.rs"]
 pub mod security_scale_audit_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/bft_sandbox_chaos_sql.rs"]
+pub mod bft_sandbox_chaos_sql;
+
 use autoconfig_lib::{autoconfigure, json_string_literal, ApplicationContext, EnvironmentBuilder};
+use bft_sandbox_chaos_sql::{
+    BftQuorumSandboxAuditAndChaosLedgerSqlCatalog, PersistedBftHotStuffQuorumRow,
+    DEFAULT_BFT_HOTSTUFF_QUORUM_CERTS_TABLE,
+};
 use dialect::SqlDialect;
 use linda_core::aead_envelope_kms::EnvelopeKmsVault;
 use linda_core::agentic_rag_pipeline::{PromptInjectionFirewall, PromptThreatVerdict};
+use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
+    ChaosNemesisFault, HotStuffPhase, HotStuffThreeChainBftEngine, LinearizableRegisterOp,
+    SandboxCapabilityRequest, SandboxVerdictAction, ZeroTrustSyscallAndCapabilitySandbox,
+    ZipfianHotspotCoalescerAndChaosVerifier,
+};
 use linda_core::cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, ZanzibarRebacEngine};
 use linda_core::distributed_session_vault::{BoundedSessionVault, SessionConcurrencyPolicy};
 use linda_core::graphql_federation_dataloader::QueryComplexityFirewall;
@@ -41,6 +53,7 @@ use linda_core::token_dpop::{
 use linda_core::webhook::hmac_sha256;
 use linda_core::windows_ipc::{
     LocalIpcEndpoint, Windows10DefenderNetworkProtectionAndSynAttackPlan,
+    Windows10RestrictedTokenAndWdacSandboxPlan,
 };
 use security_scale_audit_sql::{
     PersistedSecurityWafPentestRow, SecurityPentestWafAndScalabilityTelemetrySqlCatalog,
@@ -301,12 +314,14 @@ fn handle_connection(mut stream: TcpStream, state: &PortalSharedState, worker_id
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let payload_sample: &str =
-        if req.path == "/api/pentest/custom" || req.path == "/api/pentest/sql-matrix" {
-            "{}"
-        } else {
-            std::str::from_utf8(&req.body).unwrap_or("")
-        };
+    let payload_sample: &str = if req.path == "/api/pentest/custom"
+        || req.path == "/api/pentest/sql-matrix"
+        || req.path == "/api/security/bft-sandbox"
+    {
+        "{}"
+    } else {
+        std::str::from_utf8(&req.body).unwrap_or("")
+    };
     let waf_verdict = state.waf.inspect_request(EdgeHttpInspectionInput {
         method: &req.method,
         raw_target: &req.raw_target,
@@ -420,6 +435,16 @@ fn handle_connection(mut stream: TcpStream, state: &PortalSharedState, worker_id
         ("POST", "/api/scalability/noisy-neighbor") => {
             let params = parse_flat_json_map(&req.body);
             let json = build_noisy_neighbor_json(&params);
+            write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
+        }
+        ("POST", "/api/security/bft-sandbox") => {
+            let params = parse_flat_json_map(&req.body);
+            let json = build_bft_and_sandbox_json(&params);
+            write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
+        }
+        ("POST", "/api/scalability/zipf-chaos") => {
+            let params = parse_flat_json_map(&req.body);
+            let json = build_zipf_and_chaos_json(state, &params);
             write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
         }
         ("POST", "/api/certify-all") => {
@@ -745,7 +770,7 @@ fn build_status_json(state: &PortalSharedState, worker_id: usize) -> String {
         Err(_) => (false, String::new(), String::new()),
     };
     format!(
-        "{{\"service\":\"Linda Security & Scalability Torture Lab v1.0\",\
+        "{{\"service\":\"Linda Security & Scalability Torture Lab v2.0\",\
          \"engine\":\"Native Multi-Threaded Rust (Zero-Panic, Pure std + linda-core + linda-autoconfigure + linda-starter-data)\",\
          \"worker_pool_threads\":{WORKER_POOL_THREADS},\
          \"accept_queue_capacity\":{ACCEPT_QUEUE_CAPACITY},\
@@ -1364,6 +1389,285 @@ fn build_noisy_neighbor_json(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn sandbox_action_code(action: SandboxVerdictAction) -> &'static str {
+    match action {
+        SandboxVerdictAction::Allow => "ALLOW",
+        SandboxVerdictAction::DenyEperm => "DENY_EPERM",
+        SandboxVerdictAction::KillProcess => "KILL_PROCESS",
+    }
+}
+
+fn build_bft_and_sandbox_json(params: &HashMap<String, String>) -> String {
+    let t0 = Instant::now();
+    let validator_count = params
+        .get("validators")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(7)
+        .clamp(4, 64);
+    let syscall_name = params
+        .get("syscall")
+        .map(String::as_str)
+        .unwrap_or("ptrace");
+    let landlock_path = params
+        .get("landlock_path")
+        .map(String::as_str)
+        .unwrap_or("/app/config/../../etc/shadow");
+    let wasi_mem_mib = params
+        .get("wasi_mem_mib")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(256)
+        .clamp(1, 4_096);
+
+    // 1. Chained HotStuff 3-Chain BFT + Byzantine Equivocation Slashing
+    let Ok(mut bft) = HotStuffThreeChainBftEngine::new(
+        validator_count,
+        b"linda-portal-bft-hotstuff-quorum-secret-2026!",
+        150,
+        2_400,
+    ) else {
+        return r#"{"ok":false,"error":"HotStuff init failed"}"#.to_owned();
+    };
+    let q_need = bft.quorum_threshold();
+    let mut parent = "GENESIS".to_owned();
+    for view in 1_u64..=3 {
+        let payload = format!("tx-batch-view-{view}");
+        let Ok(blk) = bft.propose_block(view, &parent, &payload) else {
+            return r#"{"ok":false,"error":"HotStuff propose failed"}"#.to_owned();
+        };
+        for voter in 0..q_need {
+            let _ = bft.cast_vote(
+                voter as u32,
+                view,
+                HotStuffPhase::Prepare,
+                &blk.block_hash_hex,
+            );
+        }
+        parent = blk.block_hash_hex;
+    }
+
+    // Inject Byzantine equivocating double-vote on view 4 from rogue validator `0`
+    let rogue_view = 4_u64;
+    let Ok(fork_a) = bft.propose_block(rogue_view, &parent, "fork-branch-A") else {
+        return r#"{"ok":false,"error":"HotStuff fork A failed"}"#.to_owned();
+    };
+    let Ok(fork_b) = bft.propose_block(rogue_view, &parent, "fork-branch-B") else {
+        return r#"{"ok":false,"error":"HotStuff fork B failed"}"#.to_owned();
+    };
+    let _ = bft.cast_vote(
+        0,
+        rogue_view,
+        HotStuffPhase::Prepare,
+        &fork_a.block_hash_hex,
+    );
+    let equivocation_slashed = bft
+        .cast_vote(
+            0,
+            rogue_view,
+            HotStuffPhase::Prepare,
+            &fork_b.block_hash_hex,
+        )
+        .is_err()
+        && bft.slashed_validators().contains_key(&0);
+
+    // 2. Seccomp-BPF + Landlock ABI v4 + WASI Preview 2 Sandbox
+    let Ok(sandbox) = ZeroTrustSyscallAndCapabilitySandbox::enterprise_strict(
+        vec!["/app/config".to_owned(), "/usr/lib".to_owned()],
+        vec!["/var/lib/linda/tmp".to_owned()],
+        vec![8080, 8088],
+        vec![443, 5432],
+        64,
+        5_000_000,
+    ) else {
+        return r#"{"ok":false,"error":"Sandbox init failed"}"#.to_owned();
+    };
+    let sc_res = sandbox.evaluate(&SandboxCapabilityRequest::Syscall {
+        name: syscall_name.to_owned(),
+    });
+    let lp_res = sandbox.evaluate(&SandboxCapabilityRequest::FsRead {
+        path: landlock_path.to_owned(),
+    });
+    let wasi_hostcall = if wasi_mem_mib > 64 {
+        "wasi:sockets/raw-ip-packet"
+    } else {
+        "linda:kv/read-scoped"
+    };
+    let wasi_res = sandbox.evaluate(&SandboxCapabilityRequest::WasiModuleInvoke {
+        linear_memory_pages_64k: wasi_mem_mib.saturating_mul(16),
+        fuel_instructions: 1_000_000,
+        requested_hostcall: wasi_hostcall.to_owned(),
+    });
+
+    // 3. Windows 10 Restricted Token + WDAC + AMSI + SQL Audit Proof
+    let win10_sb_ok = Windows10RestrictedTokenAndWdacSandboxPlan::new(
+        "LindaPortalWasiWorker",
+        65_536,
+        true,
+        true,
+    )
+    .is_ok();
+    let sql_q = BftQuorumSandboxAuditAndChaosLedgerSqlCatalog::insert_bft_quorum_cert_query(
+        SqlDialect::Postgres,
+        DEFAULT_BFT_HOTSTUFF_QUORUM_CERTS_TABLE,
+        &PersistedBftHotStuffQuorumRow {
+            qc_id: "qc-view-3-finalized".to_owned(),
+            view_number: 3,
+            block_hash_hex: parent,
+            signer_count: q_need as i64,
+            aggregate_qc_mac_hex: "b".repeat(64),
+            slashed_validator_id: 0,
+        },
+    );
+
+    let sb_blocked = sc_res.action != SandboxVerdictAction::Allow
+        || lp_res.action != SandboxVerdictAction::Allow
+        || wasi_res.action != SandboxVerdictAction::Allow;
+
+    format!(
+        "{{\"ok\":true,\"elapsed_micros\":{},\
+         \"bft_hotstuff\":{{\
+            \"validators\":{validator_count},\
+            \"max_byzantine_faults\":{},\
+            \"quorum_threshold\":{q_need},\
+            \"three_chain_committed_blocks\":{},\
+            \"byzantine_equivocation_slashed\":{equivocation_slashed}\
+         }},\
+         \"zero_trust_sandbox\":{{\
+            \"attack_blocked\":{sb_blocked},\
+            \"seccomp_action\":{},\"seccomp_rule\":{},\
+            \"landlock_action\":{},\"landlock_rule\":{},\
+            \"wasi_action\":{},\"wasi_rule\":{},\
+            \"windows10_restricted_token_wdac_amsi_ready\":{win10_sb_ok},\
+            \"postgres_quorum_sql_ready\":{}\
+         }}}}",
+        t0.elapsed().as_micros(),
+        bft.max_byzantine_faults(),
+        bft.committed_blocks().len(),
+        json_string_literal(sandbox_action_code(sc_res.action)),
+        json_string_literal(sc_res.matched_rule),
+        json_string_literal(sandbox_action_code(lp_res.action)),
+        json_string_literal(lp_res.matched_rule),
+        json_string_literal(sandbox_action_code(wasi_res.action)),
+        json_string_literal(wasi_res.matched_rule),
+        sql_q.is_ok(),
+    )
+}
+
+fn build_zipf_and_chaos_json(
+    state: &PortalSharedState,
+    params: &HashMap<String, String>,
+) -> String {
+    let t0 = Instant::now();
+    let total_requests = params
+        .get("total_requests")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(10_000)
+        .clamp(200, 100_000);
+    let keyspace_size = params
+        .get("keyspace_size")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(1_000)
+        .clamp(16, 16_384);
+    let coalesce_window = params
+        .get("coalesce_window")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(256)
+        .clamp(8, 4_096);
+
+    let Ok(verifier) =
+        ZipfianHotspotCoalescerAndChaosVerifier::new(keyspace_size, 1.12, coalesce_window, 200)
+    else {
+        return r#"{"ok":false,"error":"Zipf verifier init failed"}"#.to_owned();
+    };
+    let Ok(zipf) = verifier.simulate_flash_crowd(total_requests) else {
+        return r#"{"ok":false,"error":"Zipf simulation failed"}"#.to_owned();
+    };
+    state
+        .scale_ops_executed
+        .fetch_add(total_requests as u64, Ordering::Relaxed);
+
+    let faults = [
+        ChaosNemesisFault::AsymmetricMinorityPartition,
+        ChaosNemesisFault::BoundedClockSkewMs(18),
+        ChaosNemesisFault::PacketDropBurstBps(450),
+        ChaosNemesisFault::LeaderPauseTimeout,
+    ];
+    let history = [
+        LinearizableRegisterOp {
+            client_id: 1,
+            invoke_ts_ns: 10,
+            complete_ts_ns: 25,
+            is_write: true,
+            version: 100,
+        },
+        LinearizableRegisterOp {
+            client_id: 2,
+            invoke_ts_ns: 30,
+            complete_ts_ns: 45,
+            is_write: false,
+            version: 100,
+        },
+        LinearizableRegisterOp {
+            client_id: 1,
+            invoke_ts_ns: 50,
+            complete_ts_ns: 70,
+            is_write: true,
+            version: 250,
+        },
+        LinearizableRegisterOp {
+            client_id: 2,
+            invoke_ts_ns: 75,
+            complete_ts_ns: 90,
+            is_write: false,
+            version: 250,
+        },
+        LinearizableRegisterOp {
+            client_id: 3,
+            invoke_ts_ns: 95,
+            complete_ts_ns: 110,
+            is_write: true,
+            version: 500,
+        },
+        LinearizableRegisterOp {
+            client_id: 2,
+            invoke_ts_ns: 115,
+            complete_ts_ns: 130,
+            is_write: false,
+            version: 500,
+        },
+    ];
+    let jepsen = verifier.verify_jepsen_linearizability(&faults, &history);
+
+    format!(
+        "{{\"ok\":true,\"elapsed_micros\":{},\
+         \"zipf_stampede\":{{\
+            \"total_requests\":{},\
+            \"keyspace_size\":{},\
+            \"hottest_key_share_bps\":{},\
+            \"coalesced_followers\":{},\
+            \"backend_origin_fetches\":{},\
+            \"backend_load_reduction_bps\":{},\
+            \"hotspot_shed_count\":{}\
+         }},\
+         \"jepsen_chaos\":{{\
+            \"linearizable\":{},\
+            \"operations_checked\":{},\
+            \"stale_read_anomalies\":{},\
+            \"final_register_value\":500\
+         }}}}",
+        t0.elapsed().as_micros(),
+        zipf.total_requests,
+        zipf.keyspace_cardinality,
+        zipf.top_one_percent_share_bps,
+        zipf.singleflight_coalesced_hits,
+        zipf.coalesced_backend_loads,
+        zipf.backend_load_reduction_bps,
+        zipf.recommended_hot_key_salted_shards,
+        jepsen.linearizable,
+        jepsen.checked_operations,
+        jepsen.anomaly_count,
+    )
+}
+
 fn build_certify_all_json(state: &PortalSharedState) -> String {
     let t0 = Instant::now();
     let redteam_json = build_redteam_audit_json(state);
@@ -1374,13 +1678,17 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
     scale_params.insert("ops_per_worker".to_owned(), "2000".to_owned());
     let scale_json = build_multicore_scalability_json(state, &scale_params);
     let noisy_json = build_noisy_neighbor_json(&HashMap::new());
+    let bft_sandbox_json = build_bft_and_sandbox_json(&HashMap::new());
+    let zipf_chaos_json = build_zipf_and_chaos_json(state, &HashMap::new());
 
     let receipt_payload = format!(
-        "rt={}|cr={}|sql={}|sc={}",
+        "rt={}|cr={}|sql={}|sc={}|bft={}|zf={}",
         redteam_json.len(),
         crypto_json.len(),
         sql_json.len(),
-        scale_json.len()
+        scale_json.len(),
+        bft_sandbox_json.len(),
+        zipf_chaos_json.len()
     );
     let mac = hmac_sha256(
         b"linda-portal-certification-hmac-key-2026",
@@ -1395,7 +1703,9 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
         && crypto_json.contains("\"ok\":true")
         && sql_json.contains("\"ok\":true")
         && scale_json.contains("\"ok\":true")
-        && noisy_json.contains("\"enterprise_drop_rate_bps\":0");
+        && noisy_json.contains("\"enterprise_drop_rate_bps\":0")
+        && bft_sandbox_json.contains("\"byzantine_equivocation_slashed\":true")
+        && zipf_chaos_json.contains("\"linearizable\":true");
 
     format!(
         "{{\"certified\":{certified},\
@@ -1406,7 +1716,9 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
          \"crypto_torture\":{crypto_json},\
          \"sql_matrix\":{sql_json},\
          \"multicore_scalability\":{scale_json},\
-         \"noisy_neighbor\":{noisy_json}}}",
+         \"noisy_neighbor\":{noisy_json},\
+         \"bft_sandbox\":{bft_sandbox_json},\
+         \"zipf_chaos\":{zipf_chaos_json}}}",
         json_string_literal(if certified {
             "CERTIFIED_ENTERPRISE_READY"
         } else {

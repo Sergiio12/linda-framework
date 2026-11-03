@@ -57,6 +57,8 @@ pub mod iot_edi_pqc_sql;
 pub mod aviation_medical_uds_sql;
 #[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
 pub mod avionics_supplychain_oran_sql;
+#[path = "../../crates/starters/linda-starter-data/src/bft_sandbox_chaos_sql.rs"]
+pub mod bft_sandbox_chaos_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
 pub mod dicom_building_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
@@ -103,6 +105,8 @@ mod aviation_medical_uds_gen;
 mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/bench_gen.rs"]
 mod bench_gen;
+#[path = "../../crates/linda-cli/src/bft_sandbox_chaos_gen.rs"]
+mod bft_sandbox_chaos_gen;
 #[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
 mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
@@ -6432,6 +6436,160 @@ fn handle_space_subsea_logistics(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_bft_sandbox_chaos(params: &HashMap<String, String>) -> String {
+    use bft_sandbox_chaos_sql::{
+        BftQuorumSandboxAuditAndChaosLedgerSqlCatalog, DEFAULT_SANDBOX_SYSCALL_VIOLATIONS_TABLE,
+    };
+    use dialect::SqlDialect;
+    use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
+        ChaosNemesisFault, HotStuffPhase, HotStuffThreeChainBftEngine, LinearizableRegisterOp,
+        SandboxCapabilityRequest, SandboxVerdictAction, ZeroTrustSyscallAndCapabilitySandbox,
+        ZipfianHotspotCoalescerAndChaosVerifier,
+    };
+    use linda_core::windows_ipc::Windows10RestrictedTokenAndWdacSandboxPlan;
+
+    let validators: usize = params
+        .get("validators")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(7)
+        .clamp(4, 64);
+    let simulate_escape = params
+        .get("simulate_escape")
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .cloned()
+        .unwrap_or_else(|| "postgres".to_owned());
+
+    let mut bft = match HotStuffThreeChainBftEngine::new(
+        validators,
+        b"linda-workbench-bft-hotstuff-key-2026",
+        150,
+        2_400,
+    ) {
+        Ok(e) => e,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let q_thr = bft.quorum_threshold();
+    let mut parent = "GENESIS".to_owned();
+    for view in 1_u64..=3 {
+        let Ok(blk) = bft.propose_block(view, &parent, &format!("wb-tx-{view}")) else {
+            return r#"{"ok":false,"error":"propose failed"}"#.to_owned();
+        };
+        for v in 0..q_thr {
+            let _ = bft.cast_vote(v as u32, view, HotStuffPhase::Prepare, &blk.block_hash_hex);
+        }
+        parent = blk.block_hash_hex;
+    }
+    let three_chain_committed = bft.committed_blocks().len() == 1;
+
+    let fork_a = bft
+        .propose_block(4, &parent, "fork-honest")
+        .map(|b| b.block_hash_hex)
+        .unwrap_or_default();
+    let fork_b = bft
+        .propose_block(4, &parent, "fork-rogue")
+        .map(|b| b.block_hash_hex)
+        .unwrap_or_default();
+    let _ = bft.cast_vote(0, 4, HotStuffPhase::Prepare, &fork_a);
+    let equivocation_slashed = bft
+        .cast_vote(0, 4, HotStuffPhase::Prepare, &fork_b)
+        .is_err()
+        && bft.slashed_validators().contains_key(&0);
+
+    let sandbox = match ZeroTrustSyscallAndCapabilitySandbox::enterprise_strict(
+        vec!["/app/config".to_owned()],
+        vec!["/var/lib/linda".to_owned()],
+        vec![8080, 8088],
+        vec![443, 5432],
+        64,
+        5_000_000,
+    ) {
+        Ok(s) => s,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let syscall_req = if simulate_escape {
+        "ptrace"
+    } else {
+        "epoll_wait"
+    };
+    let sc_verdict = sandbox.evaluate(&SandboxCapabilityRequest::Syscall {
+        name: syscall_req.to_owned(),
+    });
+    let sandbox_clean_ok = sc_verdict.action == SandboxVerdictAction::Allow;
+
+    let (zipf_reduction_bps, jepsen_linearizable) =
+        match ZipfianHotspotCoalescerAndChaosVerifier::new(1_000, 1.12, 256, 200) {
+            Ok(verifier) => {
+                let z_bps = verifier
+                    .simulate_flash_crowd(10_000)
+                    .map(|r| r.backend_load_reduction_bps)
+                    .unwrap_or(0);
+                let faults = [
+                    ChaosNemesisFault::AsymmetricMinorityPartition,
+                    ChaosNemesisFault::BoundedClockSkewMs(15),
+                ];
+                let hist = [
+                    LinearizableRegisterOp {
+                        client_id: 1,
+                        invoke_ts_ns: 10,
+                        complete_ts_ns: 20,
+                        is_write: true,
+                        version: 1,
+                    },
+                    LinearizableRegisterOp {
+                        client_id: 2,
+                        invoke_ts_ns: 25,
+                        complete_ts_ns: 35,
+                        is_write: false,
+                        version: 1,
+                    },
+                ];
+                let j_ok = verifier
+                    .verify_jepsen_linearizability(&faults, &hist)
+                    .linearizable;
+                (z_bps, j_ok)
+            }
+            Err(_) => (0, false),
+        };
+
+    let dialect = match sql_engine.as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let dialect_sandbox_sql =
+        BftQuorumSandboxAuditAndChaosLedgerSqlCatalog::select_sandbox_violations_by_action_query(
+            dialect,
+            DEFAULT_SANDBOX_SYSCALL_VIOLATIONS_TABLE,
+            "KillProcess",
+            "LindaWasiUntrustedWorker0",
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_restricted_valid, win10_ps1) = match Windows10RestrictedTokenAndWdacSandboxPlan::new(
+        "LindaWasiUntrustedWorker0",
+        65_536,
+        true,
+        true,
+    ) {
+        Ok(p) => (true, p.render_windows10_powershell_wdac_amsi_script()),
+        Err(_) => (false, String::new()),
+    };
+
+    format!(
+        "{{\"ok\":true,\"validators\":{validators},\"quorum_threshold\":{q_thr},\"three_chain_committed\":{three_chain_committed},\"equivocation_slashed\":{equivocation_slashed},\"sandbox_clean_ok\":{sandbox_clean_ok},\"sandbox_rule\":{},\"zipf_reduction_bps\":{zipf_reduction_bps},\"jepsen_linearizable\":{jepsen_linearizable},\"dialect_sandbox_sql\":{},\"win10_restricted_valid\":{win10_restricted_valid},\"win10_restricted_flags_hex\":\"0x00000007\",\"win10_ps1\":{}}}",
+        json_str(sc_verdict.matched_rule),
+        json_str(&dialect_sandbox_sql),
+        json_str(&win10_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -6468,6 +6626,7 @@ fn main() {
         "aviation-medical-uds" => handle_aviation_medical_uds(&params),
         "space-subsea-logistics" => handle_space_subsea_logistics(&params),
         "security-scale-audit" => handle_security_scale_audit(&params),
+        "bft-sandbox-chaos" => handle_bft_sandbox_chaos(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

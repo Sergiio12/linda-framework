@@ -1099,6 +1099,35 @@
     runSecurityScaleAudit();
   });
 
+  async function runBftSandboxChaos() {
+    const { body } = await apiPost('/api/workbench/bft-sandbox-chaos', {
+      simulate_escape: $('bsc-esc').value,
+      validators: $('bsc-vals').value,
+      sql_engine: $('bsc-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.three_chain_committed &&
+        body.equivocation_slashed &&
+        body.sandbox_clean_ok &&
+        body.jepsen_linearizable &&
+        body.win10_restricted_valid
+    );
+    const verdict = $('bsc-verdict');
+    verdict.textContent = ok
+      ? `HotStuff Slashed + Sandbox OK + Zipf -${(body.zipf_reduction_bps / 100).toFixed(1)}% + Jepsen OK · ${body.rust_latency_ms} ms`
+      : `ESCAPE SYSCALL BLOQUEADO (${body.sandbox_rule})`;
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('bsc-output').textContent = pretty(body);
+  }
+  $('run-bsc-btn').addEventListener('click', runBftSandboxChaos);
+  $('bsc-esc').addEventListener('change', runBftSandboxChaos);
+  $('bsc-sql').addEventListener('change', runBftSandboxChaos);
+  $('preset-bsc-atk-btn').addEventListener('click', () => {
+    $('bsc-esc').value = 'true';
+    runBftSandboxChaos();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -1218,6 +1247,7 @@
         runAviationMedicalUds(),
         runSpaceSubseaLogistics(),
         runSecurityScaleAudit(),
+        runBftSandboxChaos(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

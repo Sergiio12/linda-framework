@@ -1135,6 +1135,10 @@ pub use gs1_epc_rfid_vda5050_amr_coldchain_logistics::*;
 pub mod security_pentest_and_scalability_bench;
 pub use security_pentest_and_scalability_bench::*;
 
+#[path = "../../crates/linda-core/src/bft_hotstuff_ebpf_lsm_zipf_chaos_scale.rs"]
+pub mod bft_hotstuff_ebpf_lsm_zipf_chaos_scale;
+pub use bft_hotstuff_ebpf_lsm_zipf_chaos_scale::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

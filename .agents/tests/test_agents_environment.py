@@ -1701,6 +1701,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 121,
+                "method": "tools/call",
+                "params": {
+                    "name": "bft_hotstuff_seccomp_landlock_wasi_and_zipf_chaos_helper",
+                    "arguments": {
+                        "validator_count": 7,
+                        "syscall_name": "ptrace",
+                        "landlock_path": "/etc/shadow",
+                        "zipf_requests": 10000,
+                        "coalesce_window": 256,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 122,
+                "method": "tools/call",
+                "params": {
+                    "name": "bft_sandbox_chaos_sql_win10_restricted_token_and_tamarin_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "enforcement_action": "KillProcess",
+                        "worker_alias": "LindaWasiUntrustedWorker0",
+                        "app_name": "linda-bft-sandbox-chaos",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1710,9 +1739,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 120)  # notification yields no response
+        self.assertEqual(len(responses), 122)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 130)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 132)
         space_subsea = json.loads(responses[116]["result"]["content"][0]["text"])
         self.assertEqual(space_subsea["cdm_conjunction_verdict"], "RedManeuverRequired")
         self.assertEqual(space_subsea["api1130_npw_leak_offset_m"], 20000)
@@ -1726,6 +1755,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         sec_cbmc = json.loads(responses[119]["result"]["content"][0]["text"])
         self.assertEqual(sec_cbmc["win10_so_conditional_accept_hex"], "0x00003002")
         self.assertIn("--target cbmc", sec_cbmc["cbmc_sdk_command"])
+        bft_sb = json.loads(responses[120]["result"]["content"][0]["text"])
+        self.assertEqual(bft_sb["quorum_threshold_2f_plus_1"], 5)
+        self.assertEqual(bft_sb["seccomp_syscall_verdict"], "KillProcess")
+        bft_tamarin = json.loads(responses[121]["result"]["content"][0]["text"])
+        self.assertEqual(bft_tamarin["win10_restricted_token_flags_hex"], "0x00000007")
+        self.assertIn("--target tamarin", bft_tamarin["tamarin_sdk_command"])
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

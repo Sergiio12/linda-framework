@@ -5,6 +5,7 @@ mod audit;
 mod aviation_medical_uds_gen;
 mod avionics_supplychain_oran_gen;
 mod bench_gen;
+mod bft_sandbox_chaos_gen;
 mod bitemporal_audit_gen;
 mod cell_shuffle_shard_gen;
 mod chaos_gen;

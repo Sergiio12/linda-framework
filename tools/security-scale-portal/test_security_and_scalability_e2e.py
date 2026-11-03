@@ -190,8 +190,9 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
     def test_03_redteam_14_vectors_crypto_torture_sql_matrix_and_certify_all(self) -> None:
         st, _, status_data = self._http_json("GET", "/api/status")
         self.assertEqual(st, 200)
-        self.assertEqual(status_data["enterprise_autoconfigs_total"], 63)
-        self.assertEqual(status_data["enterprise_autoconfigs_applied"], 61)
+        self.assertEqual(status_data["service"], "Linda Security & Scalability Torture Lab v2.0")
+        self.assertEqual(status_data["enterprise_autoconfigs_total"], 64)
+        self.assertEqual(status_data["enterprise_autoconfigs_applied"], 62)
         self.assertTrue(status_data["windows10_ddos_shield"]["ready"])
 
         st, _, cert = self._http_json("POST", "/api/certify-all", {})
@@ -206,6 +207,8 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         self.assertTrue(cert["sql_matrix"]["ok"])
         self.assertEqual(cert["sql_matrix"]["engines_verified"], 6)
         self.assertEqual(cert["noisy_neighbor"]["enterprise_drop_rate_bps"], 0)
+        self.assertTrue(cert["bft_sandbox"]["bft_hotstuff"]["byzantine_equivocation_slashed"])
+        self.assertTrue(cert["zipf_chaos"]["jepsen_chaos"]["linearizable"])
 
         # Custom Pentest Lab: Prompt Injection + GraphQL Bomb + JWT alg:none
         st, _, custom_atk = self._http_json(
@@ -277,6 +280,38 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
             f"({len(results)/elapsed:.0f} HTTP req/s) | VIP 200 OK=400/400 (0% drop) | Attacker 429=100/120 | "
             f"Rust Peak Multi-Core Throughput={sc['peak_throughput_ops_per_sec']:,} ops/s | Workers active={len(workers_seen)}"
         )
+
+    def test_05_bft_equivocation_seccomp_landlock_wasi_and_zipf_jepsen_chaos(self) -> None:
+        st, _, bft_sb = self._http_json(
+            "POST",
+            "/api/security/bft-sandbox",
+            {
+                "validators": "7",
+                "syscall": "ptrace",
+                "landlock_path": "/app/config/../../etc/shadow",
+                "wasi_mem_mib": "256",
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(bft_sb["ok"])
+        self.assertEqual(bft_sb["bft_hotstuff"]["quorum_threshold"], 5)
+        self.assertEqual(bft_sb["bft_hotstuff"]["three_chain_committed_blocks"], 1)
+        self.assertTrue(bft_sb["bft_hotstuff"]["byzantine_equivocation_slashed"])
+        self.assertTrue(bft_sb["zero_trust_sandbox"]["attack_blocked"])
+        self.assertEqual(bft_sb["zero_trust_sandbox"]["seccomp_action"], "KILL_PROCESS")
+        self.assertEqual(bft_sb["zero_trust_sandbox"]["landlock_action"], "KILL_PROCESS")
+        self.assertTrue(bft_sb["zero_trust_sandbox"]["windows10_restricted_token_wdac_amsi_ready"])
+
+        st, _, zc = self._http_json(
+            "POST",
+            "/api/scalability/zipf-chaos",
+            {"total_requests": "10000", "keyspace_size": "256", "coalesce_window": "256"},
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(zc["ok"])
+        self.assertGreater(zc["zipf_stampede"]["backend_load_reduction_bps"], 4500)
+        self.assertTrue(zc["jepsen_chaos"]["linearizable"])
+        self.assertEqual(zc["jepsen_chaos"]["stale_read_anomalies"], 0)
 
 
 if __name__ == "__main__":

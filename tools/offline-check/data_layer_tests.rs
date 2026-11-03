@@ -40,6 +40,8 @@ pub mod avionics_supplychain_oran_sql;
 pub mod bandit_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/batch_checkpoint_sql.rs"]
 pub mod batch_checkpoint_sql;
+#[path = "../../crates/starters/linda-starter-data/src/bft_sandbox_chaos_sql.rs"]
+pub mod bft_sandbox_chaos_sql;
 #[path = "../../crates/starters/linda-starter-data/src/blob_sql.rs"]
 pub mod blob_sql;
 #[path = "../../crates/starters/linda-starter-data/src/cdc_replication_sql.rs"]

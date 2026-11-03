@@ -11,6 +11,7 @@ pub mod aviation_medical_uds_sql;
 pub mod avionics_supplychain_oran_sql;
 pub mod bandit_experiment_sql;
 pub mod batch_checkpoint_sql;
+pub mod bft_sandbox_chaos_sql;
 pub mod blob_sql;
 pub mod cdc_replication_sql;
 pub mod columnar_compression_sql;
@@ -104,6 +105,12 @@ pub use bandit_experiment_sql::{
 };
 pub use batch_checkpoint_sql::{
     BatchCheckpointSqlCatalog, BatchStepCheckpointRecord, DEFAULT_BATCH_STEP_EXECUTIONS_TABLE,
+};
+pub use bft_sandbox_chaos_sql::{
+    BftQuorumSandboxAuditAndChaosLedgerSqlCatalog, BftSandboxChaosSqlError,
+    PersistedBftHotStuffQuorumRow, PersistedSandboxViolationRow, PersistedZipfChaosCampaignRow,
+    DEFAULT_BFT_HOTSTUFF_QUORUM_CERTS_TABLE, DEFAULT_SANDBOX_SYSCALL_VIOLATIONS_TABLE,
+    DEFAULT_ZIPF_CHAOS_JEPSEN_CAMPAIGNS_TABLE,
 };
 pub use blob_sql::{BlobMetadataSqlCatalog, DEFAULT_BLOB_OBJECTS_TABLE};
 pub use cdc_replication_sql::{CdcReplicationSqlCatalog, DEFAULT_CDC_WATERMARKS_TABLE};

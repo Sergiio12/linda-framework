@@ -11,8 +11,8 @@
     <div class="topbar-brand">
       <span class="pulse-dot" id="live-dot"></span>
       <div>
-        <h1>Linda Framework <span class="badge-accent">Security &amp; Scalability Lab v1.0</span></h1>
-        <p class="subtitle">Servidor HTTP/1.1 nativo multi-hilo en Rust · <code>0</code> pánicos · 63 Auto-Configs Enterprise · 6 Motores SQL · Escudo DDoS Windows 10</p>
+        <h1>Linda Framework <span class="badge-accent">Security &amp; Scalability Lab v2.0</span></h1>
+        <p class="subtitle">Servidor HTTP/1.1 nativo multi-hilo en Rust · <code>0</code> pánicos · 64 Auto-Configs Enterprise · 6 Motores SQL · HotStuff BFT &amp; Sandbox · Escudo DDoS Windows 10</p>
       </div>
     </div>
     <div class="topbar-actions">
@@ -26,7 +26,7 @@
     <section class="kpi-grid" aria-label="Métricas en vivo del servidor Rust">
       <article class="kpi-card">
         <span class="kpi-label">Auto-Configs Enterprise</span>
-        <strong class="kpi-value" id="kpi-autoconfigs">63 / 63</strong>
+        <strong class="kpi-value" id="kpi-autoconfigs">64 / 64</strong>
         <span class="kpi-meta" id="kpi-cores">Pool 16 workers OS · Clean Architecture</span>
       </article>
       <article class="kpi-card">
@@ -68,6 +68,7 @@
       <button class="tab-btn" data-tab="panel-scalability" role="tab">3. Escalabilidad Multi-Core &amp; Latencia p99.9</button>
       <button class="tab-btn" data-tab="panel-ddos-tenant" role="tab">4. DDoS &amp; Aislamiento Multi-Inquilino</button>
       <button class="tab-btn" data-tab="panel-crypto-sql" role="tab">5. Tortura Criptográfica, 6-SQL &amp; Windows 10</button>
+      <button class="tab-btn" data-tab="panel-bft-chaos" role="tab">6. Consenso BFT HotStuff, Sandbox &amp; Caos Zipf/Jepsen</button>
     </nav>
 
     <!-- PANEL 1: RED-TEAM OWASP 14 VECTORES -->
@@ -324,6 +325,57 @@
             </thead>
             <tbody id="sql-matrix-tbody"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 6: BFT HOTSTUFF, SANDBOX SECCOMP/LANDLOCK/WASI & CAOS ZIPF/JEPSEN -->
+    <section id="panel-bft-chaos" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Consenso Bizantino <code>HotStuff</code>, Sandbox <code>Seccomp/Landlock/WASI</code> &amp; Estampida <code>Zipf</code> + <code>Jepsen</code></h2>
+          <p>Verifica tolerancia a fallos bizantinos <code>3f + 1</code> con <em>slashing</em> automático de doble voto equivocado, aislamiento de syscalls y capacidades (<code>Seccomp-BPF</code>, <code>Landlock ABI v4</code>, <code>WASI Preview 2</code> y <code>Windows 10 Restricted Token + WDAC + AMSI</code>), coalescencia Single-Flight ante avalanchas virales <code>Zipf(s)</code> y auditoría de linealizabilidad <code>Jepsen</code>.</p>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>A. Consenso <code>HotStuff</code> 3-Chain &amp; Firewall Escape de Contenedor</h3>
+          <div class="form-row">
+            <label>Validadores BFT (<code>3f + 1</code>)
+              <input type="number" id="bft-validators" value="7" min="4" max="64" />
+            </label>
+            <label>Syscall Atacante
+              <input type="text" id="sb-syscall" value="ptrace" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>Ruta Sistema Ficheros (Landlock)
+              <input type="text" id="sb-path" value="/app/config/../../etc/shadow" />
+            </label>
+            <label>Memoria Guest WASI (MiB)
+              <input type="number" id="sb-wasi-mib" value="256" min="1" max="4096" />
+            </label>
+          </div>
+          <button id="btn-run-bft-sandbox" class="btn btn-emerald">Auditar BFT + Sandbox Zero-Trust</button>
+          <div id="bft-sandbox-box" class="metrics-box"></div>
+        </div>
+
+        <div class="card">
+          <h3>B. Estampida Viral <code>Zipf(s)</code> &amp; Linealizabilidad <code>Jepsen</code></h3>
+          <div class="form-row">
+            <label>Peticiones Flash-Crowd
+              <input type="number" id="zf-requests" value="10000" min="200" max="100000" />
+            </label>
+            <label>Espacio de Claves
+              <input type="number" id="zf-keyspace" value="256" min="8" max="16384" />
+            </label>
+            <label>Ventana Single-Flight
+              <input type="number" id="zf-window" value="256" min="8" max="4096" />
+            </label>
+          </div>
+          <button id="btn-run-zipf-chaos" class="btn btn-primary">Simular Estampida Zipf + Jepsen</button>
+          <div id="zipf-chaos-box" class="metrics-box"></div>
         </div>
       </div>
     </section>

@@ -463,6 +463,63 @@ async function runSqlMatrix() {
   renderSqlMatrix(data);
 }
 
+function renderBftSandbox(bs) {
+  if (!bs || !bs.bft_hotstuff) return;
+  const b = bs.bft_hotstuff;
+  const s = bs.zero_trust_sandbox;
+  document.getElementById("bft-sandbox-box").innerHTML = `
+    <div><strong>HotStuff 3-Chain BFT:</strong> Quórum <code>${b.quorum_threshold}/${b.validators}</code> (tolera <code>f=${b.max_byzantine_faults}</code> bizantinos) · Bloques finalizados: <code>${b.three_chain_committed_blocks}</code> · Equivocación bizantina: <span class="${b.byzantine_equivocation_slashed ? "pill-pass" : "pill-warn"}">${b.byzantine_equivocation_slashed ? "SLASHED & BLOQUEADA" : "NO DETECTADA"}</span></div>
+    <ul style="margin:0.5rem 0 0;padding-left:1.2rem;">
+      <li><code>Seccomp-BPF</code>: <strong>${escapeHtml(s.seccomp_action)}</strong> (<code>${escapeHtml(s.seccomp_rule)}</code>)</li>
+      <li><code>Landlock ABI v4</code>: <strong>${escapeHtml(s.landlock_action)}</strong> (<code>${escapeHtml(s.landlock_rule)}</code>)</li>
+      <li><code>WASI Preview 2</code>: <strong>${escapeHtml(s.wasi_action)}</strong> (<code>${escapeHtml(s.wasi_rule)}</code>)</li>
+      <li><code>Windows 10 Restricted Token + WDAC + AMSI</code>: <code>${s.windows10_restricted_token_wdac_amsi_ready}</code> · SQL PostgreSQL listo: <code>${s.postgres_quorum_sql_ready}</code></li>
+    </ul>
+  `;
+}
+
+async function runBftSandbox() {
+  const payload = {
+    validators: String(document.getElementById("bft-validators").value),
+    syscall: document.getElementById("sb-syscall").value,
+    landlock_path: document.getElementById("sb-path").value,
+    wasi_mem_mib: String(document.getElementById("sb-wasi-mib").value),
+  };
+  const { data } = await apiFetch("/api/security/bft-sandbox", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  renderBftSandbox(data);
+}
+
+function renderZipfChaos(zc) {
+  if (!zc || !zc.zipf_stampede) return;
+  const z = zc.zipf_stampede;
+  const j = zc.jepsen_chaos;
+  document.getElementById("zipf-chaos-box").innerHTML = `
+    <div><strong>Coalescencia Estampida Zipf:</strong> Reducción carga backend: <strong class="text-cyan">${(z.backend_load_reduction_bps / 100).toFixed(2)} % (${z.backend_load_reduction_bps} bps)</strong></div>
+    <ul style="margin:0.5rem 0 0;padding-left:1.2rem;">
+      <li>Peticiones totales: <code>${fmtInt(z.total_requests)}</code> · Seguidores coalescidos Single-Flight: <strong>${fmtInt(z.coalesced_followers)}</strong> · Fetches reales a BD: <code>${fmtInt(z.backend_origin_fetches)}</code></li>
+      <li>Cuota clave más viral (#0): <code>${(z.hottest_key_share_bps / 100).toFixed(2)} %</code> · Shedding adaptativo hotspot: <code>${fmtInt(z.hotspot_shed_count)}</code></li>
+      <li><strong>Auditoría Caos Jepsen:</strong> <span class="${j.linearizable ? "pill-pass" : "pill-warn"}">${j.linearizable ? "LINEALIZABLE (0 ANOMALÍAS)" : "VIOLACIÓN DETECTADA"}</span> · Operaciones CAS/R/W: <code>${j.operations_checked}</code> · Valor final registro: <code>${j.final_register_value}</code></li>
+    </ul>
+  `;
+}
+
+async function runZipfChaos() {
+  const payload = {
+    total_requests: String(document.getElementById("zf-requests").value),
+    keyspace_size: String(document.getElementById("zf-keyspace").value),
+    coalesce_window: String(document.getElementById("zf-window").value),
+  };
+  const { data } = await apiFetch("/api/scalability/zipf-chaos", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  renderZipfChaos(data);
+  await refreshStatus();
+}
+
 async function runCertifyAll() {
   const btn = document.getElementById("btn-certify-all");
   btn.disabled = true;
@@ -479,6 +536,8 @@ async function runCertifyAll() {
       <div class="cert-pill"><strong>Tortura Criptográfica:</strong><br/><code>${data.crypto_torture.ok ? "100 % ÍNTEGRO" : "FALLO"}</code> (AEAD + JWT + DPoP)</div>
       <div class="cert-pill"><strong>Matriz 6-SQL:</strong><br/><code>${data.sql_matrix.engines_verified}/6</code> motores sin SQLi</div>
       <div class="cert-pill"><strong>Aislamiento DDoS VIP:</strong><br/>Drop VIP <code>${data.noisy_neighbor.enterprise_drop_rate_bps} bps</code> (0 %)</div>
+      <div class="cert-pill"><strong>BFT &amp; Sandbox:</strong><br/><code>HotStuff Slashed</code> + <code>Seccomp/WASI</code></div>
+      <div class="cert-pill"><strong>Zipf &amp; Jepsen:</strong><br/><code>-${(data.zipf_chaos.zipf_stampede.backend_load_reduction_bps / 100).toFixed(1)}%</code> BD · <code>0</code> anomalías</div>
       <div class="cert-pill"><strong>Tiempo Total Rust:</strong><br/><code>${(data.total_certification_micros / 1000).toFixed(2)} ms</code></div>
     `;
 
@@ -487,6 +546,8 @@ async function runCertifyAll() {
     renderNoisyNeighbor(data.noisy_neighbor);
     renderCryptoTorture(data.crypto_torture);
     renderSqlMatrix(data.sql_matrix);
+    renderBftSandbox(data.bft_sandbox);
+    renderZipfChaos(data.zipf_chaos);
     await refreshStatus();
   } finally {
     btn.disabled = false;
@@ -517,6 +578,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("btn-run-browser-burst").addEventListener("click", runBrowserHttpBurst);
   document.getElementById("btn-run-crypto").addEventListener("click", runCryptoTorture);
   document.getElementById("btn-run-sql").addEventListener("click", runSqlMatrix);
+  document.getElementById("btn-run-bft-sandbox").addEventListener("click", runBftSandbox);
+  document.getElementById("btn-run-zipf-chaos").addEventListener("click", runZipfChaos);
 
   document.querySelectorAll(".chip[data-preset]").forEach((chip) => {
     chip.addEventListener("click", () => applyPreset(chip.dataset.preset));

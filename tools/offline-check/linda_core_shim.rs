@@ -36,6 +36,8 @@ pub mod audit_chain;
 pub mod bandit_thompson_router;
 #[path = "../../crates/linda-core/src/bbr_pacing.rs"]
 pub mod bbr_pacing;
+#[path = "../../crates/linda-core/src/bft_hotstuff_ebpf_lsm_zipf_chaos_scale.rs"]
+pub mod bft_hotstuff_ebpf_lsm_zipf_chaos_scale;
 #[path = "../../crates/linda-core/src/bgp4_rpki_roapfx_netflow_ipfix.rs"]
 pub mod bgp4_rpki_roapfx_netflow_ipfix;
 #[path = "../../crates/linda-core/src/bitemporal_audit_ledger.rs"]

@@ -83,17 +83,17 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 33)
-        self.assertEqual(body["total_count"], 33)
+        self.assertEqual(body["passed_count"], 34)
+        self.assertEqual(body["total_count"], 34)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 63)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 60)
-        self.assertEqual(ov["stats"]["cli_generators"], 61)
-        self.assertEqual(ov["stats"]["migration_templates"], 61)
-        self.assertEqual(ov["stats"]["mcp_tools"], 130)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 64)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 61)
+        self.assertEqual(ov["stats"]["cli_generators"], 62)
+        self.assertEqual(ov["stats"]["migration_templates"], 62)
+        self.assertEqual(ov["stats"]["mcp_tools"], 132)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -901,6 +901,34 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         )
         self.assertEqual(st_ssa_atk, 200)
         self.assertFalse(ssa_atk["waf_clean_ok"])
+
+        # 25. Tamarin Prover .spthy SDK + Chained HotStuff BFT + Seccomp/Landlock/WASI Sandbox + Zipf/Jepsen + Win10 Restricted Token
+        st_tam, _, tam_res = self._post_json("/api/workbench/sdk-gen", {"target": "tamarin"})
+        self.assertEqual(st_tam, 200)
+        self.assertTrue(tam_res["ok"])
+        self.assertTrue(tam_res["files"][0]["filename"].endswith("linda_api_client.spthy"))
+        self.assertIn("lemma injective_traceparent_request_authentication", tam_res["files"][0]["code"])
+
+        st_bsc, _, bsc = self._post_json(
+            "/api/workbench/bft-sandbox-chaos",
+            {"sql_engine": "oracle", "simulate_escape": "false", "validators": "7"},
+        )
+        self.assertEqual(st_bsc, 200)
+        self.assertTrue(bsc["ok"])
+        self.assertTrue(bsc["three_chain_committed"])
+        self.assertTrue(bsc["equivocation_slashed"])
+        self.assertTrue(bsc["sandbox_clean_ok"])
+        self.assertGreater(bsc["zipf_reduction_bps"], 5000)
+        self.assertTrue(bsc["jepsen_linearizable"])
+        self.assertIn(":1", bsc["dialect_sandbox_sql"])
+        self.assertTrue(bsc["win10_restricted_valid"])
+
+        st_bsc_atk, _, bsc_atk = self._post_json(
+            "/api/workbench/bft-sandbox-chaos",
+            {"simulate_escape": "true", "validators": "7"},
+        )
+        self.assertEqual(st_bsc_atk, 200)
+        self.assertFalse(bsc_atk["sandbox_clean_ok"])
 
 
 if __name__ == "__main__":

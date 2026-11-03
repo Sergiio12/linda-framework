@@ -5989,3 +5989,76 @@ fn generates_security_scale_audit_bundle_cbmc_sdk_and_migrations_across_all_six_
         .expect("verify security-scale-audit migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_bft_sandbox_chaos_bundle_tamarin_sdk_and_migrations_across_all_six_engines() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("bft-sandbox-chaos-suite");
+    super::project::create_project_command(&[
+        "bft-sandbox-chaos-suite".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "bft-sandbox-chaos".to_string(),
+        "--validators".to_string(),
+        "10".to_string(),
+        "--wasi-memory-mib".to_string(),
+        "128".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate bft-sandbox-chaos bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("bft-sandbox-chaos/bft-sandbox-chaos-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("validator_count = 10")
+            && toml_cfg.contains("linda_bft_hotstuff_quorum_certs")
+            && toml_cfg.contains("linda_zipf_chaos_jepsen_campaigns"),
+        "{toml_cfg}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "tamarin".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Tamarin Prover SDK");
+    let tamarin_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.spthy")).unwrap();
+    assert!(
+        tamarin_sdk.contains("theory LindaApiSecurityProtocol")
+            && tamarin_sdk.contains("lemma bearer_key_confidentiality:")
+            && tamarin_sdk.contains("lemma injective_traceparent_request_authentication:"),
+        "{tamarin_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("bft_chaos_{idx}"),
+            "--template".to_string(),
+            "bft-sandbox-chaos".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add bft-sandbox-chaos migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify bft-sandbox-chaos migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

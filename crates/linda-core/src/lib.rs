@@ -29,6 +29,8 @@ pub mod audit_chain;
 pub mod bandit_thompson_router;
 /// Cardwell et al. (ACM Queue 2016) BBR bottleneck-bandwidth & RTT pacing controller.
 pub mod bbr_pacing;
+/// Linear Chained `HotStuff` BFT (`3f + 1`), `Seccomp-BPF`/`Landlock`/`WASI` Sandbox & `Zipf`/`Jepsen` Chaos Verifier.
+pub mod bft_hotstuff_ebpf_lsm_zipf_chaos_scale;
 /// Carrier BGP-4 Best-Path & Flap Dampening (`RFC 4271`), `RPKI` ROV (`RFC 6811`) & `IPFIX` (`RFC 7011`).
 pub mod bgp4_rpki_roapfx_netflow_ipfix;
 /// Bi-temporal (`valid_time` + `tx_time`) entity audit & retroactive correction ledger.
@@ -420,6 +422,13 @@ pub use audit_chain::{
 };
 pub use bandit_thompson_router::{ArmPosteriorStats, ThompsonBetaRouter};
 pub use bbr_pacing::{BbrPacingController, BbrPhase, BbrSnapshot};
+pub use bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
+    BftSandboxChaosError, ChaosJepsenAuditReport, ChaosNemesisFault, EquivocationSlashEvidence,
+    HotStuffBlock, HotStuffCommitReceipt, HotStuffPhase, HotStuffThreeChainBftEngine,
+    LinearizableRegisterOp, QuorumCertificate, SandboxAuditDecision, SandboxCapabilityRequest,
+    SandboxVerdictAction, ZeroTrustSyscallAndCapabilitySandbox, ZipfStampedeCoalesceReport,
+    ZipfianHotspotCoalescerAndChaosVerifier,
+};
 pub use bgp4_rpki_roapfx_netflow_ipfix::{
     Bgp4BestPathAndFlapDampener, Bgp4RouteCandidate, BgpOriginKind, BgpRpkiIpfixError,
     DecodedIpfixPacket, IpfixIpv4FlowRecord, IpfixRfc7011FlowCodec, RovValidity,
@@ -1080,21 +1089,22 @@ pub use windows_ipc::{
     Windows10NvmeProtocolCommandPassthroughPlan, Windows10PerCoreSocketShardingPlan,
     Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SerialRs485ToggleUartPlan,
-    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
-    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
-    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
-    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
-    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
-    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinSCardPcscApduChannelPlan,
-    Windows10WinUsbRawIoBulkPipePlan, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockQwaveAudioVideoRtcPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AF_HYPERV,
-    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
-    WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
-    WIN32_DEFENDER_NETWORK_PROTECTION_BLOCK, WIN32_DML_FEATURE_LEVEL_5_0,
-    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE,
-    WIN32_ENCLAVE_TYPE_VBS, WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
+    Windows10RegistryConfigPlan, Windows10RestrictedTokenAndWdacSandboxPlan,
+    Windows10ScmServicePlan, Windows10SerialRs485ToggleUartPlan, Windows10SharedMemoryRingPlan,
+    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
+    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
+    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
+    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
+    Windows10WinSCardPcscApduChannelPlan, Windows10WinUsbRawIoBulkPipePlan,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockQwaveAudioVideoRtcPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    WIN32_AF_HYPERV, WIN32_AMSI_RESULT_DETECTED, WIN32_AVRT_PRIORITY_CRITICAL,
+    WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS, WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE, WIN32_DEFENDER_NETWORK_PROTECTION_BLOCK,
+    WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
+    WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
+    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
     WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN, WIN32_FLT_PORT_ALL_ACCESS, WIN32_FWP_ACTION_BLOCK,
     WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE,
     WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND, WIN32_MSQUIC_API_VERSION_2,
@@ -1105,15 +1115,16 @@ pub use windows_ipc::{
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_PROTOCOL_TYPE_NVME,
     WIN32_QOS_TRAFFIC_TYPE_AUDIO_VIDEO, WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME,
-    WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_RTS_CONTROL_TOGGLE,
-    WIN32_SCARD_PROTOCOL_T1, WIN32_SCARD_SCOPE_SYSTEM, WIN32_SCARD_SHARE_EXCLUSIVE,
-    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SO_CONDITIONAL_ACCEPT,
-    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_TCP_SYN_ATTACK_PROTECT_ENABLED,
-    WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
-    WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
-    WIN32_VBS_RUNNING_STATUS, WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL,
-    WIN32_WINUSB_PIPE_POLICY_RAW_IO,
+    WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_RESTRICTED_TOKEN_ZERO_TRUST_FLAGS,
+    WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_RTS_CONTROL_TOGGLE, WIN32_SCARD_PROTOCOL_T1,
+    WIN32_SCARD_SCOPE_SYSTEM, WIN32_SCARD_SHARE_EXCLUSIVE, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_SECURITY_MANDATORY_UNTRUSTED_RID, WIN32_SECURITY_SQOS_IDENTIFICATION,
+    WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET,
+    WIN32_SO_CONDITIONAL_ACCEPT, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_TCP_SYN_ATTACK_PROTECT_ENABLED, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
+    WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TIMESTAMPING_FLAG_RX_TX,
+    WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
+    WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL, WIN32_WINUSB_PIPE_POLICY_RAW_IO,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

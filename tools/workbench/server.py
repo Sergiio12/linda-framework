@@ -81,6 +81,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "alloy", "label": "Alloy 6.1 / Kodkod SAT (Temporal Relational Model-Checked HTTP SDK)"},
     {"id": "promela", "label": "SPIN 6.5 / Promela (Holzmann LTL Model-Checked HTTP SDK)"},
     {"id": "cbmc", "label": "CPROVER CBMC 6.3+ (Bounded Model-Checked C99 HTTP SDK)"},
+    {"id": "tamarin", "label": "Tamarin Prover 1.10+ (Dolev-Yao Security Protocol .spthy SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -165,6 +166,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "aviation-medical-uds",
     "space-subsea-logistics",
     "security-scale-audit",
+    "bft-sandbox-chaos",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -499,10 +501,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 63,
+                "enterprise_autoconfigs": 64,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 61,
+                "cli_generators": 62,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -522,13 +524,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 63 modules
+        # 1. Autoconfiguration 64 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-63",
-                "title": "Autoconfiguración Spring-Grade (63 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 63 and ac.get("matched_modules", 0) >= 61),
+                "id": "autoconfig-enterprise-64",
+                "title": "Autoconfiguración Spring-Grade (64 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 64 and ac.get("matched_modules", 0) >= 62),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -668,8 +670,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 130-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "cbmc"})
+        # 8. Polyglot SDK Generator + 132-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "tamarin"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -677,7 +679,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (CPROVER CBMC / 60 SDKs) + Servidor MCP (130 Tools)",
+                "title": "Generador Políglota (Tamarin Prover / 61 SDKs) + Servidor MCP (132 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1471,6 +1473,35 @@ class WorkbenchRuntime:
             }
         )
 
+        # 34. Chained HotStuff BFT + Seccomp-BPF/Landlock/WASI Sandbox + Zipf Stampede/Jepsen + Win10 Restricted Token/WDAC
+        bsc_ok = self.run_engine(
+            "bft-sandbox-chaos",
+            {"sql_engine": "mssql", "simulate_escape": "false", "validators": "7"},
+        )
+        bsc_atk = self.run_engine(
+            "bft-sandbox-chaos",
+            {"simulate_escape": "true", "validators": "7"},
+        )
+        checks.append(
+            {
+                "id": "bft-hotstuff-sandbox-zipf-chaos-win10",
+                "title": "Consenso BFT HotStuff 3-Chain + Sandbox Seccomp/Landlock/WASI + Estampida Zipf/Jepsen + Win10 Restricted Token/WDAC",
+                "passed": bool(
+                    bsc_ok.get("ok")
+                    and bsc_ok.get("three_chain_committed") is True
+                    and bsc_ok.get("equivocation_slashed") is True
+                    and bsc_ok.get("sandbox_clean_ok") is True
+                    and bsc_atk.get("sandbox_clean_ok") is False
+                    and bsc_ok.get("zipf_reduction_bps", 0) > 5000
+                    and bsc_ok.get("jepsen_linearizable") is True
+                    and "@P1" in bsc_ok.get("dialect_sandbox_sql", "")
+                    and bsc_ok.get("win10_restricted_valid") is True
+                ),
+                "latency_ms": round(bsc_ok["rust_latency_ms"] + bsc_atk["rust_latency_ms"], 2),
+                "detail": "HotStuff 3-Chain + Slashing Equivocación · Seccomp/Landlock/WASI ptrace KillProcess · Zipf Single-Flight + Jepsen 0 anomalías + Win10 0x00000007",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1609,6 +1640,7 @@ class WorkbenchRuntime:
                 "/api/workbench/aviation-medical-uds",
                 "/api/workbench/space-subsea-logistics",
                 "/api/workbench/security-scale-audit",
+                "/api/workbench/bft-sandbox-chaos",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1645,6 +1677,7 @@ class WorkbenchRuntime:
                         "linda.enterprise.aviation_medical_uds",
                         "linda.enterprise.space_subsea_logistics",
                         "linda.enterprise.security_scale_audit",
+                        "linda.enterprise.bft_sandbox_chaos",
                     ]
                 },
             )
@@ -1862,6 +1895,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/aviation-medical-uds",
                     "/api/workbench/space-subsea-logistics",
                     "/api/workbench/security-scale-audit",
+                    "/api/workbench/bft-sandbox-chaos",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

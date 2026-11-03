@@ -5491,6 +5491,131 @@ impl Windows10DefenderNetworkProtectionAndSynAttackPlan {
     }
 }
 
+/// Win32 `CreateRestrictedToken` flags: `DISABLE_MAX_PRIVILEGE (0x1) | SANDBOX_INERT (0x2) | LUA_TOKEN (0x4)`.
+pub const WIN32_RESTRICTED_TOKEN_ZERO_TRUST_FLAGS: u32 = 0x0000_0007;
+/// Win32 `SECURITY_MANDATORY_UNTRUSTED_RID` (`0x00000000`) Mandatory Integrity Control (`MIC`) level.
+pub const WIN32_SECURITY_MANDATORY_UNTRUSTED_RID: u32 = 0x0000_0000;
+/// Win32 `amsi.h` `AMSI_RESULT_DETECTED` (`32768` / `0x00008000`) malware/payload detection threshold.
+pub const WIN32_AMSI_RESULT_DETECTED: u32 = 0x0000_8000;
+
+/// Windows 10 `CreateRestrictedToken` Untrusted-Integrity Child Sandbox, `WDAC` HVCI & `AMSI` Buffer Scanner Plan (#58).
+///
+/// Isolates untrusted plugin workers, WASM/script runners, and multi-tenant jobs on **Windows 10** by combining:
+/// - **Win32 `CreateRestrictedToken(0x7)` + `SetTokenInformation(TokenIntegrityLevel = Untrusted)`** stripping all
+///   privileges and lowering Mandatory Integrity Control (`MIC`) below `Low` (`0x00000000`),
+/// - **Child-Process Creation Lock** (`PROCESS_CREATION_MITIGATION_POLICY_CHILD_PROCESS_RESTRICTED_ALWAYS_ON`), and
+/// - **Antimalware Scan Interface (`amsi.dll` `AmsiScanBuffer`) + Windows Defender Application Control (`WDAC`)**
+///   in-memory script/plugin payload verification before execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10RestrictedTokenAndWdacSandboxPlan {
+    sandbox_alias: String,
+    max_scan_buffer_bytes: u32,
+    block_child_process_spawn: bool,
+    require_wdac_hvci_enforced: bool,
+}
+
+impl Windows10RestrictedTokenAndWdacSandboxPlan {
+    /// Validates sandbox alias (rejecting DOS devices) and AMSI scan buffer (`4_096..=16_777_216` bytes).
+    pub fn new(
+        sandbox_alias: &str,
+        max_scan_buffer_bytes: u32,
+        block_child_process_spawn: bool,
+        require_wdac_hvci_enforced: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = sandbox_alias.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        let _ = LocalIpcEndpoint::new(trimmed)?;
+        if !(4_096..=16_777_216).contains(&max_scan_buffer_bytes)
+            || !max_scan_buffer_bytes.is_multiple_of(4_096)
+        {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        }
+        Ok(Self {
+            sandbox_alias: trimmed.to_owned(),
+            max_scan_buffer_bytes,
+            block_child_process_spawn,
+            require_wdac_hvci_enforced,
+        })
+    }
+
+    #[must_use]
+    pub fn sandbox_alias(&self) -> &str {
+        &self.sandbox_alias
+    }
+
+    #[must_use]
+    pub const fn max_scan_buffer_bytes(&self) -> u32 {
+        self.max_scan_buffer_bytes
+    }
+
+    #[must_use]
+    pub const fn block_child_process_spawn(&self) -> bool {
+        self.block_child_process_spawn
+    }
+
+    #[must_use]
+    pub const fn require_wdac_hvci_enforced(&self) -> bool {
+        self.require_wdac_hvci_enforced
+    }
+
+    /// Renders a Win32 C11 helper creating a restricted Untrusted-MIC token and scanning buffers via `amsi.dll`.
+    #[must_use]
+    pub fn render_win32_restricted_token_amsi_c_snippet(&self) -> String {
+        let child_lock = i32::from(self.block_child_process_spawn);
+        format!(
+            "/* Linda Win10 RestrictedToken + Untrusted MIC + AMSI/WDAC Sandbox (`{alias}`, ScanMax={scan}B) */\n\
+             #include <windows.h>\n\
+             #include <amsi.h>\n\
+             #pragma comment(lib, \"advapi32.lib\")\n\
+             #pragma comment(lib, \"amsi.lib\")\n\
+             #define LINDA_RESTRICTED_TOKEN_FLAGS 0x{flags:08X}U\n\
+             #define LINDA_UNTRUSTED_MIC_RID 0x{mic:08X}U\n\
+             #define LINDA_AMSI_DETECTED_MIN 0x{amsi:08X}U\n\
+             BOOL linda_win10_create_untrusted_sandbox_token(HANDLE hBaseToken, PHANDLE phOutToken) {{\n\
+                 const int kBlockChildSpawn = {child_lock};\n\
+                 (void)kBlockChildSpawn;\n\
+                 return CreateRestrictedToken(hBaseToken, LINDA_RESTRICTED_TOKEN_FLAGS, 0, NULL, 0, NULL, 0, NULL, phOutToken);\n\
+             }}\n",
+            alias = self.sandbox_alias,
+            scan = self.max_scan_buffer_bytes,
+            flags = WIN32_RESTRICTED_TOKEN_ZERO_TRUST_FLAGS,
+            mic = WIN32_SECURITY_MANDATORY_UNTRUSTED_RID,
+            amsi = WIN32_AMSI_RESULT_DETECTED,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 strict-mode script auditing `WDAC` HVCI + `AMSI` + Restricted Token.
+    #[must_use]
+    pub fn render_windows10_powershell_wdac_amsi_script(&self) -> String {
+        let hvci_req = if self.require_wdac_hvci_enforced {
+            1
+        } else {
+            0
+        };
+        let child_blk = if self.block_child_process_spawn { 1 } else { 0 };
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $SandboxAlias = '{alias}'\n\
+             $RestrictedFlagsHex = '0x{flags:08X}'\n\
+             $UntrustedMicHex = '0x{mic:08X}'\n\
+             $AmsiDetectedHex = '0x{amsi:08X}'\n\
+             $MaxScanBufferBytes = {scan}\n\
+             $BlockChildSpawn = {child_blk}\n\
+             $RequireWdacHvci = {hvci_req}\n\
+             Write-Output \"[Linda Win10 RestrictedToken+WDAC+AMSI] Alias=$SandboxAlias Flags=$RestrictedFlagsHex MIC=$UntrustedMicHex AMSI=$AmsiDetectedHex MaxScan=$MaxScanBufferBytes ChildLock=$BlockChildSpawn WDAC=$RequireWdacHvci\"\n",
+            alias = self.sandbox_alias,
+            flags = WIN32_RESTRICTED_TOKEN_ZERO_TRUST_FLAGS,
+            mic = WIN32_SECURITY_MANDATORY_UNTRUSTED_RID,
+            amsi = WIN32_AMSI_RESULT_DETECTED,
+            scan = self.max_scan_buffer_bytes,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6742,6 +6867,40 @@ mod tests {
         assert!(
             Windows10DefenderNetworkProtectionAndSynAttackPlan::new("Edge0", 8088, 64, true)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn renders_windows10_restricted_token_wdac_and_amsi_sandbox_plan() {
+        let plan = Windows10RestrictedTokenAndWdacSandboxPlan::new(
+            "LindaWasiUntrustedWorker0",
+            65_536,
+            true,
+            true,
+        )
+        .expect("valid Win10 RestrictedToken + WDAC + AMSI sandbox plan");
+        assert_eq!(plan.sandbox_alias(), "LindaWasiUntrustedWorker0");
+        assert_eq!(plan.max_scan_buffer_bytes(), 65_536);
+        assert!(plan.block_child_process_spawn());
+        assert!(plan.require_wdac_hvci_enforced());
+
+        let c_code = plan.render_win32_restricted_token_amsi_c_snippet();
+        assert!(c_code.contains("CreateRestrictedToken") && c_code.contains("0x00000007U"));
+        assert!(c_code.contains("#include <amsi.h>") && c_code.contains("0x00008000U"));
+
+        let ps1 = plan.render_windows10_powershell_wdac_amsi_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$RestrictedFlagsHex = '0x00000007'"));
+        assert!(ps1.contains("$AmsiDetectedHex = '0x00008000'"));
+
+        assert!(
+            Windows10RestrictedTokenAndWdacSandboxPlan::new("NUL", 65_536, true, true).is_err()
+        );
+        assert!(
+            Windows10RestrictedTokenAndWdacSandboxPlan::new("Worker0", 1_024, true, true).is_err()
+        );
+        assert!(
+            Windows10RestrictedTokenAndWdacSandboxPlan::new("Worker0", 5_000, true, true).is_err()
         );
     }
 }
