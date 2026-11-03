@@ -11,8 +11,8 @@
     <div class="topbar-brand">
       <span class="pulse-dot" id="live-dot"></span>
       <div>
-        <h1>Linda Framework <span class="badge-accent">Security &amp; Scalability Lab v2.0</span></h1>
-        <p class="subtitle">Servidor HTTP/1.1 nativo multi-hilo en Rust · <code>0</code> pánicos · 64 Auto-Configs Enterprise · 6 Motores SQL · HotStuff BFT &amp; Sandbox · Escudo DDoS Windows 10</p>
+        <h1>Linda Framework <span class="badge-accent">Security &amp; Scalability Lab v3.0</span></h1>
+        <p class="subtitle">Servidor HTTP/1.1 nativo multi-hilo en Rust · <code>0</code> pánicos · 65 Auto-Configs Enterprise · 6 Motores SQL · HotStuff BFT, Sandbox &amp; Fuzzer Diferencial · Escudo Windows 10</p>
       </div>
     </div>
     <div class="topbar-actions">
@@ -26,7 +26,7 @@
     <section class="kpi-grid" aria-label="Métricas en vivo del servidor Rust">
       <article class="kpi-card">
         <span class="kpi-label">Auto-Configs Enterprise</span>
-        <strong class="kpi-value" id="kpi-autoconfigs">64 / 64</strong>
+        <strong class="kpi-value" id="kpi-autoconfigs">63 / 65</strong>
         <span class="kpi-meta" id="kpi-cores">Pool 16 workers OS · Clean Architecture</span>
       </article>
       <article class="kpi-card">
@@ -63,27 +63,28 @@
 
     <!-- Navegación por Módulos de Prueba -->
     <nav class="module-tabs" role="tablist">
-      <button class="tab-btn active" data-tab="panel-redteam" role="tab">1. Auditoría Red-Team OWASP (14 Vectores)</button>
+      <button class="tab-btn active" data-tab="panel-redteam" role="tab">1. Auditoría Red-Team &amp; Evasión (20 Vectores)</button>
       <button class="tab-btn" data-tab="panel-waf-lab" role="tab">2. Pentest Lab Interactivo &amp; WAF</button>
       <button class="tab-btn" data-tab="panel-scalability" role="tab">3. Escalabilidad Multi-Core &amp; Latencia p99.9</button>
       <button class="tab-btn" data-tab="panel-ddos-tenant" role="tab">4. DDoS &amp; Aislamiento Multi-Inquilino</button>
       <button class="tab-btn" data-tab="panel-crypto-sql" role="tab">5. Tortura Criptográfica, 6-SQL &amp; Windows 10</button>
       <button class="tab-btn" data-tab="panel-bft-chaos" role="tab">6. Consenso BFT HotStuff, Sandbox &amp; Caos Zipf/Jepsen</button>
+      <button class="tab-btn" data-tab="panel-diff-fuzz" role="tab">7. Fuzzer Diferencial SplitMix64 &amp; Oráculo BTreeMap</button>
     </nav>
 
-    <!-- PANEL 1: RED-TEAM OWASP 14 VECTORES -->
+    <!-- PANEL 1: RED-TEAM OWASP 20 VECTORES -->
     <section id="panel-redteam" class="panel active">
       <div class="panel-header">
         <div>
-          <h2>Matriz Red-Team Automatizada — 14 Vectores Reales OWASP API Top-10 &amp; Criptografía</h2>
-          <p>Ejecuta en caliente ataques reales contra <code>HttpEdgeWafAndRequestSmugglingGuard</code>, <code>Hs256JwtCodec</code>, <code>DpopVerifier</code>, <code>BoundedSessionVault</code>, <code>EnvelopeKmsVault</code>, <code>PromptInjectionFirewall</code>, <code>QueryComplexityFirewall</code>, <code>ZanzibarRebacEngine</code>, <code>InMemoryTenantQuotaEngine</code>, <code>WebhookVerifier</code> y <code>LocalIpcEndpoint</code>.</p>
+          <h2>Matriz Red-Team &amp; Evasión Polimórfica — 20 Vectores Reales OWASP API Top-10, Smuggling &amp; Criptografía</h2>
+          <p>Ejecuta en caliente ataques reales (incluyendo evasiones <code>%252e%252e%252f</code>, SSRF <code>[::ffff:...]</code> / decimal / octal, SQLi ofuscado <code>/**/UNION/**/SELECT</code> y jailbreaks RAG Unicode Zero-Width) contra <code>HttpEdgeWafAndRequestSmugglingGuard</code>, <code>Hs256JwtCodec</code>, <code>DpopVerifier</code>, <code>BoundedSessionVault</code>, <code>EnvelopeKmsVault</code>, <code>PromptInjectionFirewall</code>, <code>QueryComplexityFirewall</code>, <code>ZanzibarRebacEngine</code>, <code>InMemoryTenantQuotaEngine</code>, <code>WebhookVerifier</code> y <code>LocalIpcEndpoint</code>.</p>
         </div>
-        <button id="btn-run-redteam" class="btn btn-emerald">Ejecutar 14 Vectores Red-Team</button>
+        <button id="btn-run-redteam" class="btn btn-emerald">Ejecutar 20 Vectores Red-Team</button>
       </div>
       <div class="score-strip" id="redteam-score-strip">
         <div><span>Puntuación de Defensa:</span> <strong id="rt-score">10 000 / 10 000 bps (100 %)</strong></div>
-        <div><span>Vectores Bloqueados:</span> <strong id="rt-blocked">14 / 14</strong></div>
-        <div><span>Controles Legítimos Verificados:</span> <strong id="rt-controls">14 / 14</strong></div>
+        <div><span>Vectores Bloqueados:</span> <strong id="rt-blocked">20 / 20</strong></div>
+        <div><span>Controles Legítimos Verificados:</span> <strong id="rt-controls">20 / 20</strong></div>
         <div><span>Tiempo de Auditoría Rust:</span> <strong id="rt-time">— µs</strong></div>
       </div>
       <div class="table-wrap">
@@ -117,9 +118,13 @@
         <button class="chip" data-preset="smuggling">RFC 9112 CL.TE Smuggling</button>
         <button class="chip" data-preset="crlf">CRLF Header Splitting</button>
         <button class="chip" data-preset="traversal">Path Traversal (%2e%2e%2f)</button>
+        <button class="chip" data-preset="double_traversal">Doble URL-Encode (%252e%252e%252f)</button>
         <button class="chip" data-preset="ssrf">SSRF Cloud Metadata (IMDS)</button>
+        <button class="chip" data-preset="ssrf_ipv6">SSRF IPv6-Mapped ([::ffff:169.254...])</button>
         <button class="chip" data-preset="sqli">SQLi UNION / Tautology</button>
+        <button class="chip" data-preset="sqli_comment">SQLi Comentario (/**/UNION/**/SELECT)</button>
         <button class="chip" data-preset="rag">LLM Prompt Injection</button>
+        <button class="chip" data-preset="rag_zwsp">RAG Evasión Unicode Zero-Width</button>
         <button class="chip" data-preset="graphql">GraphQL Depth &amp; Alias Bomb</button>
         <button class="chip" data-preset="jwt_none">JWT alg:none Forgery</button>
         <button class="chip chip-ok" data-preset="legit">Tráfico Legítimo (Control 200 OK)</button>
@@ -376,6 +381,45 @@
           </div>
           <button id="btn-run-zipf-chaos" class="btn btn-primary">Simular Estampida Zipf + Jepsen</button>
           <div id="zipf-chaos-box" class="metrics-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 7: FUZZER DIFERENCIAL POR PROPIEDADES Y ORÁCULO BTREEMAP -->
+    <section id="panel-diff-fuzz" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Fuzzer Adversario Determinista <code>SplitMix64</code>, Oráculo Diferencial <code>BTreeMap</code> y Tortura Metamórfica</h2>
+          <p>Ejecuta miles de mutaciones polimórficas contra WAF/RAG/Predicados/Sandbox, contrasta paso a paso <code>MasstreeIndex</code>, <code>AdaptiveRadixTree</code>, <code>S3FifoCache</code> y <code>SieveCache</code> frente a un oráculo exacto <code>BTreeMap</code> (<code>0</code> divergencias), verifica <code>Shamir GF(2^8)</code> + <code>ChaCha20-Poly1305</code> + <code>HotStuff 3-Chain</code>, valida invariantes SQL metamórficos en 6 motores y audita Windows 10 <code>PageHeap</code> (<code>0x02000000</code>) + <code>WER LocalDumps</code>.</p>
+        </div>
+        <button id="btn-run-diff-fuzz" class="btn btn-emerald">Ejecutar Campaña Diferencial en Vivo</button>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>Parámetros de Tortura Basada en Propiedades</h3>
+          <div class="form-row">
+            <label>Semilla Reproducible (<code>u64</code>)
+              <input type="number" id="df-seed" value="20261103" min="1" />
+            </label>
+            <label>Mutaciones Fuzzer Adversario
+              <input type="number" id="df-fuzz-iters" value="3000" min="64" max="50000" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>Operaciones Oráculo <code>BTreeMap</code>
+              <input type="number" id="df-oracle-ops" value="8000" min="128" max="80000" />
+            </label>
+            <label>Rondas Cripto/Shamir/BFT
+              <input type="number" id="df-crypto-trials" value="20" min="4" max="128" />
+            </label>
+          </div>
+          <div id="diff-fuzz-summary-box" class="metrics-box"></div>
+        </div>
+
+        <div class="card">
+          <h3>Oráculo de Almacenamiento/Caché, 6-SQL Metamórfico &amp; Win10 <code>PageHeap</code></h3>
+          <div id="diff-oracle-detail-box" class="metrics-box"></div>
         </div>
       </div>
     </section>

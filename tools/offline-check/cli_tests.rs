@@ -55,6 +55,8 @@ mod aviation_medical_uds_gen;
 mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/bft_sandbox_chaos_gen.rs"]
 mod bft_sandbox_chaos_gen;
+#[path = "../../crates/linda-cli/src/fuzz_metamorphic_torture_gen.rs"]
+mod fuzz_metamorphic_torture_gen;
 #[path = "../../crates/linda-cli/src/config_rsocket_dmn_gen.rs"]
 mod config_rsocket_dmn_gen;
 #[path = "../../crates/linda-cli/src/dicom_building_experiment_gen.rs"]

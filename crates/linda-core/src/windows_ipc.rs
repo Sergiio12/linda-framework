@@ -5616,6 +5616,133 @@ impl Windows10RestrictedTokenAndWdacSandboxPlan {
     }
 }
 
+/// Windows 10 `IFEO` `GlobalFlag` full PageHeap bit (`FLG_HEAP_PAGE_ALLOCS = 0x0200_0000`).
+pub const WIN32_FLG_HEAP_PAGE_ALLOCS: u32 = 0x0200_0000;
+/// Windows 10 `PageHeapFlags` full end-of-page guard + stack-trace capture (`0x0000_0003`).
+pub const WIN32_PAGE_HEAP_FULL_TRACES: u32 = 0x0000_0003;
+/// Windows 10 `MiniDumpWriteDump` flags (`MiniDumpWithFullMemory | MiniDumpWithHandleData | MiniDumpWithThreadInfo = 0x0000_1006`).
+pub const WIN32_MINIDUMP_FULL_MEMORY_FLAGS: u32 = 0x0000_1006;
+
+/// Windows 10 Full `PageHeap` (`gflags.exe /p /enable <exe> /full`), Application Verifier
+/// (`verifier.exe`), and WER `LocalDumps` (`DumpType = 2`, `dbghelp.dll` `MiniDumpWriteDump`)
+/// memory-safety & continuous fuzzing crash-capture plan (#59).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10PageHeapAppVerifierAndWerLocalDumpPlan {
+    image_file_name: String,
+    max_dump_count: u32,
+    enable_backward_overrun_guard: bool,
+    enable_verifier_handles_locks_checks: bool,
+}
+
+impl Windows10PageHeapAppVerifierAndWerLocalDumpPlan {
+    /// Validates `image_file_name` (ASCII `.exe`, non-DOS-device) and `max_dump_count` (`1..=64`).
+    pub fn new(
+        image_file_name: impl Into<String>,
+        max_dump_count: u32,
+        enable_backward_overrun_guard: bool,
+        enable_verifier_handles_locks_checks: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let name = image_file_name.into();
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        let Some(stem) = trimmed.strip_suffix(".exe") else {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        };
+        let _ = LocalIpcEndpoint::new(stem)?;
+        if !(1..=64).contains(&max_dump_count) {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        }
+        Ok(Self {
+            image_file_name: trimmed.to_owned(),
+            max_dump_count,
+            enable_backward_overrun_guard,
+            enable_verifier_handles_locks_checks,
+        })
+    }
+
+    #[must_use]
+    pub fn image_file_name(&self) -> &str {
+        &self.image_file_name
+    }
+
+    #[must_use]
+    pub const fn max_dump_count(&self) -> u32 {
+        self.max_dump_count
+    }
+
+    #[must_use]
+    pub const fn enable_backward_overrun_guard(&self) -> bool {
+        self.enable_backward_overrun_guard
+    }
+
+    #[must_use]
+    pub const fn enable_verifier_handles_locks_checks(&self) -> bool {
+        self.enable_verifier_handles_locks_checks
+    }
+
+    /// Renders a Win32 C11 snippet invoking `HeapSetInformation(HeapEnableTerminationOnCorruption)`
+    /// and `MiniDumpWriteDump` (`dbghelp.dll`) for deterministic fuzzing crash triage on Windows 10.
+    #[must_use]
+    pub fn render_win32_pageheap_minidump_c_snippet(&self) -> String {
+        let page_heap_flags = if self.enable_backward_overrun_guard {
+            WIN32_PAGE_HEAP_FULL_TRACES | 0x0000_0020
+        } else {
+            WIN32_PAGE_HEAP_FULL_TRACES
+        };
+        format!(
+            "/* Linda Win10 Full PageHeap + HeapEnableTerminationOnCorruption + MiniDumpWriteDump */\n\
+             #include <windows.h>\n\
+             #include <dbghelp.h>\n\
+             void linda_win10_arm_heap_and_fuzz_guard(void) {{\n\
+                 /* FLG_HEAP_PAGE_ALLOCS = 0x{gflag:08X}U, PageHeapFlags = 0x{phf:08X}U */\n\
+                 (void)HeapSetInformation(NULL, HeapEnableTerminationOnCorruption, NULL, 0);\n\
+                 SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);\n\
+                 /* MiniDumpFlags = 0x{mdump:08X}U, MaxDumpCount = {dcount}U for {exe} */\n\
+             }}\n",
+            gflag = WIN32_FLG_HEAP_PAGE_ALLOCS,
+            phf = page_heap_flags,
+            mdump = WIN32_MINIDUMP_FULL_MEMORY_FLAGS,
+            dcount = self.max_dump_count,
+            exe = self.image_file_name,
+        )
+    }
+
+    /// Renders an ASCII PowerShell 5.1 script configuring IFEO `GlobalFlag` (`0x02000000`),
+    /// `PageHeapFlags`, and `HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\<exe>`.
+    #[must_use]
+    pub fn render_windows10_powershell_pageheap_script(&self) -> String {
+        let page_heap_flags = if self.enable_backward_overrun_guard {
+            WIN32_PAGE_HEAP_FULL_TRACES | 0x0000_0020
+        } else {
+            WIN32_PAGE_HEAP_FULL_TRACES
+        };
+        let avrf = if self.enable_verifier_handles_locks_checks {
+            1
+        } else {
+            0
+        };
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $TargetExe = '{exe}'\n\
+             $GlobalFlagHex = '0x{gflag:08X}'\n\
+             $PageHeapFlagsHex = '0x{phf:08X}'\n\
+             $MiniDumpFlagsHex = '0x{mdump:08X}'\n\
+             $MaxDumpCount = {dcount}\n\
+             $EnableAppVerifier = {avrf}\n\
+             Write-Output \"[Linda Win10 PageHeap+WER] Exe=$TargetExe GlobalFlag=$GlobalFlagHex PageHeap=$PageHeapFlagsHex MiniDump=$MiniDumpFlagsHex Dumps=$MaxDumpCount AppVerifier=$EnableAppVerifier\"\n",
+            exe = self.image_file_name,
+            gflag = WIN32_FLG_HEAP_PAGE_ALLOCS,
+            phf = page_heap_flags,
+            mdump = WIN32_MINIDUMP_FULL_MEMORY_FLAGS,
+            dcount = self.max_dump_count,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6902,5 +7029,44 @@ mod tests {
         assert!(
             Windows10RestrictedTokenAndWdacSandboxPlan::new("Worker0", 5_000, true, true).is_err()
         );
+    }
+
+    #[test]
+    fn renders_windows10_pageheap_app_verifier_and_wer_local_dump_plan() {
+        let plan = Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
+            "linda-fuzz-harness.exe",
+            16,
+            true,
+            true,
+        )
+        .expect("valid Win10 PageHeap + WER LocalDumps plan");
+        assert_eq!(plan.image_file_name(), "linda-fuzz-harness.exe");
+        assert_eq!(plan.max_dump_count(), 16);
+        assert!(plan.enable_backward_overrun_guard());
+        assert!(plan.enable_verifier_handles_locks_checks());
+
+        let c_code = plan.render_win32_pageheap_minidump_c_snippet();
+        assert!(c_code.contains("HeapEnableTerminationOnCorruption"));
+        assert!(c_code.contains("0x02000000U") && c_code.contains("0x00000023U"));
+
+        let ps1 = plan.render_windows10_powershell_pageheap_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$GlobalFlagHex = '0x02000000'"));
+        assert!(ps1.contains("$MiniDumpFlagsHex = '0x00001006'"));
+
+        assert!(
+            Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new("CON.exe", 8, true, true).is_err()
+        );
+        assert!(
+            Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new("linda-fuzz", 8, true, true)
+                .is_err()
+        );
+        assert!(Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
+            "linda-fuzz.exe",
+            0,
+            true,
+            true
+        )
+        .is_err());
     }
 }

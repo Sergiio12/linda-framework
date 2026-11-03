@@ -1730,6 +1730,33 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 123,
+                "method": "tools/call",
+                "params": {
+                    "name": "differential_fuzz_oracle_and_metamorphic_audit_planner",
+                    "arguments": {
+                        "seed": 20261103,
+                        "fuzz_iterations": 512,
+                        "oracle_operations": 10000,
+                        "crypto_trials": 24,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 124,
+                "method": "tools/call",
+                "params": {
+                    "name": "fuzz_torture_sql_win10_pageheap_and_z3_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "finding_code": "AUD-10",
+                        "app_name": "linda-fuzz-torture",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1739,9 +1766,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 122)  # notification yields no response
+        self.assertEqual(len(responses), 124)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 132)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 134)
         space_subsea = json.loads(responses[116]["result"]["content"][0]["text"])
         self.assertEqual(space_subsea["cdm_conjunction_verdict"], "RedManeuverRequired")
         self.assertEqual(space_subsea["api1130_npw_leak_offset_m"], 20000)
@@ -1761,6 +1788,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         bft_tamarin = json.loads(responses[121]["result"]["content"][0]["text"])
         self.assertEqual(bft_tamarin["win10_restricted_token_flags_hex"], "0x00000007")
         self.assertIn("--target tamarin", bft_tamarin["tamarin_sdk_command"])
+        fuzz_plan = json.loads(responses[122]["result"]["content"][0]["text"])
+        self.assertEqual(fuzz_plan["expected_divergences"], 0)
+        self.assertEqual(fuzz_plan["extended_redteam_vectors"], 18)
+        fuzz_z3 = json.loads(responses[123]["result"]["content"][0]["text"])
+        self.assertEqual(fuzz_z3["win10_flg_heap_page_allocs_hex"], "0x02000000")
+        self.assertIn("--target z3", fuzz_z3["z3_sdk_command"])
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

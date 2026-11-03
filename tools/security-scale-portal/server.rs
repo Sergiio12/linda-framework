@@ -22,12 +22,18 @@ pub mod security_scale_audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bft_sandbox_chaos_sql.rs"]
 pub mod bft_sandbox_chaos_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
+pub mod fuzz_metamorphic_torture_sql;
+
 use autoconfig_lib::{autoconfigure, json_string_literal, ApplicationContext, EnvironmentBuilder};
 use bft_sandbox_chaos_sql::{
     BftQuorumSandboxAuditAndChaosLedgerSqlCatalog, PersistedBftHotStuffQuorumRow,
     DEFAULT_BFT_HOTSTUFF_QUORUM_CERTS_TABLE,
 };
 use dialect::SqlDialect;
+use fuzz_metamorphic_torture_sql::{
+    DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog, DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
+};
 use linda_core::aead_envelope_kms::EnvelopeKmsVault;
 use linda_core::agentic_rag_pipeline::{PromptInjectionFirewall, PromptThreatVerdict};
 use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
@@ -36,6 +42,7 @@ use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
     ZipfianHotspotCoalescerAndChaosVerifier,
 };
 use linda_core::cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, ZanzibarRebacEngine};
+use linda_core::differential_fuzz_metamorphic_torture::UnifiedDeepTortureCampaignRunner;
 use linda_core::distributed_session_vault::{BoundedSessionVault, SessionConcurrencyPolicy};
 use linda_core::graphql_federation_dataloader::QueryComplexityFirewall;
 use linda_core::hardware::HardwareProfile;
@@ -53,6 +60,7 @@ use linda_core::token_dpop::{
 use linda_core::webhook::hmac_sha256;
 use linda_core::windows_ipc::{
     LocalIpcEndpoint, Windows10DefenderNetworkProtectionAndSynAttackPlan,
+    Windows10PageHeapAppVerifierAndWerLocalDumpPlan,
     Windows10RestrictedTokenAndWdacSandboxPlan,
 };
 use security_scale_audit_sql::{
@@ -447,6 +455,11 @@ fn handle_connection(mut stream: TcpStream, state: &PortalSharedState, worker_id
             let json = build_zipf_and_chaos_json(state, &params);
             write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
         }
+        ("POST", "/api/torture/differential-fuzz") => {
+            let params = parse_flat_json_map(&req.body);
+            let json = build_differential_fuzz_json(state, &params);
+            write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
+        }
         ("POST", "/api/certify-all") => {
             let json = build_certify_all_json(state);
             write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
@@ -525,6 +538,7 @@ fn read_bounded_http_request(stream: &TcpStream) -> ReadRequestOutcome {
     let mut headers = Vec::with_capacity(16);
     let mut content_lengths = Vec::new();
     let mut has_transfer_encoding = false;
+    let mut host_count: usize = 0;
 
     loop {
         let mut line_buf = Vec::with_capacity(256);
@@ -574,14 +588,35 @@ fn read_bounded_http_request(stream: &TcpStream) -> ReadRequestOutcome {
         }
         let k_lower = raw_k.trim().to_ascii_lowercase();
         let v_trimmed = raw_v.trim().to_owned();
-        if k_lower == "content-length" {
+        if k_lower == "host" {
+            host_count += 1;
+            if host_count > 1
+                || v_trimmed.is_empty()
+                || v_trimmed.contains('@')
+                || v_trimmed.bytes().any(|b| b.is_ascii_whitespace())
+            {
+                return ReadRequestOutcome::EarlyHttpError {
+                    status: 400,
+                    rule_id: "WAF-SMUGGLE-DUP-HOST",
+                    detail: "RFC 9112 §3.2 duplicate or authority-spoofed Host header rejected",
+                };
+            }
+        } else if k_lower == "content-length" {
+            // AUD-08: RFC 9110 §8.6 requires Content-Length = 1*DIGIT (reject '+42', '-1', '0x10')
+            if v_trimmed.is_empty() || !v_trimmed.bytes().all(|b| b.is_ascii_digit()) {
+                return ReadRequestOutcome::EarlyHttpError {
+                    status: 400,
+                    rule_id: "WAF-SMUGGLE-BAD-CL",
+                    detail: "RFC 9110 §8.6 non-digit or signed Content-Length rejected",
+                };
+            }
             match v_trimmed.parse::<usize>() {
                 Ok(n) => content_lengths.push(n),
                 Err(_) => {
                     return ReadRequestOutcome::EarlyHttpError {
                         status: 400,
                         rule_id: "WAF-SMUGGLE-BAD-CL",
-                        detail: "Non-numeric or negative Content-Length rejected",
+                        detail: "Overflowing Content-Length rejected",
                     };
                 }
             }
@@ -596,6 +631,13 @@ fn read_bounded_http_request(stream: &TcpStream) -> ReadRequestOutcome {
             status: 400,
             rule_id: "WAF-SMUGGLE-CL-TE",
             detail: "RFC 9112 §6.3 dual Content-Length + Transfer-Encoding smuggling blocked",
+        };
+    }
+    if has_transfer_encoding {
+        return ReadRequestOutcome::EarlyHttpError {
+            status: 400,
+            rule_id: "WAF-SMUGGLE-TE-DESYNC",
+            detail: "RFC 9112 §6.3 Transfer-Encoding (TE.0 / TE.TE) rejected on fixed-length edge listener",
         };
     }
     if content_lengths.len() > 1 && content_lengths.windows(2).any(|pair| pair[0] != pair[1]) {
@@ -770,7 +812,7 @@ fn build_status_json(state: &PortalSharedState, worker_id: usize) -> String {
         Err(_) => (false, String::new(), String::new()),
     };
     format!(
-        "{{\"service\":\"Linda Security & Scalability Torture Lab v2.0\",\
+        "{{\"service\":\"Linda Security & Scalability Torture Lab v3.0\",\
          \"engine\":\"Native Multi-Threaded Rust (Zero-Panic, Pure std + linda-core + linda-autoconfigure + linda-starter-data)\",\
          \"worker_pool_threads\":{WORKER_POOL_THREADS},\
          \"accept_queue_capacity\":{ACCEPT_QUEUE_CAPACITY},\
@@ -815,11 +857,11 @@ fn build_redteam_audit_json(state: &PortalSharedState) -> String {
     let t0 = Instant::now();
     state.redteam_audits_run.fetch_add(1, Ordering::Relaxed);
 
-    let Ok(core_report) = SecurityRedTeamAuditSuite::execute_full_audit() else {
+    let Ok(core_report) = SecurityRedTeamAuditSuite::execute_extended_evasion_audit() else {
         return r#"{"ok":false,"error":"SecurityRedTeamAuditSuite failed"}"#.to_owned();
     };
 
-    // Vector 13: RFC 7519 Compact JWT `alg: "none"` Downgrade & Signature Tamper
+    // Vector 19: RFC 7519 Compact JWT `alg: "none"` Downgrade & Signature Tamper
     let jwt_codec_res = Hs256JwtCodec::with_kid(
         "k-redteam-2026",
         b"linda-redteam-hs256-signing-secret-material-2026!",
@@ -849,7 +891,7 @@ fn build_redteam_audit_json(state: &PortalSharedState) -> String {
         (false, false)
     };
 
-    // Vector 14: Windows 10 Win32 Named-Pipe DOS Device & Path-Escape Poisoning
+    // Vector 20: Windows 10 Win32 Named-Pipe DOS Device & Path-Escape Poisoning
     let v14_blocked = LocalIpcEndpoint::new("CON").is_err()
         && LocalIpcEndpoint::new("COM1").is_err()
         && LocalIpcEndpoint::new("NUL").is_err()
@@ -869,10 +911,10 @@ fn build_redteam_audit_json(state: &PortalSharedState) -> String {
         ));
     }
     vec_items.push(format!(
-        "{{\"vector_id\":\"RT-13-JWT-ALG-NONE-AND-SIG-TAMPER\",\"owasp_category\":\"API2:2023 Broken Authentication\",\"target_subsystem\":\"Hs256JwtCodec\",\"blocked\":{v13_blocked},\"legitimate_control_passed\":{v13_ctrl},\"evidence\":\"RFC 7515 alg=none downgrade and 1-byte JWS HMAC tamper rejected\"}}"
+        "{{\"vector_id\":\"RT-19-JWT-ALG-NONE-AND-SIG-TAMPER\",\"owasp_category\":\"API2:2023 Broken Authentication\",\"target_subsystem\":\"Hs256JwtCodec\",\"blocked\":{v13_blocked},\"legitimate_control_passed\":{v13_ctrl},\"evidence\":\"RFC 7515 alg=none downgrade and 1-byte JWS HMAC tamper rejected\"}}"
     ));
     vec_items.push(format!(
-        "{{\"vector_id\":\"RT-14-WIN10-NAMED-PIPE-DOS-SPOOF\",\"owasp_category\":\"Windows 10 Win32 Namespace Poisoning\",\"target_subsystem\":\"LocalIpcEndpoint\",\"blocked\":{v14_blocked},\"legitimate_control_passed\":{v14_ctrl},\"evidence\":\"Reserved Win32 CON/COM1/NUL and '..\\\\' pipe traversal rejected\"}}"
+        "{{\"vector_id\":\"RT-20-WIN10-NAMED-PIPE-DOS-SPOOF\",\"owasp_category\":\"Windows 10 Win32 Namespace Poisoning\",\"target_subsystem\":\"LocalIpcEndpoint\",\"blocked\":{v14_blocked},\"legitimate_control_passed\":{v14_ctrl},\"evidence\":\"Reserved Win32 CON/COM1/NUL and '..\\\\' pipe traversal rejected\"}}"
     ));
 
     let total_vectors = core_report.total_vectors + 2;
@@ -1668,6 +1710,140 @@ fn build_zipf_and_chaos_json(
     )
 }
 
+fn build_differential_fuzz_json(
+    state: &PortalSharedState,
+    params: &HashMap<String, String>,
+) -> String {
+    let t0 = Instant::now();
+    let seed = params
+        .get("seed")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0xCAFE_2026_1103_ABCD);
+    let fuzz_iterations = params
+        .get("fuzz_iterations")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(2_500)
+        .clamp(64, 50_000);
+    let oracle_operations = params
+        .get("oracle_operations")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(6_000)
+        .clamp(128, 80_000);
+    let crypto_trials = params
+        .get("crypto_trials")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(16)
+        .clamp(4, 128);
+
+    let Ok(report) = UnifiedDeepTortureCampaignRunner::execute_campaign(
+        seed,
+        fuzz_iterations,
+        oracle_operations,
+        crypto_trials,
+    ) else {
+        return r#"{"ok":false,"error":"UnifiedDeepTortureCampaignRunner failed"}"#.to_owned();
+    };
+    state
+        .scale_ops_executed
+        .fetch_add(report.total_assertions_checked as u64, Ordering::Relaxed);
+
+    let sql_dialects_verified =
+        DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::verify_six_dialect_metamorphic_invariants()
+            .unwrap_or(0);
+    let sample_sql = DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::create_fuzz_campaign_runs_ddl(
+        SqlDialect::Postgres,
+        DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
+    )
+    .unwrap_or_default();
+
+    let (win10_pageheap_ok, win10_gflags_hex, win10_wer_dump_hex) =
+        if let Ok(plan) = Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
+            "linda-fuzz-harness.exe",
+            16,
+            true,
+            true,
+        ) {
+            let ps1 = plan.render_windows10_powershell_pageheap_script();
+            (
+                ps1.contains("0x02000000") && ps1.contains("0x00001006"),
+                "0x02000000",
+                "0x00001006",
+            )
+        } else {
+            (false, "0x0", "0x0")
+        };
+
+    let ok = report.zero_divergences_and_zero_panics
+        && sql_dialects_verified == 6
+        && win10_pageheap_ok;
+
+    format!(
+        "{{\"ok\":{ok},\"elapsed_micros\":{},\
+         \"seed\":{seed},\
+         \"total_assertions_checked\":{},\
+         \"throughput_checks_per_sec\":{},\
+         \"zero_divergences_and_zero_panics\":{},\
+         \"fuzz\":{{\
+            \"total_mutations_executed\":{},\
+            \"waf_mutations_blocked\":{},\
+            \"rag_evasions_blocked\":{},\
+            \"predicate_inputs_parsed_or_rejected\":{},\
+            \"sandbox_escape_attempts_denied\":{},\
+            \"panics_observed\":{}\
+         }},\
+         \"differential_oracle\":{{\
+            \"operations_executed\":{},\
+            \"oracle_live_keys\":{},\
+            \"masstree_verified_ops\":{},\
+            \"art_verified_ops\":{},\
+            \"s3_fifo_verified_hits\":{},\
+            \"sieve_verified_hits\":{},\
+            \"range_scans_verified\":{},\
+            \"divergences_found\":{}\
+         }},\
+         \"crypto_bft\":{{\
+            \"shamir_quorum_trials\":{},\
+            \"aead_bitflip_trials\":{},\
+            \"hotstuff_bft_views_verified\":{},\
+            \"safety_violations\":{}\
+         }},\
+         \"six_dialect_metamorphic_sql\":{{\
+            \"dialects_verified\":{sql_dialects_verified},\
+            \"postgres_ddl_preview\":{}\
+         }},\
+         \"windows10_pageheap_wer\":{{\
+            \"ready\":{win10_pageheap_ok},\
+            \"fls_hpa_global_flag_hex\":{},\
+            \"wer_minidump_flags_hex\":{}\
+         }}}}",
+        t0.elapsed().as_micros(),
+        report.total_assertions_checked,
+        report.throughput_checks_per_sec,
+        report.zero_divergences_and_zero_panics,
+        report.fuzz.total_mutations_executed,
+        report.fuzz.waf_mutations_blocked,
+        report.fuzz.rag_evasions_blocked,
+        report.fuzz.predicate_inputs_parsed_or_rejected,
+        report.fuzz.sandbox_escape_attempts_denied,
+        report.fuzz.panics_observed,
+        report.differential_oracle.operations_executed,
+        report.differential_oracle.oracle_live_keys,
+        report.differential_oracle.masstree_verified_ops,
+        report.differential_oracle.art_verified_ops,
+        report.differential_oracle.s3_fifo_verified_hits,
+        report.differential_oracle.sieve_verified_hits,
+        report.differential_oracle.range_scans_verified,
+        report.differential_oracle.divergences_found,
+        report.crypto_bft.shamir_quorum_trials,
+        report.crypto_bft.aead_bitflip_trials,
+        report.crypto_bft.hotstuff_bft_views_verified,
+        report.crypto_bft.safety_violations,
+        json_string_literal(&sample_sql),
+        json_string_literal(win10_gflags_hex),
+        json_string_literal(win10_wer_dump_hex),
+    )
+}
+
 fn build_certify_all_json(state: &PortalSharedState) -> String {
     let t0 = Instant::now();
     let redteam_json = build_redteam_audit_json(state);
@@ -1680,15 +1856,17 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
     let noisy_json = build_noisy_neighbor_json(&HashMap::new());
     let bft_sandbox_json = build_bft_and_sandbox_json(&HashMap::new());
     let zipf_chaos_json = build_zipf_and_chaos_json(state, &HashMap::new());
+    let diff_fuzz_json = build_differential_fuzz_json(state, &HashMap::new());
 
     let receipt_payload = format!(
-        "rt={}|cr={}|sql={}|sc={}|bft={}|zf={}",
+        "rt={}|cr={}|sql={}|sc={}|bft={}|zf={}|df={}",
         redteam_json.len(),
         crypto_json.len(),
         sql_json.len(),
         scale_json.len(),
         bft_sandbox_json.len(),
-        zipf_chaos_json.len()
+        zipf_chaos_json.len(),
+        diff_fuzz_json.len(),
     );
     let mac = hmac_sha256(
         b"linda-portal-certification-hmac-key-2026",
@@ -1705,7 +1883,8 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
         && scale_json.contains("\"ok\":true")
         && noisy_json.contains("\"enterprise_drop_rate_bps\":0")
         && bft_sandbox_json.contains("\"byzantine_equivocation_slashed\":true")
-        && zipf_chaos_json.contains("\"linearizable\":true");
+        && zipf_chaos_json.contains("\"linearizable\":true")
+        && diff_fuzz_json.contains("\"zero_divergences_and_zero_panics\":true");
 
     format!(
         "{{\"certified\":{certified},\
@@ -1718,7 +1897,8 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
          \"multicore_scalability\":{scale_json},\
          \"noisy_neighbor\":{noisy_json},\
          \"bft_sandbox\":{bft_sandbox_json},\
-         \"zipf_chaos\":{zipf_chaos_json}}}",
+         \"zipf_chaos\":{zipf_chaos_json},\
+         \"differential_fuzz\":{diff_fuzz_json}}}",
         json_string_literal(if certified {
             "CERTIFIED_ENTERPRISE_READY"
         } else {

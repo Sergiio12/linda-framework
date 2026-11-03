@@ -235,6 +235,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "seccomp-landlock-wasi"
             | "zipf-jepsen-chaos",
         ) => super::bft_sandbox_chaos_gen::generate_bft_sandbox_chaos(&arguments[1..]),
+        Some(
+            "fuzz-torture"
+            | "differential-fuzz"
+            | "metamorphic-oracle"
+            | "win10-pageheap",
+        ) => super::fuzz_metamorphic_torture_gen::generate_fuzz_torture(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

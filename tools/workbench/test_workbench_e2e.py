@@ -83,17 +83,17 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 34)
-        self.assertEqual(body["total_count"], 34)
+        self.assertEqual(body["passed_count"], 35)
+        self.assertEqual(body["total_count"], 35)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 64)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 61)
-        self.assertEqual(ov["stats"]["cli_generators"], 62)
-        self.assertEqual(ov["stats"]["migration_templates"], 62)
-        self.assertEqual(ov["stats"]["mcp_tools"], 132)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 65)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 62)
+        self.assertEqual(ov["stats"]["cli_generators"], 63)
+        self.assertEqual(ov["stats"]["migration_templates"], 63)
+        self.assertEqual(ov["stats"]["mcp_tools"], 134)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -929,6 +929,37 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         )
         self.assertEqual(st_bsc_atk, 200)
         self.assertFalse(bsc_atk["sandbox_clean_ok"])
+
+        # 26. Z3 SMT-LIB2 .smt2 SDK + SplitMix64 Differential Fuzzing + BTreeMap Oracle + Metamorphic + Win10 PageHeap
+        st_z3, _, z3_res = self._post_json("/api/workbench/sdk-gen", {"target": "z3"})
+        self.assertEqual(st_z3, 200)
+        self.assertTrue(z3_res["ok"])
+        self.assertTrue(z3_res["files"][0]["filename"].endswith("linda_api_client.smt2"))
+        self.assertIn("(set-logic QF_LIA)", z3_res["files"][0]["code"])
+        self.assertIn("rfc9112_no_cl_te_conflict", z3_res["files"][0]["code"])
+
+        st_fmt, _, fmt = self._post_json(
+            "/api/workbench/fuzz-metamorphic-torture",
+            {
+                "seed": "20261103",
+                "fuzz_iterations": "300",
+                "oracle_operations": "2000",
+                "crypto_trials": "6",
+                "sql_engine": "oracle",
+            },
+        )
+        self.assertEqual(st_fmt, 200)
+        self.assertTrue(fmt["ok"])
+        self.assertTrue(fmt["zero_divergences_and_zero_panics"])
+        self.assertEqual(fmt["panics_observed"], 0)
+        self.assertEqual(fmt["oracle_divergences"], 0)
+        self.assertEqual(fmt["waf_blocked"] * 4, fmt["fuzz_mutations"])
+        self.assertEqual(fmt["safety_violations"], 0)
+        self.assertEqual(fmt["extended_redteam_vectors"], 18)
+        self.assertEqual(fmt["extended_redteam_score_bps"], 10000)
+        self.assertEqual(fmt["six_dialects_verified"], 6)
+        self.assertIn(":1", fmt["dialect_fuzz_sql"])
+        self.assertTrue(fmt["win10_pageheap_valid"])
 
 
 if __name__ == "__main__":

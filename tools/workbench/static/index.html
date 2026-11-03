@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v26.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v27.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -96,6 +96,7 @@
         <button class="tab-btn" data-tab="tab-space-subsea-logistics" type="button">30. Espacio DTN BPv7/CCSDS CDM, Subsea BOP/Pipeline/NACE &amp; GS1/VDA5050/ColdChain/RS485</button>
         <button class="tab-btn" data-tab="tab-security-scale-audit" type="button">31. Seguridad Red-Team OWASP, Edge WAF RFC 9112, Escalabilidad Multi-Core &amp; Win10 DDoS</button>
         <button class="tab-btn" data-tab="tab-bft-sandbox-chaos" type="button">32. Consenso BFT HotStuff, Sandbox Seccomp/Landlock/WASI, Zipf/Jepsen &amp; Win10 WDAC</button>
+        <button class="tab-btn" data-tab="tab-fuzz-metamorphic-torture" type="button">33. Fuzzer Diferencial SplitMix64, Oráculo BTreeMap, Metamórfico Cripto/BFT &amp; Win10 PageHeap</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1605,6 +1606,60 @@ impl PetController {
             <button class="btn btn-warn" id="preset-bsc-atk-btn" type="button">Simular Escape de Contenedor `ptrace`</button>
           </div>
           <div class="output-box" id="bsc-output"></div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-fuzz-metamorphic-torture">
+        <div class="card">
+          <div class="card-header">
+            <h2>Fuzzer Adversario Determinista `SplitMix64` + Oráculo Diferencial `BTreeMap` + Tortura Metamórfica `Shamir / ChaCha20-Poly1305 / HotStuff` + 6-SQL Metamórfico + Win10 `PageHeap + AppVerifier + WER LocalDumps`</h2>
+            <span class="badge badge-pass" id="fmt-verdict">FUZZER DIFERENCIAL, ORÁCULO BTREEMAP &amp; METAMÓRFICO OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor <code>UnifiedDeepTortureCampaignRunner</code>: miles de mutaciones polimórficas contra WAF/RAG/Predicados/Sandbox, verificación paso a paso de <code>MasstreeIndex</code>, <code>AdaptiveRadixTree</code>, <code>S3FifoCache</code> y <code>SieveCache</code> frente al oráculo exacto <code>BTreeMap</code>, invariantes metamórficos de <code>Shamir GF(2^8)</code>, <code>Poly1305</code> y <code>HotStuff 3-Chain</code>, el catálogo 6-SQL <code>DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog</code> y el plan <code>Windows 10 PageHeap (0x02000000) + WER LocalDumps (0x00001006)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="fmt-seed">Semilla Reproducible `u64`</label>
+              <input class="mono" type="number" id="fmt-seed" value="20261103" min="1" />
+            </div>
+            <div class="field">
+              <label for="fmt-fuzz">Mutaciones Fuzzer Adversario</label>
+              <input class="mono" type="number" id="fmt-fuzz" value="600" min="64" max="5000" />
+            </div>
+            <div class="field">
+              <label for="fmt-oracle">Operaciones Oráculo `BTreeMap`</label>
+              <input class="mono" type="number" id="fmt-oracle" value="4000" min="128" max="30000" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="fmt-trials">Rondas Cripto/Shamir/BFT</label>
+              <input class="mono" type="number" id="fmt-trials" value="10" min="4" max="48" />
+            </div>
+            <div class="field">
+              <label for="fmt-sql">Motor SQL Auditoría Evasiones</label>
+              <select id="fmt-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fmt-preset">Mutación Polimórfica</label>
+              <select id="fmt-preset">
+                <option value="default" selected>Semilla Estándar (Reproducible)</option>
+                <option value="chaos">Semilla Caótica Alternativa</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-fmt-btn" type="button">Ejecutar Campaña Diferencial SplitMix64 + Oráculo BTreeMap + Metamórfico</button>
+          </div>
+          <div class="output-box" id="fmt-output"></div>
         </div>
       </section>
     </main>

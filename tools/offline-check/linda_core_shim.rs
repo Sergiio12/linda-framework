@@ -92,6 +92,8 @@ pub mod ddsketch_quantile;
 pub mod deadline_budget;
 #[path = "../../crates/linda-core/src/dicom_hl7_pacs_imaging.rs"]
 pub mod dicom_hl7_pacs_imaging;
+#[path = "../../crates/linda-core/src/differential_fuzz_metamorphic_torture.rs"]
+pub mod differential_fuzz_metamorphic_torture;
 #[path = "../../crates/linda-core/src/differential_privacy.rs"]
 pub mod differential_privacy;
 #[path = "../../crates/linda-core/src/disruptor_ring.rs"]

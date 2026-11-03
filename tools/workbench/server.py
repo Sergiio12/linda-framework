@@ -85,6 +85,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "promela", "label": "SPIN 6.5 / Promela (Holzmann LTL Model-Checked HTTP SDK)"},
     {"id": "cbmc", "label": "CPROVER CBMC 6.3+ (Bounded Model-Checked C99 HTTP SDK)"},
     {"id": "tamarin", "label": "Tamarin Prover 1.10+ (Dolev-Yao Security Protocol .spthy SDK)"},
+    {"id": "z3", "label": "Microsoft Z3 / cvc5 (SMT-LIB v2.6 QF_LIA Theorem-Prover .smt2 SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -170,6 +171,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "space-subsea-logistics",
     "security-scale-audit",
     "bft-sandbox-chaos",
+    "fuzz-torture",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -588,10 +590,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 64,
+                "enterprise_autoconfigs": 65,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 62,
+                "cli_generators": 63,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -611,13 +613,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 64 modules
+        # 1. Autoconfiguration 65 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-64",
-                "title": "Autoconfiguración Spring-Grade (64 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 64 and ac.get("matched_modules", 0) >= 62),
+                "id": "autoconfig-enterprise-65",
+                "title": "Autoconfiguración Spring-Grade (65 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 65 and ac.get("matched_modules", 0) >= 63),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -1589,6 +1591,39 @@ class WorkbenchRuntime:
             }
         )
 
+        # 35. SplitMix64 Differential Fuzzing + BTreeMap Oracle + Metamorphic Shamir/Poly1305/HotStuff + 6-SQL + Win10 PageHeap
+        fmt_ok = self.run_engine(
+            "fuzz-metamorphic-torture",
+            {
+                "seed": "20261103",
+                "fuzz_iterations": "400",
+                "oracle_operations": "3000",
+                "crypto_trials": "8",
+                "sql_engine": "mssql",
+            },
+        )
+        checks.append(
+            {
+                "id": "splitmix64-differential-oracle-metamorphic-win10-pageheap",
+                "title": "Fuzzer Diferencial SplitMix64 + Oráculo BTreeMap (Masstree/ART/S3-FIFO/SIEVE) + Metamórfico Shamir/Poly1305/HotStuff + 6-SQL + Win10 PageHeap",
+                "passed": bool(
+                    fmt_ok.get("ok")
+                    and fmt_ok.get("zero_divergences_and_zero_panics") is True
+                    and fmt_ok.get("panics_observed") == 0
+                    and fmt_ok.get("oracle_divergences") == 0
+                    and fmt_ok.get("waf_blocked", 0) > 0
+                    and fmt_ok.get("waf_blocked", 0) * 4 == fmt_ok.get("fuzz_mutations", -1)
+                    and fmt_ok.get("safety_violations") == 0
+                    and fmt_ok.get("extended_redteam_score_bps") == 10000
+                    and fmt_ok.get("six_dialects_verified") == 6
+                    and "@P1" in fmt_ok.get("dialect_fuzz_sql", "")
+                    and fmt_ok.get("win10_pageheap_valid") is True
+                ),
+                "latency_ms": fmt_ok.get("rust_latency_ms", 0),
+                "detail": "SplitMix64 100% bloqueo de evasiones WAF/RAG/Sandbox · BTreeMap 0 divergencias · Shamir+Poly1305+HotStuff 0 violaciones · 18/18 Red-Team extendido · 6/6 SQL metamórfico · Win10 PageHeap 0x02000000 + WER 0x00001006",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1728,6 +1763,7 @@ class WorkbenchRuntime:
                 "/api/workbench/space-subsea-logistics",
                 "/api/workbench/security-scale-audit",
                 "/api/workbench/bft-sandbox-chaos",
+                "/api/workbench/fuzz-metamorphic-torture",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1983,6 +2019,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/space-subsea-logistics",
                     "/api/workbench/security-scale-audit",
                     "/api/workbench/bft-sandbox-chaos",
+                    "/api/workbench/fuzz-metamorphic-torture",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

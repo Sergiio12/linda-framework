@@ -59,6 +59,8 @@ pub mod aviation_medical_uds_sql;
 pub mod avionics_supplychain_oran_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bft_sandbox_chaos_sql.rs"]
 pub mod bft_sandbox_chaos_sql;
+#[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
+pub mod fuzz_metamorphic_torture_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
 pub mod dicom_building_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
@@ -107,6 +109,8 @@ mod avionics_supplychain_oran_gen;
 mod bench_gen;
 #[path = "../../crates/linda-cli/src/bft_sandbox_chaos_gen.rs"]
 mod bft_sandbox_chaos_gen;
+#[path = "../../crates/linda-cli/src/fuzz_metamorphic_torture_gen.rs"]
+mod fuzz_metamorphic_torture_gen;
 #[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
 mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
@@ -6590,6 +6594,106 @@ fn handle_bft_sandbox_chaos(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_fuzz_metamorphic_torture(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use fuzz_metamorphic_torture_sql::{
+        DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog,
+        DEFAULT_WAF_EVASION_REGRESSIONS_TABLE,
+    };
+    use linda_core::differential_fuzz_metamorphic_torture::UnifiedDeepTortureCampaignRunner;
+    use linda_core::windows_ipc::Windows10PageHeapAppVerifierAndWerLocalDumpPlan;
+
+    let seed: u64 = params
+        .get("seed")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(20_261_103);
+    let fuzz_iterations: usize = params
+        .get("fuzz_iterations")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(600)
+        .clamp(64, 5_000);
+    let oracle_operations: usize = params
+        .get("oracle_operations")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(4_000)
+        .clamp(128, 30_000);
+    let crypto_trials: usize = params
+        .get("crypto_trials")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(10)
+        .clamp(4, 48);
+    let sql_engine = params.get("sql_engine").map_or("postgres", String::as_str);
+
+    let report = match UnifiedDeepTortureCampaignRunner::execute_campaign(
+        seed,
+        fuzz_iterations,
+        oracle_operations,
+        crypto_trials,
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string()));
+        }
+    };
+
+    let dialect = match sql_engine {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let dialect_fuzz_sql = DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::select_evasion_regressions_by_finding_query(
+        dialect,
+        DEFAULT_WAF_EVASION_REGRESSIONS_TABLE,
+        "AUD-12",
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+    let six_dialects_verified = DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::verify_six_dialect_metamorphic_invariants()
+        .unwrap_or(0);
+
+    let (win10_pageheap_valid, win10_pageheap_ps1) =
+        match Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
+            "linda-fuzz-harness.exe",
+            16,
+            true,
+            true,
+        ) {
+            Ok(p) => (true, p.render_windows10_powershell_pageheap_script()),
+            Err(_) => (false, String::new()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"seed\":{seed},\"total_assertions_checked\":{},\"throughput_checks_per_sec\":{},\"zero_divergences_and_zero_panics\":{},\"fuzz_mutations\":{},\"waf_blocked\":{},\"rag_blocked\":{},\"sandbox_denied\":{},\"panics_observed\":{},\"oracle_operations\":{},\"oracle_divergences\":{},\"masstree_ops\":{},\"art_ops\":{},\"s3_fifo_hits\":{},\"sieve_hits\":{},\"range_scans\":{},\"shamir_trials\":{},\"aead_bitflip_trials\":{},\"hotstuff_views\":{},\"safety_violations\":{},\"extended_redteam_vectors\":{},\"extended_redteam_blocked\":{},\"extended_redteam_score_bps\":{},\"six_dialects_verified\":{six_dialects_verified},\"dialect_fuzz_sql\":{},\"win10_pageheap_valid\":{win10_pageheap_valid},\"win10_pageheap_global_flag_hex\":\"0x02000000\",\"win10_wer_minidump_hex\":\"0x00001006\",\"win10_pageheap_ps1\":{}}}",
+        report.total_assertions_checked,
+        report.throughput_checks_per_sec,
+        report.zero_divergences_and_zero_panics,
+        report.fuzz.total_mutations_executed,
+        report.fuzz.waf_mutations_blocked,
+        report.fuzz.rag_evasions_blocked,
+        report.fuzz.sandbox_escape_attempts_denied,
+        report.fuzz.panics_observed,
+        report.differential_oracle.operations_executed,
+        report.differential_oracle.divergences_found,
+        report.differential_oracle.masstree_verified_ops,
+        report.differential_oracle.art_verified_ops,
+        report.differential_oracle.s3_fifo_verified_hits,
+        report.differential_oracle.sieve_verified_hits,
+        report.differential_oracle.range_scans_verified,
+        report.crypto_bft.shamir_quorum_trials,
+        report.crypto_bft.aead_bitflip_trials,
+        report.crypto_bft.hotstuff_bft_views_verified,
+        report.crypto_bft.safety_violations,
+        report.extended_redteam_vectors,
+        report.extended_redteam_blocked,
+        report.extended_redteam_score_bps,
+        json_str(&dialect_fuzz_sql),
+        json_str(&win10_pageheap_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -6627,6 +6731,7 @@ fn main() {
         "space-subsea-logistics" => handle_space_subsea_logistics(&params),
         "security-scale-audit" => handle_security_scale_audit(&params),
         "bft-sandbox-chaos" => handle_bft_sandbox_chaos(&params),
+        "fuzz-metamorphic-torture" => handle_fuzz_metamorphic_torture(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

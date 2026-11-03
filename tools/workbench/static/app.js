@@ -1128,6 +1128,38 @@
     runBftSandboxChaos();
   });
 
+  // Tab 33: SplitMix64 Differential Fuzzing + BTreeMap Oracle + Metamorphic Crypto/BFT + 6-SQL + Win10 PageHeap
+  async function runFuzzMetamorphicTorture() {
+    const { body } = await apiPost('/api/workbench/fuzz-metamorphic-torture', {
+      seed: $('fmt-seed').value,
+      fuzz_iterations: $('fmt-fuzz').value,
+      oracle_operations: $('fmt-oracle').value,
+      crypto_trials: $('fmt-trials').value,
+      sql_engine: $('fmt-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.zero_divergences_and_zero_panics &&
+        body.oracle_divergences === 0 &&
+        body.panics_observed === 0 &&
+        body.safety_violations === 0 &&
+        body.six_dialects_verified === 6 &&
+        body.win10_pageheap_valid
+    );
+    const verdict = $('fmt-verdict');
+    verdict.textContent = ok
+      ? `SplitMix64 ${body.fuzz_mutations} mutaciones · BTreeMap 0 divergencias · ${body.total_assertions_checked} checks · ${body.rust_latency_ms} ms`
+      : `DIVERGENCIA O PÁNICO DETECTADO EN CAMPAÑA DIFERENCIAL`;
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('fmt-output').textContent = pretty(body);
+  }
+  $('run-fmt-btn').addEventListener('click', runFuzzMetamorphicTorture);
+  $('fmt-sql').addEventListener('change', runFuzzMetamorphicTorture);
+  $('fmt-preset').addEventListener('change', () => {
+    $('fmt-seed').value = $('fmt-preset').value === 'chaos' ? '987654321' : '20261103';
+    runFuzzMetamorphicTorture();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {

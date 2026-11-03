@@ -93,6 +93,8 @@ pub mod deadline_budget;
 mod dependency;
 /// NEMA DICOM PS3.5/PS3.10 Explicit VR LE, PS3.15 HIPAA De-ID & DICOMweb STOW-RS/WADO-RS.
 pub mod dicom_hl7_pacs_imaging;
+/// Continuous Property-Based Differential Fuzzing, `SplitMix64` Mutator & `BTreeMap` Oracle.
+pub mod differential_fuzz_metamorphic_torture;
 /// $(\epsilon, \delta)$-Differential Privacy budget accountant & calibrated Laplace/Gaussian noise.
 pub mod differential_privacy;
 /// LMAX Disruptor-style bounded power-of-two MPMC sequence ring buffer.
@@ -524,6 +526,12 @@ pub use dicom_hl7_pacs_imaging::{
     DeIdentifiedDicomReceipt, DicomDataElement, DicomExplicitVrCodec, DicomPacsError, DicomTag,
     DicomWebStowWadoMultipartEngine, HipaaSafeHarborDeIdentifier, DICOM_MAGIC_PREFIX,
     DICOM_PREAMBLE_BYTES, MIN_DICOM_DEID_SECRET_BYTES,
+};
+pub use differential_fuzz_metamorphic_torture::{
+    AdversarialFuzzReport, DeterministicSplitMix64Fuzzer, DifferentialOracleReport,
+    DifferentialStorageAndCacheOracle, DifferentialTortureError, MetamorphicCryptoAndBftPropertySuite,
+    MetamorphicCryptoBftReport, SplitMix64Rng, UnifiedDeepTortureCampaignRunner,
+    UnifiedDeepTortureReport,
 };
 pub use differential_privacy::{DpQueryReceipt, PrivacyBudgetAccountant};
 pub use disruptor_ring::{
@@ -1086,11 +1094,12 @@ pub use windows_ipc::{
     Windows10MmcssPacketQosDscpPlan, Windows10MsQuicSchannelKernelOffloadPlan,
     Windows10NamedPipeSddlSecurityPlan, Windows10NetworkDirectNdkpiRdmaPlan,
     Windows10NtfsStorageTuningPlan, Windows10NumaAffinityPlan,
-    Windows10NvmeProtocolCommandPassthroughPlan, Windows10PerCoreSocketShardingPlan,
-    Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
-    Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
-    Windows10RegistryConfigPlan, Windows10RestrictedTokenAndWdacSandboxPlan,
-    Windows10ScmServicePlan, Windows10SerialRs485ToggleUartPlan, Windows10SharedMemoryRingPlan,
+    Windows10NvmeProtocolCommandPassthroughPlan, Windows10PageHeapAppVerifierAndWerLocalDumpPlan,
+    Windows10PerCoreSocketShardingPlan, Windows10PerfCounterPlan,
+    Windows10ProcessorGroupIdealCpuPlan, Windows10PtpHardwareTimestampingPlan,
+    Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan, Windows10RegistryConfigPlan,
+    Windows10RestrictedTokenAndWdacSandboxPlan, Windows10ScmServicePlan,
+    Windows10SerialRs485ToggleUartPlan, Windows10SharedMemoryRingPlan,
     Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
     Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
@@ -1105,11 +1114,13 @@ pub use windows_ipc::{
     WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
-    WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN, WIN32_FLT_PORT_ALL_ACCESS, WIN32_FWP_ACTION_BLOCK,
-    WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE,
-    WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND, WIN32_MSQUIC_API_VERSION_2,
+    WIN32_FLG_HEAP_PAGE_ALLOCS, WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN, WIN32_FLT_PORT_ALL_ACCESS,
+    WIN32_FWP_ACTION_BLOCK, WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL,
+    WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE, WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,
+    WIN32_MINIDUMP_FULL_MEMORY_FLAGS, WIN32_MSQUIC_API_VERSION_2,
     WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA,
-    WIN32_NT_TIMER_RESOLUTION_500US_100NS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+    WIN32_NT_TIMER_RESOLUTION_500US_100NS, WIN32_PAGE_HEAP_FULL_TRACES,
+    WIN32_PIPE_REJECT_REMOTE_CLIENTS,
     WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
     WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,

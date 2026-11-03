@@ -25,6 +25,7 @@ mod envoy_xdp_dataplane_gen;
 mod error;
 mod falco_tetragon_gen;
 mod ffi_gen;
+mod fuzz_metamorphic_torture_gen;
 mod gateway_gen;
 mod graphql_gen;
 mod helm_gen;

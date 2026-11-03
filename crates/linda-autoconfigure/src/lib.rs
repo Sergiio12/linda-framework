@@ -8835,6 +8835,110 @@ impl AutoConfiguration for EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfigura
     }
 }
 
+/// Auto-configuration (#65) for Continuous Property-Based Differential Fuzzing (`SplitMix64`),
+/// `BTreeMap` Storage/Cache State-Machine Oracle, and Metamorphic `Shamir`/`ChaCha20-Poly1305`/`HotStuff`
+/// Verification under `linda.enterprise.fuzz_metamorphic_torture.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.fuzz_metamorphic_torture"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.fuzz_metamorphic_torture.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(
+                MissingComponentCondition::<linda_core::DeterministicSplitMix64Fuzzer>::new(),
+            ),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        use linda_core::{
+            DeterministicSplitMix64Fuzzer, DifferentialStorageAndCacheOracle,
+            MetamorphicCryptoAndBftPropertySuite,
+        };
+
+        let env = context.environment();
+        let seed = u64::from(parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.fuzz_metamorphic_torture.seed",
+            20_261_103,
+            "32-bit deterministic PRNG seed",
+        )?);
+        let fuzz_iterations = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.fuzz_metamorphic_torture.fuzz-iterations",
+            256,
+            "SplitMix64 fuzz iterations in 16..=200_000",
+        )? as usize;
+        let oracle_operations = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.fuzz_metamorphic_torture.oracle-operations",
+            2_048,
+            "Differential BTreeMap oracle operations in 32..=250_000",
+        )? as usize;
+        let crypto_trials = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.fuzz_metamorphic_torture.crypto-trials",
+            16,
+            "Metamorphic Shamir/Poly1305/HotStuff trials in 4..=10_000",
+        )? as usize;
+
+        let fuzzer =
+            DeterministicSplitMix64Fuzzer::new(seed, fuzz_iterations).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.fuzz_metamorphic_torture.fuzz-iterations".into(),
+                        value: fuzz_iterations.to_string(),
+                        expected: "fuzz-iterations in 16..=200_000",
+                    },
+                )
+            })?;
+        let oracle =
+            DifferentialStorageAndCacheOracle::new(seed, oracle_operations, 256, 64).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.fuzz_metamorphic_torture.oracle-operations"
+                                .into(),
+                            value: oracle_operations.to_string(),
+                            expected: "oracle-operations in 32..=250_000",
+                        },
+                    )
+                },
+            )?;
+        let metamorphic = MetamorphicCryptoAndBftPropertySuite::new(seed, crypto_trials).map_err(
+            |_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.fuzz_metamorphic_torture.crypto-trials".into(),
+                        value: crypto_trials.to_string(),
+                        expected: "crypto-trials in 4..=10_000",
+                    },
+                )
+            },
+        )?;
+
+        context.register(fuzzer)?;
+        if !context.contains::<DifferentialStorageAndCacheOracle>() {
+            context.register(oracle)?;
+        }
+        if !context.contains::<MetamorphicCryptoAndBftPropertySuite>() {
+            context.register(metamorphic)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -8949,6 +9053,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseBftHotStuffSandboxAndZipfChaosAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -9872,7 +9979,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -12619,5 +12726,70 @@ mod tests {
             &ctx,
         )
         .expect("second apply is skipped via MissingComponentCondition"));
+    }
+
+    #[test]
+    fn enterprise_differential_fuzz_metamorphic_registers_fuzzer_oracle_and_crypto_suite() {
+        let ctx = ApplicationContext::default();
+        assert!(apply(
+            &EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
+            &ctx,
+        )
+        .expect("fuzz/oracle autoconfig"));
+        let fuzzer = ctx
+            .get::<linda_core::DeterministicSplitMix64Fuzzer>()
+            .expect("fuzzer bean");
+        let rep = fuzzer.execute_campaign().expect("fuzz campaign");
+        assert_eq!(rep.panics_observed, 0);
+        assert!(ctx.contains::<linda_core::DifferentialStorageAndCacheOracle>());
+        assert!(ctx.contains::<linda_core::MetamorphicCryptoAndBftPropertySuite>());
+    }
+
+    #[test]
+    fn enterprise_differential_fuzz_metamorphic_respects_disabled_toggle() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.fuzz_metamorphic_torture.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(
+            &EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
+            &ctx,
+        )
+        .expect("disabled cleanly"));
+        assert!(!ctx.contains::<linda_core::DeterministicSplitMix64Fuzzer>());
+    }
+
+    #[test]
+    fn enterprise_differential_fuzz_metamorphic_rejects_out_of_range_budgets() {
+        for (key, bad_val) in [
+            ("linda.enterprise.fuzz_metamorphic_torture.fuzz-iterations", "2"),
+            ("linda.enterprise.fuzz_metamorphic_torture.oracle-operations", "8"),
+            ("linda.enterprise.fuzz_metamorphic_torture.crypto-trials", "1"),
+        ] {
+            let ctx = ApplicationContext::new(
+                EnvironmentBuilder::new().property(key, bad_val).build(),
+            );
+            assert!(apply(
+                &EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
+                &ctx,
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn enterprise_differential_fuzz_metamorphic_is_idempotent_on_duplicate_apply() {
+        let ctx = ApplicationContext::default();
+        assert!(apply(
+            &EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
+            &ctx,
+        )
+        .expect("first apply"));
+        assert!(!apply(
+            &EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
+            &ctx,
+        )
+        .expect("second apply skipped"));
     }
 }

@@ -76,6 +76,8 @@ pub mod event_store;
 pub mod faster_checkpoint_sql;
 #[path = "../../crates/starters/linda-starter-data/src/fts_catalog.rs"]
 pub mod fts_catalog;
+#[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
+pub mod fuzz_metamorphic_torture_sql;
 #[path = "../../crates/starters/linda-starter-data/src/geo_spatial_sql.rs"]
 pub mod geo_spatial_sql;
 #[path = "../../crates/starters/linda-starter-data/src/graph_cte.rs"]

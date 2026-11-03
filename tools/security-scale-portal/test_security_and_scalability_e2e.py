@@ -170,7 +170,31 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         resp = raw_tcp_exchange(self.port, b"\xff\xfe\xfd\x00\x80\r\n\r\n")
         self.assertTrue(resp.startswith(b"HTTP/1.1 400"), resp[:120])
 
-        # 8. Path traversal, SSRF metadata & SQLi on outer HTTP endpoints
+        # 8. RFC 9110 §8.6 leading-plus Content-Length (+42) desync
+        resp = raw_tcp_exchange(
+            self.port,
+            b"POST /api/status HTTP/1.1\r\nHost: example\r\nContent-Length: +4\r\n\r\n{}",
+        )
+        self.assertTrue(resp.startswith(b"HTTP/1.1 400"), resp[:120])
+        self.assertIn(b"WAF-SMUGGLE-BAD-CL", resp)
+
+        # 9. RFC 9112 §3.2 duplicate Host header (cache poisoning)
+        resp = raw_tcp_exchange(
+            self.port,
+            b"GET /api/status HTTP/1.1\r\nHost: example\r\nHost: evil\r\n\r\n",
+        )
+        self.assertTrue(resp.startswith(b"HTTP/1.1 400"), resp[:120])
+        self.assertIn(b"WAF-SMUGGLE-DUP-HOST", resp)
+
+        # 10. Bare Transfer-Encoding on fixed-length edge listener (TE.0 desync)
+        resp = raw_tcp_exchange(
+            self.port,
+            b"POST /api/status HTTP/1.1\r\nHost: example\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+        )
+        self.assertTrue(resp.startswith(b"HTTP/1.1 400"), resp[:120])
+        self.assertIn(b"WAF-SMUGGLE-TE-DESYNC", resp)
+
+        # 11. Path traversal, SSRF metadata & SQLi on outer HTTP endpoints
         st_trav, _, body_trav = self._http_json("GET", "/v1/files/..%2f..%2fetc/passwd")
         self.assertIn(st_trav, (400, 403))
         self.assertTrue(body_trav["blocked"])
@@ -187,12 +211,12 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         self.assertIn(st_sqli, (400, 403))
         self.assertTrue(body_sqli["blocked"])
 
-    def test_03_redteam_14_vectors_crypto_torture_sql_matrix_and_certify_all(self) -> None:
+    def test_03_redteam_20_vectors_crypto_torture_sql_matrix_and_certify_all(self) -> None:
         st, _, status_data = self._http_json("GET", "/api/status")
         self.assertEqual(st, 200)
-        self.assertEqual(status_data["service"], "Linda Security & Scalability Torture Lab v2.0")
-        self.assertEqual(status_data["enterprise_autoconfigs_total"], 64)
-        self.assertEqual(status_data["enterprise_autoconfigs_applied"], 62)
+        self.assertEqual(status_data["service"], "Linda Security & Scalability Torture Lab v3.0")
+        self.assertEqual(status_data["enterprise_autoconfigs_total"], 65)
+        self.assertEqual(status_data["enterprise_autoconfigs_applied"], 63)
         self.assertTrue(status_data["windows10_ddos_shield"]["ready"])
 
         st, _, cert = self._http_json("POST", "/api/certify-all", {})
@@ -200,8 +224,8 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         self.assertTrue(cert["certified"])
         self.assertEqual(cert["verdict"], "CERTIFIED_ENTERPRISE_READY")
         self.assertEqual(len(cert["hmac_sha256_receipt"]), 64)
-        self.assertEqual(cert["redteam"]["total_vectors"], 14)
-        self.assertEqual(cert["redteam"]["blocked_vectors"], 14)
+        self.assertEqual(cert["redteam"]["total_vectors"], 20)
+        self.assertEqual(cert["redteam"]["blocked_vectors"], 20)
         self.assertEqual(cert["redteam"]["defense_score_bps"], 10000)
         self.assertTrue(cert["crypto_torture"]["ok"])
         self.assertTrue(cert["sql_matrix"]["ok"])
@@ -209,6 +233,12 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         self.assertEqual(cert["noisy_neighbor"]["enterprise_drop_rate_bps"], 0)
         self.assertTrue(cert["bft_sandbox"]["bft_hotstuff"]["byzantine_equivocation_slashed"])
         self.assertTrue(cert["zipf_chaos"]["jepsen_chaos"]["linearizable"])
+        self.assertTrue(cert["differential_fuzz"]["ok"])
+        self.assertTrue(cert["differential_fuzz"]["zero_divergences_and_zero_panics"])
+        self.assertEqual(
+            cert["differential_fuzz"]["six_dialect_metamorphic_sql"]["dialects_verified"], 6
+        )
+        self.assertTrue(cert["differential_fuzz"]["windows10_pageheap_wer"]["ready"])
 
         # Custom Pentest Lab: Prompt Injection + GraphQL Bomb + JWT alg:none
         st, _, custom_atk = self._http_json(
@@ -312,6 +342,37 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         self.assertGreater(zc["zipf_stampede"]["backend_load_reduction_bps"], 4500)
         self.assertTrue(zc["jepsen_chaos"]["linearizable"])
         self.assertEqual(zc["jepsen_chaos"]["stale_read_anomalies"], 0)
+
+    def test_06_splitmix64_differential_oracle_metamorphic_and_win10_pageheap(self) -> None:
+        st, _, df = self._http_json(
+            "POST",
+            "/api/torture/differential-fuzz",
+            {
+                "seed": "20261103",
+                "fuzz_iterations": "1500",
+                "oracle_operations": "5000",
+                "crypto_trials": "12",
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(df["ok"])
+        self.assertTrue(df["zero_divergences_and_zero_panics"])
+        self.assertEqual(df["seed"], 20261103)
+        self.assertEqual(df["fuzz"]["panics_observed"], 0)
+        self.assertEqual(df["fuzz"]["waf_mutations_blocked"], 1500)
+        self.assertEqual(df["fuzz"]["rag_evasions_blocked"], 1500)
+        self.assertEqual(df["fuzz"]["sandbox_escape_attempts_denied"], 1500)
+        self.assertEqual(df["differential_oracle"]["divergences_found"], 0)
+        self.assertGreater(df["differential_oracle"]["s3_fifo_verified_hits"], 0)
+        self.assertGreater(df["differential_oracle"]["sieve_verified_hits"], 0)
+        self.assertGreater(df["differential_oracle"]["range_scans_verified"], 0)
+        self.assertEqual(df["crypto_bft"]["safety_violations"], 0)
+        self.assertEqual(df["crypto_bft"]["shamir_quorum_trials"], 12)
+        self.assertEqual(df["six_dialect_metamorphic_sql"]["dialects_verified"], 6)
+        self.assertTrue(df["windows10_pageheap_wer"]["ready"])
+        self.assertEqual(df["windows10_pageheap_wer"]["fls_hpa_global_flag_hex"], "0x02000000")
+        self.assertGreater(df["throughput_checks_per_sec"], 0)
+        self.assertGreater(df["total_assertions_checked"], 10_000)
 
 
 if __name__ == "__main__":

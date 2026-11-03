@@ -99,6 +99,8 @@ pub mod ddsketch_quantile;
 pub mod deadline_budget;
 #[path = "../../crates/linda-core/src/dicom_hl7_pacs_imaging.rs"]
 pub mod dicom_hl7_pacs_imaging;
+#[path = "../../crates/linda-core/src/differential_fuzz_metamorphic_torture.rs"]
+pub mod differential_fuzz_metamorphic_torture;
 #[path = "../../crates/linda-core/src/differential_privacy.rs"]
 pub mod differential_privacy;
 #[path = "../../crates/linda-core/src/disruptor_ring.rs"]
@@ -587,5 +589,28 @@ mod harness {
         )
         .expect("RS-485 plan");
         assert!(rs485.render_windows10_powershell_rs485_script().is_ascii());
+    }
+
+    #[test]
+    fn differential_fuzz_metamorphic_torture_and_win10_pageheap_collaborate() {
+        let campaign =
+            differential_fuzz_metamorphic_torture::UnifiedDeepTortureCampaignRunner::execute_campaign(
+                20_261_103, 64, 1_000, 8,
+            )
+            .expect("deep torture campaign");
+        assert!(campaign.zero_divergences_and_zero_panics);
+        assert_eq!(campaign.extended_redteam_vectors, 18);
+        assert_eq!(campaign.extended_redteam_score_bps, 10_000);
+
+        let pageheap = windows_ipc::Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
+            "linda-deep-fuzzer.exe",
+            12,
+            true,
+            true,
+        )
+        .expect("Win10 PageHeap plan");
+        assert!(pageheap
+            .render_windows10_powershell_pageheap_script()
+            .is_ascii());
     }
 }

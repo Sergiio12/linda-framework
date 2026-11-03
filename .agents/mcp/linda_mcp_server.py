@@ -2361,6 +2361,35 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "differential_fuzz_oracle_and_metamorphic_audit_planner",
+        "description": "Plans deterministic `SplitMix64` adversarial mutation fuzzing (`AUD-08`..`AUD-13` WAF/RAG/Wire evasions), `BTreeMap` stateful differential oracle runs across `MasstreeIndex`/`AdaptiveRadixTree`/`S3FifoCache`/`SieveCache`, and metamorphic `Shamir`/`ChaCha20-Poly1305`/`HotStuff` verification (`UnifiedDeepTortureCampaignRunner`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "seed": {"type": "integer", "default": 20261103},
+                "fuzz_iterations": {"type": "integer", "default": 512},
+                "oracle_operations": {"type": "integer", "default": 10000},
+                "crypto_trials": {"type": "integer", "default": 24},
+            },
+        },
+    },
+    {
+        "name": "fuzz_torture_sql_win10_pageheap_and_z3_helper",
+        "description": "Emits 6-engine `linda_fuzz_campaign_runs`, `linda_differential_oracle_checks` & `linda_waf_evasion_regressions` SQL (`DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog`), Windows 10 Full `PageHeap` (`0x02000000`) + `AppVerifier` + `WER LocalDumps` (`0x00001006`) plan, `fuzz-torture` CLI/migration commands, and `Z3 SMT-LIB2` (`sdk/linda_api_client.smt2`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "finding_code": {"type": "string", "default": "AUD-10"},
+                "app_name": {"type": "string", "default": "linda-fuzz-torture"},
+            },
+        },
+    },
 ]
 
 
@@ -6110,6 +6139,50 @@ class LindaMcpServer:
                 ),
                 "tamarin_sdk_command": "cargo linda generate sdk --target tamarin --force",
             }
+        elif name == "differential_fuzz_oracle_and_metamorphic_audit_planner":
+            seed = int(args.get("seed", 20261103))
+            fuzz_iters = max(16, min(200000, int(args.get("fuzz_iterations", 512))))
+            oracle_ops = max(32, min(250000, int(args.get("oracle_operations", 10000))))
+            crypto_trials = max(4, min(10000, int(args.get("crypto_trials", 24))))
+            total_assertions = (fuzz_iters * 4) + oracle_ops + (crypto_trials * 7) + 18
+            payload = {
+                "seed": seed,
+                "fuzz_iterations": fuzz_iters,
+                "total_mutations_executed": fuzz_iters * 4,
+                "oracle_operations": oracle_ops,
+                "crypto_trials": crypto_trials,
+                "extended_redteam_vectors": 18,
+                "total_assertions_checked": total_assertions,
+                "hardened_audit_findings": ["AUD-08", "AUD-09", "AUD-10", "AUD-11", "AUD-12", "AUD-13"],
+                "expected_divergences": 0,
+                "expected_panics": 0,
+            }
+        elif name == "fuzz_torture_sql_win10_pageheap_and_z3_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            fc = _sql_str(str(args.get("finding_code", "AUD-10")).strip() or "AUD-10")
+            app_slug = str(args.get("app_name", "linda-fuzz-torture")).strip() or "linda-fuzz-torture"
+            sql_map = {
+                "sqlite": f'SELECT regression_id, finding_code, matched_waf_rule FROM "linda_waf_evasion_regressions" WHERE finding_code = \'{fc}\';',
+                "postgres": f'SELECT regression_id, finding_code, matched_waf_rule FROM "linda_waf_evasion_regressions" WHERE finding_code = \'{fc}\';',
+                "mysql": f"SELECT regression_id, finding_code, matched_waf_rule FROM `linda_waf_evasion_regressions` WHERE finding_code = '{fc}';",
+                "mariadb": f"SELECT regression_id, finding_code, matched_waf_rule FROM `linda_waf_evasion_regressions` WHERE finding_code = '{fc}';",
+                "mssql": f"SELECT regression_id, finding_code, matched_waf_rule FROM [dbo].[linda_waf_evasion_regressions] WHERE finding_code = N'{fc}';",
+                "oracle": f'SELECT regression_id, finding_code, matched_waf_rule FROM "linda_waf_evasion_regressions" WHERE finding_code = \'{fc}\'',
+            }
+            payload = {
+                "engine": eng,
+                "win10_flg_heap_page_allocs_hex": "0x02000000",
+                "win10_page_heap_flags_hex": "0x00000023",
+                "win10_minidump_full_memory_hex": "0x00001006",
+                "evasion_regressions_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add fuzz_torture --template fuzz-torture --db {eng}"
+                ),
+                "fuzz_torture_command": (
+                    f"cargo linda generate fuzz-torture --name {app_slug} --fuzz-iterations 512 --oracle-operations 10000 --force"
+                ),
+                "z3_sdk_command": "cargo linda generate sdk --target z3 --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -6230,8 +6303,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 132
+        assert tools_res and len(tools_res["result"]["tools"]) == 134
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (132 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (134 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

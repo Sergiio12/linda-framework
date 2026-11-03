@@ -29,6 +29,7 @@ pub mod erasure_shard_sql;
 pub mod event_store;
 pub mod faster_checkpoint_sql;
 pub mod fts_catalog;
+pub mod fuzz_metamorphic_torture_sql;
 pub mod geo_spatial_sql;
 pub mod graph_cte;
 pub mod identity_amqp_hal_sql;
@@ -160,6 +161,12 @@ pub use faster_checkpoint_sql::{
     FasterCheckpointSqlCatalog, FasterCheckpointTokenRecord, DEFAULT_FASTER_CHECKPOINTS_TABLE,
 };
 pub use fts_catalog::FullTextSearchCatalog;
+pub use fuzz_metamorphic_torture_sql::{
+    DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog, FuzzMetamorphicSqlError,
+    PersistedDifferentialOracleRow, PersistedFuzzCampaignRunRow, PersistedWafEvasionRegressionRow,
+    DEFAULT_DIFFERENTIAL_ORACLE_CHECKS_TABLE, DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
+    DEFAULT_WAF_EVASION_REGRESSIONS_TABLE,
+};
 pub use geo_spatial_sql::{
     GeoBoundingBox, GeoPoint, GeoSpatialSqlCatalog, EARTH_MEAN_RADIUS_METERS,
 };

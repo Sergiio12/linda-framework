@@ -6062,3 +6062,77 @@ fn generates_bft_sandbox_chaos_bundle_tamarin_sdk_and_migrations_across_all_six_
         .expect("verify bft-sandbox-chaos migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_fuzz_torture_bundle_z3_smtlib2_sdk_and_six_engine_migrations() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("fuzz-torture-svc");
+    super::project::create_project_command(&[
+        "fuzz-torture-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "fuzz-torture".to_string(),
+        "--fuzz-iterations".to_string(),
+        "256".to_string(),
+        "--oracle-operations".to_string(),
+        "8192".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate fuzz-torture bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("fuzz-torture/fuzz-metamorphic-torture-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("fuzz_iterations = 256")
+            && toml_cfg.contains("linda_fuzz_campaign_runs")
+            && toml_cfg.contains("linda_waf_evasion_regressions"),
+        "{toml_cfg}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "z3".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Z3 SMT-LIB2 SDK");
+    let z3_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.smt2")).unwrap();
+    assert!(
+        z3_sdk.contains("(set-logic QF_LIA)")
+            && z3_sdk.contains("rfc9112_no_cl_te_conflict")
+            && z3_sdk.contains("(check-sat) ; expected: unsat"),
+        "{z3_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("fuzz_torture_{idx}"),
+            "--template".to_string(),
+            "fuzz-torture".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add fuzz-torture migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify fuzz-torture migrations across 6 engines");
+    assert_eq!(verified, 7);
+}
