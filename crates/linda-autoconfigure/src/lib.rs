@@ -29,19 +29,21 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
-    ApplicationContext, ArrowIpcRecordBatchCodec, AtomicEpochConfigBus, AttributeCondition,
-    AutosarSecOcCanFdVerifier, BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine,
-    BatcherConfig, Bb84QkdSiftingAndQberPrivacyAmplifier, BbrPacingController,
-    Bgp4BestPathAndFlapDampener, BitemporalLedger, BitstringStatusListRevocationRegistry,
-    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
+    ApplicationContext, ArrowIpcRecordBatchCodec, AsamXcp15CalibrationMemoryFirewallAndDaqGuard,
+    AtomicEpochConfigBus, AttributeCondition, AutosarSecOcCanFdVerifier,
+    BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine, BatcherConfig,
+    Bb84QkdSiftingAndQberPrivacyAmplifier, BbrPacingController, Bgp4BestPathAndFlapDampener,
+    BitemporalLedger, BitstringStatusListRevocationRegistry, Bm25InvertedIndex,
+    BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
     BridgeModalFrequencyDegradationTracker, BwTreeMappingEngine, C2paClaimManifestVerifier,
     CacheManager, CacheProperties, CalvinSequencer, CamaraQodSessionManager,
     CbtcSafeBrakingAndVitalInterlockingEngine, CcsdsSpacePacketTelemetryEngine,
-    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator,
-    CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter,
-    ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry, ConfidentialNullifierRegistry,
-    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine,
-    CountMinSketch, CreditFlowController, CrisprCas9SpacerOffTargetGuard, CryptoAgilityPolicyGate,
+    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver,
+    ClosedLoopInsulinAidIobHypoglycemiaGuard, CoapExchangeDeduplicator, CompiledApiGateway,
+    ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
+    ConcurrentTDigest, ConditionEntry, ConfidentialNullifierRegistry, ConfigurationPropertiesError,
+    ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
+    CreditFlowController, CrisprCas9SpacerOffTargetGuard, CryptoAgilityPolicyGate,
     CtRfc6962SctDiversityPolicyEngine, CuckooFilter, CurrencyCode, CvssV40VectorScorer,
     Cxl3TieredMemoryPlanner, DaneTlsaRfc6698AndCaaGuard, DataQualitySlaCircuitBreaker,
     DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard,
@@ -49,36 +51,37 @@ use linda_core::{
     Diameter3gppRoRfSessionEngine, DicomExplicitVrCodec, DicomWebStowWadoMultipartEngine,
     DidKeyAndWebResolver, DiscoveryRegistryPolicy, DmnDecisionTable, DmnHitPolicy,
     DmtfRedfishAndSpdmHardwareGuard, Dnp3SecureAuthV5OutstationGuard, DnsWireCodecAndDnssecKeyTag,
-    DoraAndNis2IncidentEngine, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
-    DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault, Environment,
-    EpaxosReplicaEngine, EpicsPvAccessWireGuard, EtcsEuroradioSubset037SafetyLayer,
-    EtherCatLrWDatagramCodec, EurobaliseTelegramScramblingGuard, FastCdcChunker,
-    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
-    FencedTaskLockManager, FileSinkOptions, FiraIeee802154zUwbStsRangingGuard, FixSessionEngine,
-    FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
-    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
-    HilbertSpatialIndexEngine, HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec,
-    HtbClassSpec, Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine,
-    IbltSketch, IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog,
-    Icrp103AlaraDosimetrySievertLedger, Iec61513TwoOutOfFourReactorTripVoter,
-    Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule,
-    IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
-    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate,
-    IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
-    Iso20022SettlementValidator, Iso7816SmartcardApduSecureChannel, Iso8583BitmapMessageCodec,
-    Itch50Ouch50Gateway, ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
-    ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
-    KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LiquidCoolingCduAndPueGovernor,
-    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LorawanTs001FrameMicAndAdrEngine,
-    LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings,
-    MetricsRegistry, MlsRfc9420TreeKemGroup, ModbusTcpExceptionFirewall, ModuleBoundaryGraph,
-    MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
-    Nas5gsCountSecurityEngine, NistOscal112AssessmentVerifier, NoaaDartBprTsunamiWaveletDetector,
-    NvmeOverFabricsTcpFramer, ObjectAclEngine, Ocpp201SmartChargingController,
-    OdcsV3DataContractValidator, OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier,
-    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator,
-    OpenLineageV2GraphTracker, OpenQasm3TimingAndDecoherenceVerifier,
+    DoipIso13400HeaderAndRoutingActivationCodec, DoraAndNis2IncidentEngine, DpopValidationPolicy,
+    DpopVerifier, DukptCounterGuard, DurableExecutionJournal, EmirRefitUtiAndMifirGate,
+    EnvelopeKmsVault, Environment, EpaxosReplicaEngine, EpicsPvAccessWireGuard,
+    EtcsEuroradioSubset037SafetyLayer, EtherCatLrWDatagramCodec, EurobaliseTelegramScramblingGuard,
+    FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError,
+    FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions, FiraIeee802154zUwbStsRangingGuard,
+    FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits, GeoFederationRouter,
+    HalResourceAssembler, HardwareProfile, HashedTimingWheel, HierarchicalShaperPort,
+    HierarchicalTokenBucket, HilbertSpatialIndexEngine, HipaaSafeHarborDeIdentifier, HnswIndex,
+    HsmsSemiE37AndSecs2Codec, HtbClassSpec, Http3WebTransportMultiplexer, HybridLogicalClock,
+    IataOneOrderAndTypeBEngine, IbltSketch, IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog,
+    Icrp103AlaraDosimetrySievertLedger, Iec60601DrugLibraryDoseErrorReductionGuard,
+    Iec61513TwoOutOfFourReactorTripVoter, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
+    Ieee8021QbvTsnTasSchedule, IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser,
+    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr,
+    Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator, Iso7816SmartcardApduSecureChannel,
+    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, ItuG6941FlexGridSpectrumAndOsnrPlanner,
+    ItuG709Otu4FrameAndBip8FecMonitor, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec,
+    JwkKeySetCache, KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
+    LiquidCoolingCduAndPueGovernor, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
+    LorawanTs001FrameMicAndAdrEngine, LsmMergePolicy, LungProtectiveMechanicalVentilatorGuard,
+    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
+    MlsRfc9420TreeKemGroup, ModbusTcpExceptionFirewall, ModeS1090EsAdsbCrc24ParityAndCprGuard,
+    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier,
+    MvccMemTable, Nas5gsCountSecurityEngine, NistOscal112AssessmentVerifier,
+    NoaaDartBprTsunamiWaveletDetector, NvmeOverFabricsTcpFramer, ObjectAclEngine,
+    Ocpp201SmartChargingController, OdcsV3DataContractValidator, OgcWkbAndRfc7946SpatialCodec,
+    Oid4VpPresentationVerifier, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
+    OpenFeatureContextEvaluator, OpenLineageV2GraphTracker, OpenQasm3TimingAndDecoherenceVerifier,
     OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
     ParquetRowGroupPruner, PartitionedStreamBroker, PedersenConfidentialBalanceEngine,
     PersistedQueryVault, PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig,
@@ -91,33 +94,35 @@ use linda_core::{
     Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
     Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
     RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer, Rtcm3RtkFrameCodec,
-    RuntimeTuningPlan, SamCigarAndPhredQualityEngine, Saml2AssertionVerifier,
-    SbaNrfSliceAdmissionEngine, ScalableBloomFilter, SchemaCompatibilityGate,
-    Scte35SpliceInfoSectionCodec, SeismicPWaveStaLtaAndPgaIntensityEngine,
-    SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker, SemiE30GemControlStateMachine,
-    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
-    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
-    SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel, SnapshotCutCoordinator,
-    SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
-    SomeIpServiceDiscoveryEngine, SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer,
-    SrtpReplayWindowAndSctpDataChannel, SsiConflictManager, StompTopicBroker, StunTurnRfc8489Codec,
-    SuccinctRangeFilter, SurfaceCodeSyndromeAndLogicalErrorGuard, SwimGossipEngine,
-    SyncEEsmcG8264ClockSelector, TailLatencyHedger, TapirCoordinatorEngine,
+    RuntimeTuningPlan, RvsmFlightLevelAltimetryAndWakeTurbulenceGuard,
+    SamCigarAndPhredQualityEngine, Saml2AssertionVerifier, SbaNrfSliceAdmissionEngine,
+    ScalableBloomFilter, SchemaCompatibilityGate, Scte35SpliceInfoSectionCodec,
+    SeismicPWaveStaLtaAndPgaIntensityEngine, SelectiveDisclosureSdJwtBbsEngine,
+    SemanticSentenceChunker, SemiE30GemControlStateMachine, SessionConcurrencyPolicy,
+    ShamirThresholdVault, ShardNode, ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup,
+    SlabObjectPool, SloSpec, SloTracker, SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel,
+    SnapshotCutCoordinator, SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy,
+    SoapWsSecurityVerifier, SomeIpServiceDiscoveryEngine, SpnegoTicketValidator,
+    SrmAndCupedExperimentAnalyzer, SrtpReplayWindowAndSctpDataChannel, SsiConflictManager,
+    StompTopicBroker, StunTurnRfc8489Codec, SuccinctRangeFilter,
+    SurfaceCodeSyndromeAndLogicalErrorGuard, SwimGossipEngine, SyncEEsmcG8264ClockSelector,
+    TailLatencyHedger, TapirCoordinatorEngine, TcasIiResolutionAdvisoryTauEngine,
     TeeAttestationQuoteVerifier, TenantTierPlan, ThetaSketch, ThompsonBetaRouter,
     TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
     TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry,
-    Vcf43VariantNormalizerAndHardyWeinberg, VersionedConfigLedger, WTinyLfuCache,
-    WaferMapAndSpcRunRulesEngine, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
-    WebhookVerifier, WorkloadKind, WriteBatcher, XbrlCalculationLinkbaseVerifier, XorFilter8,
-    ZanzibarRebacEngine, ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS,
-    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
-    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
-    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
-    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
-    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_SRM_CRITICAL_MILLI_CHI2,
-    DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
-    DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS,
-    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
+    UdsIso14229SecurityAccessAndFlashSessionEngine, Vcf43VariantNormalizerAndHardyWeinberg,
+    VersionedConfigLedger, WTinyLfuCache, WaferMapAndSpcRunRulesEngine, WalGroupCommitBuffer,
+    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher,
+    XbrlCalculationLinkbaseVerifier, XorFilter8, ZanzibarRebacEngine,
+    ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY,
+    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
+    DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS,
+    DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS,
+    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS,
+    DEFAULT_SRM_CRITICAL_MILLI_CHI2, DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT,
+    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS,
+    MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
+    TSN_GATE_MASK_TC7_ISOCHRONOUS,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -8248,6 +8253,202 @@ impl AutoConfiguration for EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoCon
     }
 }
 
+/// Auto-configuration #61 registering Aviation Surveillance & Collision Avoidance
+/// (`ModeS1090EsAdsbCrc24ParityAndCprGuard`, `TcasIiResolutionAdvisoryTauEngine`,
+/// `RvsmFlightLevelAltimetryAndWakeTurbulenceGuard`), Class III Medical Device Safety
+/// (`Iec60601DrugLibraryDoseErrorReductionGuard`, `LungProtectiveMechanicalVentilatorGuard`,
+/// `ClosedLoopInsulinAidIobHypoglycemiaGuard`), and Automotive Diagnostics & Calibration
+/// (`DoipIso13400HeaderAndRoutingActivationCodec`,
+/// `UdsIso14229SecurityAccessAndFlashSessionEngine`,
+/// `AsamXcp15CalibrationMemoryFirewallAndDaqGuard`) under `linda.enterprise.aviation_medical_uds.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.aviation_medical_uds"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.aviation_medical_uds.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<
+                ModeS1090EsAdsbCrc24ParityAndCprGuard,
+            >::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let uds_secret = env
+            .get("linda.enterprise.aviation_medical_uds.uds-security-secret")
+            .unwrap_or("linda-default-uds-iso14229-seedkey-2026");
+        if uds_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.aviation_medical_uds.uds-security-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "uds-security-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let adsb_min_nic = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.aviation_medical_uds.adsb-min-nic",
+            7,
+            "DO-260B 1090ES ADS-B minimum NIC in 1..=11",
+        )?;
+        if !(1..=11).contains(&adsb_min_nic) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.aviation_medical_uds.adsb-min-nic".into(),
+                    value: adsb_min_nic.to_string(),
+                    expected: "DO-260B 1090ES ADS-B minimum NIC in 1..=11",
+                },
+            ));
+        }
+
+        let tcas_ra_tau = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.aviation_medical_uds.tcas-ra-tau-secs",
+            30,
+            "DO-185B TCAS II v7.1 RA modified-tau threshold in 10..=45 s",
+        )?;
+        let tcas_engine = TcasIiResolutionAdvisoryTauEngine::new(1_480, 48, tcas_ra_tau, 600)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.aviation_medical_uds.tcas-ra-tau-secs".into(),
+                        value: tcas_ra_tau.to_string(),
+                        expected: "DO-185B TCAS II v7.1 RA modified-tau threshold in 1..=47 s",
+                    },
+                )
+            })?;
+
+        let rvsm_max_ase = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.aviation_medical_uds.rvsm-max-ase-ft",
+            200,
+            "ICAO Doc 9574 RVSM max Altimetry System Error in 50..=245 ft",
+        )?;
+        if !(50..=245).contains(&rvsm_max_ase) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.aviation_medical_uds.rvsm-max-ase-ft".into(),
+                    value: rvsm_max_ase.to_string(),
+                    expected: "ICAO Doc 9574 RVSM max Altimetry System Error in 50..=245 ft",
+                },
+            ));
+        }
+
+        let ders_hard_max = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.aviation_medical_uds.ders-hard-max-ng-kg-min",
+            1_000,
+            "IEC 60601-2-24 DERS hard max dose > 300 ng/kg/min",
+        )?;
+        let ders_guard =
+            Iec60601DrugLibraryDoseErrorReductionGuard::new(300, ders_hard_max, 300, 50).map_err(
+                |_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.aviation_medical_uds.ders-hard-max-ng-kg-min"
+                                .into(),
+                            value: ders_hard_max.to_string(),
+                            expected: "IEC 60601-2-24 DERS hard max dose > 300 ng/kg/min",
+                        },
+                    )
+                },
+            )?;
+
+        let aid_target_mg_dl = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.aviation_medical_uds.aid-target-glucose-mg-dl",
+            110,
+            "FDA iCGM/ACE AID target glucose in 80..=160 mg/dL",
+        )?;
+        let aid_guard =
+            ClosedLoopInsulinAidIobHypoglycemiaGuard::new(aid_target_mg_dl as i32, 50, 5_000)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.aviation_medical_uds.aid-target-glucose-mg-dl"
+                                .into(),
+                            value: aid_target_mg_dl.to_string(),
+                            expected: "FDA iCGM/ACE AID target glucose in 80..=160 mg/dL",
+                        },
+                    )
+                })?;
+
+        let xcp_max_daq = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.aviation_medical_uds.xcp-max-daq-bytes-per-s",
+            500_000,
+            "ASAM XCP v1.5 DAQ bandwidth ceiling in 1000..=100000000 B/s",
+        )?;
+        if !(1_000..=100_000_000).contains(&xcp_max_daq) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.aviation_medical_uds.xcp-max-daq-bytes-per-s".into(),
+                    value: xcp_max_daq.to_string(),
+                    expected: "ASAM XCP v1.5 DAQ bandwidth ceiling in 1000..=100000000 B/s",
+                },
+            ));
+        }
+
+        let mut secret_mask = 0x811C_9DC5_u32;
+        for &b in uds_secret.trim().as_bytes() {
+            secret_mask ^= u32::from(b);
+            secret_mask = secret_mask.wrapping_mul(0x0100_0193);
+        }
+
+        context.register(ModeS1090EsAdsbCrc24ParityAndCprGuard::new(
+            adsb_min_nic as u8,
+        ))?;
+        if !context.contains::<TcasIiResolutionAdvisoryTauEngine>() {
+            context.register(tcas_engine)?;
+        }
+        if !context.contains::<RvsmFlightLevelAltimetryAndWakeTurbulenceGuard>() {
+            context.register(RvsmFlightLevelAltimetryAndWakeTurbulenceGuard::new(
+                rvsm_max_ase,
+            ))?;
+        }
+        if !context.contains::<Iec60601DrugLibraryDoseErrorReductionGuard>() {
+            context.register(ders_guard)?;
+        }
+        if !context.contains::<LungProtectiveMechanicalVentilatorGuard>() {
+            context.register(LungProtectiveMechanicalVentilatorGuard::new(20_000))?;
+        }
+        if !context.contains::<ClosedLoopInsulinAidIobHypoglycemiaGuard>() {
+            context.register(aid_guard)?;
+        }
+        if !context.contains::<DoipIso13400HeaderAndRoutingActivationCodec>() {
+            context.register(DoipIso13400HeaderAndRoutingActivationCodec::new(&[
+                0x1010, 0x1020, 0x18DA,
+            ]))?;
+        }
+        if !context.contains::<UdsIso14229SecurityAccessAndFlashSessionEngine>() {
+            context.register(UdsIso14229SecurityAccessAndFlashSessionEngine::new(
+                secret_mask,
+            ))?;
+        }
+        if !context.contains::<AsamXcp15CalibrationMemoryFirewallAndDaqGuard>() {
+            context.register(AsamXcp15CalibrationMemoryFirewallAndDaqGuard::new(
+                0x2000_0000,
+                0x2003_FFFF,
+                xcp_max_daq,
+            ))?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -8350,6 +8551,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -9273,7 +9477,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, false, false
+                true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -11625,5 +11829,118 @@ mod tests {
         .expect_err("short apdu-sm-mac-secret");
         assert!(!err.to_string().contains("short-sm-60"));
         assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_aviation_adsb_medical_iec60601_and_uds_doip_registers_components_and_redacts_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.aviation_medical_uds.adsb-min-nic", "8")
+                .property(
+                    "linda.enterprise.aviation_medical_uds.tcas-ra-tau-secs",
+                    "25",
+                )
+                .property(
+                    "linda.enterprise.aviation_medical_uds.rvsm-max-ase-ft",
+                    "180",
+                )
+                .property(
+                    "linda.enterprise.aviation_medical_uds.ders-hard-max-ng-kg-min",
+                    "1200",
+                )
+                .property(
+                    "linda.enterprise.aviation_medical_uds.aid-target-glucose-mg-dl",
+                    "105",
+                )
+                .property(
+                    "linda.enterprise.aviation_medical_uds.xcp-max-daq-bytes-per-s",
+                    "750000",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply aviation+medical+uds");
+        assert!(applied);
+        assert!(ctx.contains::<ModeS1090EsAdsbCrc24ParityAndCprGuard>());
+        assert!(ctx.contains::<TcasIiResolutionAdvisoryTauEngine>());
+        assert!(ctx.contains::<RvsmFlightLevelAltimetryAndWakeTurbulenceGuard>());
+        assert!(ctx.contains::<Iec60601DrugLibraryDoseErrorReductionGuard>());
+        assert!(ctx.contains::<LungProtectiveMechanicalVentilatorGuard>());
+        assert!(ctx.contains::<ClosedLoopInsulinAidIobHypoglycemiaGuard>());
+        assert!(ctx.contains::<DoipIso13400HeaderAndRoutingActivationCodec>());
+        assert!(ctx.contains::<UdsIso14229SecurityAccessAndFlashSessionEngine>());
+        assert!(ctx.contains::<AsamXcp15CalibrationMemoryFirewallAndDaqGuard>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.aviation_medical_uds.uds-security-secret",
+                    "leak-uds-61",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short uds-security-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.aviation_medical_uds.uds-security-secret"));
+        assert!(!err.to_string().contains("leak-uds-61"));
+        assert!(err.to_string().contains("****"));
+
+        let disabled = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.aviation_medical_uds.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(
+            &EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
+            &disabled,
+        )
+        .expect("disabled toggle"));
+
+        let custom = ApplicationContext::new(EnvironmentBuilder::new().build());
+        custom
+            .register(ModeS1090EsAdsbCrc24ParityAndCprGuard::new(9))
+            .expect("register custom");
+        assert!(!apply(
+            &EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
+            &custom,
+        )
+        .expect("skip when already registered"));
+    }
+
+    #[test]
+    fn enterprise_aviation_medical_and_uds_rejects_out_of_range_nic_and_glucose_target() {
+        let bad_nic = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.aviation_medical_uds.adsb-min-nic", "99")
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
+            &bad_nic,
+        )
+        .is_err());
+
+        let bad_glucose = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.aviation_medical_uds.aid-target-glucose-mg-dl",
+                    "45",
+                )
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
+            &bad_glucose,
+        )
+        .is_err());
     }
 }

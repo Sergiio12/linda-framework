@@ -1107,6 +1107,18 @@ pub use eurocode8_seismic_pga_mems_shms_tsunami::*;
 pub mod lorawan_uwb_fira_sts_iso7816_apdu;
 pub use lorawan_uwb_fira_sts_iso7816_apdu::*;
 
+#[path = "../../crates/linda-core/src/adsb_mode_s_tcas_rvsm_aviation_surveillance.rs"]
+pub mod adsb_mode_s_tcas_rvsm_aviation_surveillance;
+pub use adsb_mode_s_tcas_rvsm_aviation_surveillance::*;
+
+#[path = "../../crates/linda-core/src/iec60601_infusion_ventilator_cgm_medical_safety.rs"]
+pub mod iec60601_infusion_ventilator_cgm_medical_safety;
+pub use iec60601_infusion_ventilator_cgm_medical_safety::*;
+
+#[path = "../../crates/linda-core/src/uds_iso14229_doip_iso13400_xcp_automotive.rs"]
+pub mod uds_iso14229_doip_iso13400_xcp_automotive;
+pub use uds_iso14229_doip_iso13400_xcp_automotive::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

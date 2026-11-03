@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v22.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v23.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">60</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">61</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">57</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">58</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">124</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">58</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">59</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">126</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -92,6 +92,7 @@
         <button class="tab-btn" data-tab="tab-scada-genomics-dnssec" type="button">26. SCADA DNP3/Modbus/PMU, Genómica SAM/VCF/CRISPR &amp; DNSSEC/DANE/DirectML</button>
         <button class="tab-btn" data-tab="tab-rail-quantum-otn" type="button">27. ERTMS/ETCS/CBTC SIL-4, Cuántico QEC/QKD/OpenQASM 3 &amp; Óptico OTN/DWDM/FltMgr</button>
         <button class="tab-btn" data-tab="tab-nuclear-seismic-uwb" type="button">28. Nuclear IEC 61513/EPICS/ICRP 103, Sísmico EEW/SHM/DART &amp; LoRaWAN/UWB/WinSCard</button>
+        <button class="tab-btn" data-tab="tab-aviation-medical-uds" type="button">29. Aviación ADS-B/TCAS/RVSM, Médico IEC 60601/ARDSNet/AID &amp; DoIP/UDS/XCP/WinUSB</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1422,6 +1423,52 @@ impl PetController {
             <button class="btn btn-warn" id="preset-nsu-atk-btn" type="button">Simular Excursión Neutrónica `112.0% RTP` (`2oo4 SCRAM`) + Ataque Relay `UWB STS 45%`</button>
           </div>
           <div class="output-box" id="nsu-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 29: AVIATION ADS-B/TCAS/RVSM, MEDICAL IEC 60601/ARDSNET/AID & AUTOMOTIVE DOIP/UDS/XCP/WINUSB -->
+      <section class="tab-panel" id="tab-aviation-medical-uds">
+        <div class="card">
+          <div class="card-header">
+            <h2>Vigilancia Aérea 1090ES ADS-B (`CRC-24 0xFFF409` / `CPR`) / TCAS II v7.1 (`&tau;_mod RA`) / RVSM + Seguridad Médica Clase III IEC 60601-2-24 (`DERS`) / ARDSNet Ventilador / Páncreas Artificial (`AID PLGS`) + Automoción DoIP 13400 / UDS (`0x27/0x34..0x37`) / ASAM XCP v1.5 + Win10 WinUSB</h2>
+            <span class="badge badge-pass" id="amu-verdict">AVIACIÓN ADS-B/TCAS/RVSM, MÉDICO IEC 60601/AID &amp; DOIP/UDS/XCP/WINUSB OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador aeronáutico <code>ModeS1090EsAdsbCrc24ParityAndCprGuard</code> (<code>DF17 CRC-24</code> + <code>CPR</code>) + anticolisión <code>TcasIiResolutionAdvisoryTauEngine</code> (<code>DO-185B SL6</code>) + <code>RvsmFlightLevelAltimetryAndWakeTurbulenceGuard</code> (<code>FL290..=FL410</code>), el enclave clínico <code>Iec60601DrugLibraryDoseErrorReductionGuard</code> + <code>LungProtectiveMechanicalVentilatorGuard</code> (<code>&Delta;P &le; 15 cmH2O</code>) + <code>ClosedLoopInsulinAidIobHypoglycemiaGuard</code> (<code>PLGS &lt; 70 mg/dL</code>), la pasarela automotriz <code>DoipIso13400HeaderAndRoutingActivationCodec</code> + <code>UdsIso14229SecurityAccessAndFlashSessionEngine</code> + <code>AsamXcp15CalibrationMemoryFirewallAndDaqGuard</code> y el plan <code>Windows 10 WinUSB RAW_IO (0x00000007)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="amu-range">Distancia Oblicua Intruso <code>TCAS II v7.1 Slant Range (m)</code> (Cierre <code>230 m/s</code>)</label>
+              <input class="mono" type="number" id="amu-range" value="14000" min="500" max="50000" />
+            </div>
+            <div class="field">
+              <label for="amu-cgm">Glucemia Intersticial Actual <code>iCGM (mg/dL)</code> (Tendencia <code>-1.0 mg/dL/min</code>)</label>
+              <input class="mono" type="number" id="amu-cgm" value="125" min="40" max="400" />
+            </div>
+            <div class="field">
+              <label for="amu-xcp">Cortafuegos Memoria ECU <code>ASAM MCD-1 XCP v1.5 SHORT_DOWNLOAD (0xED)</code></label>
+              <select id="amu-xcp">
+                <option value="false" selected>Segmento Calibración RAM (`0x20001000` Permitido)</option>
+                <option value="true">Inyección Escritura Código ASIL-D Safety-ROM (`0x08001000` Bloqueado)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top: 0.75rem;">
+            <label for="amu-sql">Motor SQL Catálogo Vigilancia ADS-B/TCAS/RVSM / Médico IEC 60601-AID / DoIP-UDS-XCP</label>
+            <select id="amu-sql">
+              <option value="postgres" selected>PostgreSQL</option>
+              <option value="sqlite">SQLite</option>
+              <option value="mysql">MySQL</option>
+              <option value="mariadb">MariaDB</option>
+              <option value="mssql">SQL Server (MSSQL)</option>
+              <option value="oracle">Oracle Database</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-amu-btn" type="button">Ejecutar Aviación ADS-B/TCAS/RVSM + Médico IEC 60601/ARDSNet/AID + DoIP/UDS/XCP + Win10 WinUSB</button>
+            <button class="btn btn-warn" id="preset-amu-atk-btn" type="button">Simular Intrusión `TCAS RA Climb +1500 fpm` + Hipoglucemia `PLGS Suspend` + Ataque `XCP Safety-ROM`</button>
+          </div>
+          <div class="output-box" id="amu-output"></div>
         </div>
       </section>
     </main>

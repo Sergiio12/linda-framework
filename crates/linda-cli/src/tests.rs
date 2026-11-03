@@ -5746,3 +5746,87 @@ fn generates_nuclear_seismic_uwb_bundle_isabelle_hol_sdk_and_six_engine_migratio
         .expect("verify nuclear-seismic-uwb migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_aviation_medical_uds_bundle_alloy6_sdk_and_migrations_across_all_six_engines() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("aviation-medical-uds-suite");
+    super::project::create_project_command(&[
+        "aviation-medical-uds-suite".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "aviation-medical-uds".to_string(),
+        "--tcas-ra-tau".to_string(),
+        "28".to_string(),
+        "--winusb-transfer".to_string(),
+        "131072".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate aviation-medical-uds bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("aviation-medical-uds/aviation-medical-uds-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("tcas_ra_tau_secs = 28")
+            && toml_cfg.contains("winusb_max_transfer_bytes = 131072")
+            && toml_cfg.contains("linda_adsb_tcas_rvsm_surveillance")
+            && toml_cfg.contains("linda_medical_iec60601_aid_safety")
+            && toml_cfg.contains("linda_uds_doip_xcp_sessions"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("aviation-medical-uds/Configure-Win10WinUsbAviationMedicalUds.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("0x07") && ps1.contains("13400"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "alloy".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Alloy 6.1 SDK");
+    let als_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.als")).unwrap();
+    assert!(
+        als_sdk.contains("module LindaApiClient")
+            && als_sdk.contains("fun W3cTraceparentExactLen : Int { 55 }")
+            && als_sdk.contains("Rfc9457ProblemDetails")
+            && als_sdk.contains("check NoUnclassifiedErrorStatus"),
+        "{als_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("aviation_medical_uds_{idx}"),
+            "--template".to_string(),
+            "aviation-medical-uds".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add aviation-medical-uds migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify aviation-medical-uds migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

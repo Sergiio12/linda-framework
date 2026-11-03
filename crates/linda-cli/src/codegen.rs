@@ -211,6 +211,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "seismic-shms-tsunami"
             | "lorawan-uwb-apdu",
         ) => super::nuclear_seismic_uwb_gen::generate_nuclear_seismic_uwb(&arguments[1..]),
+        Some(
+            "aviation-medical-uds"
+            | "adsb-tcas-rvsm"
+            | "medical-iec60601-aid"
+            | "uds-doip-xcp",
+        ) => super::aviation_medical_uds_gen::generate_aviation_medical_uds(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

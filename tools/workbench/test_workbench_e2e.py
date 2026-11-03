@@ -83,17 +83,17 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 30)
-        self.assertEqual(body["total_count"], 30)
+        self.assertEqual(body["passed_count"], 31)
+        self.assertEqual(body["total_count"], 31)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 60)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 57)
-        self.assertEqual(ov["stats"]["cli_generators"], 58)
-        self.assertEqual(ov["stats"]["migration_templates"], 58)
-        self.assertEqual(ov["stats"]["mcp_tools"], 124)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 61)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 58)
+        self.assertEqual(ov["stats"]["cli_generators"], 59)
+        self.assertEqual(ov["stats"]["migration_templates"], 59)
+        self.assertEqual(ov["stats"]["mcp_tools"], 126)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -780,6 +780,56 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g60 = json.loads(raw_g60)
         self.assertEqual(st_g60, 200)
         self.assertGreater(g60["count"], 0)
+
+        # 22. Alloy 6.1 Kodkod SDK + Aviation ADS-B/TCAS/RVSM + Medical IEC 60601/ARDSNet/AID + Automotive DoIP/UDS/XCP + Win10 WinUSB
+        st_als, _, als_res = self._post_json("/api/workbench/sdk-gen", {"target": "alloy"})
+        self.assertEqual(st_als, 200)
+        self.assertTrue(als_res["ok"])
+        self.assertTrue(als_res["files"][0]["filename"].endswith("LindaApiClient.als"))
+        self.assertIn("NoUnclassifiedErrorStatus", als_res["files"][0]["code"])
+
+        st_amu, _, amu = self._post_json(
+            "/api/workbench/aviation-medical-uds",
+            {
+                "sql_engine": "oracle",
+                "tcas_slant_range_m": "14000",
+                "cgm_glucose_mg_dl": "125",
+                "xcp_write_rom_attack": "false",
+            },
+        )
+        self.assertEqual(st_amu, 200)
+        self.assertTrue(amu["ok"])
+        self.assertTrue(amu["adsb_cpr_paired_ok"])
+        self.assertEqual(amu["tcas_verdict"], "CLEAR_OF_CONFLICT")
+        self.assertTrue(amu["rvsm_ok"])
+        self.assertTrue(amu["ders_infusion_ok"])
+        self.assertTrue(amu["ardsnet_ventilator_ok"])
+        self.assertEqual(amu["aid_insulin_verdict"], "CLOSED_LOOP_ACTIVE_DELIVERY")
+        self.assertTrue(amu["doip_uds_flash_ok"])
+        self.assertTrue(amu["xcp_firewall_ok"])
+        self.assertIn(":1", amu["dialect_tcas_ra_sql"])
+        self.assertTrue(amu["win10_winusb_valid"])
+        self.assertEqual(amu["win10_winusb_raw_io_hex"], "0x00000007")
+
+        st_amu_atk, _, amu_atk = self._post_json(
+            "/api/workbench/aviation-medical-uds",
+            {
+                "tcas_slant_range_m": "4200",
+                "cgm_glucose_mg_dl": "88",
+                "xcp_write_rom_attack": "true",
+            },
+        )
+        self.assertEqual(st_amu_atk, 200)
+        self.assertEqual(amu_atk["tcas_verdict"], "RA_CLIMB_1500_FPM")
+        self.assertEqual(amu_atk["aid_insulin_verdict"], "PLGS_ZERO_BASAL_SUSPEND")
+        self.assertFalse(amu_atk["xcp_firewall_ok"])
+
+        st_g61, _, raw_g61 = self._get(
+            "/api/workbench/graph-search?q=ModeS1090EsAdsbCrc24ParityAndCprGuard"
+        )
+        g61 = json.loads(raw_g61)
+        self.assertEqual(st_g61, 200)
+        self.assertGreater(g61["count"], 0)
 
 
 if __name__ == "__main__":

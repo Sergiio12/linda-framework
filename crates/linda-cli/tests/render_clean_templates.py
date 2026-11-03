@@ -176,6 +176,9 @@ mod rail_quantum_otn_gen;
 #[path = "{root}/crates/linda-cli/src/nuclear_seismic_uwb_gen.rs"]
 #[allow(dead_code)]
 mod nuclear_seismic_uwb_gen;
+#[path = "{root}/crates/linda-cli/src/aviation_medical_uds_gen.rs"]
+#[allow(dead_code)]
+mod aviation_medical_uds_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -439,6 +442,7 @@ def main() -> None:
             assert (variant / "sdk/LindaApiClient.dfy").is_file()
             assert (variant / "sdk/LindaApiClient.tla").is_file()
             assert (variant / "sdk/LindaApiClient.thy").is_file()
+            assert (variant / "sdk/LindaApiClient.als").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

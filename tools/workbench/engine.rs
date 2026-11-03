@@ -53,6 +53,8 @@ pub mod soap_fix_discovery_sql;
 #[path = "../../crates/starters/linda-starter-data/src/iot_edi_pqc_sql.rs"]
 pub mod iot_edi_pqc_sql;
 
+#[path = "../../crates/starters/linda-starter-data/src/aviation_medical_uds_sql.rs"]
+pub mod aviation_medical_uds_sql;
 #[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
 pub mod avionics_supplychain_oran_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
@@ -91,6 +93,8 @@ mod argocd_gitops_gen;
 mod asyncapi_gen;
 #[path = "../../crates/linda-cli/src/audit.rs"]
 mod audit;
+#[path = "../../crates/linda-cli/src/aviation_medical_uds_gen.rs"]
+mod aviation_medical_uds_gen;
 #[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
 mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/bench_gen.rs"]
@@ -5893,6 +5897,210 @@ fn handle_nuclear_seismic_uwb(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_aviation_medical_uds(params: &HashMap<String, String>) -> String {
+    use aviation_medical_uds_sql::{
+        AviationAdsbMedicalIec60601AndUdsDoipSqlCatalog, DEFAULT_ADSB_TCAS_RVSM_SURVEILLANCE_TABLE,
+    };
+    use dialect::SqlDialect;
+    use linda_core::adsb_mode_s_tcas_rvsm_aviation_surveillance::{
+        ModeS1090EsAdsbCrc24ParityAndCprGuard, RvsmFlightLevelAltimetryAndWakeTurbulenceGuard,
+        TcasAdvisoryVerdict, TcasEncounterState, TcasIiResolutionAdvisoryTauEngine,
+        WakeTurbulenceCategory,
+    };
+    use linda_core::iec60601_infusion_ventilator_cgm_medical_safety::{
+        ClosedLoopInsulinAction, ClosedLoopInsulinAidIobHypoglycemiaGuard,
+        Iec60601DrugLibraryDoseErrorReductionGuard, InfusionSafetyVerdict,
+        LungProtectiveMechanicalVentilatorGuard, VentilatorBreathCycle,
+    };
+    use linda_core::uds_iso14229_doip_iso13400_xcp_automotive::{
+        AsamXcp15CalibrationMemoryFirewallAndDaqGuard, DoipIso13400HeaderAndRoutingActivationCodec,
+        UdsIso14229SecurityAccessAndFlashSessionEngine,
+    };
+    use linda_core::windows_ipc::Windows10WinUsbRawIoBulkPipePlan;
+
+    let tcas_slant_range_m = params
+        .get("tcas_slant_range_m")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(14_000)
+        .clamp(500, 50_000);
+    let cgm_glucose_mg_dl = params
+        .get("cgm_glucose_mg_dl")
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .unwrap_or(125)
+        .clamp(40, 400);
+    let xcp_write_rom_attack = params
+        .get("xcp_write_rom_attack")
+        .map(|s| s.trim() == "true" || s.trim() == "1")
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| "postgres".to_owned());
+
+    // 1. 1090ES ADS-B CRC-24 + CPR Even/Odd + TCAS II v7.1 Modified-Tau + RVSM
+    let mut adsb_guard = ModeS1090EsAdsbCrc24ParityAndCprGuard::new(7);
+    let sq_even = ModeS1090EsAdsbCrc24ParityAndCprGuard::encode_df17_squitter(
+        0x0034_60B1,
+        11,
+        false,
+        [0x11, 0x22, 0x33, 0x44, 0x55],
+    );
+    let sq_odd = ModeS1090EsAdsbCrc24ParityAndCprGuard::encode_df17_squitter(
+        0x0034_60B1,
+        11,
+        true,
+        [0x11, 0x22, 0x33, 0x44, 0x66],
+    );
+    let _ = adsb_guard.verify_squitter_and_cpr_pair(&sq_even, 8, 1_000);
+    let adsb_cpr_paired_ok = adsb_guard
+        .verify_squitter_and_cpr_pair(&sq_odd, 8, 2_000)
+        .map(|(_, paired)| paired)
+        .unwrap_or(false);
+
+    let (tau_mod_secs, tcas_verdict) =
+        if let Ok(tcas) = TcasIiResolutionAdvisoryTauEngine::new(1_480, 48, 30, 600) {
+            let (tau, adv) = tcas.evaluate_encounter(TcasEncounterState {
+                slant_range_m: tcas_slant_range_m,
+                closing_speed_m_per_s: 230,
+                relative_altitude_ft: 320,
+                intruder_disobeys_coordination: false,
+            });
+            let label = match adv {
+                TcasAdvisoryVerdict::ClearOfConflict => "CLEAR_OF_CONFLICT",
+                TcasAdvisoryVerdict::TrafficAdvisoryTa => "TRAFFIC_ADVISORY_TA",
+                TcasAdvisoryVerdict::ResolutionAdvisoryClimb1500Fpm => "RA_CLIMB_1500_FPM",
+                TcasAdvisoryVerdict::ResolutionAdvisoryDescend1500Fpm => "RA_DESCEND_1500_FPM",
+            };
+            (tau, label)
+        } else {
+            (0, "CONFIG_ERR")
+        };
+
+    let rvsm_guard = RvsmFlightLevelAltimetryAndWakeTurbulenceGuard::new(200);
+    let rvsm_ok = rvsm_guard
+        .verify_rvsm_cruising_level(350, 85, 110)
+        .unwrap_or(false)
+        && RvsmFlightLevelAltimetryAndWakeTurbulenceGuard::required_wake_separation_deci_nm(
+            WakeTurbulenceCategory::SuperA380,
+            WakeTurbulenceCategory::Medium,
+        ) == 70;
+
+    // 2. Class III Medical Safety: IEC 60601-2-24 DERS + ARDSNet Ventilator + AID IOB/PLGS
+    let ders_ok = Iec60601DrugLibraryDoseErrorReductionGuard::new(300, 1_000, 300, 50)
+        .and_then(|g| g.evaluate_infusion_command(180, 120, 5))
+        .map(|v| v == InfusionSafetyVerdict::InfusionPermittedWithinSoftRange)
+        .unwrap_or(false);
+
+    let vent_guard = LungProtectiveMechanicalVentilatorGuard::new(20_000);
+    let ardsnet_ventilator_ok = vent_guard
+        .evaluate_breath_cycle(VentilatorBreathCycle {
+            plateau_pressure_cm_h2o: 24,
+            peep_cm_h2o: 10,
+            tidal_volume_ml: 420,
+            predicted_body_weight_kg: 70,
+            time_since_last_spontaneous_or_mandatory_ms: 4_000,
+        })
+        .map(|(dp, _)| dp == 14)
+        .unwrap_or(false);
+
+    let aid_verdict = ClosedLoopInsulinAidIobHypoglycemiaGuard::new(110, 50, 5_000)
+        .and_then(|aid| aid.evaluate_cgm_and_dose(cgm_glucose_mg_dl, -10, 1_200))
+        .map(|(_, action)| match action {
+            ClosedLoopInsulinAction::DeliverMicroBolusMilliUnits(_) => {
+                "CLOSED_LOOP_ACTIVE_DELIVERY"
+            }
+            ClosedLoopInsulinAction::PredictiveLowGlucoseBasalSuspend => "PLGS_ZERO_BASAL_SUSPEND",
+            ClosedLoopInsulinAction::UrgentLevel2HypoglycemiaAlarm => "URGENT_LEVEL2_HYPO_ALARM",
+        })
+        .unwrap_or("AID_ERROR");
+
+    // 3. Automotive DoIP 13400 + UDS 0x27/0x34..0x37 Flash + ASAM XCP v1.5 RAM Firewall
+    let doip_router = DoipIso13400HeaderAndRoutingActivationCodec::new(&[0x1010, 0x1020]);
+    let mut uds = UdsIso14229SecurityAccessAndFlashSessionEngine::new(0xCAFE_1429);
+    let doip_req = DoipIso13400HeaderAndRoutingActivationCodec::encode_diagnostic_message(
+        0x0E80,
+        0x1010,
+        &[0x10, 0x02],
+    );
+    let doip_uds_flash_ok = if let Ok(frame) = doip_router.decode_and_route(&doip_req) {
+        let _ = uds.process_uds_service(&frame.uds_pdu);
+        if let Ok(seed_resp) = uds.process_uds_service(&[0x27, 0x01]) {
+            let seed = u32::from_be_bytes([seed_resp[2], seed_resp[3], seed_resp[4], seed_resp[5]]);
+            let key =
+                UdsIso14229SecurityAccessAndFlashSessionEngine::compute_oem_key(seed, 0xCAFE_1429);
+            let kb = key.to_be_bytes();
+            uds.process_uds_service(&[0x27, 0x02, kb[0], kb[1], kb[2], kb[3]])
+                .is_ok()
+                && uds
+                    .process_uds_service(&[0x34, 0x00, 0x00, 0x00, 0x04])
+                    .is_ok()
+                && uds
+                    .process_uds_service(&[0x36, 0x01, 0xDE, 0xAD, 0xBE, 0xEF])
+                    .is_ok()
+                && uds.process_uds_service(&[0x37]).is_ok()
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    let xcp_fw =
+        AsamXcp15CalibrationMemoryFirewallAndDaqGuard::new(0x2000_0000, 0x2003_FFFF, 500_000);
+    let xcp_target = if xcp_write_rom_attack {
+        0x0800_1000
+    } else {
+        0x2000_1000
+    };
+    let xcp_firewall_ok = xcp_fw.verify_short_download(xcp_target, 32, true).is_ok()
+        && xcp_fw.verify_daq_list_bandwidth(64, 1_000).is_ok();
+
+    let dialect = match sql_engine.as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let dialect_tcas_ra_sql =
+        AviationAdsbMedicalIec60601AndUdsDoipSqlCatalog::select_tcas_resolution_advisories_query(
+            dialect,
+            DEFAULT_ADSB_TCAS_RVSM_SURVEILLANCE_TABLE,
+            "3460B1",
+            8_000,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_winusb_valid, win10_winusb_c, win10_winusb_ps1) =
+        match Windows10WinUsbRawIoBulkPipePlan::new("AdsbDoipUsb3Probe", 0x81, 65_536, true) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_winusb_c_snippet(),
+                plan.render_windows10_powershell_winusb_script(),
+            ),
+            Err(_) => (false, String::new(), String::new()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"adsb_cpr_paired_ok\":{},\"tcas_tau_mod_secs\":{},\"tcas_verdict\":{},\"rvsm_ok\":{},\"ders_infusion_ok\":{},\"ardsnet_ventilator_ok\":{},\"aid_insulin_verdict\":{},\"doip_uds_flash_ok\":{},\"xcp_firewall_ok\":{},\"dialect_tcas_ra_sql\":{},\"win10_winusb_valid\":{},\"win10_winusb_raw_io_hex\":\"0x00000007\",\"win10_winusb_c_snippet\":{},\"win10_winusb_ps1\":{}}}",
+        adsb_cpr_paired_ok,
+        tau_mod_secs,
+        json_str(tcas_verdict),
+        rvsm_ok,
+        ders_ok,
+        ardsnet_ventilator_ok,
+        json_str(aid_verdict),
+        doip_uds_flash_ok,
+        xcp_firewall_ok,
+        json_str(&dialect_tcas_ra_sql),
+        win10_winusb_valid,
+        json_str(&win10_winusb_c),
+        json_str(&win10_winusb_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -5926,6 +6134,7 @@ fn main() {
         "scada-genomics-dnssec" => handle_scada_genomics_dnssec(&params),
         "rail-quantum-otn" => handle_rail_quantum_otn(&params),
         "nuclear-seismic-uwb" => handle_nuclear_seismic_uwb(&params),
+        "aviation-medical-uds" => handle_aviation_medical_uds(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

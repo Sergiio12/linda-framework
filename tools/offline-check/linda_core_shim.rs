@@ -16,6 +16,8 @@ pub mod acl_bitmask_vault;
 pub mod adaptive_concurrency;
 #[path = "../../crates/linda-core/src/adaptive_radix_tree.rs"]
 pub mod adaptive_radix_tree;
+#[path = "../../crates/linda-core/src/adsb_mode_s_tcas_rvsm_aviation_surveillance.rs"]
+pub mod adsb_mode_s_tcas_rvsm_aviation_surveillance;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/agentic_rag_pipeline.rs"]
@@ -162,6 +164,8 @@ pub mod http_signature;
 pub mod iata_ndc_arinc_ais_maritime;
 #[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
 pub mod iblt_set_reconciliation;
+#[path = "../../crates/linda-core/src/iec60601_infusion_ventilator_cgm_medical_safety.rs"]
+pub mod iec60601_infusion_ventilator_cgm_medical_safety;
 #[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
 pub mod iso20022_fix_gateway;
 #[path = "../../crates/linda-core/src/iso8583_diameter_3gpp.rs"]
@@ -304,6 +308,8 @@ pub mod token_dpop;
 pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/typed_state_machine.rs"]
 pub mod typed_state_machine;
+#[path = "../../crates/linda-core/src/uds_iso14229_doip_iso13400_xcp_automotive.rs"]
+pub mod uds_iso14229_doip_iso13400_xcp_automotive;
 #[path = "../../crates/linda-core/src/versioned_config_epoch.rs"]
 pub mod versioned_config_epoch;
 #[path = "../../crates/linda-core/src/w3c_did_vc_oid4vp_wallet.rs"]

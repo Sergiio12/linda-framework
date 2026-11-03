@@ -21,6 +21,8 @@ pub mod acl_bitmask_vault;
 pub mod adaptive_concurrency;
 #[path = "../../crates/linda-core/src/adaptive_radix_tree.rs"]
 pub mod adaptive_radix_tree;
+#[path = "../../crates/linda-core/src/adsb_mode_s_tcas_rvsm_aviation_surveillance.rs"]
+pub mod adsb_mode_s_tcas_rvsm_aviation_surveillance;
 #[path = "../../crates/linda-core/src/aead_envelope_kms.rs"]
 pub mod aead_envelope_kms;
 #[path = "../../crates/linda-core/src/agentic_rag_pipeline.rs"]
@@ -169,6 +171,8 @@ pub mod http_signature;
 pub mod iata_ndc_arinc_ais_maritime;
 #[path = "../../crates/linda-core/src/iblt_set_reconciliation.rs"]
 pub mod iblt_set_reconciliation;
+#[path = "../../crates/linda-core/src/iec60601_infusion_ventilator_cgm_medical_safety.rs"]
+pub mod iec60601_infusion_ventilator_cgm_medical_safety;
 #[path = "../../crates/linda-core/src/iso20022_fix_gateway.rs"]
 pub mod iso20022_fix_gateway;
 #[path = "../../crates/linda-core/src/iso8583_diameter_3gpp.rs"]
@@ -313,6 +317,8 @@ pub mod token_dpop;
 pub mod totp_mfa;
 #[path = "../../crates/linda-core/src/typed_state_machine.rs"]
 pub mod typed_state_machine;
+#[path = "../../crates/linda-core/src/uds_iso14229_doip_iso13400_xcp_automotive.rs"]
+pub mod uds_iso14229_doip_iso13400_xcp_automotive;
 #[path = "../../crates/linda-core/src/versioned_config_epoch.rs"]
 pub mod versioned_config_epoch;
 #[path = "../../crates/linda-core/src/w3c_did_vc_oid4vp_wallet.rs"]
@@ -480,6 +486,46 @@ mod harness {
         .expect("WinSCard plan");
         assert!(scard
             .render_windows10_powershell_winscard_script()
+            .is_ascii());
+    }
+
+    #[test]
+    fn aviation_adsb_tcas_medical_iec60601_aid_uds_doip_xcp_and_win10_winusb_collaborate() {
+        let mut adsb =
+            adsb_mode_s_tcas_rvsm_aviation_surveillance::ModeS1090EsAdsbCrc24ParityAndCprGuard::new(
+                7,
+            );
+        let sq = adsb_mode_s_tcas_rvsm_aviation_surveillance::ModeS1090EsAdsbCrc24ParityAndCprGuard::encode_df17_squitter(
+            0x0034_60B1,
+            11,
+            false,
+            [1, 2, 3, 4, 5],
+        );
+        assert!(adsb.verify_squitter_and_cpr_pair(&sq, 8, 1_000).is_ok());
+
+        let ders =
+            iec60601_infusion_ventilator_cgm_medical_safety::Iec60601DrugLibraryDoseErrorReductionGuard::new(
+                300, 1_000, 300, 50,
+            )
+            .expect("DERS");
+        assert!(ders.evaluate_infusion_command(250, 100, 0).is_ok());
+
+        let doip =
+            uds_iso14229_doip_iso13400_xcp_automotive::DoipIso13400HeaderAndRoutingActivationCodec::new(
+                &[0x1010],
+            );
+        let msg = uds_iso14229_doip_iso13400_xcp_automotive::DoipIso13400HeaderAndRoutingActivationCodec::encode_diagnostic_message(
+            0x0E80,
+            0x1010,
+            &[0x10, 0x01],
+        );
+        assert!(doip.decode_and_route(&msg).is_ok());
+
+        let winusb =
+            windows_ipc::Windows10WinUsbRawIoBulkPipePlan::new("Adsb1090Usb0", 0x81, 65_536, true)
+                .expect("WinUSB plan");
+        assert!(winusb
+            .render_windows10_powershell_winusb_script()
             .is_ascii());
     }
 }

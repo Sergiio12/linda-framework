@@ -49,6 +49,8 @@ mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/durable_workflow_gen.rs"]
 mod durable_workflow_gen;
 
+#[path = "../../crates/linda-cli/src/aviation_medical_uds_gen.rs"]
+mod aviation_medical_uds_gen;
 #[path = "../../crates/linda-cli/src/avionics_supplychain_oran_gen.rs"]
 mod avionics_supplychain_oran_gen;
 #[path = "../../crates/linda-cli/src/config_rsocket_dmn_gen.rs"]

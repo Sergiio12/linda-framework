@@ -2,6 +2,7 @@ mod ai_gateway_gen;
 mod argocd_gitops_gen;
 mod asyncapi_gen;
 mod audit;
+mod aviation_medical_uds_gen;
 mod avionics_supplychain_oran_gen;
 mod bench_gen;
 mod bitemporal_audit_gen;
@@ -127,6 +128,7 @@ USAGE:\n\
   cargo linda generate scada-genomics-dnssec [--name <app>] [--rocof-mhz-s 1000] [--dml-heap-views 65536] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate rail-quantum-otn [--name <app>] [--surface-distance 7] [--fltmgr-altitude 371200] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate nuclear-seismic-uwb [--name <app>] [--rps-max-flux 1090] [--apdu-buffer 4096] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate aviation-medical-uds [--name <app>] [--tcas-ra-tau 30] [--winusb-transfer 65536] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

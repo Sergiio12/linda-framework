@@ -1605,6 +1605,39 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 115,
+                "method": "tools/call",
+                "params": {
+                    "name": "aviation_adsb_tcas_rvsm_and_medical_iec60601_aid_helper",
+                    "arguments": {
+                        "slant_range_m": 4500,
+                        "closing_speed_m_s": 220,
+                        "ownship_above_intruder_ft": 320,
+                        "rvsm_flight_level": 350,
+                        "magnetic_track_deg": 85,
+                        "plateau_cm_h2o": 24,
+                        "peep_cm_h2o": 10,
+                        "predicted_30m_glucose_mg_dl": 64,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 116,
+                "method": "tools/call",
+                "params": {
+                    "name": "uds_iso14229_doip_xcp_sql_win10_winusb_and_alloy_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "icao_hex_addr": "3460B1",
+                        "xcp_target_addr_hex": "0x20001000",
+                        "winusb_transfer_bytes": 65536,
+                        "app_name": "linda-aviation-medical-uds",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1614,9 +1647,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 114)  # notification yields no response
+        self.assertEqual(len(responses), 116)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 124)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 126)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -2166,6 +2199,18 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("linda_nuclear_rps_epics_dosimetry", uwb_isa["nuclear_rps_scram_sql"])
         self.assertIn("generate nuclear-seismic-uwb", uwb_isa["nuclear_seismic_uwb_command"])
         self.assertIn("--target isabelle", uwb_isa["isabelle_sdk_command"])
+
+        av_med = json.loads(responses[114]["result"]["content"][0]["text"])
+        self.assertEqual(av_med["tcas_ii_v71_advisory"], "ResolutionAdvisoryClimb1500Fpm")
+        self.assertTrue(av_med["rvsm_semicircular_compliant"])
+        self.assertEqual(av_med["aid_plgs_verdict"], "PredictiveLowGlucoseSuspendZeroBasal")
+
+        uds_alloy = json.loads(responses[115]["result"]["content"][0]["text"])
+        self.assertEqual(uds_alloy["xcp_calibration_verdict"], "CalRamSegmentWritePermitted")
+        self.assertEqual(uds_alloy["win10_winusb_raw_io_policy_hex"], "0x07")
+        self.assertIn("linda_adsb_tcas_rvsm_surveillance", uds_alloy["tcas_ra_encounters_sql"])
+        self.assertIn("generate aviation-medical-uds", uds_alloy["aviation_medical_uds_command"])
+        self.assertIn("--target alloy", uds_alloy["alloy_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")

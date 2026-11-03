@@ -2228,6 +2228,41 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "aviation_adsb_tcas_rvsm_and_medical_iec60601_aid_helper",
+        "description": "Evaluates Aviation Surveillance (`DO-260B 1090ES ADS-B CRC-24 0xFFF409` + `DO-185B TCAS II v7.1` modified-tau RA/TA + `ICAO Doc 9574 RVSM` `FL290..=FL410`) and Class III Medical Device Safety (`IEC 60601-2-24 DERS` smart pump + `ISO 80601-2-12 ARDSNet` driving pressure + `FDA iCGM AID` `IOB`/`PLGS` hypoglycemia suspend).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "slant_range_m": {"type": "integer", "default": 4500},
+                "closing_speed_m_s": {"type": "integer", "default": 220},
+                "ownship_above_intruder_ft": {"type": "integer", "default": 320},
+                "rvsm_flight_level": {"type": "integer", "default": 350},
+                "magnetic_track_deg": {"type": "integer", "default": 85},
+                "plateau_cm_h2o": {"type": "integer", "default": 24},
+                "peep_cm_h2o": {"type": "integer", "default": 10},
+                "predicted_30m_glucose_mg_dl": {"type": "integer", "default": 64},
+            },
+        },
+    },
+    {
+        "name": "uds_iso14229_doip_xcp_sql_win10_winusb_and_alloy_helper",
+        "description": "Evaluates `ISO 13400-2 DoIP` (`0x03/0xFC`, `TCP/UDP 13400`), `ISO 14229-1 UDS` `0x27` Seed-Key & `ASAM XCP v1.5` RAM firewall, emits 6-engine `linda_adsb_tcas_rvsm_surveillance` SQL (`AviationAdsbMedicalIec60601AndUdsDoipSqlCatalog`), Windows 10 `WinUSB` `RAW_IO` (`0x07`) pipe plan, `aviation-medical-uds` CLI/migration commands, and `Alloy 6.1` (`sdk/LindaApiClient.als`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "icao_hex_addr": {"type": "string", "default": "3460B1"},
+                "xcp_target_addr_hex": {"type": "string", "default": "0x20001000"},
+                "winusb_transfer_bytes": {"type": "integer", "default": 65536},
+                "app_name": {"type": "string", "default": "linda-aviation-medical-uds"},
+            },
+        },
+    },
 ]
 
 
@@ -5655,6 +5690,96 @@ class LindaMcpServer:
                 ),
                 "isabelle_sdk_command": "cargo linda generate sdk --target isabelle --force",
             }
+        elif name == "aviation_adsb_tcas_rvsm_and_medical_iec60601_aid_helper":
+            rng_m = max(1, int(args.get("slant_range_m", 4500)))
+            closing_ms = max(1, int(args.get("closing_speed_m_s", 220)))
+            alt_sep_ft = int(args.get("ownship_above_intruder_ft", 320))
+            dmod_m = 1480
+            num = 0 if rng_m <= dmod_m else (rng_m * rng_m - dmod_m * dmod_m)
+            denom = max(1, rng_m * closing_ms)
+            tau_mod_s = num // denom
+            if abs(alt_sep_ft) < 600 and tau_mod_s <= 30:
+                tcas_advisory = (
+                    "ResolutionAdvisoryClimb1500Fpm"
+                    if alt_sep_ft >= 0
+                    else "ResolutionAdvisoryDescend1500Fpm"
+                )
+            elif abs(alt_sep_ft) < 850 and tau_mod_s <= 48:
+                tcas_advisory = "TrafficAdvisory"
+            else:
+                tcas_advisory = "ClearOfConflict"
+
+            fl = int(args.get("rvsm_flight_level", 350))
+            track_deg = int(args.get("magnetic_track_deg", 85)) % 360
+            rvsm_odd = ((fl // 10) % 2) == 1
+            rvsm_compliant = (290 <= fl <= 410) and (
+                (track_deg < 180 and rvsm_odd) or (track_deg >= 180 and not rvsm_odd)
+            )
+
+            p_plat = max(1, int(args.get("plateau_cm_h2o", 24)))
+            peep = max(0, int(args.get("peep_cm_h2o", 10)))
+            driving_p = max(0, p_plat - peep)
+            pred_cgm = int(args.get("predicted_30m_glucose_mg_dl", 64))
+            aid_verdict = (
+                "UrgentLevel2HypoglycemiaAlarm"
+                if pred_cgm < 54
+                else (
+                    "PredictiveLowGlucoseSuspendZeroBasal"
+                    if pred_cgm < 70
+                    else "ActiveClosedLoopDelivery"
+                )
+            )
+            payload = {
+                "adsb_crc24_generator_hex": "0xFFF409",
+                "tcas_modified_tau_secs": tau_mod_s,
+                "tcas_ii_v71_advisory": tcas_advisory,
+                "rvsm_semicircular_compliant": rvsm_compliant,
+                "ardsnet_driving_pressure_cm_h2o": driving_p,
+                "ardsnet_lung_protective_ok": p_plat <= 30 and driving_p <= 15,
+                "aid_plgs_verdict": aid_verdict,
+            }
+        elif name == "uds_iso14229_doip_xcp_sql_win10_winusb_and_alloy_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            icao_hex = _sql_str(
+                str(args.get("icao_hex_addr", "3460B1")).strip().upper() or "3460B1"
+            )
+            xcp_raw = str(args.get("xcp_target_addr_hex", "0x20001000")).strip()
+            xcp_addr = int(xcp_raw, 16) if xcp_raw.lower().startswith("0x") else int(xcp_raw)
+            winusb_bytes = max(512, int(args.get("winusb_transfer_bytes", 65536)))
+            winusb_bytes = (winusb_bytes // 512) * 512
+            app_slug = str(args.get("app_name", "linda-aviation-medical-uds"))
+
+            xcp_verdict = (
+                "CalRamSegmentWritePermitted"
+                if 0x2000_0000 <= xcp_addr <= 0x2003_FFFF
+                else "ErrAccessLockedSafetyRomProtected"
+            )
+            sql_map = {
+                "postgres": f'SELECT encounter_id, icao_hex_addr, nic_integrity, slant_range_m, flight_level, tcas_advisory FROM "linda_adsb_tcas_rvsm_surveillance" WHERE icao_hex_addr = $1 AND slant_range_m <= $2 ORDER BY slant_range_m ASC /* icao={icao_hex} */',
+                "sqlite": f'SELECT encounter_id, icao_hex_addr, nic_integrity, slant_range_m, flight_level, tcas_advisory FROM "linda_adsb_tcas_rvsm_surveillance" WHERE icao_hex_addr = ?1 AND slant_range_m <= ?2 ORDER BY slant_range_m ASC /* icao={icao_hex} */',
+                "mysql": f"SELECT encounter_id, icao_hex_addr, nic_integrity, slant_range_m, flight_level, tcas_advisory FROM `linda_adsb_tcas_rvsm_surveillance` WHERE icao_hex_addr = ? AND slant_range_m <= ? ORDER BY slant_range_m ASC /* icao={icao_hex} */",
+                "mariadb": f"SELECT encounter_id, icao_hex_addr, nic_integrity, slant_range_m, flight_level, tcas_advisory FROM `linda_adsb_tcas_rvsm_surveillance` WHERE icao_hex_addr = ? AND slant_range_m <= ? ORDER BY slant_range_m ASC /* icao={icao_hex} */",
+                "mssql": f"SELECT encounter_id, icao_hex_addr, nic_integrity, slant_range_m, flight_level, tcas_advisory FROM [linda_adsb_tcas_rvsm_surveillance] WHERE icao_hex_addr = @P1 AND slant_range_m <= @P2 ORDER BY slant_range_m ASC /* icao={icao_hex} */",
+                "oracle": f'SELECT encounter_id, icao_hex_addr, nic_integrity, slant_range_m, flight_level, tcas_advisory FROM "linda_adsb_tcas_rvsm_surveillance" WHERE icao_hex_addr = :1 AND slant_range_m <= :2 ORDER BY slant_range_m ASC /* icao={icao_hex} */',
+            }
+            payload = {
+                "engine": eng,
+                "doip_protocol_version_pair_hex": "0x03FC",
+                "doip_tcp_udp_port": 13400,
+                "uds_nrc_exceeded_attempts_hex": "0x36",
+                "xcp_calibration_verdict": xcp_verdict,
+                "win10_winusb_auto_clear_stall_hex": "0x02",
+                "win10_winusb_raw_io_policy_hex": "0x07",
+                "win10_winusb_max_transfer_bytes": winusb_bytes,
+                "tcas_ra_encounters_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add aviation_medical_uds --template aviation-medical-uds --db {eng}"
+                ),
+                "aviation_medical_uds_command": (
+                    f"cargo linda generate aviation-medical-uds --name {app_slug} --tcas-ra-tau 30 --winusb-transfer {winusb_bytes} --force"
+                ),
+                "alloy_sdk_command": "cargo linda generate sdk --target alloy --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5775,8 +5900,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 124
+        assert tools_res and len(tools_res["result"]["tools"]) == 126
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (124 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (126 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

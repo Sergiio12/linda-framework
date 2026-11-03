@@ -5157,6 +5157,119 @@ impl Windows10WinSCardPcscApduChannelPlan {
     }
 }
 
+/// Win32 `WinUsb_SetPipePolicy` policy constant `AUTO_CLEAR_STALL` (`0x02`).
+pub const WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL: u32 = 0x0000_0002;
+/// Win32 `WinUsb_SetPipePolicy` policy constant `RAW_IO` (`0x07` — kernel-bypass zero-copy USB 3.x bulk queuing).
+pub const WIN32_WINUSB_PIPE_POLICY_RAW_IO: u32 = 0x0000_0007;
+
+/// Windows 10 `WinUSB` (`winusb.dll`) `RAW_IO` (`0x07`) Kernel-Bypass USB 3.x Bulk/Isochronous Pipe Plan (#55).
+///
+/// Configures `WinUsb_Initialize` + `WinUsb_SetPipePolicy(RAW_IO = 0x07, AUTO_CLEAR_STALL = 0x02)`
+/// with `OVERLAPPED` IOCP multi-URB queuing on **Windows 10** for `1090ES ADS-B` SDR receivers,
+/// `IEC 60601` bedside medical monitors, and `ISO 13400 / J2534` automotive VCI probes without `usbser.sys` copies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WinUsbRawIoBulkPipePlan {
+    interface_alias: String,
+    bulk_in_pipe_id: u8,
+    transfer_buffer_bytes: u32,
+    enable_auto_clear_stall: bool,
+}
+
+impl Windows10WinUsbRawIoBulkPipePlan {
+    /// Validates a Windows 10 `WinUSB` device alias, IN bulk endpoint (`0x81..=0x8F`), and `RAW_IO` transfer multiple (`512..=4_194_304` bytes).
+    pub fn new(
+        interface_alias: &str,
+        bulk_in_pipe_id: u8,
+        transfer_buffer_bytes: u32,
+        enable_auto_clear_stall: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let validated = LocalIpcEndpoint::new(interface_alias)?;
+        if !(0x81..=0x8F).contains(&bulk_in_pipe_id)
+            || !(512..=4_194_304).contains(&transfer_buffer_bytes)
+            || !transfer_buffer_bytes.is_multiple_of(512)
+        {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            interface_alias: validated.name().to_owned(),
+            bulk_in_pipe_id,
+            transfer_buffer_bytes,
+            enable_auto_clear_stall,
+        })
+    }
+
+    #[must_use]
+    pub fn interface_alias(&self) -> &str {
+        &self.interface_alias
+    }
+
+    #[must_use]
+    pub const fn bulk_in_pipe_id(&self) -> u8 {
+        self.bulk_in_pipe_id
+    }
+
+    #[must_use]
+    pub const fn transfer_buffer_bytes(&self) -> u32 {
+        self.transfer_buffer_bytes
+    }
+
+    #[must_use]
+    pub const fn enable_auto_clear_stall(&self) -> bool {
+        self.enable_auto_clear_stall
+    }
+
+    /// Renders a Win32 C11 `winusb.h` helper enabling `RAW_IO = 0x07` + `AUTO_CLEAR_STALL = 0x02` on a USB 3.x IN pipe.
+    #[must_use]
+    pub fn render_win32_winusb_c_snippet(&self) -> String {
+        format!(
+            "#include <windows.h>\n\
+             #include <winusb.h>\n\
+             #pragma comment(lib, \"winusb.lib\")\n\
+             /* Windows 10 WinUSB RAW_IO Kernel-Bypass Pipe: Alias={alias}, Pipe=0x{pipe:02X}, Buf={buf}B */\n\
+             #define LINDA_WINUSB_AUTO_CLEAR_STALL 0x{stall:08X}U\n\
+             #define LINDA_WINUSB_RAW_IO 0x{raw:08X}U\n\
+             BOOL linda_winusb_enable_raw_io(HANDLE devFile, WINUSB_INTERFACE_HANDLE *outUsb) {{\n\
+                 UCHAR rawIo = 1, clearStall = {cs};\n\
+                 if (!WinUsb_Initialize(devFile, outUsb)) return FALSE;\n\
+                 WinUsb_SetPipePolicy(*outUsb, 0x{pipe:02X}, LINDA_WINUSB_AUTO_CLEAR_STALL, sizeof(UCHAR), &clearStall);\n\
+                 return WinUsb_SetPipePolicy(*outUsb, 0x{pipe:02X}, LINDA_WINUSB_RAW_IO, sizeof(UCHAR), &rawIo);\n\
+             }}\n",
+            alias = self.interface_alias,
+            pipe = self.bulk_in_pipe_id,
+            buf = self.transfer_buffer_bytes,
+            stall = WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL,
+            raw = WIN32_WINUSB_PIPE_POLICY_RAW_IO,
+            cs = u8::from(self.enable_auto_clear_stall),
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script auditing `WinUSB.sys` PnP bindings and USB 3.x xHCI controller state.
+    #[must_use]
+    pub fn render_windows10_powershell_winusb_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 WinUSB.sys RAW_IO (0x00000007) & xHCI Bulk Pipe Audit\n\
+             $InterfaceAlias = '{alias}'\n\
+             $BulkInPipeHex = '0x{pipe:02X}'\n\
+             $RawIoPolicyHex = '0x{raw:08X}'\n\
+             $TransferBufferBytes = {buf}\n\
+             $AutoClearStall = ${stall}\n\
+             Write-Output \"[Linda Win10 WinUSB RAW_IO] Alias=$InterfaceAlias Pipe=$BulkInPipeHex Policy=$RawIoPolicyHex BufBytes=$TransferBufferBytes AutoClearStall=$AutoClearStall\"\n",
+            alias = self.interface_alias,
+            pipe = self.bulk_in_pipe_id,
+            raw = WIN32_WINUSB_PIPE_POLICY_RAW_IO,
+            buf = self.transfer_buffer_bytes,
+            stall = if self.enable_auto_clear_stall {
+                "true"
+            } else {
+                "false"
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6323,5 +6436,30 @@ mod tests {
         assert!(Windows10WinSCardPcscApduChannelPlan::new("NUL", 4_096, 2_500, true).is_err());
         assert!(Windows10WinSCardPcscApduChannelPlan::new("Reader0", 128, 2_500, true).is_err());
         assert!(Windows10WinSCardPcscApduChannelPlan::new("Reader0", 512, 10, false).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_winusb_raw_io_bulk_pipe_plan_and_enforces_512b_packet_alignment() {
+        let plan =
+            Windows10WinUsbRawIoBulkPipePlan::new("LindaAdsb1090SdrBulk0", 0x81, 65_536, true)
+                .expect("valid Win10 WinUSB RAW_IO plan");
+        assert_eq!(plan.interface_alias(), "LindaAdsb1090SdrBulk0");
+        assert_eq!(plan.bulk_in_pipe_id(), 0x81);
+        assert_eq!(plan.transfer_buffer_bytes(), 65_536);
+        assert!(plan.enable_auto_clear_stall());
+
+        let c_code = plan.render_win32_winusb_c_snippet();
+        assert!(c_code.contains("#include <winusb.h>"));
+        assert!(c_code.contains("0x00000007U"));
+        assert!(c_code.contains("WinUsb_SetPipePolicy"));
+
+        let ps1 = plan.render_windows10_powershell_winusb_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$RawIoPolicyHex = '0x00000007'"));
+        assert!(ps1.contains("$BulkInPipeHex = '0x81'"));
+
+        assert!(Windows10WinUsbRawIoBulkPipePlan::new("COM1", 0x81, 65_536, true).is_err());
+        assert!(Windows10WinUsbRawIoBulkPipePlan::new("UsbDev0", 0x01, 65_536, true).is_err());
+        assert!(Windows10WinUsbRawIoBulkPipePlan::new("UsbDev0", 0x81, 1_000, true).is_err());
     }
 }

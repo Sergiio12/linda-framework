@@ -32,6 +32,8 @@ pub mod ai_rag_session_sql;
 pub mod analytics_window_sql;
 #[path = "../../crates/starters/linda-starter-data/src/audit_sql.rs"]
 pub mod audit_sql;
+#[path = "../../crates/starters/linda-starter-data/src/aviation_medical_uds_sql.rs"]
+pub mod aviation_medical_uds_sql;
 #[path = "../../crates/starters/linda-starter-data/src/avionics_supplychain_oran_sql.rs"]
 pub mod avionics_supplychain_oran_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bandit_experiment_sql.rs"]

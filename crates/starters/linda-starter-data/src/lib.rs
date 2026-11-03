@@ -7,6 +7,7 @@ pub mod ai_rag_session_sql;
 pub mod analytics_window_sql;
 mod any_database;
 pub mod audit_sql;
+pub mod aviation_medical_uds_sql;
 pub mod avionics_supplychain_oran_sql;
 pub mod bandit_experiment_sql;
 pub mod batch_checkpoint_sql;
@@ -85,6 +86,12 @@ pub use ai_rag_session_sql::{
 pub use analytics_window_sql::{WindowAnalyticsSqlCatalog, MAX_ANALYTICS_WINDOW_PRECEDING};
 pub use any_database::{AnyDatabase, AnyDatabaseError};
 pub use audit_sql::{AuditChainSqlCatalog, DEFAULT_AUDIT_CHAIN_TABLE};
+pub use aviation_medical_uds_sql::{
+    AviationAdsbMedicalIec60601AndUdsDoipSqlCatalog, PersistedAdsbTcasRvsmRow,
+    PersistedMedicalIec60601AidRow, PersistedUdsDoipXcpRow,
+    DEFAULT_ADSB_TCAS_RVSM_SURVEILLANCE_TABLE, DEFAULT_MEDICAL_IEC60601_AID_SAFETY_TABLE,
+    DEFAULT_UDS_DOIP_XCP_SESSIONS_TABLE,
+};
 pub use avionics_supplychain_oran_sql::{
     AvionicsSupplyChainAndOranSqlCatalog, PersistedCanFdCcsdsRow, PersistedPfcpOranSessionRow,
     PersistedSlsaRekorRow, DEFAULT_CANFD_CCSDS_TELEMETRY_TABLE, DEFAULT_PFCP_ORAN_SESSIONS_TABLE,

@@ -9,6 +9,8 @@ pub mod acl_bitmask_vault;
 pub mod adaptive_concurrency;
 /// Leis, Kemper & Neumann (ICDE 2013) Adaptive Radix Tree (`ART`) with Path Compression.
 pub mod adaptive_radix_tree;
+/// Aviation Surveillance (`ICAO Annex 10` `1090ES ADS-B CRC-24`, `DO-185B TCAS II v7.1` & `RVSM`).
+pub mod adsb_mode_s_tcas_rvsm_aviation_surveillance;
 /// Pure-`std` RFC 8439 `ChaCha20-Poly1305` AEAD & Envelope KMS Key-Rotation Vault.
 pub mod aead_envelope_kms;
 /// Zero-reflection Agentic RAG, Prompt-Injection Firewall, Token/Cost Budget & MMR Context Assembler.
@@ -173,6 +175,8 @@ pub mod http_signature;
 pub mod iata_ndc_arinc_ais_maritime;
 /// Goodrich & Mitzenmacher `O(d)` Invertible Bloom Lookup Table (`IBLT`) set reconciliation.
 pub mod iblt_set_reconciliation;
+/// Class III Medical Device Safety (`IEC 60601-2-24 DERS`, `ARDSNet` Ventilator & `AID` `IOB`/`PLGS`).
+pub mod iec60601_infusion_ventilator_cgm_medical_safety;
 /// Low-latency `FIX 4.4 / FIXT 1.1` session engine & `ISO 20022` (`pacs.008`, `IBAN`, `LEI`) validator.
 pub mod iso20022_fix_gateway;
 /// Card payments (`ISO 8583` 128-bit bitmap + `DUKPT` KSN + `PCI-DSS v4.0`) & `3GPP Diameter Ro/Nchf` OCS.
@@ -327,6 +331,8 @@ pub mod token_dpop;
 pub mod totp_mfa;
 /// Zero-reflection Guarded Finite State Machine (`GuardedStateMachine`) with static reachability proofs.
 pub mod typed_state_machine;
+/// Automotive Diagnostics & Calibration (`ISO 13400-2 DoIP`, `ISO 14229-1 UDS` & `ASAM XCP v1.5`).
+pub mod uds_iso14229_doip_iso13400_xcp_automotive;
 /// MVCC atomic epoch-versioned configuration ledger with `FNV-1a` proofs & automatic canary rollback.
 pub mod versioned_config_epoch;
 /// W3C `DID Core v1.0`, `Bitstring Status List v1.0` & `OpenID4VP` eIDAS 2.0 EUDI Wallet verifier.
@@ -370,6 +376,12 @@ pub use adaptive_concurrency::{
     AdaptivePermit, LoadShedderPort, RequestPriority,
 };
 pub use adaptive_radix_tree::{AdaptiveRadixTree, ArtNodeStats, ConcurrentArtIndex};
+pub use adsb_mode_s_tcas_rvsm_aviation_surveillance::{
+    compute_mode_s_crc24, AviationSurveillanceError, ModeS1090EsAdsbCrc24ParityAndCprGuard,
+    RvsmFlightLevelAltimetryAndWakeTurbulenceGuard, TcasAdvisoryVerdict, TcasEncounterState,
+    TcasIiResolutionAdvisoryTauEngine, VerifiedAdsbSquitter, WakeTurbulenceCategory,
+    ADSB_CPR_MAX_PAIRING_GAP_MS, ADSB_MIN_MANDATED_NIC, MODE_S_CRC24_POLY, MODE_S_DF17_ADS_B,
+};
 pub use aead_envelope_kms::{ChaCha20Poly1305Cipher, EnvelopeKmsVault, SealedEnvelopeBlob};
 pub use agentic_rag_pipeline::{
     PromptInjectionFirewall, PromptThreatVerdict, RagContextAssembler, RagPipelineError,
@@ -661,6 +673,13 @@ pub use iata_ndc_arinc_ais_maritime::{
     ItuR1371AisNmeaCodec, OneOrderCouponStatus,
 };
 pub use iblt_set_reconciliation::{IbltCell, IbltSketch, SetReconciliationDiff, IBLT_HASH_COUNT};
+pub use iec60601_infusion_ventilator_cgm_medical_safety::{
+    ClosedLoopInsulinAction, ClosedLoopInsulinAidIobHypoglycemiaGuard,
+    Iec60601DrugLibraryDoseErrorReductionGuard, InfusionSafetyVerdict,
+    LungProtectiveMechanicalVentilatorGuard, MedicalDeviceSafetyError, VentilatorBreathCycle,
+    ARDSNET_MAX_DRIVING_PRESSURE_CM_H2O, ARDSNET_MAX_PLATEAU_CM_H2O, CGM_LEVEL1_HYPOGLYCEMIA_MG_DL,
+    CGM_LEVEL2_URGENT_LOW_MG_DL,
+};
 pub use iso20022_fix_gateway::{
     FinancialGatewayError, FixFrameCodec, FixSessionEngine, FixSessionVerdict, Iso20022CreditLeg,
     Iso20022SettlementValidator, ParsedFixFrame, VerifiedIso20022Batch,
@@ -965,6 +984,14 @@ pub use typed_state_machine::{
     FsmAuditStep, FsmEngineError, FsmGraphDiagnostics, FsmInstanceSnapshot, FsmRuntimeLimits,
     FsmTransitionRule, GuardedStateMachine, TransitionEffect, TransitionGuard,
 };
+pub use uds_iso14229_doip_iso13400_xcp_automotive::{
+    AsamXcp15CalibrationMemoryFirewallAndDaqGuard, AutomotiveDiagXcpError, DecodedDoipDiagFrame,
+    DoipIso13400HeaderAndRoutingActivationCodec, UdsDiagnosticSession,
+    UdsIso14229SecurityAccessAndFlashSessionEngine, DOIP_INVERSE_VERSION_2019,
+    DOIP_PAYLOAD_DIAGNOSTIC_MESSAGE, DOIP_PROTOCOL_VERSION_2019, UDS_NEGATIVE_RESPONSE_SID,
+    UDS_NRC_EXCEEDED_NUMBER_OF_ATTEMPTS, UDS_NRC_INVALID_KEY, UDS_NRC_SECURITY_ACCESS_DENIED,
+    UDS_NRC_WRONG_BLOCK_SEQUENCE_COUNTER, XCP_ERR_ACCESS_LOCKED, XCP_ERR_OUT_OF_RANGE, XCP_PID_RES,
+};
 pub use versioned_config_epoch::{
     CanaryConfigVerdict, ConfigDiffKind, ConfigEpochSnapshot, ConfigLedgerError,
     ConfigPropertyDelta, VersionedConfigLedger,
@@ -1023,10 +1050,10 @@ pub use windows_ipc::{
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinSCardPcscApduChannelPlan, Windows10WinsockLoopbackFastPathPlan,
-    Windows10WinsockQwaveAudioVideoRtcPlan, Windows10WinsockUdpUsoUroPlan,
-    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AF_HYPERV,
-    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
+    Windows10WinSCardPcscApduChannelPlan, Windows10WinUsbRawIoBulkPipePlan,
+    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockQwaveAudioVideoRtcPlan,
+    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
+    WIN32_AF_HYPERV, WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
     WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
     WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
@@ -1047,7 +1074,8 @@ pub use windows_ipc::{
     WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
-    WIN32_VBS_RUNNING_STATUS,
+    WIN32_VBS_RUNNING_STATUS, WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL,
+    WIN32_WINUSB_PIPE_POLICY_RAW_IO,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

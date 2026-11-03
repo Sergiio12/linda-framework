@@ -994,6 +994,43 @@
     runNuclearSeismicUwb();
   });
 
+  // Tab 29: Aviation ADS-B/TCAS/RVSM + Medical IEC 60601/ARDSNet/AID + Automotive DoIP/UDS/XCP + Win10 WinUSB
+  async function runAviationMedicalUds() {
+    const { body } = await apiPost('/api/workbench/aviation-medical-uds', {
+      tcas_slant_range_m: $('amu-range').value,
+      cgm_glucose_mg_dl: $('amu-cgm').value,
+      xcp_write_rom_attack: $('amu-xcp').value,
+      sql_engine: $('amu-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.adsb_cpr_paired_ok &&
+        body.tcas_verdict === 'CLEAR_OF_CONFLICT' &&
+        body.rvsm_ok &&
+        body.ders_infusion_ok &&
+        body.ardsnet_ventilator_ok &&
+        body.aid_insulin_verdict === 'CLOSED_LOOP_ACTIVE_DELIVERY' &&
+        body.doip_uds_flash_ok &&
+        body.xcp_firewall_ok &&
+        body.win10_winusb_valid
+    );
+    const verdict = $('amu-verdict');
+    verdict.textContent = ok
+      ? `Aviación ADS-B/TCAS/RVSM, Médico IEC 60601/AID & DoIP/UDS/XCP/WinUSB OK · ${body.rust_latency_ms} ms`
+      : 'ALERTA RESOLUCIÓN TCAS RA, SUSPENSIÓN HIPOGLUCEMIA PLGS O BLOQUEO XCP SAFETY-ROM ACTIVO';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('amu-output').textContent = pretty(body);
+  }
+  $('run-amu-btn').addEventListener('click', runAviationMedicalUds);
+  $('amu-xcp').addEventListener('change', runAviationMedicalUds);
+  $('amu-sql').addEventListener('change', runAviationMedicalUds);
+  $('preset-amu-atk-btn').addEventListener('click', () => {
+    $('amu-range').value = '4200';
+    $('amu-cgm').value = '88';
+    $('amu-xcp').value = 'true';
+    runAviationMedicalUds();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -1110,6 +1147,7 @@
         runScadaGenomicsDnssec(),
         runRailQuantumOtn(),
         runNuclearSeismicUwb(),
+        runAviationMedicalUds(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

@@ -78,6 +78,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "dafny", "label": "AWS Dafny 4.9+ (Hoare-Logic Z3 Pre/Postcondition HTTP SDK)"},
     {"id": "tlaplus", "label": "Lamport TLA+ / TLC (Temporal-Logic Model-Checked HTTP SDK)"},
     {"id": "isabelle", "label": "Isabelle/HOL 2025 (Higher-Order Logic Verified HTTP SDK)"},
+    {"id": "alloy", "label": "Alloy 6.1 / Kodkod SAT (Temporal Relational Model-Checked HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -159,6 +160,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "scada-genomics-dnssec",
     "rail-quantum-otn",
     "nuclear-seismic-uwb",
+    "aviation-medical-uds",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -493,10 +495,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 60,
+                "enterprise_autoconfigs": 61,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 58,
+                "cli_generators": 59,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -516,13 +518,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 60 modules
+        # 1. Autoconfiguration 61 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-60",
-                "title": "Autoconfiguración Spring-Grade (60 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 60 and ac.get("matched_modules", 0) >= 58),
+                "id": "autoconfig-enterprise-61",
+                "title": "Autoconfiguración Spring-Grade (61 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 61 and ac.get("matched_modules", 0) >= 59),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -662,8 +664,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 124-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "isabelle"})
+        # 8. Polyglot SDK Generator + 126-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "alloy"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -671,7 +673,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Isabelle/HOL 2025 / 57 SDKs) + Servidor MCP (124 Tools)",
+                "title": "Generador Políglota (Alloy 6.1 Kodkod / 58 SDKs) + Servidor MCP (126 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1350,6 +1352,49 @@ class WorkbenchRuntime:
             }
         )
 
+        # 31. Aviation 1090ES ADS-B CRC-24 / TCAS II v7.1 / RVSM + Medical IEC 60601-2-24 DERS / ARDSNet / AID PLGS + Automotive DoIP 13400 / UDS 0x27 / ASAM XCP v1.5 + Win10 WinUSB
+        amu_ok = self.run_engine(
+            "aviation-medical-uds",
+            {
+                "sql_engine": "mssql",
+                "tcas_slant_range_m": "14000",
+                "cgm_glucose_mg_dl": "125",
+                "xcp_write_rom_attack": "false",
+            },
+        )
+        amu_atk = self.run_engine(
+            "aviation-medical-uds",
+            {
+                "tcas_slant_range_m": "4200",
+                "cgm_glucose_mg_dl": "88",
+                "xcp_write_rom_attack": "true",
+            },
+        )
+        checks.append(
+            {
+                "id": "aviation-medical-uds-win10",
+                "title": "Aviación 1090ES ADS-B / TCAS II v7.1 / RVSM + Médico IEC 60601 DERS / ARDSNet / AID PLGS + Automoción DoIP / UDS / XCP v1.5 + Win10 WinUSB",
+                "passed": bool(
+                    amu_ok.get("ok")
+                    and amu_ok.get("adsb_cpr_paired_ok") is True
+                    and amu_ok.get("tcas_verdict") == "CLEAR_OF_CONFLICT"
+                    and amu_atk.get("tcas_verdict") == "RA_CLIMB_1500_FPM"
+                    and amu_ok.get("rvsm_ok") is True
+                    and amu_ok.get("ders_infusion_ok") is True
+                    and amu_ok.get("ardsnet_ventilator_ok") is True
+                    and amu_ok.get("aid_insulin_verdict") == "CLOSED_LOOP_ACTIVE_DELIVERY"
+                    and amu_atk.get("aid_insulin_verdict") == "PLGS_ZERO_BASAL_SUSPEND"
+                    and amu_ok.get("doip_uds_flash_ok") is True
+                    and amu_ok.get("xcp_firewall_ok") is True
+                    and amu_atk.get("xcp_firewall_ok") is False
+                    and "@P1" in amu_ok.get("dialect_tcas_ra_sql", "")
+                    and amu_ok.get("win10_winusb_valid") is True
+                ),
+                "latency_ms": round(amu_ok["rust_latency_ms"] + amu_atk["rust_latency_ms"], 2),
+                "detail": "1090ES CRC-24 0xFFF409 + TCAS II v7.1 RA + RVSM · IEC 60601 DERS + ARDSNet + AID PLGS · DoIP 13400 + UDS 0x27 + XCP RAM Firewall + Win10 WinUSB RAW_IO",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1732,6 +1777,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/scada-genomics-dnssec",
                     "/api/workbench/rail-quantum-otn",
                     "/api/workbench/nuclear-seismic-uwb",
+                    "/api/workbench/aviation-medical-uds",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))
