@@ -122,6 +122,8 @@ mod environment;
 pub mod epaxos_leaderless;
 /// Industrial Fieldbus (`IEC 61158 EtherCAT` + `PROFINET IO RT`) & `IEEE 802.1Qbv` TSN Shaper.
 pub mod ethercat_profinet_tsn_industrial;
+/// Earthquake Early Warning (`EEW` STA/LTA + `Eurocode 8` PGA), Bridge `SHM` & `NOAA DART` Tsunami.
+pub mod eurocode8_seismic_pga_mems_shms_tsunami;
 mod event;
 /// Clean Architecture Event Sourcing contracts, optimistic concurrency, and snapshots.
 pub mod event_sourcing;
@@ -182,6 +184,8 @@ pub mod jwt_compact;
 /// Injection-proof RFC 4515/4514 LDAP builder, XSW-safe SAML 2.0 & Kerberos/SPNEGO validator.
 pub mod ldap_saml_spnego_auth;
 mod logging;
+/// `LoRaWAN TS001` Frame `MIC`/`ADR`, `IEEE 802.15.4z FiRa UWB` `STS` Ranging & `ISO 7816-4` `APDU`.
+pub mod lorawan_uwb_fira_sts_iso7816_apdu;
 /// LSM-Tree MVCC MemTable & SSTable sparse fence-pointer block index.
 pub mod lsm_memtable;
 /// Eisenbud et al. (Google NSDI 2016) `Maglev` $O(1)$ Permutation Lookup Table Load Balancer.
@@ -208,6 +212,8 @@ pub mod mqtt5_coap_opcua_iot;
 pub mod mtls_spiffe;
 /// 3GPP 5G SA SBA Network Slicing (`S-NSSAI`), `NAS-5GS` Security & GSMA `CAMARA QoD`.
 pub mod ngap_5gsa_sba_diameter_slicing;
+/// Nuclear `IEC 61513` `2oo4` RPS Voter, `EPICS v7 pvAccess` Wire Guard & `ICRP 103` Dosimetry.
+pub mod nuclear_epics_iec61513_reactor_dosimetry;
 /// Pure-`std` OAuth 2.1 / OIDC Proof Key for Code Exchange (RFC 7636 `S256`) and Scope Governance.
 pub mod oauth_pkce;
 /// Smart Grid EV Charging (`OCPP 2.0.1` + `ISO 15118-20` V2G + `OCMF`) & `IEC 61850-8-1 GOOSE` protection.
@@ -560,6 +566,12 @@ pub use ethercat_profinet_tsn_industrial::{
     PROFINET_DATA_STATUS_PROVIDER_RUN, PROFINET_DATA_STATUS_STATE_PRIMARY,
     PROFINET_DATA_STATUS_STATION_OK, PROFINET_RT_ETHERTYPE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
 };
+pub use eurocode8_seismic_pga_mems_shms_tsunami::{
+    integer_sqrt_u128, BridgeModalFrequencyDegradationTracker, NoaaDartBprTsunamiWaveletDetector,
+    SeismicEewEvaluation, SeismicPWaveStaLtaAndPgaIntensityEngine, SeismicResponseVerdict,
+    SeismicShmsTsunamiError, StructuralModalHealthVerdict, DART_TSUNAMI_CONFIRMATION_SAMPLES,
+    ONE_G_IN_MICRO_G,
+};
 pub use event::{
     ApplicationClosed, ApplicationStarted, EventBus, EventDescription, EventListenerId,
     EventSubscription,
@@ -676,6 +688,11 @@ pub use logging::{
     parse_size, FileSink, FileSinkOptions, LogLevel, LogRecord, LogRegistry, LogSink, LoggingError,
     StdoutSink, TeeSink,
 };
+pub use lorawan_uwb_fira_sts_iso7816_apdu::{
+    compute_keyed_tag32, DsTwrPicosecondMeasurement, FiraIeee802154zUwbStsRangingGuard,
+    Iso7816SmartcardApduSecureChannel, LorawanTs001FrameMicAndAdrEngine, LpwanUwbApduError,
+    ISO7816_SW_SUCCESS, LORAWAN_MHDR_CONFIRMED_DATA_UP, SPEED_OF_LIGHT_NM_PER_PS,
+};
 pub use lsm_memtable::{
     LsmStoragePort, MvccEntry, MvccMemTable, SsTableBlockMeta, SsTableSparseIndex,
 };
@@ -720,6 +737,12 @@ pub use ngap_5gsa_sba_diameter_slicing::{
     CamaraQodSessionManager, CamaraQodStatus, CamaraQosProfile, Nas5gsCountSecurityEngine,
     SbaNrfSliceAdmissionEngine, SnssaiSliceId, Telco5gSaSliceError, MAX_3GPP_SLICE_DIFFERENTIATOR,
     MAX_NAS_5GS_COUNT_24BIT,
+};
+pub use nuclear_epics_iec61513_reactor_dosimetry::{
+    DecodedEpicsPvaRequest, EpicsPvAccessWireGuard, Icrp103AlaraDosimetrySievertLedger,
+    Iec61513TwoOutOfFourReactorTripVoter, NuclearControlError, RadiationParticleKind,
+    ReactorProtectionVerdict, RpsDivisionChannelSample, EPICS_PVA_CMD_GET, EPICS_PVA_CMD_PUT,
+    EPICS_PVA_MAGIC, EPICS_PVA_VERSION_V2, ICRP103_ANNUAL_OCCUPATIONAL_LIMIT_USV,
 };
 pub use oauth_pkce::{
     verify_pkce_s256, InMemoryOAuthPendingStore, OAuthPendingSession, OAuthPendingStorePort,
@@ -1000,9 +1023,10 @@ pub use windows_ipc::{
     Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockQwaveAudioVideoRtcPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
-    WIN32_AF_HYPERV, WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
+    Windows10WinSCardPcscApduChannelPlan, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockQwaveAudioVideoRtcPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AF_HYPERV,
+    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
     WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
     WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
@@ -1017,9 +1041,10 @@ pub use windows_ipc::{
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_PROTOCOL_TYPE_NVME,
     WIN32_QOS_TRAFFIC_TYPE_AUDIO_VIDEO, WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME,
-    WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_ROCEV2_PFC_PRIORITY_3,
-    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_SCARD_PROTOCOL_T1,
+    WIN32_SCARD_SCOPE_SYSTEM, WIN32_SCARD_SHARE_EXCLUSIVE, WIN32_SECBUFFER_CHANNEL_BINDINGS,
+    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
+    WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
     WIN32_VBS_RUNNING_STATUS,

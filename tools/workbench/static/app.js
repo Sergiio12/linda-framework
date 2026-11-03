@@ -958,6 +958,42 @@
     runRailQuantumOtn();
   });
 
+  // Tab 28: Nuclear Safety IEC 61513/EPICS/ICRP 103 + Seismic EEW/SHM/DART + LoRaWAN/FiRa UWB/ISO 7816-4 + Win10 WinSCard
+  async function runNuclearSeismicUwb() {
+    const { body } = await apiPost('/api/workbench/nuclear-seismic-uwb', {
+      rps_flux_deci_pct: $('nsu-flux').value,
+      uwb_sts_fom_pct: $('nsu-sts').value,
+      sql_engine: $('nsu-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.rps_verdict === 'NOMINAL_CORE_OPERATION' &&
+        body.epics_pva_ok &&
+        body.icrp103_dosimetry_ok &&
+        body.seismic_eew_ok &&
+        body.bridge_shm_ok &&
+        body.dart_tsunami_detected &&
+        body.lorawan_ok &&
+        body.uwb_secure_ok &&
+        body.iso7816_apdu_ok &&
+        body.win10_winscard_valid
+    );
+    const verdict = $('nsu-verdict');
+    verdict.textContent = ok
+      ? `Nuclear IEC 61513/EPICS, Sísmico EEW/SHM/DART & UWB/WinSCard OK · ${body.rust_latency_ms} ms`
+      : 'SCRAM NUCLEAR 2OO4 CAÍDA DE BARRAS O ATAQUE RELAY UWB STS DETECTADO';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('nsu-output').textContent = pretty(body);
+  }
+  $('run-nsu-btn').addEventListener('click', runNuclearSeismicUwb);
+  $('nsu-sts').addEventListener('change', runNuclearSeismicUwb);
+  $('nsu-sql').addEventListener('change', runNuclearSeismicUwb);
+  $('preset-nsu-atk-btn').addEventListener('click', () => {
+    $('nsu-flux').value = '1120';
+    $('nsu-sts').value = '45';
+    runNuclearSeismicUwb();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -1073,6 +1109,7 @@
         runWebrtcBmcFab(),
         runScadaGenomicsDnssec(),
         runRailQuantumOtn(),
+        runNuclearSeismicUwb(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

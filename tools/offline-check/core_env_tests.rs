@@ -123,6 +123,8 @@ pub mod eip_message_router;
 pub mod epaxos_leaderless;
 #[path = "../../crates/linda-core/src/ethercat_profinet_tsn_industrial.rs"]
 pub mod ethercat_profinet_tsn_industrial;
+#[path = "../../crates/linda-core/src/eurocode8_seismic_pga_mems_shms_tsunami.rs"]
+pub mod eurocode8_seismic_pga_mems_shms_tsunami;
 #[path = "../../crates/linda-core/src/event_sourcing.rs"]
 pub mod event_sourcing;
 #[path = "../../crates/linda-core/src/event_stream_binder.rs"]
@@ -177,6 +179,8 @@ pub mod job_queue;
 pub mod jwt_compact;
 #[path = "../../crates/linda-core/src/ldap_saml_spnego_auth.rs"]
 pub mod ldap_saml_spnego_auth;
+#[path = "../../crates/linda-core/src/lorawan_uwb_fira_sts_iso7816_apdu.rs"]
+pub mod lorawan_uwb_fira_sts_iso7816_apdu;
 #[path = "../../crates/linda-core/src/lsm_memtable.rs"]
 pub mod lsm_memtable;
 #[path = "../../crates/linda-core/src/maglev_consistent_table.rs"]
@@ -199,6 +203,8 @@ pub mod mqtt5_coap_opcua_iot;
 pub mod mtls_spiffe;
 #[path = "../../crates/linda-core/src/ngap_5gsa_sba_diameter_slicing.rs"]
 pub mod ngap_5gsa_sba_diameter_slicing;
+#[path = "../../crates/linda-core/src/nuclear_epics_iec61513_reactor_dosimetry.rs"]
+pub mod nuclear_epics_iec61513_reactor_dosimetry;
 #[path = "../../crates/linda-core/src/oauth_pkce.rs"]
 pub mod oauth_pkce;
 #[path = "../../crates/linda-core/src/ocpp201_iec61850_grid.rs"]
@@ -415,5 +421,65 @@ mod harness {
             "/crates/linda-core/src/environment.rs"
         ))
         .is_file());
+    }
+
+    #[test]
+    fn wave60_nuclear_epics_seismic_shms_uwb_lorawan_and_win10_winscard_integrate_cleanly() {
+        let voter =
+            nuclear_epics_iec61513_reactor_dosimetry::Iec61513TwoOutOfFourReactorTripVoter::new(
+                1_090, 3_450,
+            )
+            .expect("valid RPS voter");
+        let divs = [nuclear_epics_iec61513_reactor_dosimetry::RpsDivisionChannelSample {
+            neutron_flux_deci_pct_rtp: 995,
+            core_exit_temp_deci_c: 3_150,
+            maintenance_bypassed: false,
+        }; 4];
+        assert_eq!(
+            voter.evaluate_four_divisions(&divs),
+            Ok((
+                0,
+                nuclear_epics_iec61513_reactor_dosimetry::ReactorProtectionVerdict::NominalCoreOperation
+            ))
+        );
+
+        let eew =
+            eurocode8_seismic_pga_mems_shms_tsunami::SeismicPWaveStaLtaAndPgaIntensityEngine::new(
+                4, 16, 350, 80, 250,
+            )
+            .expect("valid EEW");
+        assert_eq!(
+            eew.evaluate_triaxial_window(&[(500, 500, 500); 16])
+                .expect("window")
+                .verdict,
+            eurocode8_seismic_pga_mems_shms_tsunami::SeismicResponseVerdict::QuietBackground
+        );
+
+        let uwb =
+            lorawan_uwb_fira_sts_iso7816_apdu::FiraIeee802154zUwbStsRangingGuard::new(80, 2_000);
+        let (d_mm, ok_zone) = uwb
+            .verify_sts_and_compute_distance_mm(
+                lorawan_uwb_fira_sts_iso7816_apdu::DsTwrPicosecondMeasurement {
+                    round_trip_initiator_ps: 410_000,
+                    reply_responder_ps: 400_000,
+                    round_trip_responder_ps: 410_000,
+                    reply_initiator_ps: 400_000,
+                    sts_fom_pct: 92,
+                },
+            )
+            .expect("STS ToF");
+        assert_eq!(d_mm, 1_498);
+        assert!(ok_zone);
+
+        let scard = windows_ipc::Windows10WinSCardPcscApduChannelPlan::new(
+            "Microsoft-IFD-TPM20-VSC-0",
+            4_096,
+            2_500,
+            true,
+        )
+        .expect("WinSCard plan");
+        assert!(scard
+            .render_windows10_powershell_winscard_script()
+            .is_ascii());
     }
 }

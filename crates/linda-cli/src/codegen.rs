@@ -205,6 +205,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "quantum-qkd-qec"
             | "optical-otn-dwdm",
         ) => super::rail_quantum_otn_gen::generate_rail_quantum_otn(&arguments[1..]),
+        Some(
+            "nuclear-seismic-uwb"
+            | "nuclear-epics-rps"
+            | "seismic-shms-tsunami"
+            | "lorawan-uwb-apdu",
+        ) => super::nuclear_seismic_uwb_gen::generate_nuclear_seismic_uwb(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

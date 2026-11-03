@@ -77,6 +77,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "fstar", "label": "Project Everest F* / HACL* / Low* (Refinement-Typed HTTP SDK)"},
     {"id": "dafny", "label": "AWS Dafny 4.9+ (Hoare-Logic Z3 Pre/Postcondition HTTP SDK)"},
     {"id": "tlaplus", "label": "Lamport TLA+ / TLC (Temporal-Logic Model-Checked HTTP SDK)"},
+    {"id": "isabelle", "label": "Isabelle/HOL 2025 (Higher-Order Logic Verified HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -157,6 +158,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "webrtc-bmc-fab",
     "scada-genomics-dnssec",
     "rail-quantum-otn",
+    "nuclear-seismic-uwb",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -491,10 +493,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 59,
+                "enterprise_autoconfigs": 60,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 57,
+                "cli_generators": 58,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -514,13 +516,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 59 modules
+        # 1. Autoconfiguration 60 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-59",
-                "title": "Autoconfiguración Spring-Grade (59 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 59 and ac.get("matched_modules", 0) >= 57),
+                "id": "autoconfig-enterprise-60",
+                "title": "Autoconfiguración Spring-Grade (60 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 60 and ac.get("matched_modules", 0) >= 58),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -660,8 +662,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 122-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "tlaplus"})
+        # 8. Polyglot SDK Generator + 124-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "isabelle"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -669,7 +671,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Lamport TLA+ / 56 SDKs) + Servidor MCP (122 Tools)",
+                "title": "Generador Políglota (Isabelle/HOL 2025 / 57 SDKs) + Servidor MCP (124 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1315,6 +1317,39 @@ class WorkbenchRuntime:
             }
         )
 
+        # 30. Nuclear Safety IEC 61513 2oo4 RPS / EPICS v7 / ICRP 103 + Seismic EEW / Bridge SHM / NOAA DART + LoRaWAN / FiRa UWB STS / ISO 7816-4 APDU + Win10 WinSCard
+        nsu_ok = self.run_engine(
+            "nuclear-seismic-uwb",
+            {"sql_engine": "mssql", "rps_flux_deci_pct": "1015", "uwb_sts_fom_pct": "92"},
+        )
+        nsu_atk = self.run_engine(
+            "nuclear-seismic-uwb",
+            {"rps_flux_deci_pct": "1120", "uwb_sts_fom_pct": "45"},
+        )
+        checks.append(
+            {
+                "id": "nuclear-seismic-uwb-win10",
+                "title": "Nuclear IEC 61513 RPS 2oo4 / EPICS v7 / ICRP 103 + Sísmico EEW / SHM / NOAA DART + LoRaWAN / FiRa UWB STS / ISO 7816-4 + Win10 WinSCard",
+                "passed": bool(
+                    nsu_ok.get("ok")
+                    and nsu_ok.get("rps_verdict") == "NOMINAL_CORE_OPERATION"
+                    and nsu_atk.get("rps_verdict") == "REACTOR_SCRAM_CONTROL_ROD_DROP"
+                    and nsu_ok.get("epics_pva_ok") is True
+                    and nsu_ok.get("icrp103_dosimetry_ok") is True
+                    and nsu_ok.get("seismic_eew_ok") is True
+                    and nsu_ok.get("bridge_shm_ok") is True
+                    and nsu_ok.get("dart_tsunami_detected") is True
+                    and nsu_ok.get("lorawan_ok") is True
+                    and nsu_ok.get("uwb_secure_ok") is True
+                    and nsu_atk.get("uwb_secure_ok") is False
+                    and nsu_ok.get("iso7816_apdu_ok") is True
+                    and nsu_ok.get("win10_winscard_valid") is True
+                ),
+                "latency_ms": round(nsu_ok["rust_latency_ms"] + nsu_atk["rust_latency_ms"], 2),
+                "detail": "IEC 61513 2oo4 SCRAM + EPICS 0xCA ASG + ICRP 103 · STA/LTA SSE + SHM + DART · LoRaWAN MIC/ADR + FiRa UWB STS + ISO 7816-4 0x9000 + Win10 WinSCard T=1",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1696,6 +1731,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/webrtc-bmc-fab",
                     "/api/workbench/scada-genomics-dnssec",
                     "/api/workbench/rail-quantum-otn",
+                    "/api/workbench/nuclear-seismic-uwb",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

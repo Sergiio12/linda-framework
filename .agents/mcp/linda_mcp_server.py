@@ -336,6 +336,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "fstar",
                         "dafny",
                         "tlaplus",
+                        "isabelle",
                         "swift",
                         "dart",
                         "ruby",
@@ -439,6 +440,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                         "webrtc-bmc-fab",
                         "scada-genomics-dnssec",
                         "rail-quantum-otn",
+                        "nuclear-seismic-uwb",
                     ],
                     "default": "outbox",
                 },
@@ -2189,6 +2191,43 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "nuclear_iec61513_rps_epics_icrp103_and_seismic_shms_dart_helper",
+        "description": "Evaluates Nuclear Safety & Particle Accelerator Control (`IEC 61513` `2oo4` Reactor Protection System voter + `EPICS v7 pvAccess` `0xCA` ASG wire guard + `ICRP Publication 103` `20,000 uSv` ALARA Sievert dosimetry) and Earthquake Early Warning / Civil SHM / Tsunameter (`Allen STA/LTA` + `Eurocode 8` `OBE`/`SSE` `PGA` + Bridge Modal Frequency Drift $\\Delta k/k_0$ + `NOAA DART` Bottom Pressure Recorder).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "div_fluxes_deci_pct": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "default": [1110, 1105, 1020, 1015],
+                },
+                "worker_dose_usv": {"type": "integer", "default": 18500},
+                "pga_milli_g": {"type": "integer", "default": 280},
+                "modal_freq_mhz": {"type": "integer", "default": 1125},
+                "dart_residual_mm": {"type": "integer", "default": 42},
+            },
+        },
+    },
+    {
+        "name": "lorawan_uwb_sts_iso7816_sql_win10_winscard_and_isabelle_helper",
+        "description": "Emits 6-engine `linda_nuclear_rps_epics_dosimetry`, `linda_seismic_shms_dart_events` & `linda_lorawan_uwb_apdu_sessions` SQL (`NuclearEpicsSeismicShmsAndLorawanUwbSqlCatalog`), `LoRaWAN TS001` `MHDR`/`FCnt`/`ADR` + `IEEE 802.15.4z FiRa UWB STS DS-TWR` ToF distance (`mm`) + `ISO/IEC 7816-4` Smartcard `APDU` (`0x9000`), Windows 10 `WinSCard` PC/SC (`SCARD_SCOPE_SYSTEM = 0x00000002`, `SCARD_PROTOCOL_T1 = 0x00000002`), `nuclear-seismic-uwb` CLI/migration commands, and `Isabelle/HOL 2025` (`sdk/LindaApiClient.thy`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "reactor_unit_id": {"type": "string", "default": "ALMARAZ-PWR-U1"},
+                "uwb_tof_ps": {"type": "integer", "default": 4200},
+                "uwb_sts_fom_pct": {"type": "integer", "default": 92},
+                "apdu_buffer_bytes": {"type": "integer", "default": 4096},
+                "app_name": {"type": "string", "default": "linda-nuclear-seismic-uwb"},
+            },
+        },
+    },
 ]
 
 
@@ -2482,6 +2521,7 @@ class LindaMcpServer:
                     "sdk/LindaApiClient.fst",
                     "sdk/LindaApiClient.dfy",
                     "sdk/LindaApiClient.tla",
+                    "sdk/LindaApiClient.thy",
                     "sdk/linda_api_client.clj",
                     "sdk/linda-api-client.rkt",
                     "sdk/linda_api_client.nim",
@@ -2592,6 +2632,7 @@ class LindaMcpServer:
                 "webrtc-bmc-fab": "linda_webrtc_ice_turn_sessions",
                 "scada-genomics-dnssec": "linda_scada_dnp3_pmu_events",
                 "rail-quantum-otn": "linda_rail_etcs_cbtc_ma_events",
+                "nuclear-seismic-uwb": "linda_nuclear_rps_epics_dosimetry",
             }
             tbl = table_map.get(tmpl, "linda_outbox_messages")
             payload = {
@@ -5539,6 +5580,81 @@ class LindaMcpServer:
                 ),
                 "tlaplus_sdk_command": "cargo linda generate sdk --target tlaplus --force",
             }
+        elif name == "nuclear_iec61513_rps_epics_icrp103_and_seismic_shms_dart_helper":
+            fluxes = [int(x) for x in args.get("div_fluxes_deci_pct", [1110, 1105, 1020, 1015])][:4]
+            while len(fluxes) < 4:
+                fluxes.append(1000)
+            tripped_divs = sum(1 for f in fluxes if f > 1090)
+            rps_verdict = "ReactorScramTrip" if tripped_divs >= 2 else (
+                "SingleDivisionAlert" if tripped_divs == 1 else "NormalOperation"
+            )
+            dose_usv = max(0, int(args.get("worker_dose_usv", 18500)))
+            dose_margin_usv = max(0, 20_000 - dose_usv)
+            pga_mg = max(0, int(args.get("pga_milli_g", 280)))
+            seismic_action = (
+                "SafeShutdownEarthquakeScram"
+                if pga_mg >= 250
+                else ("OperatingBasisEarthquakeAlert" if pga_mg >= 80 else "NominalBackground")
+            )
+            f_mhz = max(1, int(args.get("modal_freq_mhz", 1125)))
+            f0_mhz = 1200
+            stiffness_loss_bps = (
+                0
+                if f_mhz >= f0_mhz
+                else ((f0_mhz * f0_mhz - f_mhz * f_mhz) * 10_000) // (f0_mhz * f0_mhz)
+            )
+            dart_mm = abs(int(args.get("dart_residual_mm", 42)))
+            payload = {
+                "iec61513_tripped_divisions": tripped_divs,
+                "iec61513_rps_verdict": rps_verdict,
+                "epics_pva_magic_hex": "0xCA",
+                "icrp103_remaining_annual_margin_usv": dose_margin_usv,
+                "eurocode8_seismic_action": seismic_action,
+                "bridge_shm_stiffness_loss_bps": stiffness_loss_bps,
+                "noaa_dart_tsunami_confirmed": dart_mm >= 30,
+            }
+        elif name == "lorawan_uwb_sts_iso7816_sql_win10_winscard_and_isabelle_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            reactor_id = _sql_str(
+                str(args.get("reactor_unit_id", "ALMARAZ-PWR-U1")).strip() or "ALMARAZ-PWR-U1"
+            )
+            tof_ps = max(0, int(args.get("uwb_tof_ps", 4200)))
+            sts_fom = max(0, min(100, int(args.get("uwb_sts_fom_pct", 92))))
+            apdu_buf = max(261, min(65_544, int(args.get("apdu_buffer_bytes", 4096))))
+            app_slug = str(args.get("app_name", "linda-nuclear-seismic-uwb"))
+
+            uwb_distance_mm = (tof_ps * 299_792_458) // 1_000_000_000
+            uwb_verdict = (
+                "RelayAttackRejected"
+                if sts_fom < 80
+                else ("SecureProximityVerified" if uwb_distance_mm <= 2000 else "OutOfUnlockZone")
+            )
+            sql_map = {
+                "postgres": f'SELECT event_id, reactor_unit_id, tripped_divisions, peak_flux_deci_pct, cumulative_dose_usv, rps_verdict FROM "linda_nuclear_rps_epics_dosimetry" WHERE reactor_unit_id = $1 AND tripped_divisions >= $2 ORDER BY peak_flux_deci_pct DESC /* unit={reactor_id} */',
+                "sqlite": f'SELECT event_id, reactor_unit_id, tripped_divisions, peak_flux_deci_pct, cumulative_dose_usv, rps_verdict FROM "linda_nuclear_rps_epics_dosimetry" WHERE reactor_unit_id = ?1 AND tripped_divisions >= ?2 ORDER BY peak_flux_deci_pct DESC /* unit={reactor_id} */',
+                "mysql": f"SELECT event_id, reactor_unit_id, tripped_divisions, peak_flux_deci_pct, cumulative_dose_usv, rps_verdict FROM `linda_nuclear_rps_epics_dosimetry` WHERE reactor_unit_id = ? AND tripped_divisions >= ? ORDER BY peak_flux_deci_pct DESC /* unit={reactor_id} */",
+                "mariadb": f"SELECT event_id, reactor_unit_id, tripped_divisions, peak_flux_deci_pct, cumulative_dose_usv, rps_verdict FROM `linda_nuclear_rps_epics_dosimetry` WHERE reactor_unit_id = ? AND tripped_divisions >= ? ORDER BY peak_flux_deci_pct DESC /* unit={reactor_id} */",
+                "mssql": f"SELECT event_id, reactor_unit_id, tripped_divisions, peak_flux_deci_pct, cumulative_dose_usv, rps_verdict FROM [linda_nuclear_rps_epics_dosimetry] WHERE reactor_unit_id = @P1 AND tripped_divisions >= @P2 ORDER BY peak_flux_deci_pct DESC /* unit={reactor_id} */",
+                "oracle": f'SELECT event_id, reactor_unit_id, tripped_divisions, peak_flux_deci_pct, cumulative_dose_usv, rps_verdict FROM "linda_nuclear_rps_epics_dosimetry" WHERE reactor_unit_id = :1 AND tripped_divisions >= :2 ORDER BY peak_flux_deci_pct DESC /* unit={reactor_id} */',
+            }
+            payload = {
+                "engine": eng,
+                "lorawan_confirmed_data_up_mhdr_hex": "0x80",
+                "uwb_distance_mm": uwb_distance_mm,
+                "uwb_ranging_verdict": uwb_verdict,
+                "iso7816_sw_success_hex": "0x9000",
+                "win10_scard_scope_system_hex": "0x00000002",
+                "win10_scard_protocol_t1_hex": "0x00000002",
+                "win10_apdu_buffer_bytes": apdu_buf,
+                "nuclear_rps_scram_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add nuclear_seismic_uwb --template nuclear-seismic-uwb --db {eng}"
+                ),
+                "nuclear_seismic_uwb_command": (
+                    f"cargo linda generate nuclear-seismic-uwb --name {app_slug} --rps-max-flux 1090 --apdu-buffer {apdu_buf} --force"
+                ),
+                "isabelle_sdk_command": "cargo linda generate sdk --target isabelle --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5659,8 +5775,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 122
+        assert tools_res and len(tools_res["result"]["tools"]) == 124
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (122 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (124 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

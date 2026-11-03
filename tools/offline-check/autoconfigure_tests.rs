@@ -1095,6 +1095,18 @@ pub use quantum_qec_surface_code_qkd_openqasm3::*;
 pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
 pub use subsea_otn_g709_dwdm_flexgrid_sync_e::*;
 
+#[path = "../../crates/linda-core/src/nuclear_epics_iec61513_reactor_dosimetry.rs"]
+pub mod nuclear_epics_iec61513_reactor_dosimetry;
+pub use nuclear_epics_iec61513_reactor_dosimetry::*;
+
+#[path = "../../crates/linda-core/src/eurocode8_seismic_pga_mems_shms_tsunami.rs"]
+pub mod eurocode8_seismic_pga_mems_shms_tsunami;
+pub use eurocode8_seismic_pga_mems_shms_tsunami::*;
+
+#[path = "../../crates/linda-core/src/lorawan_uwb_fira_sts_iso7816_apdu.rs"]
+pub mod lorawan_uwb_fira_sts_iso7816_apdu;
+pub use lorawan_uwb_fira_sts_iso7816_apdu::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v21.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v22.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -25,7 +25,7 @@
             📥 Exportar Informe JSON
           </button>
           <button class="btn btn-primary" id="run-smoke-btn" type="button">
-            ⚡ Ejecutar Autodiagnóstico E2E (29 Subsistemas)
+            ⚡ Ejecutar Autodiagnóstico E2E (30 Subsistemas)
           </button>
         </div>
       </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">59</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">60</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">56</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">57</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">122</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">57</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">58</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">124</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -65,11 +65,11 @@
 
       <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
         <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
-        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (59)</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (60)</button>
         <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
-        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 57 DDL)</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 58 DDL)</button>
         <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
-        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 56 SDKs, MCP (122) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 57 SDKs, MCP (124) &amp; Grafo</button>
         <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
         <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
         <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
@@ -91,6 +91,7 @@
         <button class="tab-btn" data-tab="tab-webrtc-bmc-fab" type="button">25. WebRTC ICE/STUN/SRTP, Redfish/SPDM/CDU &amp; SEMI SECS/GEM/SPC/qWAVE</button>
         <button class="tab-btn" data-tab="tab-scada-genomics-dnssec" type="button">26. SCADA DNP3/Modbus/PMU, Genómica SAM/VCF/CRISPR &amp; DNSSEC/DANE/DirectML</button>
         <button class="tab-btn" data-tab="tab-rail-quantum-otn" type="button">27. ERTMS/ETCS/CBTC SIL-4, Cuántico QEC/QKD/OpenQASM 3 &amp; Óptico OTN/DWDM/FltMgr</button>
+        <button class="tab-btn" data-tab="tab-nuclear-seismic-uwb" type="button">28. Nuclear IEC 61513/EPICS/ICRP 103, Sísmico EEW/SHM/DART &amp; LoRaWAN/UWB/WinSCard</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1379,6 +1380,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-rqo-atk-btn" type="button">Simular Rebose de Curva `EOA = 3.2 km` (Freno Emergencia `EBI`) + Espía Cuántico `Eve 25% QBER`</button>
           </div>
           <div class="output-box" id="rqo-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 28: NUCLEAR IEC 61513/EPICS/ICRP 103, SEISMIC EEW/SHM/DART & LORAWAN/UWB/ISO 7816-4/WINSCARD -->
+      <section class="tab-panel" id="tab-nuclear-seismic-uwb">
+        <div class="card">
+          <div class="card-header">
+            <h2>Seguridad Nuclear IEC 61513 (`2oo4` RPS SCRAM) / EPICS v7 pvAccess (`0xCA` ASG) / ICRP 103 Dosimetría + Alerta Sísmica Allen STA/LTA / Eurocode 8 PGA / Puentes SHM / NOAA DART + LoRaWAN / FiRa UWB STS / ISO 7816-4 APDU + Win10 WinSCard</h2>
+            <span class="badge badge-pass" id="nsu-verdict">NUCLEAR IEC 61513/EPICS, SÍSMICO EEW/SHM/DART &amp; UWB/WINSCARD OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el votador Clase 1E <code>Iec61513TwoOutOfFourReactorTripVoter</code> (<code>2oo4</code> / degradación <code>2oo3</code>) + pasarela de acelerador <code>EpicsPvAccessWireGuard</code> (<code>0xCA</code> + <code>ASG</code>) + dosimetría <code>Icrp103AlaraDosimetrySievertLedger</code> (<code>20,000 uSv</code>), el motor sísmico <code>SeismicPWaveStaLtaAndPgaIntensityEngine</code> (<code>Eurocode 8 OBE/SSE</code>) + <code>BridgeModalFrequencyDegradationTracker</code> (<code>&Delta;k/k_0</code>) + tsunámetro abisal <code>NoaaDartBprTsunamiWaveletDetector</code>, la pila inalámbrica <code>LorawanTs001FrameMicAndAdrEngine</code> + <code>FiraIeee802154zUwbStsRangingGuard</code> (<code>AltDS-TWR</code>) + <code>Iso7816SmartcardApduSecureChannel</code> (<code>0x9000</code>) y el plan <code>Windows 10 WinSCard PC/SC T=1 (0x00000002)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="nsu-flux">Flujo Neutrónico Divisiones A/B <code>%RTP &times; 10</code> (Umbral Disparo SCRAM <code>1090 = 109.0% RTP</code>)</label>
+              <input class="mono" type="number" id="nsu-flux" value="1015" min="500" max="1500" />
+            </div>
+            <div class="field">
+              <label for="nsu-sts">Calidad Criptográfica Impulso <code>IEEE 802.15.4z FiRa UWB STS FoM (%)</code></label>
+              <select id="nsu-sts">
+                <option value="92" selected>Lóbulo Directo Íntegro (`92% STS FoM` &ge; `80%`)</option>
+                <option value="45">Ataque Relay / Cicada Ghost Peak (`45% STS FoM` Rechazado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="nsu-sql">Motor SQL Catálogo Nuclear RPS/EPICS / Sísmico EEW/SHM/DART / LoRaWAN-UWB-APDU</label>
+              <select id="nsu-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-nsu-btn" type="button">Ejecutar Nuclear IEC 61513/EPICS/ICRP 103 + Sísmico EEW/SHM/DART + LoRaWAN/UWB/ISO 7816-4 + Win10 WinSCard</button>
+            <button class="btn btn-warn" id="preset-nsu-atk-btn" type="button">Simular Excursión Neutrónica `112.0% RTP` (`2oo4 SCRAM`) + Ataque Relay `UWB STS 45%`</button>
+          </div>
+          <div class="output-box" id="nsu-output"></div>
         </div>
       </section>
     </main>

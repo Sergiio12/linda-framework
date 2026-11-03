@@ -65,6 +65,8 @@ pub mod lakehouse_regtech_mls_sql;
 pub mod media_broadcast_jmap_sql;
 #[path = "../../crates/starters/linda-starter-data/src/netsec_cxl_dora_sql.rs"]
 pub mod netsec_cxl_dora_sql;
+#[path = "../../crates/starters/linda-starter-data/src/nuclear_seismic_uwb_sql.rs"]
+pub mod nuclear_seismic_uwb_sql;
 #[path = "../../crates/starters/linda-starter-data/src/payments_attestation_grid_sql.rs"]
 pub mod payments_attestation_grid_sql;
 #[path = "../../crates/starters/linda-starter-data/src/quic_lineage_gnss_sql.rs"]
@@ -161,6 +163,8 @@ mod mesh_gen;
 mod migration;
 #[path = "../../crates/linda-cli/src/netsec_cxl_dora_gen.rs"]
 mod netsec_cxl_dora_gen;
+#[path = "../../crates/linda-cli/src/nuclear_seismic_uwb_gen.rs"]
+mod nuclear_seismic_uwb_gen;
 #[path = "../../crates/linda-cli/src/obs_gen.rs"]
 mod obs_gen;
 #[path = "../../crates/linda-cli/src/openapi_gen.rs"]
@@ -5663,6 +5667,232 @@ fn handle_rail_quantum_otn(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_nuclear_seismic_uwb(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::eurocode8_seismic_pga_mems_shms_tsunami::{
+        BridgeModalFrequencyDegradationTracker, NoaaDartBprTsunamiWaveletDetector,
+        SeismicPWaveStaLtaAndPgaIntensityEngine, SeismicResponseVerdict,
+        StructuralModalHealthVerdict,
+    };
+    use linda_core::lorawan_uwb_fira_sts_iso7816_apdu::{
+        DsTwrPicosecondMeasurement, FiraIeee802154zUwbStsRangingGuard,
+        Iso7816SmartcardApduSecureChannel, LorawanTs001FrameMicAndAdrEngine,
+    };
+    use linda_core::nuclear_epics_iec61513_reactor_dosimetry::{
+        EpicsPvAccessWireGuard, Icrp103AlaraDosimetrySievertLedger,
+        Iec61513TwoOutOfFourReactorTripVoter, RadiationParticleKind, ReactorProtectionVerdict,
+        RpsDivisionChannelSample, EPICS_PVA_CMD_PUT,
+    };
+    use linda_core::windows_ipc::Windows10WinSCardPcscApduChannelPlan;
+    use nuclear_seismic_uwb_sql::{
+        NuclearEpicsSeismicShmsAndLorawanUwbSqlCatalog, DEFAULT_NUCLEAR_RPS_EPICS_DOSIMETRY_TABLE,
+    };
+
+    let rps_flux_deci_pct = params
+        .get("rps_flux_deci_pct")
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(1_015)
+        .clamp(500, 1_500);
+    let uwb_sts_fom_pct = params
+        .get("uwb_sts_fom_pct")
+        .and_then(|s| s.trim().parse::<u8>().ok())
+        .unwrap_or(92)
+        .min(100);
+    let dialect = match params
+        .get("sql_engine")
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("sqlite") => SqlDialect::Sqlite,
+        Some("mysql") => SqlDialect::MySql,
+        Some("mariadb") => SqlDialect::MariaDb,
+        Some("mssql") => SqlDialect::Mssql,
+        Some("oracle") => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+
+    // 1. Nuclear Safety: IEC 61513 2oo4 RPS Voter + EPICS v7 pvAccess ASG + ICRP 103 ALARA Dosimetry
+    let rps_voter = match Iec61513TwoOutOfFourReactorTripVoter::new(1_090, 3_450) {
+        Ok(v) => v,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let divs = [
+        RpsDivisionChannelSample {
+            neutron_flux_deci_pct_rtp: rps_flux_deci_pct,
+            core_exit_temp_deci_c: 3_180,
+            maintenance_bypassed: false,
+        },
+        RpsDivisionChannelSample {
+            neutron_flux_deci_pct_rtp: rps_flux_deci_pct,
+            core_exit_temp_deci_c: 3_190,
+            maintenance_bypassed: false,
+        },
+        RpsDivisionChannelSample {
+            neutron_flux_deci_pct_rtp: 1_010,
+            core_exit_temp_deci_c: 3_175,
+            maintenance_bypassed: false,
+        },
+        RpsDivisionChannelSample {
+            neutron_flux_deci_pct_rtp: 1_005,
+            core_exit_temp_deci_c: 3_170,
+            maintenance_bypassed: false,
+        },
+    ];
+    let (tripped_divisions, rps_eval) = match rps_voter.evaluate_four_divisions(&divs) {
+        Ok(res) => res,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let rps_verdict = match rps_eval {
+        ReactorProtectionVerdict::NominalCoreOperation => "NOMINAL_CORE_OPERATION",
+        ReactorProtectionVerdict::SingleChannelAlertOrDegraded2oo3 => "SINGLE_CHANNEL_ALERT_2OO3",
+        ReactorProtectionVerdict::ReactorScramControlRodDrop => "REACTOR_SCRAM_CONTROL_ROD_DROP",
+    };
+
+    let epics_guard = EpicsPvAccessWireGuard::new(&["MCR_CHIEF_OPERATOR", "MPS_SAFETY_PLC"]);
+    let pva_wire = match EpicsPvAccessWireGuard::encode_pva_frame(
+        EPICS_PVA_CMD_PUT,
+        77_001,
+        "LINAC:QUAD04:B_FIELD",
+        850_000,
+    ) {
+        Ok(w) => w,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let epics_pva_ok = epics_guard
+        .decode_and_authorize(&pva_wire, "MCR_CHIEF_OPERATOR")
+        .is_ok()
+        && epics_guard
+            .decode_and_authorize(&pva_wire, "GUEST_OBSERVER")
+            .is_err();
+
+    let mut dosimetry = Icrp103AlaraDosimetrySievertLedger::new(20_000, 2_000);
+    let icrp103_dosimetry_ok = dosimetry
+        .record_absorbed_exposure(
+            "BADGE-ES-042",
+            RadiationParticleKind::GammaOrBetaPhoton,
+            1_200,
+        )
+        .is_ok()
+        && dosimetry
+            .record_absorbed_exposure(
+                "BADGE-ES-042",
+                RadiationParticleKind::FastNeutronOrAlpha,
+                200,
+            )
+            .is_err(); // 200 uGy * w_R=20 = 4000 uSv > 2000 uSv acute shift ceiling
+
+    // 2. Earthquake Early Warning (Allen STA/LTA + Eurocode 8 PGA) + Bridge SHM + NOAA DART Tsunami
+    let eew = match SeismicPWaveStaLtaAndPgaIntensityEngine::new(4, 16, 350, 80, 250) {
+        Ok(e) => e,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let mut waveform = [(800_i32, 600_i32, 1_000_i32); 16];
+    let calm_ok = eew
+        .evaluate_triaxial_window(&waveform)
+        .is_ok_and(|r| r.verdict == SeismicResponseVerdict::QuietBackground);
+    for sample in waveform[12..].iter_mut() {
+        *sample = (180_000, 150_000, 160_000); // > 250 mg SSE
+    }
+    let sse_ok = eew
+        .evaluate_triaxial_window(&waveform)
+        .is_ok_and(|r| r.verdict == SeismicResponseVerdict::SafeShutdownEarthquakeScram);
+    let seismic_eew_ok = calm_ok && sse_ok;
+
+    let bridge_shm = match BridgeModalFrequencyDegradationTracker::new(1_200, 200, 150, 300, 1_000)
+    {
+        Ok(b) => b,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let (shm_loss_bps, shm_verdict) = bridge_shm.evaluate_span_eigenfrequency(1_195, 220);
+    let bridge_shm_ok =
+        shm_verdict == StructuralModalHealthVerdict::HealthyElasticSpan && shm_loss_bps < 300;
+
+    let mut dart = match NoaaDartBprTsunamiWaveletDetector::new(30) {
+        Ok(d) => d,
+        Err(e) => return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string())),
+    };
+    let _ = dart.ingest_bpr_sample(4_000_045, 4_000_000);
+    let _ = dart.ingest_bpr_sample(4_000_048, 4_000_000);
+    let dart_tsunami_detected = dart.ingest_bpr_sample(4_000_052, 4_000_000);
+
+    // 3. LoRaWAN TS001 MIC/ADR + IEEE 802.15.4z FiRa UWB STS DS-TWR + ISO/IEC 7816-4 APDU
+    let mut lorawan = LorawanTs001FrameMicAndAdrEngine::new([0x5A; 16]);
+    let uplink = lorawan.encode_uplink_frame(0x2601_1B42, 101, 12, b"SEISMIC_HEARTBEAT");
+    let lorawan_ok = lorawan.verify_uplink_and_advance_fcnt(&uplink, 101).is_ok()
+        && lorawan
+            .verify_uplink_and_advance_fcnt(&uplink, 101)
+            .is_err()
+        && LorawanTs001FrameMicAndAdrEngine::recommend_adr_step(10, 14, 950) == (7, 14);
+
+    let fira_uwb = FiraIeee802154zUwbStsRangingGuard::new(80, 2_000);
+    let ds_twr = DsTwrPicosecondMeasurement {
+        round_trip_initiator_ps: 20_008_400,
+        reply_responder_ps: 20_000_000,
+        round_trip_responder_ps: 20_008_400,
+        reply_initiator_ps: 20_000_000,
+        sts_fom_pct: uwb_sts_fom_pct,
+    };
+    let (uwb_secure_ok, uwb_distance_mm) = match fira_uwb.verify_sts_and_compute_distance_mm(ds_twr)
+    {
+        Ok((dist, within_zone)) => (within_zone, dist),
+        Err(_) => (false, 0),
+    };
+
+    let mut client_apdu = Iso7816SmartcardApduSecureChannel::new([0x3C; 16]);
+    let mut card_apdu = Iso7816SmartcardApduSecureChannel::new([0x3C; 16]);
+    let iso7816_apdu_ok = match client_apdu.wrap_secure_capdu(0x00, 0xA4, 0x04, 0x00, b"MCR_PIV") {
+        Ok(capdu) => card_apdu
+            .verify_capdu_and_build_rapdu(&capdu, b"AUTH_OK")
+            .is_ok_and(|(_, rapdu)| rapdu.ends_with(&[0x90, 0x00])),
+        Err(_) => false,
+    };
+
+    // 4. 6-Engine SQL Catalog + Windows 10 WinSCard PC/SC T=1 Channel
+    let dialect_nuclear_scram_sql =
+        NuclearEpicsSeismicShmsAndLorawanUwbSqlCatalog::select_reactor_scram_events_query(
+            dialect,
+            DEFAULT_NUCLEAR_RPS_EPICS_DOSIMETRY_TABLE,
+            "ALMARAZ-PWR-U1",
+            10,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_winscard_valid, win10_winscard_c, win10_winscard_ps1) =
+        match Windows10WinSCardPcscApduChannelPlan::new(
+            "MicrosoftUsbccidSmartcard0",
+            4_096,
+            2_500,
+            true,
+        ) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_winscard_c_snippet(),
+                plan.render_windows10_powershell_winscard_script(),
+            ),
+            Err(e) => (false, String::new(), e.to_string()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"tripped_divisions\":{},\"rps_verdict\":{},\"epics_pva_ok\":{},\"icrp103_dosimetry_ok\":{},\"seismic_eew_ok\":{},\"bridge_shm_ok\":{},\"dart_tsunami_detected\":{},\"lorawan_ok\":{},\"uwb_secure_ok\":{},\"uwb_distance_mm\":{},\"iso7816_apdu_ok\":{},\"dialect_nuclear_scram_sql\":{},\"win10_winscard_valid\":{},\"win10_scard_protocol_t1_hex\":\"0x00000002\",\"win10_winscard_c_snippet\":{},\"win10_winscard_ps1\":{}}}",
+        tripped_divisions,
+        json_str(rps_verdict),
+        epics_pva_ok,
+        icrp103_dosimetry_ok,
+        seismic_eew_ok,
+        bridge_shm_ok,
+        dart_tsunami_detected,
+        lorawan_ok,
+        uwb_secure_ok,
+        uwb_distance_mm,
+        iso7816_apdu_ok,
+        json_str(&dialect_nuclear_scram_sql),
+        win10_winscard_valid,
+        json_str(&win10_winscard_c),
+        json_str(&win10_winscard_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -5695,6 +5925,7 @@ fn main() {
         "webrtc-bmc-fab" => handle_webrtc_bmc_fab(&params),
         "scada-genomics-dnssec" => handle_scada_genomics_dnssec(&params),
         "rail-quantum-otn" => handle_rail_quantum_otn(&params),
+        "nuclear-seismic-uwb" => handle_nuclear_seismic_uwb(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

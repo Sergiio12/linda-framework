@@ -39,6 +39,7 @@ mod media_broadcast_jmap_gen;
 mod mesh_gen;
 mod migration;
 mod netsec_cxl_dora_gen;
+mod nuclear_seismic_uwb_gen;
 mod obs_gen;
 mod openapi_gen;
 mod otelcol_gen;
@@ -124,6 +125,8 @@ USAGE:\n\
   cargo linda generate industrial-wallet-aviation [--name <app>] [--tsn-cycle-ns 1000000] [--expected-wkc 6] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate webrtc-bmc-fab [--name <app>] [--pacing-kbps 25000] [--spc-cd-pm 14000] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate scada-genomics-dnssec [--name <app>] [--rocof-mhz-s 1000] [--dml-heap-views 65536] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate rail-quantum-otn [--name <app>] [--surface-distance 7] [--fltmgr-altitude 371200] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate nuclear-seismic-uwb [--name <app>] [--rps-max-flux 1090] [--apdu-buffer 4096] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

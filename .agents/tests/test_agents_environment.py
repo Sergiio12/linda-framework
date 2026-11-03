@@ -1574,6 +1574,37 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 113,
+                "method": "tools/call",
+                "params": {
+                    "name": "nuclear_iec61513_rps_epics_icrp103_and_seismic_shms_dart_helper",
+                    "arguments": {
+                        "div_fluxes_deci_pct": [1110, 1105, 1020, 1015],
+                        "worker_dose_usv": 18500,
+                        "pga_milli_g": 280,
+                        "modal_freq_mhz": 1125,
+                        "dart_residual_mm": 42,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 114,
+                "method": "tools/call",
+                "params": {
+                    "name": "lorawan_uwb_sts_iso7816_sql_win10_winscard_and_isabelle_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "reactor_unit_id": "ALMARAZ-PWR-U1",
+                        "uwb_tof_ps": 4200,
+                        "uwb_sts_fom_pct": 92,
+                        "apdu_buffer_bytes": 4096,
+                        "app_name": "linda-nuclear-seismic-uwb",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1583,9 +1614,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 112)  # notification yields no response
+        self.assertEqual(len(responses), 114)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 122)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 124)
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")
@@ -2124,6 +2155,18 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("generate rail-quantum-otn", otn_tla["rail_quantum_otn_command"])
         self.assertIn("--target tlaplus", otn_tla["tlaplus_sdk_command"])
 
+        nuc_seis = json.loads(responses[112]["result"]["content"][0]["text"])
+        self.assertEqual(nuc_seis["iec61513_rps_verdict"], "ReactorScramTrip")
+        self.assertEqual(nuc_seis["eurocode8_seismic_action"], "SafeShutdownEarthquakeScram")
+        self.assertTrue(nuc_seis["noaa_dart_tsunami_confirmed"])
+
+        uwb_isa = json.loads(responses[113]["result"]["content"][0]["text"])
+        self.assertEqual(uwb_isa["uwb_ranging_verdict"], "SecureProximityVerified")
+        self.assertEqual(uwb_isa["win10_scard_protocol_t1_hex"], "0x00000002")
+        self.assertIn("linda_nuclear_rps_epics_dosimetry", uwb_isa["nuclear_rps_scram_sql"])
+        self.assertIn("generate nuclear-seismic-uwb", uwb_isa["nuclear_seismic_uwb_command"])
+        self.assertIn("--target isabelle", uwb_isa["isabelle_sdk_command"])
+
     def test_plugins_and_dbeaver_addon(self) -> None:
         petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
         self.assertTrue(petclinic_audit["compliant"])
@@ -2169,8 +2212,8 @@ class AgentsEnvironmentTests(unittest.TestCase):
         tools_resp = handle_request({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         tools_by_name = {t["name"]: t for t in tools_resp["result"]["tools"]}
         sdk_enum = tools_by_name["polyglot_sdk_preview"]["inputSchema"]["properties"]["target"]["enum"]
-        self.assertEqual(len(sdk_enum), 57)  # 56 languages + "all"
-        for lang in ("tlaplus", "dafny", "fstar", "rocq", "agda", "idris", "lean", "nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
+        self.assertEqual(len(sdk_enum), 58)  # 57 languages + "all"
+        for lang in ("isabelle", "tlaplus", "dafny", "fstar", "rocq", "agda", "idris", "lean", "nix", "gleam", "solidity", "vhdl", "systemverilog", "abap", "apex", "smalltalk", "lisp", "prolog", "tcl", "matlab", "cobol", "fortran", "ada", "groovy", "vlang", "dlang", "crystal", "nim", "racket", "erlang"):
             self.assertIn(lang, sdk_enum)
 
         sdk_prev = json.loads(
@@ -2179,12 +2222,13 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "jsonrpc": "2.0",
                     "id": 2,
                     "method": "tools/call",
-                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "tlaplus", "engine": "postgres"}},
+                    "params": {"name": "polyglot_sdk_preview", "arguments": {"target": "isabelle", "engine": "postgres"}},
                 }
             )["result"]["content"][0]["text"]
         )
         sdk_files = [p for p in sdk_prev["generated_artifacts"] if p.startswith("sdk/")]
-        self.assertEqual(len(sdk_files), 56)
+        self.assertEqual(len(sdk_files), 57)
+        self.assertIn("sdk/LindaApiClient.thy", sdk_files)
         self.assertIn("sdk/LindaApiClient.tla", sdk_files)
         self.assertIn("sdk/LindaApiClient.dfy", sdk_files)
         self.assertIn("sdk/LindaApiClient.fst", sdk_files)
@@ -2210,8 +2254,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
 
         # 2. All 57 migration templates must be mapped accurately in migration_ddl_preview
         mig_enum = tools_by_name["migration_ddl_preview"]["inputSchema"]["properties"]["template"]["enum"]
-        self.assertEqual(len(mig_enum), 57)
+        self.assertEqual(len(mig_enum), 58)
         for tmpl, expected_table in [
+            ("nuclear-seismic-uwb", "linda_nuclear_rps_epics_dosimetry"),
             ("rail-quantum-otn", "linda_rail_etcs_cbtc_ma_events"),
             ("scada-genomics-dnssec", "linda_scada_dnp3_pmu_events"),
             ("webrtc-bmc-fab", "linda_webrtc_ice_turn_sessions"),

@@ -79,21 +79,21 @@ class WorkbenchEndToEndTests(unittest.TestCase):
                 parsed = json.loads(raw)
                 self.assertIsInstance(parsed, dict)
 
-    def test_full_29_subsystem_smoke_suite_passes_end_to_end(self) -> None:
+    def test_full_30_subsystem_smoke_suite_passes_end_to_end(self) -> None:
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 29)
-        self.assertEqual(body["total_count"], 29)
+        self.assertEqual(body["passed_count"], 30)
+        self.assertEqual(body["total_count"], 30)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 59)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 56)
-        self.assertEqual(ov["stats"]["cli_generators"], 57)
-        self.assertEqual(ov["stats"]["migration_templates"], 57)
-        self.assertEqual(ov["stats"]["mcp_tools"], 122)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 60)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 57)
+        self.assertEqual(ov["stats"]["cli_generators"], 58)
+        self.assertEqual(ov["stats"]["migration_templates"], 58)
+        self.assertEqual(ov["stats"]["mcp_tools"], 124)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -739,6 +739,47 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g59 = json.loads(raw_g59)
         self.assertEqual(st_g59, 200)
         self.assertGreater(g59["count"], 0)
+
+        # 21. Isabelle/HOL 2025 SDK + Nuclear IEC 61513/EPICS/ICRP 103 + Seismic EEW/SHM/DART + LoRaWAN/FiRa UWB/ISO 7816-4 + Win10 WinSCard
+        st_thy, _, thy_res = self._post_json("/api/workbench/sdk-gen", {"target": "isabelle"})
+        self.assertEqual(st_thy, 200)
+        self.assertTrue(thy_res["ok"])
+        self.assertTrue(thy_res["files"][0]["filename"].endswith("LindaApiClient.thy"))
+        self.assertIn("rfc9457_problem_floor_soundness", thy_res["files"][0]["code"])
+
+        st_nsu, _, nsu = self._post_json(
+            "/api/workbench/nuclear-seismic-uwb",
+            {"sql_engine": "oracle", "rps_flux_deci_pct": "1015", "uwb_sts_fom_pct": "92"},
+        )
+        self.assertEqual(st_nsu, 200)
+        self.assertTrue(nsu["ok"])
+        self.assertEqual(nsu["rps_verdict"], "NOMINAL_CORE_OPERATION")
+        self.assertTrue(nsu["epics_pva_ok"])
+        self.assertTrue(nsu["icrp103_dosimetry_ok"])
+        self.assertTrue(nsu["seismic_eew_ok"])
+        self.assertTrue(nsu["bridge_shm_ok"])
+        self.assertTrue(nsu["dart_tsunami_detected"])
+        self.assertTrue(nsu["lorawan_ok"])
+        self.assertTrue(nsu["uwb_secure_ok"])
+        self.assertTrue(nsu["iso7816_apdu_ok"])
+        self.assertIn(":1", nsu["dialect_nuclear_scram_sql"])
+        self.assertTrue(nsu["win10_winscard_valid"])
+        self.assertEqual(nsu["win10_scard_protocol_t1_hex"], "0x00000002")
+
+        st_nsu_atk, _, nsu_atk = self._post_json(
+            "/api/workbench/nuclear-seismic-uwb",
+            {"rps_flux_deci_pct": "1120", "uwb_sts_fom_pct": "45"},
+        )
+        self.assertEqual(st_nsu_atk, 200)
+        self.assertEqual(nsu_atk["rps_verdict"], "REACTOR_SCRAM_CONTROL_ROD_DROP")
+        self.assertFalse(nsu_atk["uwb_secure_ok"])
+
+        st_g60, _, raw_g60 = self._get(
+            "/api/workbench/graph-search?q=Iec61513TwoOutOfFourReactorTripVoter"
+        )
+        g60 = json.loads(raw_g60)
+        self.assertEqual(st_g60, 200)
+        self.assertGreater(g60["count"], 0)
 
 
 if __name__ == "__main__":

@@ -34,14 +34,14 @@ use linda_core::{
     BatcherConfig, Bb84QkdSiftingAndQberPrivacyAmplifier, BbrPacingController,
     Bgp4BestPathAndFlapDampener, BitemporalLedger, BitstringStatusListRevocationRegistry,
     Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
-    BwTreeMappingEngine, C2paClaimManifestVerifier, CacheManager, CacheProperties, CalvinSequencer,
-    CamaraQodSessionManager, CbtcSafeBrakingAndVitalInterlockingEngine,
-    CcsdsSpacePacketTelemetryEngine, ChainReplicationTopology, ChunkBatchEngine,
-    CipherPropertyResolver, CoapExchangeDeduplicator, CompiledApiGateway, ConcurrentArtIndex,
-    ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex, ConcurrentTDigest,
-    ConditionEntry, ConfidentialNullifierRegistry, ConfigurationPropertiesError,
-    ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine, CountMinSketch,
-    CreditFlowController, CrisprCas9SpacerOffTargetGuard, CryptoAgilityPolicyGate,
+    BridgeModalFrequencyDegradationTracker, BwTreeMappingEngine, C2paClaimManifestVerifier,
+    CacheManager, CacheProperties, CalvinSequencer, CamaraQodSessionManager,
+    CbtcSafeBrakingAndVitalInterlockingEngine, CcsdsSpacePacketTelemetryEngine,
+    ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver, CoapExchangeDeduplicator,
+    CompiledApiGateway, ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter,
+    ConcurrentMasstreeIndex, ConcurrentTDigest, ConditionEntry, ConfidentialNullifierRegistry,
+    ConfigurationPropertiesError, ConsistentHashRing, ContainerBitmap, CorfuSharedLogEngine,
+    CountMinSketch, CreditFlowController, CrisprCas9SpacerOffTargetGuard, CryptoAgilityPolicyGate,
     CtRfc6962SctDiversityPolicyEngine, CuckooFilter, CurrencyCode, CvssV40VectorScorer,
     Cxl3TieredMemoryPlanner, DaneTlsaRfc6698AndCaaGuard, DataQualitySlaCircuitBreaker,
     DdSketchQuantile, DdsQosHistoryAndDeadlineEngine, DdsQosProfile, DdsSecurityPermissionsGuard,
@@ -51,49 +51,52 @@ use linda_core::{
     DmtfRedfishAndSpdmHardwareGuard, Dnp3SecureAuthV5OutstationGuard, DnsWireCodecAndDnssecKeyTag,
     DoraAndNis2IncidentEngine, DpopValidationPolicy, DpopVerifier, DukptCounterGuard,
     DurableExecutionJournal, EmirRefitUtiAndMifirGate, EnvelopeKmsVault, Environment,
-    EpaxosReplicaEngine, EtcsEuroradioSubset037SafetyLayer, EtherCatLrWDatagramCodec,
-    EurobaliseTelegramScramblingGuard, FastCdcChunker, FasterHybridLogEngine,
-    FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry, FencedTaskLockManager,
-    FileSinkOptions, FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits,
-    GeoFederationRouter, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
-    HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
-    HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec, HtbClassSpec,
-    Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine, IbltSketch,
-    IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog, Iec61850GooseProtectionRelay,
-    Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule, IeeeC37118SynchrophasorPmuEngine,
-    ImuOdometryDeadReckoningFuser, InMemoryAuditLedger, InMemoryBlobStore,
-    InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry, InMemoryPrivacyRegistry,
-    InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec,
-    Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
-    Iso20022SettlementValidator, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
-    ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
+    EpaxosReplicaEngine, EpicsPvAccessWireGuard, EtcsEuroradioSubset037SafetyLayer,
+    EtherCatLrWDatagramCodec, EurobaliseTelegramScramblingGuard, FastCdcChunker,
+    FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError, FeatureFlagRegistry,
+    FencedTaskLockManager, FileSinkOptions, FiraIeee802154zUwbStsRangingGuard, FixSessionEngine,
+    FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits, GeoFederationRouter, HalResourceAssembler,
+    HardwareProfile, HashedTimingWheel, HierarchicalShaperPort, HierarchicalTokenBucket,
+    HilbertSpatialIndexEngine, HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec,
+    HtbClassSpec, Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine,
+    IbltSketch, IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog,
+    Icrp103AlaraDosimetrySievertLedger, Iec61513TwoOutOfFourReactorTripVoter,
+    Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule,
+    IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate,
+    IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
+    Iso20022SettlementValidator, Iso7816SmartcardApduSecureChannel, Iso8583BitmapMessageCodec,
+    Itch50Ouch50Gateway, ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
     ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
     KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LiquidCoolingCduAndPueGovernor,
-    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LsmMergePolicy,
-    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
-    MlsRfc9420TreeKemGroup, ModbusTcpExceptionFirewall, ModuleBoundaryGraph,
+    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LorawanTs001FrameMicAndAdrEngine,
+    LsmMergePolicy, MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings,
+    MetricsRegistry, MlsRfc9420TreeKemGroup, ModbusTcpExceptionFirewall, ModuleBoundaryGraph,
     MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
-    Nas5gsCountSecurityEngine, NistOscal112AssessmentVerifier, NvmeOverFabricsTcpFramer,
-    ObjectAclEngine, Ocpp201SmartChargingController, OdcsV3DataContractValidator,
-    OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
-    OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OpenLineageV2GraphTracker,
-    OpenQasm3TimingAndDecoherenceVerifier, OprfPrivateSetIntersectionEngine,
-    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, ParquetRowGroupPruner,
-    PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
-    PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect,
-    PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant,
-    ProfinetRtIocrWatchdog, PromptInjectionFirewall, QpackRfc9204DynamicTableCodec,
-    QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec, QuotaLimitSpec, QuotaMetric,
-    RaftNodeEngine, RaimFaultDetectionAndExclusion, ReciprocalRankFusion, ReedSolomonCodec,
-    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
-    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
+    Nas5gsCountSecurityEngine, NistOscal112AssessmentVerifier, NoaaDartBprTsunamiWaveletDetector,
+    NvmeOverFabricsTcpFramer, ObjectAclEngine, Ocpp201SmartChargingController,
+    OdcsV3DataContractValidator, OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier,
+    OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator,
+    OpenLineageV2GraphTracker, OpenQasm3TimingAndDecoherenceVerifier,
+    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
+    ParquetRowGroupPruner, PartitionedStreamBroker, PedersenConfidentialBalanceEngine,
+    PersistedQueryVault, PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig,
+    PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner,
+    PrivacyBudgetAccountant, ProfinetRtIocrWatchdog, PromptInjectionFirewall,
+    QpackRfc9204DynamicTableCodec, QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec,
+    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RaimFaultDetectionAndExclusion,
+    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
+    Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine,
+    Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
     Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
     RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer, Rtcm3RtkFrameCodec,
     RuntimeTuningPlan, SamCigarAndPhredQualityEngine, Saml2AssertionVerifier,
     SbaNrfSliceAdmissionEngine, ScalableBloomFilter, SchemaCompatibilityGate,
-    Scte35SpliceInfoSectionCodec, SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker,
-    SemiE30GemControlStateMachine, SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode,
-    ShardedS3FifoCache, ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
+    Scte35SpliceInfoSectionCodec, SeismicPWaveStaLtaAndPgaIntensityEngine,
+    SelectiveDisclosureSdJwtBbsEngine, SemanticSentenceChunker, SemiE30GemControlStateMachine,
+    SessionConcurrencyPolicy, ShamirThresholdVault, ShardNode, ShardedS3FifoCache,
+    ShardedSieveCache, SingleFlightGroup, SlabObjectPool, SloSpec, SloTracker,
     SmartOnFhirScopeAuthorizer, Smpte211021VrxBufferModel, SnapshotCutCoordinator,
     SnowflakeGenerator, SnssaiSliceId, SoapWsSecurityPolicy, SoapWsSecurityVerifier,
     SomeIpServiceDiscoveryEngine, SpnegoTicketValidator, SrmAndCupedExperimentAnalyzer,
@@ -8031,6 +8034,220 @@ impl AutoConfiguration for EnterpriseRailEtcsQuantumQkdAndOpticalOtnAutoConfigur
     }
 }
 
+/// Auto-configures Nuclear Instrumentation & Accelerator Control (`Iec61513TwoOutOfFourReactorTripVoter`,
+/// `EpicsPvAccessWireGuard`, `Icrp103AlaraDosimetrySievertLedger`), Seismic EEW / Bridge SHM / DART Tsunami
+/// (`SeismicPWaveStaLtaAndPgaIntensityEngine`, `BridgeModalFrequencyDegradationTracker`,
+/// `NoaaDartBprTsunamiWaveletDetector`), and LPWAN / Secure UWB / Smartcard APDU
+/// (`LorawanTs001FrameMicAndAdrEngine`, `FiraIeee802154zUwbStsRangingGuard`,
+/// `Iso7816SmartcardApduSecureChannel`) under `linda.enterprise.nuclear_seismic_uwb.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.nuclear_seismic_uwb"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.nuclear_seismic_uwb.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<
+                Iec61513TwoOutOfFourReactorTripVoter,
+            >::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let lorawan_secret = env
+            .get("linda.enterprise.nuclear_seismic_uwb.lorawan-nwkskey-secret")
+            .unwrap_or("linda-default-lorawan-ts001-nwkskey-2026");
+        if lorawan_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.nuclear_seismic_uwb.lorawan-nwkskey-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "lorawan-nwkskey-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let apdu_sm_secret = env
+            .get("linda.enterprise.nuclear_seismic_uwb.apdu-sm-mac-secret")
+            .unwrap_or("linda-default-iso7816-apdu-sm-mac-key-2026");
+        if apdu_sm_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.nuclear_seismic_uwb.apdu-sm-mac-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "apdu-sm-mac-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let max_flux_deci_pct = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.nuclear_seismic_uwb.rps-max-flux-deci-pct",
+            1_090,
+            "IEC 61513 reactor trip flux setpoint in 1..=1500 (0.1%..=150.0% RTP)",
+        )?;
+        let rps_voter = Iec61513TwoOutOfFourReactorTripVoter::new(max_flux_deci_pct, 3_450)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.nuclear_seismic_uwb.rps-max-flux-deci-pct".into(),
+                        value: max_flux_deci_pct.to_string(),
+                        expected:
+                            "IEC 61513 reactor trip flux setpoint in 1..=1500 (0.1%..=150.0% RTP)",
+                    },
+                )
+            })?;
+
+        let annual_dose_usv = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.nuclear_seismic_uwb.icrp103-annual-limit-usv",
+            20_000,
+            "ICRP 103 annual occupational dose limit in 100..=50000 uSv",
+        )?;
+        if !(100..=50_000).contains(&annual_dose_usv) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.nuclear_seismic_uwb.icrp103-annual-limit-usv".into(),
+                    value: annual_dose_usv.to_string(),
+                    expected: "ICRP 103 annual occupational dose limit in 100..=50000 uSv",
+                },
+            ));
+        }
+
+        let sse_pga_mg = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.nuclear_seismic_uwb.sse-pga-milli-g",
+            250,
+            "Eurocode 8 Safe Shutdown Earthquake PGA in 90..=2000 milli-g",
+        )?;
+        let eew_engine = SeismicPWaveStaLtaAndPgaIntensityEngine::new(4, 16, 350, 80, sse_pga_mg)
+            .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.nuclear_seismic_uwb.sse-pga-milli-g".into(),
+                    value: sse_pga_mg.to_string(),
+                    expected: "Eurocode 8 Safe Shutdown Earthquake PGA > 80 milli-g",
+                },
+            )
+        })?;
+
+        let shm_tracker = BridgeModalFrequencyDegradationTracker::new(1_200, 200, 150, 300, 1_000)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.nuclear_seismic_uwb.shm-baseline".into(),
+                        value: "invalid".to_owned(),
+                        expected: "valid SHM baseline",
+                    },
+                )
+            })?;
+
+        let dart_threshold_mm = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.nuclear_seismic_uwb.dart-tsunami-threshold-mm",
+            30,
+            "NOAA DART BPR tsunami threshold in 5..=5000 mm",
+        )?;
+        if !(5..=5_000).contains(&dart_threshold_mm) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.nuclear_seismic_uwb.dart-tsunami-threshold-mm".into(),
+                    value: dart_threshold_mm.to_string(),
+                    expected: "NOAA DART BPR tsunami threshold in 5..=5000 mm",
+                },
+            ));
+        }
+        let dart_detector =
+            NoaaDartBprTsunamiWaveletDetector::new(dart_threshold_mm).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.nuclear_seismic_uwb.dart-tsunami-threshold-mm"
+                            .into(),
+                        value: dart_threshold_mm.to_string(),
+                        expected: "NOAA DART BPR tsunami threshold >= 5 mm",
+                    },
+                )
+            })?;
+
+        let uwb_min_sts_fom = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.nuclear_seismic_uwb.uwb-min-sts-fom-pct",
+            80,
+            "FiRa UWB STS correlation FoM floor in 50..=100%",
+        )?;
+        if !(50..=100).contains(&uwb_min_sts_fom) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.nuclear_seismic_uwb.uwb-min-sts-fom-pct".into(),
+                    value: uwb_min_sts_fom.to_string(),
+                    expected: "FiRa UWB STS correlation FoM floor in 50..=100%",
+                },
+            ));
+        }
+
+        let mut nwk_key = [0_u8; 16];
+        for (dst, &src) in nwk_key
+            .iter_mut()
+            .zip(lorawan_secret.trim().as_bytes().iter())
+        {
+            *dst = src;
+        }
+        let mut apdu_key = [0_u8; 16];
+        for (dst, &src) in apdu_key
+            .iter_mut()
+            .zip(apdu_sm_secret.trim().as_bytes().iter())
+        {
+            *dst = src;
+        }
+
+        context.register(rps_voter)?;
+        if !context.contains::<EpicsPvAccessWireGuard>() {
+            context.register(EpicsPvAccessWireGuard::new(&[
+                "MCR_CHIEF_OPERATOR",
+                "MPS_SAFETY_PLC",
+            ]))?;
+        }
+        if !context.contains::<Icrp103AlaraDosimetrySievertLedger>() {
+            context.register(Icrp103AlaraDosimetrySievertLedger::new(
+                annual_dose_usv,
+                2_000,
+            ))?;
+        }
+        if !context.contains::<SeismicPWaveStaLtaAndPgaIntensityEngine>() {
+            context.register(eew_engine)?;
+        }
+        if !context.contains::<BridgeModalFrequencyDegradationTracker>() {
+            context.register(shm_tracker)?;
+        }
+        if !context.contains::<NoaaDartBprTsunamiWaveletDetector>() {
+            context.register(dart_detector)?;
+        }
+        if !context.contains::<LorawanTs001FrameMicAndAdrEngine>() {
+            context.register(LorawanTs001FrameMicAndAdrEngine::new(nwk_key))?;
+        }
+        if !context.contains::<FiraIeee802154zUwbStsRangingGuard>() {
+            context.register(FiraIeee802154zUwbStsRangingGuard::new(
+                uwb_min_sts_fom as u8,
+                2_000,
+            ))?;
+        }
+        if !context.contains::<Iso7816SmartcardApduSecureChannel>() {
+            context.register(Iso7816SmartcardApduSecureChannel::new(apdu_key))?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -8130,6 +8347,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseRailEtcsQuantumQkdAndOpticalOtnAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -9053,7 +9273,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, false, false
+                true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -11286,6 +11506,124 @@ mod tests {
             .to_string()
             .contains("linda.enterprise.rail_quantum_otn.euroradio-kmc-mac-secret"));
         assert!(!err.to_string().contains("leak-kmc-59"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_nuclear_seismic_and_lorawan_uwb_auto_configuration_registers_beans_and_masks_secrets(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.nuclear_seismic_uwb.rps-max-flux-deci-pct",
+                    "1085",
+                )
+                .property(
+                    "linda.enterprise.nuclear_seismic_uwb.sse-pga-milli-g",
+                    "300",
+                )
+                .property(
+                    "linda.enterprise.nuclear_seismic_uwb.dart-tsunami-threshold-mm",
+                    "35",
+                )
+                .property(
+                    "linda.enterprise.nuclear_seismic_uwb.uwb-min-sts-fom-pct",
+                    "85",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply nuclear+seismic+uwb");
+        assert!(applied);
+        assert!(ctx.contains::<Iec61513TwoOutOfFourReactorTripVoter>());
+        assert!(ctx.contains::<EpicsPvAccessWireGuard>());
+        assert!(ctx.contains::<Icrp103AlaraDosimetrySievertLedger>());
+        assert!(ctx.contains::<SeismicPWaveStaLtaAndPgaIntensityEngine>());
+        assert!(ctx.contains::<BridgeModalFrequencyDegradationTracker>());
+        assert!(ctx.contains::<NoaaDartBprTsunamiWaveletDetector>());
+        assert!(ctx.contains::<LorawanTs001FrameMicAndAdrEngine>());
+        assert!(ctx.contains::<FiraIeee802154zUwbStsRangingGuard>());
+        assert!(ctx.contains::<Iso7816SmartcardApduSecureChannel>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.nuclear_seismic_uwb.lorawan-nwkskey-secret",
+                    "leak-nwk-60",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short lorawan-nwkskey-secret must fail");
+        assert!(err
+            .to_string()
+            .contains("linda.enterprise.nuclear_seismic_uwb.lorawan-nwkskey-secret"));
+        assert!(!err.to_string().contains("leak-nwk-60"));
+        assert!(err.to_string().contains("****"));
+    }
+
+    #[test]
+    fn enterprise_nuclear_seismic_and_lorawan_uwb_respects_disabled_flag_and_existing_voter() {
+        let disabled = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.nuclear_seismic_uwb.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(
+            &EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
+            &disabled,
+        )
+        .expect("disabled toggle"));
+
+        let custom = ApplicationContext::new(EnvironmentBuilder::new().build());
+        custom
+            .register(
+                Iec61513TwoOutOfFourReactorTripVoter::new(1_050, 3_400).expect("custom voter"),
+            )
+            .expect("register custom");
+        assert!(!apply(
+            &EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
+            &custom,
+        )
+        .expect("skip when already registered"));
+    }
+
+    #[test]
+    fn enterprise_nuclear_seismic_and_lorawan_uwb_rejects_out_of_range_flux_and_apdu_secret() {
+        let bad_flux = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.nuclear_seismic_uwb.rps-max-flux-deci-pct",
+                    "9999",
+                )
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
+            &bad_flux,
+        )
+        .is_err());
+
+        let bad_apdu = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.nuclear_seismic_uwb.apdu-sm-mac-secret",
+                    "short-sm-60",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseNuclearEpicsSeismicShmsAndLorawanUwbAutoConfiguration,
+            &bad_apdu,
+        )
+        .expect_err("short apdu-sm-mac-secret");
+        assert!(!err.to_string().contains("short-sm-60"));
         assert!(err.to_string().contains("****"));
     }
 }

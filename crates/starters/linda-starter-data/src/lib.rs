@@ -44,6 +44,7 @@ pub mod mfa_sql;
 pub mod migration_engine;
 pub mod modulith_bitemporal_sql;
 pub mod netsec_cxl_dora_sql;
+pub mod nuclear_seismic_uwb_sql;
 pub mod online_migration_sql;
 pub mod outbox;
 pub mod partition_retention_sql;
@@ -200,6 +201,12 @@ pub use netsec_cxl_dora_sql::{
     NetsecBgpCxlAndDoraOscalSqlCatalog, PersistedCxlNvmeofAllocationRow,
     PersistedDoraOscalIncidentRow, PersistedRpkiVrpRow, DEFAULT_CXL_NVMEOF_TIER_ALLOCATIONS_TABLE,
     DEFAULT_DORA_NIS2_OSCAL_INCIDENTS_TABLE, DEFAULT_RPKI_ROV_VRP_ENTRIES_TABLE,
+};
+pub use nuclear_seismic_uwb_sql::{
+    NuclearEpicsSeismicShmsAndLorawanUwbSqlCatalog, PersistedLorawanUwbApduRow,
+    PersistedNuclearRpsDosimetryRow, PersistedSeismicShmsDartRow,
+    DEFAULT_LORAWAN_UWB_APDU_SESSIONS_TABLE, DEFAULT_NUCLEAR_RPS_EPICS_DOSIMETRY_TABLE,
+    DEFAULT_SEISMIC_SHMS_DART_EVENTS_TABLE,
 };
 pub use online_migration_sql::{
     BackfillProgressRecord, OnlineMigrationSqlCatalog, DEFAULT_BACKFILL_PROGRESS_TABLE,

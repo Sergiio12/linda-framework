@@ -5031,6 +5031,132 @@ impl Windows10FilterManagerMinifilterPortPlan {
     }
 }
 
+/// Win32 `winscard.dll` `SCARD_SCOPE_SYSTEM` (`0x00000002`) context scope for machine-wide Windows 10 SmartCard / TPM VSC access.
+pub const WIN32_SCARD_SCOPE_SYSTEM: u32 = 0x0000_0002;
+
+/// Win32 `winscard.dll` `SCARD_SHARE_EXCLUSIVE` (`0x00000001`) exclusive reader transaction mode.
+pub const WIN32_SCARD_SHARE_EXCLUSIVE: u32 = 0x0000_0001;
+
+/// Win32 `winscard.dll` `SCARD_PROTOCOL_T1` (`0x00000002`) asynchronous block-oriented `ISO/IEC 7816-3 T=1` APDU protocol.
+pub const WIN32_SCARD_PROTOCOL_T1: u32 = 0x0000_0002;
+
+/// Windows 10 `winscard.dll` PC/SC SmartCard & TPM 2.0 Virtual Smart Card (`SCardEstablishContext`,
+/// `SCardConnectW`, `SCardBeginTransaction`, and `SCardTransmit` `T=1` APDU) exclusive channel plan (Plan #54).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10WinSCardPcscApduChannelPlan {
+    reader_name: String,
+    apdu_buffer_bytes: u32,
+    transaction_timeout_ms: u32,
+    require_tpm_virtual_smartcard: bool,
+}
+
+impl Windows10WinSCardPcscApduChannelPlan {
+    /// Validates a Windows 10 PC/SC `WinSCard` reader alias, `T=1` extended APDU buffer (`261..=65544` bytes), and timeout.
+    pub fn new(
+        reader_name: &str,
+        apdu_buffer_bytes: u32,
+        transaction_timeout_ms: u32,
+        require_tpm_virtual_smartcard: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let validated = LocalIpcEndpoint::new(reader_name)?;
+        if !(261..=65_544).contains(&apdu_buffer_bytes)
+            || !(100..=30_000).contains(&transaction_timeout_ms)
+        {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            reader_name: validated.name().to_owned(),
+            apdu_buffer_bytes,
+            transaction_timeout_ms,
+            require_tpm_virtual_smartcard,
+        })
+    }
+
+    #[must_use]
+    pub fn reader_name(&self) -> &str {
+        &self.reader_name
+    }
+
+    #[must_use]
+    pub const fn apdu_buffer_bytes(&self) -> u32 {
+        self.apdu_buffer_bytes
+    }
+
+    #[must_use]
+    pub const fn transaction_timeout_ms(&self) -> u32 {
+        self.transaction_timeout_ms
+    }
+
+    #[must_use]
+    pub const fn require_tpm_virtual_smartcard(&self) -> bool {
+        self.require_tpm_virtual_smartcard
+    }
+
+    /// Renders a C Win32 `winscard.dll` snippet establishing an exclusive `SCARD_PROTOCOL_T1` APDU transaction.
+    #[must_use]
+    pub fn render_win32_winscard_c_snippet(&self) -> String {
+        format!(
+            "#include <windows.h>\n\
+             #include <winscard.h>\n\
+             #pragma comment(lib, \"winscard.lib\")\n\
+             /* Windows 10 PC/SC WinSCard Exclusive T=1 APDU Transaction: Reader={reader}, Buf={buf}B, Timeout={to}ms */\n\
+             #define LINDA_SCARD_SCOPE_SYSTEM 0x{scope:08X}U\n\
+             #define LINDA_SCARD_SHARE_EXCLUSIVE 0x{share:08X}U\n\
+             #define LINDA_SCARD_PROTOCOL_T1 0x{t1:08X}U\n\
+             LONG linda_winscard_transmit_t1(const BYTE *tx, DWORD tx_len, BYTE *rx, DWORD *rx_len) {{\n\
+                 SCARDCONTEXT ctx = 0; SCARDHANDLE card = 0; DWORD active_proto = 0;\n\
+                 LONG rc = SCardEstablishContext(LINDA_SCARD_SCOPE_SYSTEM, NULL, NULL, &ctx);\n\
+                 if (rc != SCARD_S_SUCCESS) return rc;\n\
+                 rc = SCardConnectW(ctx, L\"{reader}\", LINDA_SCARD_SHARE_EXCLUSIVE, LINDA_SCARD_PROTOCOL_T1, &card, &active_proto);\n\
+                 if (rc == SCARD_S_SUCCESS) {{\n\
+                     rc = SCardBeginTransaction(card);\n\
+                     if (rc == SCARD_S_SUCCESS) {{\n\
+                         rc = SCardTransmit(card, SCARD_PCI_T1, tx, tx_len, NULL, rx, rx_len);\n\
+                         SCardEndTransaction(card, SCARD_LEAVE_CARD);\n\
+                     }}\n\
+                     SCardDisconnect(card, SCARD_LEAVE_CARD);\n\
+                 }}\n\
+                 SCardReleaseContext(ctx);\n\
+                 return rc;\n\
+             }}\n",
+            reader = self.reader_name,
+            buf = self.apdu_buffer_bytes,
+            to = self.transaction_timeout_ms,
+            scope = WIN32_SCARD_SCOPE_SYSTEM,
+            share = WIN32_SCARD_SHARE_EXCLUSIVE,
+            t1 = WIN32_SCARD_PROTOCOL_T1,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script auditing `SCardSvr` service and TPM Virtual Smart Card readers.
+    #[must_use]
+    pub fn render_windows10_powershell_winscard_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 WinSCard PC/SC & TPM 2.0 Virtual Smart Card Exclusive T=1 Channel Audit\n\
+             $ReaderAlias = '{reader}'\n\
+             $SCardScopeSystemHex = '0x{scope:08X}'\n\
+             $SCardProtocolT1Hex = '0x{t1:08X}'\n\
+             $ApduBufferBytes = {buf}\n\
+             $TransactionTimeoutMs = {to}\n\
+             $RequireTpmVsc = ${vsc}\n\
+             Write-Output \"[Linda Win10 WinSCard T=1] Reader=$ReaderAlias Scope=$SCardScopeSystemHex Proto=$SCardProtocolT1Hex ApduBuf=$ApduBufferBytes TimeoutMs=$TransactionTimeoutMs TpmVsc=$RequireTpmVsc\"\n",
+            reader = self.reader_name,
+            scope = WIN32_SCARD_SCOPE_SYSTEM,
+            t1 = WIN32_SCARD_PROTOCOL_T1,
+            buf = self.apdu_buffer_bytes,
+            to = self.transaction_timeout_ms,
+            vsc = if self.require_tpm_virtual_smartcard {
+                "true"
+            } else {
+                "false"
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6168,5 +6294,34 @@ mod tests {
         assert!(Windows10FilterManagerMinifilterPortPlan::new("CON", 370_150, 8, 4).is_err());
         assert!(Windows10FilterManagerMinifilterPortPlan::new("LindaPort", 100_000, 8, 4).is_err());
         assert!(Windows10FilterManagerMinifilterPortPlan::new("LindaPort", 370_150, 0, 4).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_winscard_pcsc_apdu_channel_plan_and_enforces_iso7816_bounds() {
+        let plan = Windows10WinSCardPcscApduChannelPlan::new(
+            "Microsoft-IFD-TPM20-VSC-0",
+            4_096,
+            2_500,
+            true,
+        )
+        .expect("valid Win10 WinSCard T=1 plan");
+        assert_eq!(plan.reader_name(), "Microsoft-IFD-TPM20-VSC-0");
+        assert_eq!(plan.apdu_buffer_bytes(), 4_096);
+        assert_eq!(plan.transaction_timeout_ms(), 2_500);
+        assert!(plan.require_tpm_virtual_smartcard());
+
+        let c_code = plan.render_win32_winscard_c_snippet();
+        assert!(c_code.contains("#include <winscard.h>"));
+        assert!(c_code.contains("0x00000002U"));
+        assert!(c_code.contains("SCardBeginTransaction"));
+
+        let ps1 = plan.render_windows10_powershell_winscard_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$SCardProtocolT1Hex = '0x00000002'"));
+        assert!(ps1.contains("$ApduBufferBytes = 4096"));
+
+        assert!(Windows10WinSCardPcscApduChannelPlan::new("NUL", 4_096, 2_500, true).is_err());
+        assert!(Windows10WinSCardPcscApduChannelPlan::new("Reader0", 128, 2_500, true).is_err());
+        assert!(Windows10WinSCardPcscApduChannelPlan::new("Reader0", 512, 10, false).is_err());
     }
 }

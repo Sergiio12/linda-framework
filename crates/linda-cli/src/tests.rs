@@ -5662,3 +5662,87 @@ fn generate_rail_quantum_otn_tlaplus_sdk_and_six_engine_migrations_succeed() {
         .expect("verify rail-quantum-otn migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_nuclear_seismic_uwb_bundle_isabelle_hol_sdk_and_six_engine_migrations() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("nuclear-isabelle-app");
+    super::project::create_project_command(&[
+        "nuclear-isabelle-app".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "nuclear-seismic-uwb".to_string(),
+        "--rps-max-flux".to_string(),
+        "1085".to_string(),
+        "--apdu-buffer".to_string(),
+        "8192".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate nuclear-seismic-uwb bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("nuclear-seismic-uwb/nuclear-seismic-uwb-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("rps_max_flux_deci_pct = 1085")
+            && toml_cfg.contains("apdu_buffer_bytes = 8192")
+            && toml_cfg.contains("linda_nuclear_rps_epics_dosimetry")
+            && toml_cfg.contains("linda_seismic_shms_dart_events")
+            && toml_cfg.contains("linda_lorawan_uwb_apdu_sessions"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("nuclear-seismic-uwb/Configure-Win10WinSCardNuclearSeismicUwb.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("0x00000002") && ps1.contains("5075"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "isabelle".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate Isabelle/HOL 2025 SDK");
+    let thy_sdk = std::fs::read_to_string(dest.join("sdk/LindaApiClient.thy")).unwrap();
+    assert!(
+        thy_sdk.contains("theory LindaApiClient")
+            && thy_sdk.contains("W3cTraceparentExactLen = 55")
+            && thy_sdk.contains("rfc9457_problem_floor_soundness")
+            && thy_sdk.contains("Rfc9457Problem"),
+        "{thy_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("nuclear_seismic_uwb_{idx}"),
+            "--template".to_string(),
+            "nuclear-seismic-uwb".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add nuclear-seismic-uwb migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify nuclear-seismic-uwb migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

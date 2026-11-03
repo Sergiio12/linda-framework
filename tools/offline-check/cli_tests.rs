@@ -67,6 +67,8 @@ mod lakehouse_regtech_mls_gen;
 mod media_broadcast_jmap_gen;
 #[path = "../../crates/linda-cli/src/netsec_cxl_dora_gen.rs"]
 mod netsec_cxl_dora_gen;
+#[path = "../../crates/linda-cli/src/nuclear_seismic_uwb_gen.rs"]
+mod nuclear_seismic_uwb_gen;
 #[path = "../../crates/linda-cli/src/payments_attestation_grid_gen.rs"]
 mod payments_attestation_grid_gen;
 #[path = "../../crates/linda-cli/src/quic_lineage_gnss_gen.rs"]
