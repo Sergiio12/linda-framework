@@ -217,6 +217,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "medical-iec60601-aid"
             | "uds-doip-xcp",
         ) => super::aviation_medical_uds_gen::generate_aviation_medical_uds(&arguments[1..]),
+        Some(
+            "space-subsea-logistics"
+            | "dtn-bpv7-conjunction"
+            | "subsea-bop-pipeline"
+            | "gs1-vda5050-coldchain",
+        ) => super::space_subsea_logistics_gen::generate_space_subsea_logistics(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

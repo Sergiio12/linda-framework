@@ -85,6 +85,8 @@ mod scada_genomics_dnssec_gen;
 mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 mod soap_fix_discovery_gen;
+#[path = "../../crates/linda-cli/src/space_subsea_logistics_gen.rs"]
+mod space_subsea_logistics_gen;
 #[path = "../../crates/linda-cli/src/telco_spatial_zk_gen.rs"]
 mod telco_spatial_zk_gen;
 #[path = "../../crates/linda-cli/src/webrtc_bmc_fab_gen.rs"]

@@ -2263,6 +2263,40 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "space_dtn_bpv7_ccsds_cdm_and_subsea_bop_pipeline_helper",
+        "description": "Evaluates Deep-Space DTN (`RFC 9171 BPv7 CRC-32C 0x82F63B78` + `CCSDS 132.0-B-3 AOS` `VCFC` + `CCSDS 508.0-B-1 CDM` debris collision $P_c$ & avoidance $\\Delta v$) and Subsea Integrity (`API RP 1130 NPW` acoustic leak locator + `ISO 13628-6 BOP` dual-`SEM` `EDS`/`Deadman` shear-ram + `NACE SP0169` Instant-Off cathodic polarization).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "miss_distance_m": {"type": "integer", "default": 320},
+                "lead_time_to_tca_secs": {"type": "integer", "default": 7200},
+                "pipeline_length_m": {"type": "integer", "default": 50000},
+                "npw_delta_arrival_ms": {"type": "integer", "default": -8333},
+                "bop_accumulator_bar": {"type": "integer", "default": 235},
+                "instant_off_cse_mv": {"type": "integer", "default": -940},
+            },
+        },
+    },
+    {
+        "name": "gs1_epc_vda5050_coldchain_sql_win10_rs485_and_promela_helper",
+        "description": "Evaluates `GS1 EPC Gen2v2 SGTIN-96` (`CRC-16-CCITT` + `TAM1`), `VDMA 5050 v2.0 AMR` Base/Horizon & `USP <1079.2>` vaccine `MKT` excursion, emits 6-engine `linda_dtn_bpv7_ccsds_conjunctions` SQL (`SpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainSqlCatalog`), Windows 10 `Serial.sys` RS-485 `RTS_CONTROL_TOGGLE` (`0x03`) plan, `space-subsea-logistics` CLI/migration commands, and `SPIN / Promela` (`sdk/linda_api_client.pml`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "spacecraft_ipn": {"type": "string", "default": "ipn:42.1"},
+                "vda5050_battery_soc_pct": {"type": "integer", "default": 68},
+                "mkt_deci_c": {"type": "integer", "default": 54},
+                "rs485_fifo_bytes": {"type": "integer", "default": 16384},
+                "app_name": {"type": "string", "default": "linda-space-subsea-logistics"},
+            },
+        },
+    },
 ]
 
 
@@ -5780,6 +5814,100 @@ class LindaMcpServer:
                 ),
                 "alloy_sdk_command": "cargo linda generate sdk --target alloy --force",
             }
+        elif name == "space_dtn_bpv7_ccsds_cdm_and_subsea_bop_pipeline_helper":
+            miss_m = max(0, int(args.get("miss_distance_m", 320)))
+            lead_s = max(60, int(args.get("lead_time_to_tca_secs", 7200)))
+            pipe_m = max(100, int(args.get("pipeline_length_m", 50000)))
+            dt_ms = int(args.get("npw_delta_arrival_ms", -8333))
+            bop_bar = int(args.get("bop_accumulator_bar", 235))
+            off_mv = int(args.get("instant_off_cse_mv", -940))
+
+            target_clearance_m = 2000
+            half_lead = max(1, lead_s // 2)
+            dv_mm_s = (
+                0
+                if miss_m >= target_clearance_m
+                else ((target_clearance_m - miss_m) * 1000 + half_lead - 1) // half_lead
+            )
+            cdm_verdict = (
+                "RedManeuverRequired" if miss_m < target_clearance_m else "GreenNominalOrbit"
+            )
+            wave_speed = 1200
+            raw_twice_x = pipe_m * 1000 + wave_speed * dt_ms
+            leak_x_m = max(0, min(pipe_m, raw_twice_x // 2000))
+            bop_status = (
+                "DualSemArmedNominal"
+                if bop_bar >= 210
+                else "DeadmanAutoshearLowAccumulator"
+            )
+            nace_verdict = (
+                "ProtectedCathodicWindow"
+                if -1200 <= off_mv <= -850
+                else (
+                    "HydrogenEmbrittlementOverprotection"
+                    if off_mv < -1200
+                    else "UnderprotectedAnodicRisk"
+                )
+            )
+            payload = {
+                "bpv7_crc32c_poly_hex": "0x82F63B78",
+                "dtn_epoch_unix_offset_secs": 946684800,
+                "cdm_conjunction_verdict": cdm_verdict,
+                "cdm_avoidance_delta_v_mm_s": dv_mm_s,
+                "api1130_npw_leak_offset_m": leak_x_m,
+                "iso13628_bop_status": bop_status,
+                "nace_sp0169_cathodic_verdict": nace_verdict,
+            }
+        elif name == "gs1_epc_vda5050_coldchain_sql_win10_rs485_and_promela_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            ipn_node = _sql_str(
+                str(args.get("spacecraft_ipn", "ipn:42.1")).strip() or "ipn:42.1"
+            )
+            soc_pct = max(0, min(100, int(args.get("vda5050_battery_soc_pct", 68))))
+            mkt_dc = int(args.get("mkt_deci_c", 54))
+            fifo_bytes = max(1024, int(args.get("rs485_fifo_bytes", 16384)))
+            fifo_bytes = (fifo_bytes // 64) * 64
+            app_slug = str(args.get("app_name", "linda-space-subsea-logistics"))
+
+            vda_verdict = (
+                "OrderAcceptedBaseNodesReleased"
+                if soc_pct >= 20
+                else "RejectedLowBatteryChargingRequired"
+            )
+            coldchain_verdict = (
+                "CompliantColdChain2To8C"
+                if 20 <= mkt_dc <= 80
+                else (
+                    "RejectedFreezeDamage"
+                    if mkt_dc <= 0
+                    else "QuarantineThermalExcursion"
+                )
+            )
+            sql_map = {
+                "postgres": f'SELECT event_id, spacecraft_ipn, aos_vcfc_seq, collision_prob_ppb, avoidance_delta_v_mm_s, conjunction_verdict FROM "linda_dtn_bpv7_ccsds_conjunctions" WHERE spacecraft_ipn = $1 AND collision_prob_ppb >= $2 ORDER BY collision_prob_ppb DESC /* ipn={ipn_node} */',
+                "sqlite": f'SELECT event_id, spacecraft_ipn, aos_vcfc_seq, collision_prob_ppb, avoidance_delta_v_mm_s, conjunction_verdict FROM "linda_dtn_bpv7_ccsds_conjunctions" WHERE spacecraft_ipn = ?1 AND collision_prob_ppb >= ?2 ORDER BY collision_prob_ppb DESC /* ipn={ipn_node} */',
+                "mysql": f"SELECT event_id, spacecraft_ipn, aos_vcfc_seq, collision_prob_ppb, avoidance_delta_v_mm_s, conjunction_verdict FROM `linda_dtn_bpv7_ccsds_conjunctions` WHERE spacecraft_ipn = ? AND collision_prob_ppb >= ? ORDER BY collision_prob_ppb DESC /* ipn={ipn_node} */",
+                "mariadb": f"SELECT event_id, spacecraft_ipn, aos_vcfc_seq, collision_prob_ppb, avoidance_delta_v_mm_s, conjunction_verdict FROM `linda_dtn_bpv7_ccsds_conjunctions` WHERE spacecraft_ipn = ? AND collision_prob_ppb >= ? ORDER BY collision_prob_ppb DESC /* ipn={ipn_node} */",
+                "mssql": f"SELECT event_id, spacecraft_ipn, aos_vcfc_seq, collision_prob_ppb, avoidance_delta_v_mm_s, conjunction_verdict FROM [linda_dtn_bpv7_ccsds_conjunctions] WHERE spacecraft_ipn = @P1 AND collision_prob_ppb >= @P2 ORDER BY collision_prob_ppb DESC /* ipn={ipn_node} */",
+                "oracle": f'SELECT event_id, spacecraft_ipn, aos_vcfc_seq, collision_prob_ppb, avoidance_delta_v_mm_s, conjunction_verdict FROM "linda_dtn_bpv7_ccsds_conjunctions" WHERE spacecraft_ipn = :1 AND collision_prob_ppb >= :2 ORDER BY collision_prob_ppb DESC /* ipn={ipn_node} */',
+            }
+            payload = {
+                "engine": eng,
+                "sgtin96_header_hex": "0x30",
+                "vda5050_amr_verdict": vda_verdict,
+                "usp1079_coldchain_verdict": coldchain_verdict,
+                "win10_rts_control_toggle_hex": "0x03",
+                "win10_ioctl_serial_set_queue_size_hex": "0x001B0008",
+                "win10_rs485_fifo_bytes": fifo_bytes,
+                "red_conjunctions_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add space_subsea_logistics --template space-subsea-logistics --db {eng}"
+                ),
+                "space_subsea_logistics_command": (
+                    f"cargo linda generate space-subsea-logistics --name {app_slug} --cdm-clearance 2000 --rs485-fifo {fifo_bytes} --force"
+                ),
+                "promela_sdk_command": "cargo linda generate sdk --target promela --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -5900,8 +6028,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 126
+        assert tools_res and len(tools_res["result"]["tools"]) == 128
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (126 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (128 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

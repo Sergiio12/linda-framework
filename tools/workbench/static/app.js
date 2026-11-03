@@ -1031,6 +1031,45 @@
     runAviationMedicalUds();
   });
 
+  // Tab 30: Space DTN BPv7/CCSDS CDM + Subsea BOP/Pipeline/NACE + GS1/VDA5050/ColdChain + Win10 RS-485
+  async function runSpaceSubseaLogistics() {
+    const { body } = await apiPost('/api/workbench/space-subsea-logistics', {
+      cdm_collision_prob_ppb: $('ssl-pc').value,
+      umbilical_alive: $('ssl-umbilical').value,
+      coldchain_spike_attack: $('ssl-cold').value,
+      sql_engine: $('ssl-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.bpv7_forwarded_ok &&
+        body.ccsds_aos_vcfc_ok &&
+        body.cdm_verdict === 'GREEN_NOMINAL_ORBIT' &&
+        body.pipeline_npw_tight_ok &&
+        body.bop_verdict === 'DUAL_SEM_ARMED_NOMINAL' &&
+        body.nace_cathodic_ok &&
+        body.sgtin96_tam1_ok &&
+        body.vda5050_dispatch_ok &&
+        body.coldchain_mkt_ok &&
+        body.win10_rs485_valid
+    );
+    const verdict = $('ssl-verdict');
+    verdict.textContent = ok
+      ? `Espacio DTN BPv7/CDM, Subsea BOP/NPW/NACE & GS1/VDA5050/MKT/RS485 OK · ${body.rust_latency_ms} ms`
+      : 'MANIOBRA EVASIÓN ORBITAL CDM, CIERRE DEADMAN BOP SUBSEA O CUARENTENA CADENA DE FRÍO ACTIVA';
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('ssl-output').textContent = pretty(body);
+  }
+  $('run-ssl-btn').addEventListener('click', runSpaceSubseaLogistics);
+  $('ssl-umbilical').addEventListener('change', runSpaceSubseaLogistics);
+  $('ssl-cold').addEventListener('change', runSpaceSubseaLogistics);
+  $('ssl-sql').addEventListener('change', runSpaceSubseaLogistics);
+  $('preset-ssl-atk-btn').addEventListener('click', () => {
+    $('ssl-pc').value = '240000';
+    $('ssl-umbilical').value = 'false';
+    $('ssl-cold').value = 'true';
+    runSpaceSubseaLogistics();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -1148,6 +1187,7 @@
         runRailQuantumOtn(),
         runNuclearSeismicUwb(),
         runAviationMedicalUds(),
+        runSpaceSubseaLogistics(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

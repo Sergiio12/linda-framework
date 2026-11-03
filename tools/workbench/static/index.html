@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v23.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v24.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -34,11 +34,11 @@
     <main class="container">
       <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
         <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">61</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">62</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">58</div><div class="kpi-label">SDKs Políglotas</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">59</div><div class="kpi-label">Plantillas DDL</div></div>
-        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">126</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">59</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">60</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">128</div><div class="kpi-label">Herramientas MCP</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
         <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
       </section>
@@ -93,6 +93,7 @@
         <button class="tab-btn" data-tab="tab-rail-quantum-otn" type="button">27. ERTMS/ETCS/CBTC SIL-4, Cuántico QEC/QKD/OpenQASM 3 &amp; Óptico OTN/DWDM/FltMgr</button>
         <button class="tab-btn" data-tab="tab-nuclear-seismic-uwb" type="button">28. Nuclear IEC 61513/EPICS/ICRP 103, Sísmico EEW/SHM/DART &amp; LoRaWAN/UWB/WinSCard</button>
         <button class="tab-btn" data-tab="tab-aviation-medical-uds" type="button">29. Aviación ADS-B/TCAS/RVSM, Médico IEC 60601/ARDSNet/AID &amp; DoIP/UDS/XCP/WinUSB</button>
+        <button class="tab-btn" data-tab="tab-space-subsea-logistics" type="button">30. Espacio DTN BPv7/CCSDS CDM, Subsea BOP/Pipeline/NACE &amp; GS1/VDA5050/ColdChain/RS485</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1469,6 +1470,55 @@ impl PetController {
             <button class="btn btn-warn" id="preset-amu-atk-btn" type="button">Simular Intrusión `TCAS RA Climb +1500 fpm` + Hipoglucemia `PLGS Suspend` + Ataque `XCP Safety-ROM`</button>
           </div>
           <div class="output-box" id="amu-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 30: SPACE DTN BPV7/CCSDS AOS/CDM, SUBSEA ISO 13628-6 BOP/API 1130 NPW/NACE SP0169 & GS1 SGTIN-96/VDA 5050/USP <1079.2>/WIN10 RS-485 -->
+      <section class="tab-panel" id="tab-space-subsea-logistics">
+        <div class="card">
+          <div class="card-header">
+            <h2>Espacio Profundo IETF RFC 9171 BPv7 (`CRC-32C 0x82F63B78`) / CCSDS 132.0-B-3 AOS / CCSDS 508.0-B-1 CDM + Subsea ISO 13628-6 BOP (`EDS/Deadman`) / API RP 1130 NPW / NACE SP0169 + Logística GS1 SGTIN-96 (`TAM1`) / VDA 5050 v2.0 AMR / USP &lt;1079.2&gt; MKT + Win10 RS-485</h2>
+            <span class="badge badge-pass" id="ssl-verdict">ESPACIO DTN BPV7/CDM, SUBSEA BOP/NPW/NACE &amp; GS1/VDA5050/MKT/RS485 OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor interplanetario <code>Rfc9171Bpv7BundlePrimaryAndHopBlockEngine</code> (<code>CBOR 0x9F/0xFF</code> + <code>CRC-32C</code> + <code>DTN Epoch 2000</code>) + <code>CcsdsAos132TransferFrameVirtualChannelGuard</code> (<code>VCFC 24b</code>) + <code>Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine</code> (<code>P_c &ge; 10^-4</code>), el guardián submarino <code>Api1130PipelineMassBalanceAndNpwLeakLocator</code> + <code>Iso13628SubseaBopEdsAndDeadmanShearRamEngine</code> + <code>NaceSp0169CathodicProtectionPolarizationGuard</code>, la logística <code>Gs1Sgtin96EpcGen2v2SingulationGuard</code> + <code>Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine</code> + <code>PharmaceuticalColdChainMktAndExcursionGuard</code> y el plan <code>Windows 10 Serial.sys RTS_CONTROL_TOGGLE (0x00000003)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="ssl-pc">Probabilidad Colisión Orbital <code>CCSDS 508.0-B-1 CDM P_c (ppb)</code> (Umbral Rojo <code>100,000</code>)</label>
+              <input class="mono" type="number" id="ssl-pc" value="5000" min="0" max="5000000" />
+            </div>
+            <div class="field">
+              <label for="ssl-umbilical">Umbilical Electro-Hidráulico <code>ISO 13628-6 Subsea BOP SEM A/B</code></label>
+              <select id="ssl-umbilical">
+                <option value="true" selected>Umbilical Activo (`235/230 bar` · Perforación Nominal)</option>
+                <option value="false">Corte Total Umbilical (`Deadman Autoshear` Cierre Cabezal)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ssl-cold">Cadena de Frío Farmacéutica <code>USP &lt;1079.2&gt; / EU GDP (2..8 &deg;C)</code></label>
+              <select id="ssl-cold">
+                <option value="false" selected>Perfil Térmico Nominal (`4.2..5.5 &deg;C` MKT Conforme)</option>
+                <option value="true">Pico Térmico Crítico (`+26.5 &deg;C` Cuarentena Lote Vacunas)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top: 0.75rem;">
+            <label for="ssl-sql">Motor SQL Catálogo DTN BPv7/CDM / Subsea BOP-Pipeline / GS1-VDA5050-ColdChain</label>
+            <select id="ssl-sql">
+              <option value="postgres" selected>PostgreSQL</option>
+              <option value="sqlite">SQLite</option>
+              <option value="mysql">MySQL</option>
+              <option value="mariadb">MariaDB</option>
+              <option value="mssql">SQL Server (MSSQL)</option>
+              <option value="oracle">Oracle Database</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-ssl-btn" type="button">Ejecutar Espacio DTN BPv7/CDM + Subsea BOP/NPW/NACE + GS1/VDA5050/ColdChain + Win10 RS-485</button>
+            <button class="btn btn-warn" id="preset-ssl-atk-btn" type="button">Simular Conjunción Roja `CDM Burn` + Corte Umbilical `BOP Deadman` + Pico Térmico `+26.5 °C`</button>
+          </div>
+          <div class="output-box" id="ssl-output"></div>
         </div>
       </section>
     </main>

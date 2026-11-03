@@ -1638,6 +1638,38 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 117,
+                "method": "tools/call",
+                "params": {
+                    "name": "space_dtn_bpv7_ccsds_cdm_and_subsea_bop_pipeline_helper",
+                    "arguments": {
+                        "miss_distance_m": 320,
+                        "lead_time_to_tca_secs": 7200,
+                        "pipeline_length_m": 50000,
+                        "npw_delta_arrival_ms": -8333,
+                        "bop_accumulator_bar": 235,
+                        "instant_off_cse_mv": -940,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 118,
+                "method": "tools/call",
+                "params": {
+                    "name": "gs1_epc_vda5050_coldchain_sql_win10_rs485_and_promela_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "spacecraft_ipn": "ipn:42.1",
+                        "vda5050_battery_soc_pct": 68,
+                        "mkt_deci_c": 54,
+                        "rs485_fifo_bytes": 16384,
+                        "app_name": "linda-space-subsea-logistics",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1647,9 +1679,16 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 116)  # notification yields no response
+        self.assertEqual(len(responses), 118)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 126)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 128)
+        space_subsea = json.loads(responses[116]["result"]["content"][0]["text"])
+        self.assertEqual(space_subsea["cdm_conjunction_verdict"], "RedManeuverRequired")
+        self.assertEqual(space_subsea["api1130_npw_leak_offset_m"], 20000)
+        self.assertEqual(space_subsea["nace_sp0169_cathodic_verdict"], "ProtectedCathodicWindow")
+        logistics_pml = json.loads(responses[117]["result"]["content"][0]["text"])
+        self.assertEqual(logistics_pml["win10_ioctl_serial_set_queue_size_hex"], "0x001B0008")
+        self.assertIn("--target promela", logistics_pml["promela_sdk_command"])
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

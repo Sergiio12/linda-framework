@@ -113,6 +113,8 @@ pub mod dora_nis2_oscal_cyber_resilience;
 pub mod dotenv;
 /// Immutable Pacioli double-entry financial ledger (`ISO 4217` minor units & reversals).
 pub mod double_entry_ledger;
+/// Deep-Space `RFC 9171 BPv7` `CRC-32C`, `CCSDS 132.0-B-3 AOS` & `CCSDS 508.0-B-1 CDM` Conjunction Avoidance.
+pub mod dtn_bpv7_rfc9171_ccsds_aos_space_conjunction;
 /// Deterministic durable execution replay journal, persistent timers & transactional inbox dedup.
 pub mod durable_workflow_timer;
 mod duration;
@@ -151,6 +153,8 @@ pub mod geo_federation;
 pub mod gnss_rtcm3_ntrip_ubx_dead_reckoning;
 /// Request-scoped DataLoader (`N+1` eliminator), APQ allowlist & GraphQL complexity firewall.
 pub mod graphql_federation_dataloader;
+/// `GS1 EPCglobal Gen2v2 SGTIN-96`, `VDMA 5050 v2.0 AMR` Fleet Horizon & `USP <1079.2>` Cold-Chain `MKT` Guard.
+pub mod gs1_epc_rfid_vda5050_amr_coldchain_logistics;
 /// Zero-reflection RFC 6570 URI Templates, RFC 8288 Web Linking & security-trimmed `HAL-FORMS`.
 pub mod hal_hateoas_affordances;
 /// Software-firmware-hardware topology, `CachePadded<T>`, and runtime pool sizing.
@@ -305,6 +309,8 @@ pub mod ssi_serializable;
 pub mod startup;
 /// Structured RFC-8259 JSONL log sink and Windows 10 Event Viewer operational bridge.
 pub mod structured_log;
+/// Subsea Offshore `ISO 13628-6 BOP`, `API RP 1130 NPW` Pipeline Leak Locator & `NACE SP0169` Cathodic Guard.
+pub mod subsea_bop_iso13628_pipeline_cpm_cathodic_protection;
 /// Subsea & Core Optical `ITU-T G.709 OTU4`, `G.694.1 Flex-Grid DWDM` & `G.8264 SyncE ESMC`.
 pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
 /// Zhang et al. (SIGMOD 2018) `SuRF` — Succinct Range Filter with zero false negatives on intervals.
@@ -549,6 +555,14 @@ pub use double_entry_ledger::{
     AccountSide, CommittedJournalEntry, CurrencyCode, InMemoryDoubleEntryLedger, JournalEntryDraft,
     LedgerPort, LedgerPosting,
 };
+pub use dtn_bpv7_rfc9171_ccsds_aos_space_conjunction::{
+    compute_bpv7_crc32c, Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine,
+    CcsdsAos132TransferFrameVirtualChannelGuard, ConjunctionActionVerdict,
+    Rfc9171Bpv7BundlePrimaryAndHopBlockEngine, SpaceDtnConjunctionError, VerifiedBpv7Bundle,
+    BPV7_CBOR_BREAK_STOP, BPV7_CBOR_OPEN_ARRAY, BPV7_CRC32C_REFLECTED_POLY, BPV7_PROTOCOL_VERSION,
+    CCSDS_AOS_TFVN_V2, CCSDS_AOS_VCFC_MODULUS, CDM_AMBER_COLLISION_PROB_PPB,
+    CDM_RED_COLLISION_PROB_PPB,
+};
 pub use durable_workflow_timer::{
     DurableExecutionJournal, DurableWorkflowError, InboxDedupVerdict, JournalEntry,
     StepExecutionMode, TimerBarrierStatus, TransactionalInboxDeduplicator, DEFAULT_INBOX_CAPACITY,
@@ -635,6 +649,13 @@ pub use gnss_rtcm3_ntrip_ubx_dead_reckoning::{
 pub use graphql_federation_dataloader::{
     BatchDataLoader, GraphqlGatewayError, PersistedQueryVault, QueryComplexityFirewall,
     QueryInspectionReport,
+};
+pub use gs1_epc_rfid_vda5050_amr_coldchain_logistics::{
+    compute_iso18000_63_crc16, DecodedSgtin96, Gs1Sgtin96EpcGen2v2SingulationGuard,
+    LogisticsColdChainError, PharmaceuticalColdChainMktAndExcursionGuard,
+    Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine, Vda5050OrderNode, GS1_SGTIN96_HEADER,
+    ISO18000_63_CRC16_POLY, PHARMA_ABSOLUTE_SPIKE_CEILING_DECI_C, PHARMA_REFRIG_MAX_DECI_C,
+    PHARMA_REFRIG_MIN_DECI_C,
 };
 pub use hal_hateoas_affordances::{
     percent_encode_rfc3986, AssembledHalResource, HalAffordanceRule, HalLink, HalResourceAssembler,
@@ -944,6 +965,12 @@ pub use startup::{StartupRecorder, StartupStep, DEFAULT_STARTUP_CAPACITY};
 pub use structured_log::{
     scrub_embedded_secrets, JsonLineSink, WindowsEventLogEntry, WindowsEventSeverity,
 };
+pub use subsea_bop_iso13628_pipeline_cpm_cathodic_protection::{
+    Api1130PipelineMassBalanceAndNpwLeakLocator, Iso13628SubseaBopEdsAndDeadmanShearRamEngine,
+    NaceSp0169CathodicProtectionPolarizationGuard, PipelineCpmVerdict, SubseaBopSafetyAction,
+    SubseaBopStackTelemetry, SubseaPipelineSafetyError, API53_MIN_ACCUMULATOR_BAR,
+    NACE_CSE_HYDROGEN_EMBRITTLEMENT_MIN_MV, NACE_CSE_INSTANT_OFF_MAX_MV,
+};
 pub use subsea_otn_g709_dwdm_flexgrid_sync_e::{
     compute_g709_bip8, AllocatedFlexGridChannel, ItuG6941FlexGridSpectrumAndOsnrPlanner,
     ItuG709Otu4FrameAndBip8FecMonitor, OpticalTransportError, OtnTrailHealthVerdict,
@@ -1044,34 +1071,35 @@ pub use windows_ipc::{
     Windows10NvmeProtocolCommandPassthroughPlan, Windows10PerCoreSocketShardingPlan,
     Windows10PerfCounterPlan, Windows10ProcessorGroupIdealCpuPlan,
     Windows10PtpHardwareTimestampingPlan, Windows10QosTrafficPolicyPlan, Windows10RegisteredIoPlan,
-    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SharedMemoryRingPlan,
-    Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
-    Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
-    Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
-    Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
-    Windows10WinSCardPcscApduChannelPlan, Windows10WinUsbRawIoBulkPipePlan,
-    Windows10WinsockLoopbackFastPathPlan, Windows10WinsockQwaveAudioVideoRtcPlan,
-    Windows10WinsockUdpUsoUroPlan, MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS,
-    WIN32_AF_HYPERV, WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
+    Windows10RegistryConfigPlan, Windows10ScmServicePlan, Windows10SerialRs485ToggleUartPlan,
+    Windows10SharedMemoryRingPlan, Windows10Smb3DirectRdmaStoragePlan,
+    Windows10SspiKerberosSpnegoPlan, Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan,
+    Windows10ThreadPoolIoCompletionPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan, Windows10VirtualMemoryPrefetchPlan,
+    Windows10WaitOnAddressFutexPlan, Windows10WerLocalDumpConfig,
+    Windows10WfpCalloutLoopbackIsolationPlan, Windows10WinSCardPcscApduChannelPlan,
+    Windows10WinUsbRawIoBulkPipePlan, Windows10WinsockLoopbackFastPathPlan,
+    Windows10WinsockQwaveAudioVideoRtcPlan, Windows10WinsockUdpUsoUroPlan,
+    MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AF_HYPERV,
+    WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
     WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
     WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
     WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
     WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
     WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN, WIN32_FLT_PORT_ALL_ACCESS, WIN32_FWP_ACTION_BLOCK,
-    WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND,
-    WIN32_MSQUIC_API_VERSION_2, WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG,
-    WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA, WIN32_NT_TIMER_RESOLUTION_500US_100NS,
-    WIN32_PIPE_REJECT_REMOTE_CLIENTS, WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT,
-    WIN32_PROCESS_DYNAMIC_CODE_POLICY, WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY,
-    WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
+    WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE,
+    WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND, WIN32_MSQUIC_API_VERSION_2,
+    WIN32_NCRYPT_USE_VIRTUAL_ISOLATION_FLAG, WIN32_ND_ADAPTER_FLAG_IN_ORDER_DMA,
+    WIN32_NT_TIMER_RESOLUTION_500US_100NS, WIN32_PIPE_REJECT_REMOTE_CLIENTS,
+    WIN32_PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT, WIN32_PROCESS_DYNAMIC_CODE_POLICY,
+    WIN32_PROCESS_SYSTEM_CALL_DISABLE_POLICY, WIN32_PROCESS_USER_SHADOW_STACK_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_ALL_APPLICATION_PACKAGES_POLICY,
     WIN32_PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, WIN32_PROTOCOL_TYPE_NVME,
     WIN32_QOS_TRAFFIC_TYPE_AUDIO_VIDEO, WIN32_QUIC_EXECUTION_PROFILE_REAL_TIME,
-    WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_SCARD_PROTOCOL_T1,
-    WIN32_SCARD_SCOPE_SYSTEM, WIN32_SCARD_SHARE_EXCLUSIVE, WIN32_SECBUFFER_CHANNEL_BINDINGS,
-    WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY, WIN32_SIO_TIMESTAMPING,
-    WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_RTS_CONTROL_TOGGLE,
+    WIN32_SCARD_PROTOCOL_T1, WIN32_SCARD_SCOPE_SYSTEM, WIN32_SCARD_SHARE_EXCLUSIVE,
+    WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
+    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
     WIN32_VBS_RUNNING_STATUS, WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL,

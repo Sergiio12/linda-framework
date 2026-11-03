@@ -5270,6 +5270,119 @@ impl Windows10WinUsbRawIoBulkPipePlan {
     }
 }
 
+/// Official Win32 `DCB.fRtsControl = RTS_CONTROL_TOGGLE` (`0x03`) RS-485 half-duplex TX turnaround mode.
+pub const WIN32_RTS_CONTROL_TOGGLE: u32 = 0x0000_0003;
+/// Official Win32 `ntddser.h` `IOCTL_SERIAL_SET_QUEUE_SIZE` (`0x001B0008`) kernel UART FIFO ioctl.
+pub const WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE: u32 = 0x001B_0008;
+
+/// Windows 10 Industrial `Serial.sys` RS-485 Half-Duplex `RTS_CONTROL_TOGGLE` & High-Speed UART FIFO Plan (#56).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10SerialRs485ToggleUartPlan {
+    port_alias: String,
+    baud_rate_bps: u32,
+    rx_tx_fifo_bytes: u32,
+    enable_rts_toggle_half_duplex: bool,
+}
+
+impl Windows10SerialRs485ToggleUartPlan {
+    /// Validates a Win10 industrial UART device alias, baud rate (`9_600..=12_000_000` bps), and `64 B`-aligned FIFO (`1_024..=262_144` B).
+    pub fn new(
+        port_alias: &str,
+        baud_rate_bps: u32,
+        rx_tx_fifo_bytes: u32,
+        enable_rts_toggle_half_duplex: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let validated = LocalIpcEndpoint::new(port_alias)?;
+        if !(9_600..=12_000_000).contains(&baud_rate_bps)
+            || !(1_024..=262_144).contains(&rx_tx_fifo_bytes)
+            || !rx_tx_fifo_bytes.is_multiple_of(64)
+        {
+            return Err(LocalIpcError::EmptyName);
+        }
+        Ok(Self {
+            port_alias: validated.name().to_owned(),
+            baud_rate_bps,
+            rx_tx_fifo_bytes,
+            enable_rts_toggle_half_duplex,
+        })
+    }
+
+    #[must_use]
+    pub fn port_alias(&self) -> &str {
+        &self.port_alias
+    }
+
+    #[must_use]
+    pub const fn baud_rate_bps(&self) -> u32 {
+        self.baud_rate_bps
+    }
+
+    #[must_use]
+    pub const fn rx_tx_fifo_bytes(&self) -> u32 {
+        self.rx_tx_fifo_bytes
+    }
+
+    #[must_use]
+    pub const fn enable_rts_toggle_half_duplex(&self) -> bool {
+        self.enable_rts_toggle_half_duplex
+    }
+
+    /// Renders a Win32 C11 `SetupComm` + `SetCommState(RTS_CONTROL_TOGGLE)` RS-485 fieldbus turnaround snippet.
+    #[must_use]
+    pub fn render_win32_rs485_uart_c_snippet(&self) -> String {
+        format!(
+            "#include <windows.h>\n\
+             /* Windows 10 RS-485 Half-Duplex UART: Port={alias}, Baud={baud}, FIFO={fifo}B */\n\
+             #define LINDA_WIN32_RTS_CONTROL_TOGGLE 0x{rts:08X}U\n\
+             #define LINDA_IOCTL_SERIAL_SET_QUEUE_SIZE 0x{ioctl:08X}U\n\
+             BOOL linda_win10_configure_rs485_uart(HANDLE hCom) {{\n\
+                 DCB dcb = {{0}};\n\
+                 dcb.DCBlength = sizeof(DCB);\n\
+                 if (!SetupComm(hCom, {fifo}U, {fifo}U)) return FALSE;\n\
+                 if (!GetCommState(hCom, &dcb)) return FALSE;\n\
+                 dcb.BaudRate = {baud}U;\n\
+                 dcb.ByteSize = 8;\n\
+                 dcb.Parity = NOPARITY;\n\
+                 dcb.StopBits = ONESTOPBIT;\n\
+                 dcb.fRtsControl = {mode};\n\
+                 return SetCommState(hCom, &dcb);\n\
+             }}\n",
+            alias = self.port_alias,
+            baud = self.baud_rate_bps,
+            fifo = self.rx_tx_fifo_bytes,
+            rts = WIN32_RTS_CONTROL_TOGGLE,
+            ioctl = WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE,
+            mode = if self.enable_rts_toggle_half_duplex {
+                "LINDA_WIN32_RTS_CONTROL_TOGGLE"
+            } else {
+                "RTS_CONTROL_ENABLE"
+            },
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script auditing `Serial.sys` / RS-485 `RTS_CONTROL_TOGGLE` ports.
+    #[must_use]
+    pub fn render_windows10_powershell_rs485_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             # Windows 10 RS-485 RTS_CONTROL_TOGGLE (0x00000003) & IOCTL_SERIAL_SET_QUEUE_SIZE Audit\n\
+             $PortAlias = '{alias}'\n\
+             $BaudRateBps = {baud}\n\
+             $FifoQueueBytes = {fifo}\n\
+             $RtsControlToggleHex = '0x{rts:08X}'\n\
+             $IoctlQueueSizeHex = '0x{ioctl:08X}'\n\
+             Write-Output \"[Linda Win10 RS-485 UART] Port=$PortAlias Baud=$BaudRateBps FIFO=$FifoQueueBytes RTS=$RtsControlToggleHex IOCTL=$IoctlQueueSizeHex\"\n",
+            alias = self.port_alias,
+            baud = self.baud_rate_bps,
+            fifo = self.rx_tx_fifo_bytes,
+            rts = WIN32_RTS_CONTROL_TOGGLE,
+            ioctl = WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6461,5 +6574,32 @@ mod tests {
         assert!(Windows10WinUsbRawIoBulkPipePlan::new("COM1", 0x81, 65_536, true).is_err());
         assert!(Windows10WinUsbRawIoBulkPipePlan::new("UsbDev0", 0x01, 65_536, true).is_err());
         assert!(Windows10WinUsbRawIoBulkPipePlan::new("UsbDev0", 0x81, 1_000, true).is_err());
+    }
+
+    #[test]
+    fn renders_windows10_serial_rs485_toggle_uart_plan_and_blocks_legacy_dos_com_names() {
+        let plan =
+            Windows10SerialRs485ToggleUartPlan::new("LindaSubseaRs485Bus0", 921_600, 16_384, true)
+                .expect("valid Win10 RS-485 UART plan");
+        assert_eq!(plan.port_alias(), "LindaSubseaRs485Bus0");
+        assert_eq!(plan.baud_rate_bps(), 921_600);
+        assert_eq!(plan.rx_tx_fifo_bytes(), 16_384);
+        assert!(plan.enable_rts_toggle_half_duplex());
+
+        let c_code = plan.render_win32_rs485_uart_c_snippet();
+        assert!(c_code.contains("SetupComm(hCom, 16384U, 16384U)"));
+        assert!(c_code.contains("0x00000003U"));
+        assert!(c_code.contains("0x001B0008U"));
+
+        let ps1 = plan.render_windows10_powershell_rs485_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$RtsControlToggleHex = '0x00000003'"));
+        assert!(ps1.contains("$IoctlQueueSizeHex = '0x001B0008'"));
+
+        assert!(Windows10SerialRs485ToggleUartPlan::new("COM1", 115_200, 4_096, true).is_err());
+        assert!(Windows10SerialRs485ToggleUartPlan::new("Rs485Port0", 1_200, 4_096, true).is_err());
+        assert!(
+            Windows10SerialRs485ToggleUartPlan::new("Rs485Port0", 115_200, 1_000, true).is_err()
+        );
     }
 }

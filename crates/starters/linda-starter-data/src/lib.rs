@@ -92,6 +92,7 @@ pub use aviation_medical_uds_sql::{
     DEFAULT_ADSB_TCAS_RVSM_SURVEILLANCE_TABLE, DEFAULT_MEDICAL_IEC60601_AID_SAFETY_TABLE,
     DEFAULT_UDS_DOIP_XCP_SESSIONS_TABLE,
 };
+pub mod space_subsea_logistics_sql;
 pub use avionics_supplychain_oran_sql::{
     AvionicsSupplyChainAndOranSqlCatalog, PersistedCanFdCcsdsRow, PersistedPfcpOranSessionRow,
     PersistedSlsaRekorRow, DEFAULT_CANFD_CCSDS_TELEMETRY_TABLE, DEFAULT_PFCP_ORAN_SESSIONS_TABLE,
@@ -288,6 +289,12 @@ pub use soap_fix_discovery_sql::{
     DEFAULT_WSSE_NONCE_REPLAY_TABLE,
 };
 pub use soft_delete::{SoftDeleteCatalog, DEFAULT_DELETED_AT_COLUMN};
+pub use space_subsea_logistics_sql::{
+    PersistedDtnBpv7ConjunctionRow, PersistedGs1Vda5050ColdChainRow, PersistedSubseaBopPipelineRow,
+    SpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainSqlCatalog,
+    DEFAULT_DTN_BPV7_CCSDS_CONJUNCTIONS_TABLE, DEFAULT_GS1_EPC_VDA5050_COLDCHAIN_TABLE,
+    DEFAULT_SUBSEA_BOP_PIPELINE_CATHODIC_TABLE,
+};
 #[cfg(any(feature = "mysql", feature = "mariadb"))]
 pub use sqlx_relational::MySqlRelationalRepository;
 #[cfg(feature = "postgres")]

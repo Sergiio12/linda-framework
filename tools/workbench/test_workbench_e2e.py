@@ -83,17 +83,17 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 31)
-        self.assertEqual(body["total_count"], 31)
+        self.assertEqual(body["passed_count"], 32)
+        self.assertEqual(body["total_count"], 32)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 61)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 58)
-        self.assertEqual(ov["stats"]["cli_generators"], 59)
-        self.assertEqual(ov["stats"]["migration_templates"], 59)
-        self.assertEqual(ov["stats"]["mcp_tools"], 126)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 62)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 59)
+        self.assertEqual(ov["stats"]["cli_generators"], 60)
+        self.assertEqual(ov["stats"]["migration_templates"], 60)
+        self.assertEqual(ov["stats"]["mcp_tools"], 128)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -830,6 +830,58 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g61 = json.loads(raw_g61)
         self.assertEqual(st_g61, 200)
         self.assertGreater(g61["count"], 0)
+
+        # 23. SPIN 6.5 Promela SDK + Space DTN BPv7/CCSDS CDM + Subsea BOP/NPW/NACE + GS1/VDA5050/ColdChain + Win10 RS-485
+        st_pml, _, pml_res = self._post_json("/api/workbench/sdk-gen", {"target": "promela"})
+        self.assertEqual(st_pml, 200)
+        self.assertTrue(pml_res["ok"])
+        self.assertTrue(pml_res["files"][0]["filename"].endswith("linda_api_client.pml"))
+        self.assertIn("no_unclassified_http_error", pml_res["files"][0]["code"])
+
+        st_ssl, _, ssl = self._post_json(
+            "/api/workbench/space-subsea-logistics",
+            {
+                "sql_engine": "oracle",
+                "cdm_collision_prob_ppb": "5000",
+                "umbilical_alive": "true",
+                "coldchain_spike_attack": "false",
+            },
+        )
+        self.assertEqual(st_ssl, 200)
+        self.assertTrue(ssl["ok"])
+        self.assertTrue(ssl["bpv7_forwarded_ok"])
+        self.assertTrue(ssl["ccsds_aos_vcfc_ok"])
+        self.assertEqual(ssl["cdm_verdict"], "GREEN_NOMINAL_ORBIT")
+        self.assertTrue(ssl["pipeline_npw_tight_ok"])
+        self.assertEqual(ssl["bop_verdict"], "DUAL_SEM_ARMED_NOMINAL")
+        self.assertTrue(ssl["nace_cathodic_ok"])
+        self.assertTrue(ssl["sgtin96_tam1_ok"])
+        self.assertTrue(ssl["vda5050_dispatch_ok"])
+        self.assertTrue(ssl["coldchain_mkt_ok"])
+        self.assertIn(":1", ssl["dialect_dtn_conjunctions_sql"])
+        self.assertTrue(ssl["win10_rs485_valid"])
+        self.assertEqual(ssl["win10_ioctl_queue_size_hex"], "0x001B0008")
+
+        st_ssl_atk, _, ssl_atk = self._post_json(
+            "/api/workbench/space-subsea-logistics",
+            {
+                "cdm_collision_prob_ppb": "240000",
+                "umbilical_alive": "false",
+                "coldchain_spike_attack": "true",
+            },
+        )
+        self.assertEqual(st_ssl_atk, 200)
+        self.assertEqual(ssl_atk["cdm_verdict"], "RED_EXECUTE_AVOIDANCE_BURN")
+        self.assertGreater(ssl_atk["cdm_delta_v_mm_s"], 0)
+        self.assertEqual(ssl_atk["bop_verdict"], "DEADMAN_AUTOSHEAR_WELLHEAD_SEAL")
+        self.assertFalse(ssl_atk["coldchain_mkt_ok"])
+
+        st_g62, _, raw_g62 = self._get(
+            "/api/workbench/graph-search?q=Rfc9171Bpv7BundlePrimaryAndHopBlockEngine"
+        )
+        g62 = json.loads(raw_g62)
+        self.assertEqual(st_g62, 200)
+        self.assertGreater(g62["count"], 0)
 
 
 if __name__ == "__main__":

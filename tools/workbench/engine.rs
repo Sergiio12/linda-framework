@@ -79,6 +79,8 @@ pub mod rail_quantum_otn_sql;
 pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/scada_genomics_dnssec_sql.rs"]
 pub mod scada_genomics_dnssec_sql;
+#[path = "../../crates/starters/linda-starter-data/src/space_subsea_logistics_sql.rs"]
+pub mod space_subsea_logistics_sql;
 #[path = "../../crates/starters/linda-starter-data/src/telco_spatial_zk_sql.rs"]
 pub mod telco_spatial_zk_sql;
 #[path = "../../crates/starters/linda-starter-data/src/webrtc_bmc_fab_sql.rs"]
@@ -203,6 +205,8 @@ mod sdk_gen;
 mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 mod soap_fix_discovery_gen;
+#[path = "../../crates/linda-cli/src/space_subsea_logistics_gen.rs"]
+mod space_subsea_logistics_gen;
 #[path = "../../crates/linda-cli/src/spiffe_spire_gen.rs"]
 mod spiffe_spire_gen;
 #[path = "../../crates/linda-cli/src/spring_migrator_gen.rs"]
@@ -6101,6 +6105,211 @@ fn handle_aviation_medical_uds(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_space_subsea_logistics(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::dtn_bpv7_rfc9171_ccsds_aos_space_conjunction::{
+        Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine,
+        CcsdsAos132TransferFrameVirtualChannelGuard, ConjunctionActionVerdict,
+        Rfc9171Bpv7BundlePrimaryAndHopBlockEngine,
+    };
+    use linda_core::gs1_epc_rfid_vda5050_amr_coldchain_logistics::{
+        Gs1Sgtin96EpcGen2v2SingulationGuard, PharmaceuticalColdChainMktAndExcursionGuard,
+        Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine, Vda5050OrderNode,
+    };
+    use linda_core::subsea_bop_iso13628_pipeline_cpm_cathodic_protection::{
+        Api1130PipelineMassBalanceAndNpwLeakLocator, Iso13628SubseaBopEdsAndDeadmanShearRamEngine,
+        NaceSp0169CathodicProtectionPolarizationGuard, PipelineCpmVerdict, SubseaBopSafetyAction,
+        SubseaBopStackTelemetry,
+    };
+    use linda_core::windows_ipc::Windows10SerialRs485ToggleUartPlan;
+    use space_subsea_logistics_sql::{
+        SpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainSqlCatalog,
+        DEFAULT_DTN_BPV7_CCSDS_CONJUNCTIONS_TABLE,
+    };
+
+    let cdm_collision_prob_ppb: u64 = params
+        .get("cdm_collision_prob_ppb")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5_000);
+    let umbilical_alive = params
+        .get("umbilical_alive")
+        .map(|s| s != "false" && s != "0")
+        .unwrap_or(true);
+    let coldchain_spike_attack = params
+        .get("coldchain_spike_attack")
+        .map(|s| s == "true" || s == "1")
+        .unwrap_or(false);
+    let sql_engine = params
+        .get("sql_engine")
+        .cloned()
+        .unwrap_or_else(|| "postgres".to_owned());
+
+    // 1. Deep-Space DTN RFC 9171 BPv7 CRC-32C + CCSDS 132.0-B-3 AOS VCFC + CCSDS 508.0-B-1 CDM
+    let bundle_wire = Rfc9171Bpv7BundlePrimaryAndHopBlockEngine::encode_ipn_bundle(
+        42,
+        1,
+        850_000_000_000,
+        3_600_000,
+        16,
+        2,
+        b"MARS_RELAY_TELEMETRY",
+    );
+    let bpv7_forwarded_ok = Rfc9171Bpv7BundlePrimaryAndHopBlockEngine::verify_and_forward_bundle(
+        &bundle_wire,
+        850_000_120_000,
+    )
+    .map(|b| b.updated_hop_count == 3 && b.destination_ipn_node == 42)
+    .unwrap_or(false);
+
+    let mut aos = CcsdsAos132TransferFrameVirtualChannelGuard::new(165);
+    let aos_f1 =
+        CcsdsAos132TransferFrameVirtualChannelGuard::encode_primary_header(165, 3, 100, false);
+    let aos_f2 =
+        CcsdsAos132TransferFrameVirtualChannelGuard::encode_primary_header(165, 3, 101, false);
+    let ccsds_aos_vcfc_ok =
+        aos.ingest_aos_header(&aos_f1).is_ok() && aos.ingest_aos_header(&aos_f2) == Ok((3, 0));
+
+    let cdm = Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine::new(2_000, 1_500);
+    let (cdm_verdict, cdm_delta_v_mm_s) = match cdm.evaluate_cdm(3_600, 320, cdm_collision_prob_ppb)
+    {
+        Ok(ConjunctionActionVerdict::NominalGreenNoBurnRequired) => ("GREEN_NOMINAL_ORBIT", 0),
+        Ok(ConjunctionActionVerdict::AmberHighInterestTaskRadarTracking) => {
+            ("AMBER_TASK_RADAR_TRACKING", 0)
+        }
+        Ok(ConjunctionActionVerdict::ExecuteRedDebrisAvoidanceBurn {
+            prograde_delta_v_mm_s,
+        }) => ("RED_EXECUTE_AVOIDANCE_BURN", prograde_delta_v_mm_s),
+        Err(_) => ("ERR_DELTA_V_BUDGET_EXCEEDED", 0),
+    };
+
+    // 2. Subsea Offshore API RP 1130 NPW Pipeline + ISO 13628-6 BOP Dual-SEM/Deadman + NACE SP0169
+    let pipeline_npw_tight_ok =
+        Api1130PipelineMassBalanceAndNpwLeakLocator::new(50_000, 1_200, 2_500)
+            .and_then(|cpm| cpm.evaluate_window_and_npw(120_000, 119_400, 350, None))
+            .map(|v| matches!(v, PipelineCpmVerdict::TightLineNominal { .. }))
+            .unwrap_or(false);
+
+    let bop = Iso13628SubseaBopEdsAndDeadmanShearRamEngine::new(40);
+    let bop_verdict = match bop.evaluate_bop_stack(SubseaBopStackTelemetry {
+        sem_a_accumulator_bar: 235,
+        sem_b_accumulator_bar: 230,
+        riser_flex_joint_angle_deci_deg: 15,
+        umbilical_power_and_comms_alive: umbilical_alive,
+    }) {
+        Ok(SubseaBopSafetyAction::NormalDrillingActivePod { .. }) => "DUAL_SEM_ARMED_NOMINAL",
+        Ok(SubseaBopSafetyAction::FailoverToRedundantPod { .. }) => "REDUNDANT_POD_FAILOVER",
+        Ok(SubseaBopSafetyAction::TriggerEdsBlindShearAndLmrpDisconnect) => {
+            "EDS_BLIND_SHEAR_DISCONNECT"
+        }
+        Ok(SubseaBopSafetyAction::TriggerDeadmanAutoshearWellheadSeal) => {
+            "DEADMAN_AUTOSHEAR_WELLHEAD_SEAL"
+        }
+        Err(_) => "DUAL_SEM_HYDRAULIC_LOSS",
+    };
+
+    let nace_cathodic_ok =
+        NaceSp0169CathodicProtectionPolarizationGuard::verify_ir_compensated_potential(
+            -1_090, 500, 300,
+        )
+        .map(|off_mv| (-1_200..=-850).contains(&off_mv))
+        .unwrap_or(false);
+
+    // 3. Logistics GS1 SGTIN-96 TAM1 + VDA 5050 v2.0 AMR Base/Horizon + USP <1079.2> Cold-Chain MKT
+    let tam1_key = 0xA5A5_1800_0063_CAFE;
+    let mut rfid_guard = Gs1Sgtin96EpcGen2v2SingulationGuard::new(tam1_key);
+    let tag_frame =
+        Gs1Sgtin96EpcGen2v2SingulationGuard::encode_sgtin96_with_crc(1, 8412345, 9876, 77_001);
+    let mut epc_12 = [0_u8; 12];
+    epc_12.copy_from_slice(&tag_frame[..12]);
+    let nonce = 0x1122_3344_5566_7788;
+    let tam1_mac = Gs1Sgtin96EpcGen2v2SingulationGuard::compute_tam1_mac(&epc_12, nonce, tam1_key);
+    let sgtin96_tam1_ok = rfid_guard
+        .verify_singulated_tag(&tag_frame, nonce, tam1_mac)
+        .is_ok();
+
+    let mut vda = Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine::new(20);
+    let order_nodes = vec![
+        Vda5050OrderNode {
+            node_id: "DOCK_A1".to_owned(),
+            released: true,
+            hard_blocking_zone: Some("AISLE_NORTH_Z1".to_owned()),
+        },
+        Vda5050OrderNode {
+            node_id: "CHILLER_B2".to_owned(),
+            released: true,
+            hard_blocking_zone: None,
+        },
+        Vda5050OrderNode {
+            node_id: "OUTBOUND_C3".to_owned(),
+            released: false,
+            hard_blocking_zone: None,
+        },
+    ];
+    let vda5050_dispatch_ok = vda
+        .dispatch_vda5050_order("AMR-07", 1, 72, &order_nodes)
+        .map(|(base_cnt, horiz_cnt)| base_cnt == 2 && horiz_cnt == 1)
+        .unwrap_or(false);
+
+    let cold_guard = PharmaceuticalColdChainMktAndExcursionGuard::new(30, 80);
+    let temp_samples: &[i32] = if coldchain_spike_attack {
+        &[45, 50, 265, 52]
+    } else {
+        &[42, 48, 53, 55, 50, 46]
+    };
+    let coldchain_mkt_ok = cold_guard.evaluate_shipment_samples(temp_samples).is_ok();
+
+    let dialect = match sql_engine.as_str() {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let dialect_dtn_conjunctions_sql =
+        SpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainSqlCatalog::select_high_risk_conjunctions_query(
+            dialect,
+            DEFAULT_DTN_BPV7_CCSDS_CONJUNCTIONS_TABLE,
+            "ipn:42.1",
+            100_000,
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+
+    let (win10_rs485_valid, win10_rs485_c, win10_rs485_ps1) =
+        match Windows10SerialRs485ToggleUartPlan::new(
+            "LindaSubseaRfidRs485Bus0",
+            921_600,
+            16_384,
+            true,
+        ) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_rs485_uart_c_snippet(),
+                plan.render_windows10_powershell_rs485_script(),
+            ),
+            Err(_) => (false, String::new(), String::new()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"bpv7_forwarded_ok\":{},\"ccsds_aos_vcfc_ok\":{},\"cdm_verdict\":{},\"cdm_delta_v_mm_s\":{},\"pipeline_npw_tight_ok\":{},\"bop_verdict\":{},\"nace_cathodic_ok\":{},\"sgtin96_tam1_ok\":{},\"vda5050_dispatch_ok\":{},\"coldchain_mkt_ok\":{},\"dialect_dtn_conjunctions_sql\":{},\"win10_rs485_valid\":{},\"win10_rts_control_toggle_hex\":\"0x00000003\",\"win10_ioctl_queue_size_hex\":\"0x001B0008\",\"win10_rs485_c_snippet\":{},\"win10_rs485_ps1\":{}}}",
+        bpv7_forwarded_ok,
+        ccsds_aos_vcfc_ok,
+        json_str(cdm_verdict),
+        cdm_delta_v_mm_s,
+        pipeline_npw_tight_ok,
+        json_str(bop_verdict),
+        nace_cathodic_ok,
+        sgtin96_tam1_ok,
+        vda5050_dispatch_ok,
+        coldchain_mkt_ok,
+        json_str(&dialect_dtn_conjunctions_sql),
+        win10_rs485_valid,
+        json_str(&win10_rs485_c),
+        json_str(&win10_rs485_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -6135,6 +6344,7 @@ fn main() {
         "rail-quantum-otn" => handle_rail_quantum_otn(&params),
         "nuclear-seismic-uwb" => handle_nuclear_seismic_uwb(&params),
         "aviation-medical-uds" => handle_aviation_medical_uds(&params),
+        "space-subsea-logistics" => handle_space_subsea_logistics(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

@@ -152,6 +152,8 @@ pub mod snapshot_cut_sql;
 pub mod soap_fix_discovery_sql;
 #[path = "../../crates/starters/linda-starter-data/src/soft_delete.rs"]
 pub mod soft_delete;
+#[path = "../../crates/starters/linda-starter-data/src/space_subsea_logistics_sql.rs"]
+pub mod space_subsea_logistics_sql;
 #[path = "../../crates/starters/linda-starter-data/src/state_machine_saga_sql.rs"]
 pub mod state_machine_saga_sql;
 #[path = "../../crates/starters/linda-starter-data/src/stream_offset_sql.rs"]

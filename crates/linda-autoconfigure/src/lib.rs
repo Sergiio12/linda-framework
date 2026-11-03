@@ -29,15 +29,16 @@
 use linda_core::{
     parse_boolean, parse_size, AbacPolicyEngine, AbacRule, AdaptiveConcurrencyLimiter,
     AdaptiveConcurrencyPolicy, AdditiveHomomorphicTallyEngine, AmqpQuorumBroker,
-    ApplicationContext, ArrowIpcRecordBatchCodec, AsamXcp15CalibrationMemoryFirewallAndDaqGuard,
-    AtomicEpochConfigBus, AttributeCondition, AutosarSecOcCanFdVerifier,
-    BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine, BatcherConfig,
-    Bb84QkdSiftingAndQberPrivacyAmplifier, BbrPacingController, Bgp4BestPathAndFlapDampener,
-    BitemporalLedger, BitstringStatusListRevocationRegistry, Bm25InvertedIndex,
-    BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
+    Api1130PipelineMassBalanceAndNpwLeakLocator, ApplicationContext, ArrowIpcRecordBatchCodec,
+    AsamXcp15CalibrationMemoryFirewallAndDaqGuard, AtomicEpochConfigBus, AttributeCondition,
+    AutosarSecOcCanFdVerifier, BackpressureOverflowStrategy, BacnetIpPriorityArrayEngine,
+    BatcherConfig, Bb84QkdSiftingAndQberPrivacyAmplifier, BbrPacingController,
+    Bgp4BestPathAndFlapDampener, BitemporalLedger, BitstringStatusListRevocationRegistry,
+    Bm25InvertedIndex, BoundedCorrelationAggregator, BoundedMpmcRing, BoundedSessionVault,
     BridgeModalFrequencyDegradationTracker, BwTreeMappingEngine, C2paClaimManifestVerifier,
     CacheManager, CacheProperties, CalvinSequencer, CamaraQodSessionManager,
-    CbtcSafeBrakingAndVitalInterlockingEngine, CcsdsSpacePacketTelemetryEngine,
+    CbtcSafeBrakingAndVitalInterlockingEngine, Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine,
+    CcsdsAos132TransferFrameVirtualChannelGuard, CcsdsSpacePacketTelemetryEngine,
     ChainReplicationTopology, ChunkBatchEngine, CipherPropertyResolver,
     ClosedLoopInsulinAidIobHypoglycemiaGuard, CoapExchangeDeduplicator, CompiledApiGateway,
     ConcurrentArtIndex, ConcurrentCuckooTable, ConcurrentMaglevRouter, ConcurrentMasstreeIndex,
@@ -58,40 +59,44 @@ use linda_core::{
     FastCdcChunker, FasterHybridLogEngine, FaultTolerantChunkPolicy, FeatureFlagError,
     FeatureFlagRegistry, FencedTaskLockManager, FileSinkOptions, FiraIeee802154zUwbStsRangingGuard,
     FixSessionEngine, FrtbMarketAndSaCcrRiskEngine, FsmRuntimeLimits, GeoFederationRouter,
-    HalResourceAssembler, HardwareProfile, HashedTimingWheel, HierarchicalShaperPort,
-    HierarchicalTokenBucket, HilbertSpatialIndexEngine, HipaaSafeHarborDeIdentifier, HnswIndex,
-    HsmsSemiE37AndSecs2Codec, HtbClassSpec, Http3WebTransportMultiplexer, HybridLogicalClock,
-    IataOneOrderAndTypeBEngine, IbltSketch, IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog,
-    Icrp103AlaraDosimetrySievertLedger, Iec60601DrugLibraryDoseErrorReductionGuard,
-    Iec61513TwoOutOfFourReactorTripVoter, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
-    Ieee8021QbvTsnTasSchedule, IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser,
-    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
-    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
-    InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr,
-    Iso11783IsobusTelemetryCodec, Iso20022SettlementValidator, Iso7816SmartcardApduSecureChannel,
-    Iso8583BitmapMessageCodec, Itch50Ouch50Gateway, ItuG6941FlexGridSpectrumAndOsnrPlanner,
-    ItuG709Otu4FrameAndBip8FecMonitor, ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec,
-    JwkKeySetCache, KllQuantileSketch, KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder,
-    LiquidCoolingCduAndPueGovernor, LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError,
-    LorawanTs001FrameMicAndAdrEngine, LsmMergePolicy, LungProtectiveMechanicalVentilatorGuard,
-    MatterFabricAclAndWindowGuard, MerkleAntiEntropyTree, MetricSettings, MetricsRegistry,
-    MlsRfc9420TreeKemGroup, ModbusTcpExceptionFirewall, ModeS1090EsAdsbCrc24ParityAndCprGuard,
-    ModuleBoundaryGraph, MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier,
-    MvccMemTable, Nas5gsCountSecurityEngine, NistOscal112AssessmentVerifier,
-    NoaaDartBprTsunamiWaveletDetector, NvmeOverFabricsTcpFramer, ObjectAclEngine,
-    Ocpp201SmartChargingController, OdcsV3DataContractValidator, OgcWkbAndRfc7946SpatialCodec,
-    Oid4VpPresentationVerifier, OidcMultiIssuerVerifier, OpcUaMonitoredItemFilter,
-    OpenFeatureContextEvaluator, OpenLineageV2GraphTracker, OpenQasm3TimingAndDecoherenceVerifier,
-    OprfPrivateSetIntersectionEngine, OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer,
-    ParquetRowGroupPruner, PartitionedStreamBroker, PedersenConfidentialBalanceEngine,
-    PersistedQueryVault, PfcpN4UpfSessionEngine, PhasedParallelStartupPlanner, PidAutoscalerConfig,
-    PolicyEffect, PredicateDslLimits, PredictivePidAutoscaler, PresignedBlobSigner,
-    PrivacyBudgetAccountant, ProfinetRtIocrWatchdog, PromptInjectionFirewall,
-    QpackRfc9204DynamicTableCodec, QueryComplexityFirewall, QuicV1VarIntAndHeaderCodec,
-    QuotaLimitSpec, QuotaMetric, RaftNodeEngine, RaimFaultDetectionAndExclusion,
-    ReciprocalRankFusion, ReedSolomonCodec, RekorMerkleInclusionVerifier,
-    Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm, Rfc5545ICalRruleAndFreeBusyEngine,
-    Rfc8620JmapDeltaSyncEngine, Rfc9458ObliviousHttpRelayGuard,
+    Gs1Sgtin96EpcGen2v2SingulationGuard, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
+    HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
+    HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec, HtbClassSpec,
+    Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine, IbltSketch,
+    IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog, Icrp103AlaraDosimetrySievertLedger,
+    Iec60601DrugLibraryDoseErrorReductionGuard, Iec61513TwoOutOfFourReactorTripVoter,
+    Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule,
+    IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser, InMemoryAuditLedger,
+    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
+    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate,
+    IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
+    Iso13628SubseaBopEdsAndDeadmanShearRamEngine, Iso20022SettlementValidator,
+    Iso7816SmartcardApduSecureChannel, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
+    ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
+    ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
+    KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LiquidCoolingCduAndPueGovernor,
+    LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LorawanTs001FrameMicAndAdrEngine,
+    LsmMergePolicy, LungProtectiveMechanicalVentilatorGuard, MatterFabricAclAndWindowGuard,
+    MerkleAntiEntropyTree, MetricSettings, MetricsRegistry, MlsRfc9420TreeKemGroup,
+    ModbusTcpExceptionFirewall, ModeS1090EsAdsbCrc24ParityAndCprGuard, ModuleBoundaryGraph,
+    MonkeyLsmBudgetPlanner, Mqtt5SharedSubscriptionBroker, MtlsTrustVerifier, MvccMemTable,
+    NaceSp0169CathodicProtectionPolarizationGuard, Nas5gsCountSecurityEngine,
+    NistOscal112AssessmentVerifier, NoaaDartBprTsunamiWaveletDetector, NvmeOverFabricsTcpFramer,
+    ObjectAclEngine, Ocpp201SmartChargingController, OdcsV3DataContractValidator,
+    OgcWkbAndRfc7946SpatialCodec, Oid4VpPresentationVerifier, OidcMultiIssuerVerifier,
+    OpcUaMonitoredItemFilter, OpenFeatureContextEvaluator, OpenLineageV2GraphTracker,
+    OpenQasm3TimingAndDecoherenceVerifier, OprfPrivateSetIntersectionEngine,
+    OranE2SmKpmIndicationGuard, P2cPeakEwmaBalancer, ParquetRowGroupPruner,
+    PartitionedStreamBroker, PedersenConfidentialBalanceEngine, PersistedQueryVault,
+    PfcpN4UpfSessionEngine, PharmaceuticalColdChainMktAndExcursionGuard,
+    PhasedParallelStartupPlanner, PidAutoscalerConfig, PolicyEffect, PredicateDslLimits,
+    PredictivePidAutoscaler, PresignedBlobSigner, PrivacyBudgetAccountant, ProfinetRtIocrWatchdog,
+    PromptInjectionFirewall, QpackRfc9204DynamicTableCodec, QueryComplexityFirewall,
+    QuicV1VarIntAndHeaderCodec, QuotaLimitSpec, QuotaMetric, RaftNodeEngine,
+    RaimFaultDetectionAndExclusion, ReciprocalRankFusion, ReedSolomonCodec,
+    RekorMerkleInclusionVerifier, Rfc3161QualifiedTimestampVerifier, Rfc5228SieveMailFilterVm,
+    Rfc5545ICalRruleAndFreeBusyEngine, Rfc8620JmapDeltaSyncEngine,
+    Rfc9171Bpv7BundlePrimaryAndHopBlockEngine, Rfc9458ObliviousHttpRelayGuard,
     Rfc9576PrivacyPassRedemptionVerifier, RingOverflowStrategy, RistMainProfileArqBuffer,
     RoceV2QueuePairEngine, RpkiRovPrefixTable, RsocketStreamMultiplexer, Rtcm3RtkFrameCodec,
     RuntimeTuningPlan, RvsmFlightLevelAltimetryAndWakeTurbulenceGuard,
@@ -111,18 +116,18 @@ use linda_core::{
     TokenCostBudgetLedger, Tracer, TransactionalEventPublicationRegistry,
     TransactionalInboxDeduplicator, TransitKeyRing, TsnGateControlEntry,
     UdsIso14229SecurityAccessAndFlashSessionEngine, Vcf43VariantNormalizerAndHardyWeinberg,
-    VersionedConfigLedger, WTinyLfuCache, WaferMapAndSpcRunRulesEngine, WalGroupCommitBuffer,
-    WebAuthnRpPolicy, WebhookError, WebhookVerifier, WorkloadKind, WriteBatcher,
-    XbrlCalculationLinkbaseVerifier, XorFilter8, ZanzibarRebacEngine,
-    ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS, DEFAULT_INBOX_CAPACITY,
-    DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS, DEFAULT_MAX_BLOB_OBJECT_BYTES,
-    DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION, DEFAULT_MAX_EVENT_PUBLICATIONS,
-    DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS, DEFAULT_MAX_JOURNAL_STEPS,
-    DEFAULT_PRIVACY_RETENTION_DAYS, DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS,
-    DEFAULT_SRM_CRITICAL_MILLI_CHI2, DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT,
-    DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS, DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS,
-    MAX_TRACKED_TASK_LOCKS, MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE,
-    TSN_GATE_MASK_TC7_ISOCHRONOUS,
+    Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine, VersionedConfigLedger, WTinyLfuCache,
+    WaferMapAndSpcRunRulesEngine, WalGroupCommitBuffer, WebAuthnRpPolicy, WebhookError,
+    WebhookVerifier, WorkloadKind, WriteBatcher, XbrlCalculationLinkbaseVerifier, XorFilter8,
+    ZanzibarRebacEngine, ARROW_DEFAULT_BUFFER_ALIGNMENT, DEFAULT_BOUNDED_LOAD_BPS,
+    DEFAULT_INBOX_CAPACITY, DEFAULT_MAGLEV_PRIME_M, DEFAULT_MAX_BITEMPORAL_REVISIONS,
+    DEFAULT_MAX_BLOB_OBJECT_BYTES, DEFAULT_MAX_DELIVERY_ATTEMPTS, DEFAULT_MAX_DLQ_RETENTION,
+    DEFAULT_MAX_EVENT_PUBLICATIONS, DEFAULT_MAX_GATEWAY_ROUTES, DEFAULT_MAX_HLC_DRIFT_MS,
+    DEFAULT_MAX_JOURNAL_STEPS, DEFAULT_PRIVACY_RETENTION_DAYS,
+    DEFAULT_PUBLICATION_STALL_TIMEOUT_SECS, DEFAULT_SOFT_WARN_BPS, DEFAULT_SRM_CRITICAL_MILLI_CHI2,
+    DEFAULT_STREAM_PARTITIONS, DEFAULT_VNODES_PER_WEIGHT, DEFAULT_WEBAUTHN_CHALLENGE_TTL_SECS,
+    DUKPT_MAX_COUNTER, ITU_G8275_MAX_PHASE_ERROR_NS, MAX_TRACKED_TASK_LOCKS,
+    MIN_WEBHOOK_SECRET_BYTES, QUOTA_BPS_SCALE, TSN_GATE_MASK_TC7_ISOCHRONOUS,
 };
 use std::any::type_name;
 use std::marker::PhantomData;
@@ -8449,6 +8454,182 @@ impl AutoConfiguration for EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoCo
     }
 }
 
+/// Auto-configuration #62 registering Deep-Space DTN & Conjunction Avoidance
+/// (`Rfc9171Bpv7BundlePrimaryAndHopBlockEngine`, `CcsdsAos132TransferFrameVirtualChannelGuard`,
+/// `Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine`), Subsea Offshore & Pipeline Safety
+/// (`Api1130PipelineMassBalanceAndNpwLeakLocator`, `Iso13628SubseaBopEdsAndDeadmanShearRamEngine`,
+/// `NaceSp0169CathodicProtectionPolarizationGuard`), and Logistics & Cold-Chain Automation
+/// (`Gs1Sgtin96EpcGen2v2SingulationGuard`, `Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine`,
+/// `PharmaceuticalColdChainMktAndExcursionGuard`) under `linda.enterprise.space_subsea_logistics.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration;
+
+impl AutoConfiguration
+    for EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration
+{
+    fn name(&self) -> &'static str {
+        "linda.enterprise.space_subsea_logistics"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.space_subsea_logistics.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<
+                Rfc9171Bpv7BundlePrimaryAndHopBlockEngine,
+            >::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        let env = context.environment();
+
+        let tam1_secret = env
+            .get("linda.enterprise.space_subsea_logistics.rfid-tam1-secret")
+            .unwrap_or("linda-default-gs1-epc-gen2v2-tam1-2026");
+        if tam1_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.space_subsea_logistics.rfid-tam1-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "rfid-tam1-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let aos_scid = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.space_subsea_logistics.aos-scid",
+            165,
+            "CCSDS 132.0-B-3 8-bit Spacecraft ID in 0..=255",
+        )?;
+        if aos_scid > 255 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.space_subsea_logistics.aos-scid".into(),
+                    value: aos_scid.to_string(),
+                    expected: "CCSDS 132.0-B-3 8-bit Spacecraft ID in 0..=255",
+                },
+            ));
+        }
+
+        let cdm_clearance_m = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.space_subsea_logistics.cdm-target-clearance-m",
+            2_000,
+            "CCSDS 508.0-B-1 CDM miss-distance clearance in 100..=50_000 m",
+        )?;
+        if !(100..=50_000).contains(&cdm_clearance_m) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.space_subsea_logistics.cdm-target-clearance-m".into(),
+                    value: cdm_clearance_m.to_string(),
+                    expected: "CCSDS 508.0-B-1 CDM miss-distance clearance in 100..=50_000 m",
+                },
+            ));
+        }
+
+        let pipeline_len_m = parse_runtime_u64_prop(
+            &env,
+            "linda.enterprise.space_subsea_logistics.pipeline-length-m",
+            50_000,
+            "API RP 1130 pipeline length >= 100 m",
+        )?;
+        let npw_locator =
+            Api1130PipelineMassBalanceAndNpwLeakLocator::new(pipeline_len_m, 1_200, 2_500)
+                .map_err(|_| {
+                    linda_core::ContextError::ConfigurationProperties(
+                        ConfigurationPropertiesError::InvalidValue {
+                            key: "linda.enterprise.space_subsea_logistics.pipeline-length-m".into(),
+                            value: pipeline_len_m.to_string(),
+                            expected: "API RP 1130 pipeline length >= 100 m",
+                        },
+                    )
+                })?;
+
+        let bop_max_angle = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.space_subsea_logistics.bop-max-riser-angle-deci-deg",
+            40,
+            "ISO 13628-6 BOP EDS riser flex-joint angle in 10..=120 deci-deg",
+        )?;
+        if !(10..=120).contains(&bop_max_angle) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.space_subsea_logistics.bop-max-riser-angle-deci-deg"
+                        .into(),
+                    value: bop_max_angle.to_string(),
+                    expected: "ISO 13628-6 BOP EDS riser flex-joint angle in 10..=120 deci-deg",
+                },
+            ));
+        }
+
+        let amr_min_soc = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.space_subsea_logistics.vda5050-min-soc-pct",
+            20,
+            "VDA 5050 v2.0 AMR minimum battery SoC in 5..=90 %",
+        )?;
+        if !(5..=90).contains(&amr_min_soc) {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.space_subsea_logistics.vda5050-min-soc-pct".into(),
+                    value: amr_min_soc.to_string(),
+                    expected: "VDA 5050 v2.0 AMR minimum battery SoC in 5..=90 %",
+                },
+            ));
+        }
+
+        let mut tam1_key = 0xCBF2_9CE4_8422_2325_u64;
+        for &b in tam1_secret.as_bytes() {
+            tam1_key ^= u64::from(b);
+            tam1_key = tam1_key.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+
+        context.register(Rfc9171Bpv7BundlePrimaryAndHopBlockEngine)?;
+        if !context.contains::<CcsdsAos132TransferFrameVirtualChannelGuard>() {
+            context.register(CcsdsAos132TransferFrameVirtualChannelGuard::new(
+                aos_scid as u8,
+            ))?;
+        }
+        if !context.contains::<Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine>() {
+            context.register(Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine::new(
+                cdm_clearance_m,
+                1_500,
+            ))?;
+        }
+        if !context.contains::<Api1130PipelineMassBalanceAndNpwLeakLocator>() {
+            context.register(npw_locator)?;
+        }
+        if !context.contains::<Iso13628SubseaBopEdsAndDeadmanShearRamEngine>() {
+            context.register(Iso13628SubseaBopEdsAndDeadmanShearRamEngine::new(
+                bop_max_angle as u16,
+            ))?;
+        }
+        if !context.contains::<NaceSp0169CathodicProtectionPolarizationGuard>() {
+            context.register(NaceSp0169CathodicProtectionPolarizationGuard)?;
+        }
+        if !context.contains::<Gs1Sgtin96EpcGen2v2SingulationGuard>() {
+            context.register(Gs1Sgtin96EpcGen2v2SingulationGuard::new(tam1_key))?;
+        }
+        if !context.contains::<Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine>() {
+            context.register(Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine::new(
+                amr_min_soc as u8,
+            ))?;
+        }
+        if !context.contains::<PharmaceuticalColdChainMktAndExcursionGuard>() {
+            context.register(PharmaceuticalColdChainMktAndExcursionGuard::new(60, 83))?;
+        }
+
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -8554,6 +8735,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -9477,7 +9661,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, false, false
+                true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -11940,6 +12124,108 @@ mod tests {
         assert!(apply(
             &EnterpriseAviationAdsbMedicalIec60601AndUdsDoipAutoConfiguration,
             &bad_glucose,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn enterprise_space_dtn_subsea_bop_and_vda5050_coldchain_registers_all_9_beans_and_masks_secret(
+    ) {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.space_subsea_logistics.aos-scid", "165")
+                .property(
+                    "linda.enterprise.space_subsea_logistics.cdm-target-clearance-m",
+                    "2500",
+                )
+                .property(
+                    "linda.enterprise.space_subsea_logistics.pipeline-length-m",
+                    "60000",
+                )
+                .property(
+                    "linda.enterprise.space_subsea_logistics.rfid-tam1-secret",
+                    "gs1-gen2v2-tam1-enterprise-secret-2026",
+                )
+                .build(),
+        );
+        let applied = apply(
+            &EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply space+subsea+logistics");
+        assert!(applied);
+        assert!(ctx.contains::<Rfc9171Bpv7BundlePrimaryAndHopBlockEngine>());
+        assert!(ctx.contains::<CcsdsAos132TransferFrameVirtualChannelGuard>());
+        assert!(ctx.contains::<Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine>());
+        assert!(ctx.contains::<Api1130PipelineMassBalanceAndNpwLeakLocator>());
+        assert!(ctx.contains::<Iso13628SubseaBopEdsAndDeadmanShearRamEngine>());
+        assert!(ctx.contains::<NaceSp0169CathodicProtectionPolarizationGuard>());
+        assert!(ctx.contains::<Gs1Sgtin96EpcGen2v2SingulationGuard>());
+        assert!(ctx.contains::<Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine>());
+        assert!(ctx.contains::<PharmaceuticalColdChainMktAndExcursionGuard>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.space_subsea_logistics.rfid-tam1-secret",
+                    "short-tam1",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short rfid-tam1-secret must fail");
+        assert!(err.to_string().contains("****"));
+        assert!(!err.to_string().contains("short-tam1"));
+
+        let disabled = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.space_subsea_logistics.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(
+            &EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
+            &disabled,
+        )
+        .expect("disabled toggle"));
+
+        let custom = ApplicationContext::new(EnvironmentBuilder::new().build());
+        custom
+            .register(Rfc9171Bpv7BundlePrimaryAndHopBlockEngine)
+            .expect("register custom");
+        assert!(!apply(
+            &EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
+            &custom,
+        )
+        .expect("skip when already registered"));
+    }
+
+    #[test]
+    fn enterprise_space_dtn_subsea_bop_and_vda5050_rejects_invalid_scid_and_pipeline_length() {
+        let bad_scid = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.space_subsea_logistics.aos-scid", "999")
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
+            &bad_scid,
+        )
+        .is_err());
+
+        let bad_pipe = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.space_subsea_logistics.pipeline-length-m",
+                    "10",
+                )
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
+            &bad_pipe,
         )
         .is_err());
     }

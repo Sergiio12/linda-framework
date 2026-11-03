@@ -79,6 +79,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "tlaplus", "label": "Lamport TLA+ / TLC (Temporal-Logic Model-Checked HTTP SDK)"},
     {"id": "isabelle", "label": "Isabelle/HOL 2025 (Higher-Order Logic Verified HTTP SDK)"},
     {"id": "alloy", "label": "Alloy 6.1 / Kodkod SAT (Temporal Relational Model-Checked HTTP SDK)"},
+    {"id": "promela", "label": "SPIN 6.5 / Promela (Holzmann LTL Model-Checked HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -161,6 +162,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "rail-quantum-otn",
     "nuclear-seismic-uwb",
     "aviation-medical-uds",
+    "space-subsea-logistics",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -495,10 +497,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 61,
+                "enterprise_autoconfigs": 62,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 59,
+                "cli_generators": 60,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -518,13 +520,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 61 modules
+        # 1. Autoconfiguration 62 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-61",
-                "title": "Autoconfiguración Spring-Grade (61 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 61 and ac.get("matched_modules", 0) >= 59),
+                "id": "autoconfig-enterprise-62",
+                "title": "Autoconfiguración Spring-Grade (62 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 62 and ac.get("matched_modules", 0) >= 60),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -664,8 +666,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 126-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "alloy"})
+        # 8. Polyglot SDK Generator + 128-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "promela"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -673,7 +675,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (Alloy 6.1 Kodkod / 58 SDKs) + Servidor MCP (126 Tools)",
+                "title": "Generador Políglota (SPIN 6.5 Promela / 59 SDKs) + Servidor MCP (128 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1395,6 +1397,50 @@ class WorkbenchRuntime:
             }
         )
 
+        # 32. Space RFC 9171 BPv7 CRC-32C / CCSDS AOS / CDM + Subsea ISO 13628-6 BOP / API 1130 NPW / NACE SP0169 + GS1 SGTIN-96 / VDA 5050 / USP <1079.2> + Win10 RS-485
+        ssl_ok = self.run_engine(
+            "space-subsea-logistics",
+            {
+                "sql_engine": "mssql",
+                "cdm_collision_prob_ppb": "5000",
+                "umbilical_alive": "true",
+                "coldchain_spike_attack": "false",
+            },
+        )
+        ssl_atk = self.run_engine(
+            "space-subsea-logistics",
+            {
+                "cdm_collision_prob_ppb": "240000",
+                "umbilical_alive": "false",
+                "coldchain_spike_attack": "true",
+            },
+        )
+        checks.append(
+            {
+                "id": "space-subsea-logistics-win10",
+                "title": "Espacio DTN BPv7 / CCSDS AOS / CDM + Subsea ISO 13628-6 BOP / API 1130 NPW / NACE SP0169 + Logística GS1 SGTIN-96 / VDA 5050 / USP <1079.2> + Win10 RS-485",
+                "passed": bool(
+                    ssl_ok.get("ok")
+                    and ssl_ok.get("bpv7_forwarded_ok") is True
+                    and ssl_ok.get("ccsds_aos_vcfc_ok") is True
+                    and ssl_ok.get("cdm_verdict") == "GREEN_NOMINAL_ORBIT"
+                    and ssl_atk.get("cdm_verdict") == "RED_EXECUTE_AVOIDANCE_BURN"
+                    and ssl_ok.get("pipeline_npw_tight_ok") is True
+                    and ssl_ok.get("bop_verdict") == "DUAL_SEM_ARMED_NOMINAL"
+                    and ssl_atk.get("bop_verdict") == "DEADMAN_AUTOSHEAR_WELLHEAD_SEAL"
+                    and ssl_ok.get("nace_cathodic_ok") is True
+                    and ssl_ok.get("sgtin96_tam1_ok") is True
+                    and ssl_ok.get("vda5050_dispatch_ok") is True
+                    and ssl_ok.get("coldchain_mkt_ok") is True
+                    and ssl_atk.get("coldchain_mkt_ok") is False
+                    and "@P1" in ssl_ok.get("dialect_dtn_conjunctions_sql", "")
+                    and ssl_ok.get("win10_rs485_valid") is True
+                ),
+                "latency_ms": round(ssl_ok["rust_latency_ms"] + ssl_atk["rust_latency_ms"], 2),
+                "detail": "BPv7 CRC-32C 0x82F63B78 + CCSDS AOS + CDM Burn · API 1130 NPW + ISO 13628-6 BOP Deadman + NACE SP0169 · GS1 SGTIN-96 TAM1 + VDA 5050 + USP <1079.2> + Win10 RS-485 0x03",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1530,6 +1576,8 @@ class WorkbenchRuntime:
                 "/api/workbench/lakehouse-regtech-mls",
                 "/api/workbench/netsec-cxl-dora",
                 "/api/workbench/quic-lineage-gnss",
+                "/api/workbench/aviation-medical-uds",
+                "/api/workbench/space-subsea-logistics",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1563,6 +1611,8 @@ class WorkbenchRuntime:
                         "linda.enterprise.industrial_wallet_aviation",
                         "linda.enterprise.media_broadcast_jmap",
                         "linda.enterprise.telco_spatial_zk",
+                        "linda.enterprise.aviation_medical_uds",
+                        "linda.enterprise.space_subsea_logistics",
                     ]
                 },
             )
@@ -1778,6 +1828,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/rail-quantum-otn",
                     "/api/workbench/nuclear-seismic-uwb",
                     "/api/workbench/aviation-medical-uds",
+                    "/api/workbench/space-subsea-logistics",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

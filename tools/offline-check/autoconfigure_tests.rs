@@ -1119,6 +1119,18 @@ pub use iec60601_infusion_ventilator_cgm_medical_safety::*;
 pub mod uds_iso14229_doip_iso13400_xcp_automotive;
 pub use uds_iso14229_doip_iso13400_xcp_automotive::*;
 
+#[path = "../../crates/linda-core/src/dtn_bpv7_rfc9171_ccsds_aos_space_conjunction.rs"]
+pub mod dtn_bpv7_rfc9171_ccsds_aos_space_conjunction;
+pub use dtn_bpv7_rfc9171_ccsds_aos_space_conjunction::*;
+
+#[path = "../../crates/linda-core/src/subsea_bop_iso13628_pipeline_cpm_cathodic_protection.rs"]
+pub mod subsea_bop_iso13628_pipeline_cpm_cathodic_protection;
+pub use subsea_bop_iso13628_pipeline_cpm_cathodic_protection::*;
+
+#[path = "../../crates/linda-core/src/gs1_epc_rfid_vda5050_amr_coldchain_logistics.rs"]
+pub mod gs1_epc_rfid_vda5050_amr_coldchain_logistics;
+pub use gs1_epc_rfid_vda5050_amr_coldchain_logistics::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

@@ -110,6 +110,8 @@ pub mod dnssec_dane_doh_sct_transparency;
 pub mod dora_nis2_oscal_cyber_resilience;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
+#[path = "../../crates/linda-core/src/dtn_bpv7_rfc9171_ccsds_aos_space_conjunction.rs"]
+pub mod dtn_bpv7_rfc9171_ccsds_aos_space_conjunction;
 #[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
 pub mod durable_workflow_timer;
 #[path = "../../crates/linda-core/src/eip_message_router.rs"]
@@ -142,6 +144,8 @@ pub mod geo_federation;
 pub mod gnss_rtcm3_ntrip_ubx_dead_reckoning;
 #[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
 pub mod graphql_federation_dataloader;
+#[path = "../../crates/linda-core/src/gs1_epc_rfid_vda5050_amr_coldchain_logistics.rs"]
+pub mod gs1_epc_rfid_vda5050_amr_coldchain_logistics;
 #[path = "../../crates/linda-core/src/hal_hateoas_affordances.rs"]
 pub mod hal_hateoas_affordances;
 #[path = "../../crates/linda-core/src/hardware.rs"]
@@ -282,6 +286,8 @@ pub mod smp2110_ptp_scte35_broadcast;
 pub mod spatial_rtree_h3_geojson_isobus;
 #[path = "../../crates/linda-core/src/ssi_serializable.rs"]
 pub mod ssi_serializable;
+#[path = "../../crates/linda-core/src/subsea_bop_iso13628_pipeline_cpm_cathodic_protection.rs"]
+pub mod subsea_bop_iso13628_pipeline_cpm_cathodic_protection;
 #[path = "../../crates/linda-core/src/subsea_otn_g709_dwdm_flexgrid_sync_e.rs"]
 pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
 #[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]

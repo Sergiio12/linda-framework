@@ -117,6 +117,8 @@ pub mod dnssec_dane_doh_sct_transparency;
 pub mod dora_nis2_oscal_cyber_resilience;
 #[path = "../../crates/linda-core/src/double_entry_ledger.rs"]
 pub mod double_entry_ledger;
+#[path = "../../crates/linda-core/src/dtn_bpv7_rfc9171_ccsds_aos_space_conjunction.rs"]
+pub mod dtn_bpv7_rfc9171_ccsds_aos_space_conjunction;
 #[path = "../../crates/linda-core/src/durable_workflow_timer.rs"]
 pub mod durable_workflow_timer;
 #[path = "../../crates/linda-core/src/eip_message_router.rs"]
@@ -149,6 +151,8 @@ pub mod geo_federation;
 pub mod gnss_rtcm3_ntrip_ubx_dead_reckoning;
 #[path = "../../crates/linda-core/src/graphql_federation_dataloader.rs"]
 pub mod graphql_federation_dataloader;
+#[path = "../../crates/linda-core/src/gs1_epc_rfid_vda5050_amr_coldchain_logistics.rs"]
+pub mod gs1_epc_rfid_vda5050_amr_coldchain_logistics;
 #[path = "../../crates/linda-core/src/hal_hateoas_affordances.rs"]
 pub mod hal_hateoas_affordances;
 #[path = "../../crates/linda-core/src/hardware.rs"]
@@ -291,6 +295,8 @@ pub mod spatial_rtree_h3_geojson_isobus;
 pub mod ssi_serializable;
 #[path = "../../crates/linda-core/src/structured_log.rs"]
 pub mod structured_log;
+#[path = "../../crates/linda-core/src/subsea_bop_iso13628_pipeline_cpm_cathodic_protection.rs"]
+pub mod subsea_bop_iso13628_pipeline_cpm_cathodic_protection;
 #[path = "../../crates/linda-core/src/subsea_otn_g709_dwdm_flexgrid_sync_e.rs"]
 pub mod subsea_otn_g709_dwdm_flexgrid_sync_e;
 #[path = "../../crates/linda-core/src/surf_succinct_filter.rs"]
@@ -527,5 +533,55 @@ mod harness {
         assert!(winusb
             .render_windows10_powershell_winusb_script()
             .is_ascii());
+    }
+
+    #[test]
+    fn space_dtn_bpv7_subsea_bop_pipeline_gs1_vda5050_coldchain_and_win10_rs485_collaborate() {
+        let bundle =
+            dtn_bpv7_rfc9171_ccsds_aos_space_conjunction::Rfc9171Bpv7BundlePrimaryAndHopBlockEngine::encode_ipn_bundle(
+                9_001,
+                9_002,
+                100_000,
+                30_000,
+                8,
+                0,
+                b"SUBSEA-SAT-LINK",
+            );
+        assert!(
+            dtn_bpv7_rfc9171_ccsds_aos_space_conjunction::Rfc9171Bpv7BundlePrimaryAndHopBlockEngine::verify_and_forward_bundle(
+                &bundle, 105_000
+            )
+            .is_ok()
+        );
+
+        let bop =
+            subsea_bop_iso13628_pipeline_cpm_cathodic_protection::Iso13628SubseaBopEdsAndDeadmanShearRamEngine::new(
+                40,
+            );
+        assert!(bop
+            .evaluate_bop_stack(
+                subsea_bop_iso13628_pipeline_cpm_cathodic_protection::SubseaBopStackTelemetry {
+                    sem_a_accumulator_bar: 300,
+                    sem_b_accumulator_bar: 300,
+                    riser_flex_joint_angle_deci_deg: 10,
+                    umbilical_power_and_comms_alive: true,
+                }
+            )
+            .is_ok());
+
+        let cold =
+            gs1_epc_rfid_vda5050_amr_coldchain_logistics::PharmaceuticalColdChainMktAndExcursionGuard::new(
+                30, 80,
+            );
+        assert!(cold.evaluate_shipment_samples(&[45, 50, 52]).is_ok());
+
+        let rs485 = windows_ipc::Windows10SerialRs485ToggleUartPlan::new(
+            "SubseaSemRs485Port0",
+            921_600,
+            16_384,
+            true,
+        )
+        .expect("RS-485 plan");
+        assert!(rs485.render_windows10_powershell_rs485_script().is_ascii());
     }
 }

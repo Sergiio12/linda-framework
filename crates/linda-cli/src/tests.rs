@@ -5830,3 +5830,89 @@ fn generates_aviation_medical_uds_bundle_alloy6_sdk_and_migrations_across_all_si
         .expect("verify aviation-medical-uds migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_space_subsea_logistics_bundle_promela_spin_sdk_and_migrations_across_all_six_engines()
+{
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("space-subsea-logistics-suite");
+    super::project::create_project_command(&[
+        "space-subsea-logistics-suite".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "space-subsea-logistics".to_string(),
+        "--cdm-clearance".to_string(),
+        "2800".to_string(),
+        "--rs485-fifo".to_string(),
+        "32768".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate space-subsea-logistics bundle");
+
+    let toml_cfg = std::fs::read_to_string(
+        dest.join("space-subsea-logistics/space-subsea-logistics-policy.toml"),
+    )
+    .unwrap();
+    assert!(
+        toml_cfg.contains("cdm_target_clearance_m = 2800")
+            && toml_cfg.contains("rx_tx_fifo_bytes = 32768")
+            && toml_cfg.contains("linda_dtn_bpv7_ccsds_conjunctions")
+            && toml_cfg.contains("linda_subsea_bop_pipeline_cathodic")
+            && toml_cfg.contains("linda_gs1_epc_vda5050_coldchain"),
+        "{toml_cfg}"
+    );
+    let ps1 = std::fs::read_to_string(
+        dest.join("space-subsea-logistics/Configure-Win10Rs485SpaceSubseaLogistics.ps1"),
+    )
+    .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("0x001B0008") && ps1.contains("0x03"),
+        "{ps1}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "promela".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate SPIN Promela SDK");
+    let pml_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.pml")).unwrap();
+    assert!(
+        pml_sdk.contains("#define W3C_TRACEPARENT_OCTETS 55")
+            && pml_sdk.contains("proctype LindaHttpClient")
+            && pml_sdk.contains("classified_rfc9457_problem_details")
+            && pml_sdk.contains("ltl no_unclassified_http_error"),
+        "{pml_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("space_subsea_logistics_{idx}"),
+            "--template".to_string(),
+            "space-subsea-logistics".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add space-subsea-logistics migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify space-subsea-logistics migrations across 6 engines");
+    assert_eq!(verified, 7);
+}
