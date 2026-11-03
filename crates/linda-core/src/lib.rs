@@ -272,6 +272,9 @@ pub mod reed_solomon_ec;
 mod refresh;
 /// Distributed-systems fault-tolerance (`CircuitBreaker`, `TokenBucketRateLimiter`, `Bulkhead`, `BackoffPolicy`).
 pub mod resilience;
+/// Deterministic chaos fault-injection torture with quorum-replicated `KV` cluster,
+/// checksum-guarded anti-entropy self-healing, and verified safety invariants.
+pub mod resilience_fault_injection_torture;
 /// Pure-`std` RFC 6901 JSON Pointer, RFC 6902 JSON Patch, and RFC 7396 JSON Merge Patch.
 pub mod rfc6902_json_patch;
 /// OMG DDS-RTPS v2.5 Wire Protocol, QoS `DEADLINE`/`KEEP_LAST`, and ROS 2 `DDS-Security v1.1` guard.
@@ -908,6 +911,11 @@ pub use resilience::{
     CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerSnapshot, CircuitState,
     KeyedRateLimiter, RateLimitDecision, TokenBucketRateLimiter,
 };
+pub use resilience_fault_injection_torture::{
+    ChaosFault, ChaosFaultKind, ChaosResilienceCampaignRunner, ChaosResilienceReport,
+    ChaosTortureError, FaultInjectionSchedule, ReplicatedEntry, ReplicatedKvChaosCluster,
+    UnifiedChaosResilienceCampaignRunner, UnifiedChaosResilienceReport, chaos_entry_checksum,
+};
 pub use rfc6902_json_patch::{
     apply_rfc7396_merge_patch_map, JsonPatchDocument, JsonPatchOp, JsonPointer,
     APPLICATION_JSON_PATCH_CONTENT_TYPE, APPLICATION_MERGE_PATCH_CONTENT_TYPE,
@@ -1102,7 +1110,8 @@ pub use windows_ipc::{
     Windows10SerialRs485ToggleUartPlan, Windows10SharedMemoryRingPlan,
     Windows10Smb3DirectRdmaStoragePlan, Windows10SspiKerberosSpnegoPlan,
     Windows10TaskSchedulerPlan, Windows10TcpScalabilityPlan, Windows10ThreadPoolIoCompletionPlan,
-    Windows10TransmitFileZeroCopyPlan, Windows10VirtualAlloc2PlaceholderRingPlan,
+    Windows10TimeTravelDebuggingChaosReplayPlan, Windows10TransmitFileZeroCopyPlan,
+    Windows10VirtualAlloc2PlaceholderRingPlan,
     Windows10VirtualMemoryPrefetchPlan, Windows10WaitOnAddressFutexPlan,
     Windows10WerLocalDumpConfig, Windows10WfpCalloutLoopbackIsolationPlan,
     Windows10WinSCardPcscApduChannelPlan, Windows10WinUsbRawIoBulkPipePlan,
@@ -1134,8 +1143,10 @@ pub use windows_ipc::{
     WIN32_SO_CONDITIONAL_ACCEPT, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
     WIN32_TCP_SYN_ATTACK_PROTECT_ENABLED, WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION,
     WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED, WIN32_TIMESTAMPING_FLAG_RX_TX,
-    WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS,
+    WIN32_TTD_RECORDER_LAUNCH_FLAG, WIN32_TRACE_PMC_COUNTER_LIST_INFO,
+    WIN32_TRANSMITFILE_MAX_BYTES, WIN32_VBS_RUNNING_STATUS, WIN32_WER_FULL_DUMP_TYPE,
     WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL, WIN32_WINUSB_PIPE_POLICY_RAW_IO,
+    WIN32_WPR_FILE_MODE_SWITCH,
 };
 pub use write_batcher::{
     BatchSinkPort, BatcherConfig, BatcherMetricsSnapshot, FlushReason, ReadyBatch, WriteBatcher,

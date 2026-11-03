@@ -53,6 +53,7 @@ mod proto_gen;
 mod qr;
 mod quic_lineage_gnss_gen;
 mod rail_quantum_otn_gen;
+mod resilience_gen;
 mod robotics_hft_mpc_gen;
 mod rollout_gen;
 mod sbom_gen;

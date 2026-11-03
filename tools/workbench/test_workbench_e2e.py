@@ -83,17 +83,17 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 35)
-        self.assertEqual(body["total_count"], 35)
+        self.assertEqual(body["passed_count"], 36)
+        self.assertEqual(body["total_count"], 36)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 65)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 62)
-        self.assertEqual(ov["stats"]["cli_generators"], 63)
-        self.assertEqual(ov["stats"]["migration_templates"], 63)
-        self.assertEqual(ov["stats"]["mcp_tools"], 134)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 66)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 63)
+        self.assertEqual(ov["stats"]["cli_generators"], 64)
+        self.assertEqual(ov["stats"]["migration_templates"], 64)
+        self.assertEqual(ov["stats"]["mcp_tools"], 136)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -960,6 +960,46 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         self.assertEqual(fmt["six_dialects_verified"], 6)
         self.assertIn(":1", fmt["dialect_fuzz_sql"])
         self.assertTrue(fmt["win10_pageheap_valid"])
+
+        # 27. NuSMV .smv Model-Checker SDK + Deterministic Chaos Fault-Injection + Quorum KV Cluster + XA 2PC + Win10 TTD
+        st_nusmv, _, nusmv_res = self._post_json("/api/workbench/sdk-gen", {"target": "nusmv"})
+        self.assertEqual(st_nusmv, 200)
+        self.assertTrue(nusmv_res["ok"])
+        self.assertTrue(nusmv_res["files"][0]["filename"].endswith("linda_api_client.smv"))
+        self.assertIn("MODULE main", nusmv_res["files"][0]["code"])
+        self.assertIn("CTLSPEC AG (committed -> AG committed)", nusmv_res["files"][0]["code"])
+        self.assertIn("CTLSPEC AG (quorum_acks < write_quorum -> !committed)", nusmv_res["files"][0]["code"])
+
+        st_cxr, _, cxr = self._post_json(
+            "/api/workbench/resilience-chaos-torture",
+            {
+                "seed": "20261103",
+                "campaigns": "2",
+                "node_count": "5",
+                "operations": "1200",
+                "fault_rate_permille": "250",
+                "sql_engine": "postgres",
+            },
+        )
+        self.assertEqual(st_cxr, 200)
+        self.assertTrue(cxr["ok"])
+        self.assertTrue(cxr["all_invariants_held"])
+        self.assertEqual(cxr["silent_corruptions"], 0)
+        self.assertEqual(cxr["converged_replicas"], 5)
+        self.assertEqual(cxr["write_quorum"] + cxr["read_quorum"], 6)
+        self.assertGreater(cxr["write_quorum"] + cxr["read_quorum"], cxr["node_count"])
+        self.assertGreater(cxr["total_faults_applied"], 0)
+        self.assertGreater(cxr["recovery_catchups"], 0)
+        self.assertEqual(
+            cxr["corruptions_detected"] + cxr["overwritten_corruptions"],
+            cxr["bit_flips_injected"],
+        )
+        self.assertEqual(cxr["corruptions_self_healed"], cxr["corruptions_detected"])
+        self.assertEqual(cxr["six_dialects_verified"], 6)
+        self.assertIn("COMMIT PREPARED", cxr["xa_recovery_sql"])
+        self.assertIn("$1", cxr["dialect_chaos_sql"])
+        self.assertTrue(cxr["win10_ttd_valid"])
+        self.assertIn("-tt", cxr["win10_ttd_launch_flag"])
 
 
 if __name__ == "__main__":

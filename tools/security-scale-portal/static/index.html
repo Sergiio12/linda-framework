@@ -12,7 +12,7 @@
       <span class="pulse-dot" id="live-dot"></span>
       <div>
         <h1>Linda Framework <span class="badge-accent">Security &amp; Scalability Lab v3.0</span></h1>
-        <p class="subtitle">Servidor HTTP/1.1 nativo multi-hilo en Rust · <code>0</code> pánicos · 65 Auto-Configs Enterprise · 6 Motores SQL · HotStuff BFT, Sandbox &amp; Fuzzer Diferencial · Escudo Windows 10</p>
+        <p class="subtitle">Servidor HTTP/1.1 nativo multi-hilo en Rust · <code>0</code> pánicos · 66 Auto-Configs Enterprise · 6 Motores SQL · HotStuff BFT, Fuzzer Diferencial &amp; Caos Determinista · Escudo Windows 10</p>
       </div>
     </div>
     <div class="topbar-actions">
@@ -70,6 +70,7 @@
       <button class="tab-btn" data-tab="panel-crypto-sql" role="tab">5. Tortura Criptográfica, 6-SQL &amp; Windows 10</button>
       <button class="tab-btn" data-tab="panel-bft-chaos" role="tab">6. Consenso BFT HotStuff, Sandbox &amp; Caos Zipf/Jepsen</button>
       <button class="tab-btn" data-tab="panel-diff-fuzz" role="tab">7. Fuzzer Diferencial SplitMix64 &amp; Oráculo BTreeMap</button>
+      <button class="tab-btn" data-tab="panel-chaos-resilience" role="tab">8. Caos Determinista: Inyección de Fallos &amp; Resiliencia XA</button>
     </nav>
 
     <!-- PANEL 1: RED-TEAM OWASP 20 VECTORES -->
@@ -420,6 +421,50 @@
         <div class="card">
           <h3>Oráculo de Almacenamiento/Caché, 6-SQL Metamórfico &amp; Win10 <code>PageHeap</code></h3>
           <div id="diff-oracle-detail-box" class="metrics-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL 8: CAOS DETERMINISTA: INYECCIÓN DE FALLOS Y RESILIENCIA XA -->
+    <section id="panel-chaos-resilience" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Inyección Determinista de Fallos <code>SplitMix64</code>, Clúster KV con Quórum <code>W+R&gt;N</code> y Recuperación <code>XA 2PC</code></h2>
+          <p>Tortura un clúster replicado con <code>8</code> familias de fallos (<code>CrashStop</code>, <code>NetworkPartition</code>, <code>ClockSkew</code>, <code>DiskFull</code>, <code>BitFlipCorruption</code>, <code>LatencySpike</code>, <code>CpuStarvation</code>, <code>MemoryPressure</code>) respetando el límite de tolerancia a caídas (<code>W-1</code>), verifica que ningún write confirmado se pierde, que cada bit volteado se detecta y auto-repara con checksums <code>FNV-1a</code> (<code>0</code> corrupciones silenciosas) y que todas las réplicas convergen al oráculo comprometido tras la recuperación. Planifica además la recuperación de transacciones <code>XA</code> en vuelo (<code>COMMIT PREPARED</code> / <code>XA COMMIT</code> / <code>COMMIT FORCE</code>) y arma el plan Windows 10 <b>Time-Travel Debugging</b> (<code>windbgx.exe -tt</code>) para repetir el fallo hacia atrás.</p>
+        </div>
+        <button id="btn-run-chaos-resilience" class="btn btn-emerald">Ejecutar Campaña de Caos en Vivo</button>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h3>Parámetros de la Campaña de Caos</h3>
+          <div class="form-row">
+            <label>Semilla Reproducible (<code>u64</code>)
+              <input type="number" id="cx-seed" value="20261103" min="1" />
+            </label>
+            <label>Campañas Encadenadas
+              <input type="number" id="cx-campaigns" value="4" min="1" max="16" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>Réplicas del Clúster (<code>N</code>)
+              <input type="number" id="cx-nodes" value="5" min="3" max="9" />
+            </label>
+            <label>Operaciones Cliente
+              <input type="number" id="cx-operations" value="6000" min="128" max="60000" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>Tasa de Fallos (por mil)
+              <input type="number" id="cx-fault-rate" value="250" min="1" max="900" />
+            </label>
+          </div>
+          <div id="chaos-summary-box" class="metrics-box"></div>
+        </div>
+
+        <div class="card">
+          <h3>Invariantes Verificados, Recuperación <code>XA</code> &amp; Win10 <code>TTD</code></h3>
+          <div id="chaos-detail-box" class="metrics-box"></div>
         </div>
       </div>
     </section>

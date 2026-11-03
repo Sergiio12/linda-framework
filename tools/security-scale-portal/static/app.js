@@ -588,6 +588,55 @@ function renderDiffFuzz(df) {
   `;
 }
 
+function renderChaosResilience(cx) {
+  if (!cx) return;
+  const box = document.getElementById("chaos-summary-box");
+  if (!box) return;
+  box.innerHTML = `
+    <div><strong>Campaña de Caos Determinista:</strong> <strong>${fmtInt(cx.operations)}</strong> ops cliente · <strong>${fmtInt(cx.writes_committed)}</strong> writes confirmados · Disponibilidad: <span class="${cx.availability_permille >= 400 ? "pill-pass" : "pill-warn"}">${(cx.availability_permille / 10).toFixed(1)}%</span></div>
+    <div><strong>Fallos Inyectados:</strong> <strong>${fmtInt(cx.total_faults_applied)}</strong> · <code>W=${cx.write_quorum}</code>/<code>R=${cx.read_quorum}</code>/<code>N=${cx.node_count}</code> con intersección de quórum</div>
+    <div><strong>Invariantes:</strong> <span class="${cx.all_invariants_held ? "pill-pass" : "pill-warn"}">${cx.all_invariants_held ? "TODOS EN PIE" : "VIOLACIÓN"}</span> · <strong>${fmtInt(cx.invariant_checks_executed)}</strong> verificaciones · Violaciones de seguridad: <code>${cx.safety_violations ?? 0}</code></div>
+    <div><strong>Corrupción de Bits:</strong> <strong>${fmtInt(cx.bit_flips_injected)}</strong> inyectadas · <strong>${fmtInt(cx.corruptions_detected)}</strong> detectadas · <strong>${fmtInt(cx.corruptions_self_healed)}</strong> auto-reparadas · Silenciosas: <code>${cx.silent_corruptions}</code></div>
+  `;
+  const detail = document.getElementById("chaos-detail-box");
+  if (!detail) return;
+  const kinds = cx.faults_by_kind || {};
+  const kindRows = Object.entries(kinds).map(([k, v]) => `<code>${k}</code>:<strong>${fmtInt(v)}</strong>`).join(" · ");
+  detail.innerHTML = `
+    <div><strong>Recuperación Anti-Entropía:</strong> <strong>${fmtInt(cx.recovery_catchups)}</strong> puestas al día · Réplicas convergidas: <strong>${fmtInt(cx.converged_replicas)}/${fmtInt(cx.node_count)}</strong> · Rendimiento: <strong class="text-cyan">${fmtInt(cx.throughput_ops_per_sec)} ops/s</strong></div>
+    <ul style="margin:0.5rem 0 0;padding-left:1.2rem;">
+      <li><strong>Fallos por familia:</strong> ${kindRows || "sin fallos"}</li>
+      <li><strong>Recuperación <code>XA 2PC</code> en vuelo:</strong> <code>${(cx.xa_recovery_sql || "").split("\n")[0]}</code></li>
+      <li><strong>SQL de fallos (PostgreSQL):</strong> <code>${(cx.sample_sql || "").slice(0, 96)}...</code></li>
+      <li><strong>Windows 10 <code>TTD</code> Chaos Replay:</strong> listo=<code>${cx.win10_ttd_ok}</code> · <code>${cx.win10_ttd_launch_flag}</code> · <code>WER DumpType=2</code> · 6-SQL verificados: <code>${cx.sql_dialects_verified}/6</code></li>
+    </ul>
+  `;
+}
+
+async function runChaosResilience() {
+  const btn = document.getElementById("btn-run-chaos-resilience");
+  btn.disabled = true;
+  btn.textContent = "Ejecutando Campaña de Caos en Rust...";
+  try {
+    const payload = {
+      seed: String(document.getElementById("cx-seed").value),
+      campaigns: String(document.getElementById("cx-campaigns").value),
+      node_count: String(document.getElementById("cx-nodes").value),
+      operations: String(document.getElementById("cx-operations").value),
+      fault_rate_permille: String(document.getElementById("cx-fault-rate").value),
+    };
+    const { data } = await apiFetch("/api/torture/resilience-chaos", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    renderChaosResilience(data);
+    await refreshStatus();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Ejecutar Campaña de Caos en Vivo";
+  }
+}
+
 async function runDiffFuzz() {
   const btn = document.getElementById("btn-run-diff-fuzz");
   btn.disabled = true;
@@ -630,6 +679,7 @@ async function runCertifyAll() {
       <div class="cert-pill"><strong>BFT &amp; Sandbox:</strong><br/><code>HotStuff Slashed</code> + <code>Seccomp/WASI</code></div>
       <div class="cert-pill"><strong>Zipf &amp; Jepsen:</strong><br/><code>-${(data.zipf_chaos.zipf_stampede.backend_load_reduction_bps / 100).toFixed(1)}%</code> BD · <code>0</code> anomalías</div>
       <div class="cert-pill"><strong>Fuzzer Diferencial:</strong><br/><code>${fmtInt(data.differential_fuzz.total_assertions_checked)}</code> checks · <code>0</code> divergencias</div>
+      <div class="cert-pill"><strong>Caos &amp; Resiliencia:</strong><br/><code>${fmtInt(data.chaos_resilience.total_faults_applied)}</code> fallos · <code>${data.chaos_resilience.silent_corruptions}</code> silenciosas</div>
       <div class="cert-pill"><strong>Tiempo Total Rust:</strong><br/><code>${(data.total_certification_micros / 1000).toFixed(2)} ms</code></div>
     `;
 
@@ -641,6 +691,7 @@ async function runCertifyAll() {
     renderBftSandbox(data.bft_sandbox);
     renderZipfChaos(data.zipf_chaos);
     renderDiffFuzz(data.differential_fuzz);
+    renderChaosResilience(data.chaos_resilience);
     await refreshStatus();
   } finally {
     btn.disabled = false;
@@ -674,6 +725,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("btn-run-bft-sandbox").addEventListener("click", runBftSandbox);
   document.getElementById("btn-run-zipf-chaos").addEventListener("click", runZipfChaos);
   document.getElementById("btn-run-diff-fuzz").addEventListener("click", runDiffFuzz);
+  document.getElementById("btn-run-chaos-resilience").addEventListener("click", runChaosResilience);
 
   document.querySelectorAll(".chip[data-preset]").forEach((chip) => {
     chip.addEventListener("click", () => applyPreset(chip.dataset.preset));

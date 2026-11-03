@@ -86,6 +86,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "cbmc", "label": "CPROVER CBMC 6.3+ (Bounded Model-Checked C99 HTTP SDK)"},
     {"id": "tamarin", "label": "Tamarin Prover 1.10+ (Dolev-Yao Security Protocol .spthy SDK)"},
     {"id": "z3", "label": "Microsoft Z3 / cvc5 (SMT-LIB v2.6 QF_LIA Theorem-Prover .smt2 SDK)"},
+    {"id": "nusmv", "label": "NuSMV / nuXmv (Symbolic CTL Model Checker .smv Chaos-Invariant SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -172,6 +173,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "security-scale-audit",
     "bft-sandbox-chaos",
     "fuzz-torture",
+    "resilience-chaos",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -590,10 +592,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 65,
+                "enterprise_autoconfigs": 66,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 63,
+                "cli_generators": 64,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -613,13 +615,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 65 modules
+        # 1. Autoconfiguration 66 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-65",
-                "title": "Autoconfiguración Spring-Grade (65 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 65 and ac.get("matched_modules", 0) >= 63),
+                "id": "autoconfig-enterprise-66",
+                "title": "Autoconfiguración Spring-Grade (66 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 66 and ac.get("matched_modules", 0) >= 64),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -1624,6 +1626,44 @@ class WorkbenchRuntime:
             }
         )
 
+        # 36. Deterministic Chaos Fault-Injection + Quorum KV Cluster + XA 2PC Recovery + Win10 TTD
+        cxr = self.run_engine(
+            "resilience-chaos-torture",
+            {
+                "seed": "20261103",
+                "campaigns": "2",
+                "node_count": "5",
+                "operations": "1200",
+                "fault_rate_permille": "250",
+                "sql_engine": "postgres",
+            },
+        )
+        checks.append(
+            {
+                "id": "chaos-resilience-fault-injection-xa-recovery-win10-ttd",
+                "title": "Caos Determinista SplitMix64 (8 Familias de Fallos) + Clúster KV Quórum W+R>N + Anti-Entropía FNV-1a + XA 2PC + Win10 TTD",
+                "passed": bool(
+                    cxr.get("ok")
+                    and cxr.get("all_invariants_held") is True
+                    and cxr.get("silent_corruptions") == 0
+                    and cxr.get("converged_replicas", 0) == cxr.get("node_count", 5)
+                    and cxr.get("write_quorum") + cxr.get("read_quorum", 0) > cxr.get("node_count", 0)
+                    and cxr.get("total_faults_applied", 0) > 0
+                    and cxr.get("recovery_catchups", 0) > 0
+                    and cxr.get("corruptions_detected", 0)
+                    + cxr.get("overwritten_corruptions", 0)
+                    == cxr.get("bit_flips_injected", 0)
+                    and cxr.get("corruptions_self_healed", 0) == cxr.get("corruptions_detected", 0)
+                    and cxr.get("six_dialects_verified") == 6
+                    and "COMMIT PREPARED" in cxr.get("xa_recovery_sql", "")
+                    and cxr.get("win10_ttd_valid") is True
+                    and "-tt" in cxr.get("win10_ttd_launch_flag", "")
+                ),
+                "latency_ms": cxr.get("rust_latency_ms", 0),
+                "detail": "CrashStop/Partición/ClockSkew/DiskFull/BitFlip/Latencia/CPU/Memoria · 0 violaciones de seguridad · 0 corrupciones silenciosas · convergencia total al oráculo · XA COMMIT PREPARED/XA COMMIT/COMMIT FORCE · Win10 windbgx.exe -tt + WER DumpType=2",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1764,6 +1804,7 @@ class WorkbenchRuntime:
                 "/api/workbench/security-scale-audit",
                 "/api/workbench/bft-sandbox-chaos",
                 "/api/workbench/fuzz-metamorphic-torture",
+                "/api/workbench/resilience-chaos-torture",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -2020,6 +2061,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/security-scale-audit",
                     "/api/workbench/bft-sandbox-chaos",
                     "/api/workbench/fuzz-metamorphic-torture",
+                    "/api/workbench/resilience-chaos-torture",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

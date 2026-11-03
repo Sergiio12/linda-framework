@@ -241,6 +241,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "metamorphic-oracle"
             | "win10-pageheap",
         ) => super::fuzz_metamorphic_torture_gen::generate_fuzz_torture(&arguments[1..]),
+        Some(
+            "resilience-torture"
+            | "chaos-torture"
+            | "xa-recovery"
+            | "win10-ttd-replay",
+        ) => super::resilience_gen::generate_resilience_torture(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

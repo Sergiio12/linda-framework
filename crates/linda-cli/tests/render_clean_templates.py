@@ -173,6 +173,9 @@ mod scada_genomics_dnssec_gen;
 #[path = "{root}/crates/linda-cli/src/rail_quantum_otn_gen.rs"]
 #[allow(dead_code)]
 mod rail_quantum_otn_gen;
+#[path = "{root}/crates/linda-cli/src/resilience_gen.rs"]
+#[allow(dead_code)]
+mod resilience_gen;
 #[path = "{root}/crates/linda-cli/src/nuclear_seismic_uwb_gen.rs"]
 #[allow(dead_code)]
 mod nuclear_seismic_uwb_gen;

@@ -1757,6 +1757,35 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 125,
+                "method": "tools/call",
+                "params": {
+                    "name": "chaos_resilience_fault_injection_planner",
+                    "arguments": {
+                        "seed": 20261103,
+                        "campaigns": 4,
+                        "node_count": 5,
+                        "operations": 2048,
+                        "fault_rate_permille": 200,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 126,
+                "method": "tools/call",
+                "params": {
+                    "name": "chaos_sql_xa_recovery_win10_ttd_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "fault_kind": "bit_flip_corruption",
+                        "xid": "linda-chaos-xa-01",
+                        "app_name": "linda-resilience",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1766,9 +1795,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 124)  # notification yields no response
+        self.assertEqual(len(responses), 126)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 134)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 136)
         space_subsea = json.loads(responses[116]["result"]["content"][0]["text"])
         self.assertEqual(space_subsea["cdm_conjunction_verdict"], "RedManeuverRequired")
         self.assertEqual(space_subsea["api1130_npw_leak_offset_m"], 20000)
@@ -1794,6 +1823,15 @@ class AgentsEnvironmentTests(unittest.TestCase):
         fuzz_z3 = json.loads(responses[123]["result"]["content"][0]["text"])
         self.assertEqual(fuzz_z3["win10_flg_heap_page_allocs_hex"], "0x02000000")
         self.assertIn("--target z3", fuzz_z3["z3_sdk_command"])
+        chaos_plan = json.loads(responses[124]["result"]["content"][0]["text"])
+        self.assertEqual(chaos_plan["write_quorum"], 3)
+        self.assertTrue(chaos_plan["quorum_intersection"])
+        self.assertEqual(chaos_plan["expected_safety_violations"], 0)
+        self.assertEqual(chaos_plan["expected_converged_replicas"], 5)
+        chaos_xa = json.loads(responses[125]["result"]["content"][0]["text"])
+        self.assertEqual(chaos_xa["win10_ttd_debugger"], "windbgx.exe -tt -accepteula -o")
+        self.assertEqual(chaos_xa["xa_inflight_recovery_sql"], "COMMIT PREPARED 'linda-chaos-xa-01';")
+        self.assertIn("--target nusmv", chaos_xa["nusmv_sdk_command"])
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

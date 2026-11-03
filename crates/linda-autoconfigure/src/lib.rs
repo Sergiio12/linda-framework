@@ -8939,6 +8939,109 @@ impl AutoConfiguration for EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoC
     }
 }
 
+/// Auto-configuration (#66) for Deterministic Chaos Fault-Injection Torture
+/// (`SplitMix64` schedules, quorum-replicated `KV` cluster, `FNV-1a` self-healing) and
+/// `XA` `2PC` in-flight recovery planning under `linda.enterprise.resilience_chaos_torture.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseChaosResilienceFaultInjectionAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseChaosResilienceFaultInjectionAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.resilience_chaos_torture"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals(
+                    "linda.enterprise.resilience_chaos_torture.enabled",
+                    "true",
+                )
+                .match_if_missing(true),
+            ),
+            Box::new(
+                MissingComponentCondition::<linda_core::ReplicatedKvChaosCluster>::new(),
+            ),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        use linda_core::{ChaosResilienceCampaignRunner, ReplicatedKvChaosCluster};
+
+        let env = context.environment();
+        let seed = u64::from(parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.resilience_chaos_torture.seed",
+            20_261_103,
+            "32-bit deterministic chaos PRNG seed",
+        )?);
+        let node_count = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.resilience_chaos_torture.node-count",
+            5,
+            "chaos cluster node count in 3..=9",
+        )? as usize;
+        let write_quorum = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.resilience_chaos_torture.write-quorum",
+            3,
+            "write quorum W in 2..=node_count with W + R > N",
+        )? as usize;
+        let read_quorum = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.resilience_chaos_torture.read-quorum",
+            3,
+            "read quorum R in 1..=node_count with W + R > N",
+        )? as usize;
+        let operations = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.resilience_chaos_torture.operations",
+            2_048,
+            "chaos campaign client operations in 64..=100_000",
+        )? as usize;
+        let fault_rate_permille = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.resilience_chaos_torture.fault-rate-permille",
+            200,
+            "fault injection rate in 1..=900 per mille",
+        )?;
+
+        let cluster = ReplicatedKvChaosCluster::new(node_count, write_quorum, read_quorum)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.resilience_chaos_torture.write-quorum".into(),
+                        value: write_quorum.to_string(),
+                        expected: "quorum configuration with W + R > node_count",
+                    },
+                )
+            })?;
+        let campaign = ChaosResilienceCampaignRunner::new(
+            seed,
+            node_count,
+            write_quorum,
+            read_quorum,
+            operations,
+            fault_rate_permille,
+        )
+        .map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.resilience_chaos_torture.operations".into(),
+                    value: operations.to_string(),
+                    expected: "operations in 64..=100_000 with fault rate <= 900 permille",
+                },
+            )
+        })?;
+
+        context.register(cluster)?;
+        if !context.contains::<ChaosResilienceCampaignRunner>() {
+            context.register(campaign)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -8956,7 +9059,8 @@ impl AutoConfiguration for EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoC
 /// [`MaglevSurfAndSnapshotCutAutoConfiguration`], [`CraqMonkeyAndS3FifoAutoConfiguration`],
 /// [`CorfuMasstreeAndCuckooTableAutoConfiguration`], [`FasterBwTreeAndThetaKllAutoConfiguration`],
 /// [`BatchAopAndPredicateAutoConfiguration`], [`StateMachineEipAndBackpressureAutoConfiguration`],
-/// [`AiRagConfigEpochAndSessionAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`].
+/// [`AiRagConfigEpochAndSessionAutoConfiguration`], [`MtlsTrustAutoConfiguration`], and [`WebhookAutoConfiguration`],
+/// plus the wave auto-configurations up to [`EnterpriseChaosResilienceFaultInjectionAutoConfiguration`].
 pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     let mut all = standard();
     all.push(Box::new(TelemetryAutoConfiguration));
@@ -9056,6 +9160,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseChaosResilienceFaultInjectionAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -9979,7 +10086,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, true, true, true, false, false
+                true, true, true, true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -12758,6 +12865,63 @@ mod tests {
         )
         .expect("disabled cleanly"));
         assert!(!ctx.contains::<linda_core::DeterministicSplitMix64Fuzzer>());
+    }
+
+    #[test]
+    fn enterprise_chaos_resilience_registers_cluster_and_campaign_runner() {
+        let ctx = ApplicationContext::default();
+        assert!(apply(
+            &EnterpriseChaosResilienceFaultInjectionAutoConfiguration,
+            &ctx,
+        )
+        .expect("chaos resilience autoconfig"));
+        assert!(ctx.contains::<linda_core::ReplicatedKvChaosCluster>());
+        assert!(ctx.contains::<linda_core::ChaosResilienceCampaignRunner>());
+
+        let runner = ctx
+            .get::<linda_core::ChaosResilienceCampaignRunner>()
+            .expect("campaign runner bean");
+        let report = runner.execute_campaign().expect("chaos campaign");
+        assert_eq!(report.safety_violations, 0);
+        assert_eq!(report.silent_corruptions, 0);
+        assert_eq!(report.converged_replicas, report.node_count);
+        assert!(report.all_invariants_held());
+    }
+
+    #[test]
+    fn enterprise_chaos_resilience_respects_disabled_toggle() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.resilience_chaos_torture.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(
+            &EnterpriseChaosResilienceFaultInjectionAutoConfiguration,
+            &ctx,
+        )
+        .expect("disabled cleanly"));
+        assert!(!ctx.contains::<linda_core::ReplicatedKvChaosCluster>());
+    }
+
+    #[test]
+    fn enterprise_chaos_resilience_rejects_invalid_quorum_topology() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.resilience_chaos_torture.write-quorum", "1")
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseChaosResilienceFaultInjectionAutoConfiguration,
+            &ctx,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn enterprise_set_grows_to_sixty_six_with_chaos_resilience() {
+        let all = enterprise();
+        assert_eq!(all.len(), 66);
+        assert!(all.iter().any(|cfg| cfg.name() == "linda.enterprise.resilience_chaos_torture"));
     }
 
     #[test]

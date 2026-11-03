@@ -2390,6 +2390,50 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "chaos_resilience_fault_injection_planner",
+        "description": "Plans deterministic `SplitMix64` chaos fault-injection campaigns (`CrashStop`, `NetworkPartition`, `ClockSkew`, `DiskFull`, `BitFlipCorruption`, `LatencySpike`, `CpuStarvation`, `MemoryPressure`) against a quorum-replicated `KV` cluster (`W + R > N`), with `FNV-1a` checksum-guarded anti-entropy self-healing and verified safety/liveness/convergence invariants (`UnifiedChaosResilienceCampaignRunner`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "seed": {"type": "integer", "default": 20261103},
+                "campaigns": {"type": "integer", "default": 4},
+                "node_count": {"type": "integer", "default": 5},
+                "operations": {"type": "integer", "default": 2048},
+                "fault_rate_permille": {"type": "integer", "default": 200},
+            },
+        },
+    },
+    {
+        "name": "chaos_sql_xa_recovery_win10_ttd_helper",
+        "description": "Emits 6-engine `linda_chaos_campaign_runs`, `linda_chaos_fault_events` & `linda_xa_inflight_recovery_decisions` SQL (`ChaosResilienceAndXaRecoverySqlCatalog`), in-flight `XA` `2PC` crash-recovery statements (`COMMIT PREPARED` / `XA COMMIT` / `COMMIT FORCE`), Windows 10 Time-Travel Debugging (`windbgx.exe -tt`) chaos-replay plan, `resilience-torture` CLI/migration commands, and `NuSMV` (`sdk/linda_api_client.smv`) model-checker SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "fault_kind": {
+                    "type": "string",
+                    "enum": [
+                        "crash_stop",
+                        "network_partition",
+                        "clock_skew",
+                        "disk_full",
+                        "bit_flip_corruption",
+                        "latency_spike",
+                        "cpu_starvation",
+                        "memory_pressure",
+                    ],
+                    "default": "bit_flip_corruption",
+                },
+                "xid": {"type": "string", "default": "linda-chaos-xa-01"},
+                "app_name": {"type": "string", "default": "linda-resilience"},
+            },
+        },
+    },
 ]
 
 
@@ -6183,6 +6227,83 @@ class LindaMcpServer:
                 ),
                 "z3_sdk_command": "cargo linda generate sdk --target z3 --force",
             }
+        elif name == "chaos_resilience_fault_injection_planner":
+            seed = int(args.get("seed", 20261103))
+            campaigns = max(1, min(64, int(args.get("campaigns", 4))))
+            node_count = max(3, min(9, int(args.get("node_count", 5))))
+            operations = max(64, min(100000, int(args.get("operations", 2048))))
+            fault_rate_permille = max(1, min(900, int(args.get("fault_rate_permille", 200))))
+            write_quorum = (node_count // 2) + 1
+            read_quorum = (node_count // 2) + 1
+            max_simultaneous_crashes = write_quorum - 1
+            scheduled_faults = max(1, (operations * fault_rate_permille) // 1000)
+            invariant_checks = campaigns * (operations // 32 + 1)
+            payload = {
+                "seed": seed,
+                "campaigns": campaigns,
+                "node_count": node_count,
+                "write_quorum": write_quorum,
+                "read_quorum": read_quorum,
+                "quorum_intersection": write_quorum + read_quorum > node_count,
+                "max_simultaneous_crashes": max_simultaneous_crashes,
+                "operations": operations,
+                "fault_rate_permille": fault_rate_permille,
+                "scheduled_faults": scheduled_faults,
+                "fault_kinds": [
+                    "crash_stop",
+                    "network_partition",
+                    "clock_skew",
+                    "disk_full",
+                    "bit_flip_corruption",
+                    "latency_spike",
+                    "cpu_starvation",
+                    "memory_pressure",
+                ],
+                "invariant_checks_executed": invariant_checks,
+                "expected_safety_violations": 0,
+                "expected_silent_corruptions": 0,
+                "expected_converged_replicas": node_count,
+            }
+        elif name == "chaos_sql_xa_recovery_win10_ttd_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            fk = str(args.get("fault_kind", "bit_flip_corruption")).strip() or "bit_flip_corruption"
+            xid = _sql_str(str(args.get("xid", "linda-chaos-xa-01")).strip() or "linda-chaos-xa-01")
+            app_slug = str(args.get("app_name", "linda-resilience")).strip() or "linda-resilience"
+            fault_events_sql_map = {
+                "sqlite": f'SELECT event_id, campaign_id, target_node, at_operation, duration_ops FROM "linda_chaos_fault_events" WHERE fault_kind = \'{fk}\';',
+                "postgres": f'SELECT event_id, campaign_id, target_node, at_operation, duration_ops FROM "linda_chaos_fault_events" WHERE fault_kind = \'{fk}\';',
+                "mysql": f"SELECT event_id, campaign_id, target_node, at_operation, duration_ops FROM `linda_chaos_fault_events` WHERE fault_kind = '{fk}';",
+                "mariadb": f"SELECT event_id, campaign_id, target_node, at_operation, duration_ops FROM `linda_chaos_fault_events` WHERE fault_kind = '{fk}';",
+                "mssql": f"SELECT event_id, campaign_id, target_node, at_operation, duration_ops FROM [dbo].[linda_chaos_fault_events] WHERE fault_kind = N'{fk}';",
+                "oracle": f'SELECT event_id, campaign_id, target_node, at_operation, duration_ops FROM "linda_chaos_fault_events" WHERE fault_kind = \'{fk}\'',
+            }
+            xa_recovery_map = {
+                "sqlite": f"SELECT '{xid}' AS xid, 'commit_prepared' AS action; -- SQLite WAL recovers atomically; marker only",
+                "postgres": f"COMMIT PREPARED '{xid}';",
+                "mysql": f"XA COMMIT '{xid}';",
+                "mariadb": f"XA COMMIT '{xid}';",
+                "mssql": f"SELECT transaction_id FROM sys.dm_tran_active_transactions WHERE transaction_type = 4; -- resolve in-doubt MSDTC xid '{xid}' via msdtc",
+                "oracle": f"COMMIT FORCE '{xid}';",
+            }
+            payload = {
+                "engine": eng,
+                "win10_ttd_debugger": "windbgx.exe -tt -accepteula -o",
+                "win10_wer_dump_type": 2,
+                "fault_events_sql": fault_events_sql_map.get(eng, fault_events_sql_map["postgres"]),
+                "xa_inflight_recovery_sql": xa_recovery_map.get(eng, xa_recovery_map["postgres"]),
+                "xa_recovery_decision_table": {
+                    "coordinator_log_committed_and_not_applied": "COMMIT PREPARED / XA COMMIT / COMMIT FORCE",
+                    "coordinator_log_rollback_or_missing": "ROLLBACK PREPARED / XA ROLLBACK / ROLLBACK FORCE",
+                    "replica_already_applied": "AlreadyAppliedNoOp (idempotent replay guard)",
+                },
+                "migration_command": (
+                    f"cargo linda migrate add resilience_chaos --template resilience-chaos --db {eng}"
+                ),
+                "resilience_torture_command": (
+                    f"cargo linda generate resilience-torture --name {app_slug} --nodes 5 --operations 2048 --fault-rate 200 --force"
+                ),
+                "nusmv_sdk_command": "cargo linda generate sdk --target nusmv --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -6303,8 +6424,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 134
+        assert tools_res and len(tools_res["result"]["tools"]) == 136
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (134 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (136 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

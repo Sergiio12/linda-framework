@@ -215,8 +215,8 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         st, _, status_data = self._http_json("GET", "/api/status")
         self.assertEqual(st, 200)
         self.assertEqual(status_data["service"], "Linda Security & Scalability Torture Lab v3.0")
-        self.assertEqual(status_data["enterprise_autoconfigs_total"], 65)
-        self.assertEqual(status_data["enterprise_autoconfigs_applied"], 63)
+        self.assertEqual(status_data["enterprise_autoconfigs_total"], 66)
+        self.assertEqual(status_data["enterprise_autoconfigs_applied"], 64)
         self.assertTrue(status_data["windows10_ddos_shield"]["ready"])
 
         st, _, cert = self._http_json("POST", "/api/certify-all", {})
@@ -373,6 +373,52 @@ class SecurityAndScalabilityPortalE2ETests(unittest.TestCase):
         self.assertEqual(df["windows10_pageheap_wer"]["fls_hpa_global_flag_hex"], "0x02000000")
         self.assertGreater(df["throughput_checks_per_sec"], 0)
         self.assertGreater(df["total_assertions_checked"], 10_000)
+
+    def test_07_deterministic_chaos_fault_injection_xa_recovery_and_win10_ttd(self) -> None:
+        st, _, cx = self._http_json(
+            "POST",
+            "/api/torture/resilience-chaos",
+            {
+                "seed": "20261103",
+                "campaigns": "3",
+                "node_count": "5",
+                "operations": "3000",
+                "fault_rate_permille": "250",
+            },
+        )
+        self.assertEqual(st, 200)
+        self.assertTrue(cx["ok"])
+        self.assertTrue(cx["all_invariants_held"])
+        self.assertEqual(cx["seed"], 20261103)
+        self.assertEqual(cx["node_count"], 5)
+        self.assertEqual(cx["write_quorum"], 3)
+        self.assertEqual(cx["read_quorum"], 3)
+        self.assertTrue(cx["quorum_intersection"])
+        self.assertEqual(cx["safety_violations"], 0)
+        self.assertEqual(cx["silent_corruptions"], 0)
+        self.assertEqual(cx["converged_replicas"], 5)
+        self.assertEqual(cx["sql_dialects_verified"], 6)
+        self.assertGreater(cx["operations"], 0)
+        self.assertGreater(cx["writes_committed"], 0)
+        self.assertGreater(cx["total_faults_applied"], 0)
+        self.assertEqual(
+            cx["corruptions_detected"] + cx["overwritten_corruptions"],
+            cx["bit_flips_injected"],
+        )
+        self.assertEqual(cx["corruptions_self_healed"], cx["corruptions_detected"])
+        self.assertGreater(cx["recovery_catchups"], 0)
+        self.assertGreater(cx["invariant_checks_executed"], 0)
+        self.assertGreater(cx["throughput_ops_per_sec"], 0)
+        self.assertIn("COMMIT PREPARED", cx["xa_recovery_sql"])
+        self.assertTrue(cx["win10_ttd_ok"])
+        self.assertIn("-tt", cx["win10_ttd_launch_flag"])
+
+        # The certify-all receipt now includes the chaos resilience verdict.
+        st_cert, _, cert = self._http_json("POST", "/api/certify-all", {})
+        self.assertEqual(st_cert, 200)
+        self.assertTrue(cert["certified"])
+        self.assertTrue(cert["chaos_resilience"]["all_invariants_held"])
+        self.assertEqual(cert["chaos_resilience"]["silent_corruptions"], 0)
 
 
 if __name__ == "__main__":

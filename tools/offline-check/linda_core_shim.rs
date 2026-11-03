@@ -254,6 +254,8 @@ pub mod redfish_ipmi_bmc_dcim_liquid_cooling;
 pub mod reed_solomon_ec;
 #[path = "../../crates/linda-core/src/resilience.rs"]
 pub mod resilience;
+#[path = "../../crates/linda-core/src/resilience_fault_injection_torture.rs"]
+pub mod resilience_fault_injection_torture;
 #[path = "../../crates/linda-core/src/rfc6902_json_patch.rs"]
 pub mod rfc6902_json_patch;
 #[path = "../../crates/linda-core/src/ros2_dds_rtps_robotics.rs"]

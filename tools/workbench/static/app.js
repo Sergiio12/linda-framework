@@ -1160,6 +1160,35 @@
     runFuzzMetamorphicTorture();
   });
 
+  // Tab 34: Deterministic Chaos Fault-Injection + Quorum KV Cluster + XA 2PC Recovery + Win10 TTD
+  async function runChaosResilienceTorture() {
+    const { body } = await apiPost('/api/workbench/resilience-chaos-torture', {
+      seed: $('cxr-seed').value,
+      campaigns: $('cxr-campaigns').value,
+      node_count: $('cxr-nodes').value,
+      operations: $('cxr-operations').value,
+      fault_rate_permille: $('cxr-rate').value,
+      sql_engine: $('cxr-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.all_invariants_held &&
+        body.silent_corruptions === 0 &&
+        body.converged_replicas === body.node_count &&
+        body.write_quorum + body.read_quorum > body.node_count &&
+        body.six_dialects_verified === 6 &&
+        body.win10_ttd_valid
+    );
+    const verdict = $('cxr-verdict');
+    verdict.textContent = ok
+      ? `${body.total_faults_applied} fallos · ${body.writes_committed} writes · ${body.recovery_catchups} catch-ups · ${body.invariant_checks_executed} invariantes · ${body.rust_latency_ms} ms`
+      : `VIOLACIÓN DE SEGURIDAD O CORRUPCIÓN SILENCIOSA EN CAMPAÑA DE CAOS`;
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('cxr-output').textContent = pretty(body);
+  }
+  $('run-cxr-btn').addEventListener('click', runChaosResilienceTorture);
+  $('cxr-sql').addEventListener('change', runChaosResilienceTorture);
+
   // Initial bootstrap
   async function bootstrap() {
     try {

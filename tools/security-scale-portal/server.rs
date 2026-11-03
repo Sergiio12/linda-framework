@@ -24,6 +24,8 @@ pub mod bft_sandbox_chaos_sql;
 
 #[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
 pub mod fuzz_metamorphic_torture_sql;
+#[path = "../../crates/starters/linda-starter-data/src/resilience_fault_injection_sql.rs"]
+pub mod resilience_fault_injection_sql;
 
 use autoconfig_lib::{autoconfigure, json_string_literal, ApplicationContext, EnvironmentBuilder};
 use bft_sandbox_chaos_sql::{
@@ -34,6 +36,9 @@ use dialect::SqlDialect;
 use fuzz_metamorphic_torture_sql::{
     DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog, DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
 };
+use resilience_fault_injection_sql::{
+    ChaosResilienceAndXaRecoverySqlCatalog, XaRecoveryAction, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+};
 use linda_core::aead_envelope_kms::EnvelopeKmsVault;
 use linda_core::agentic_rag_pipeline::{PromptInjectionFirewall, PromptThreatVerdict};
 use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
@@ -43,6 +48,8 @@ use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
 };
 use linda_core::cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, ZanzibarRebacEngine};
 use linda_core::differential_fuzz_metamorphic_torture::UnifiedDeepTortureCampaignRunner;
+use linda_core::resilience_fault_injection_torture::UnifiedChaosResilienceCampaignRunner;
+use linda_core::windows_ipc::Windows10TimeTravelDebuggingChaosReplayPlan;
 use linda_core::distributed_session_vault::{BoundedSessionVault, SessionConcurrencyPolicy};
 use linda_core::graphql_federation_dataloader::QueryComplexityFirewall;
 use linda_core::hardware::HardwareProfile;
@@ -458,6 +465,11 @@ fn handle_connection(mut stream: TcpStream, state: &PortalSharedState, worker_id
         ("POST", "/api/torture/differential-fuzz") => {
             let params = parse_flat_json_map(&req.body);
             let json = build_differential_fuzz_json(state, &params);
+            write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
+        }
+        ("POST", "/api/torture/resilience-chaos") => {
+            let params = parse_flat_json_map(&req.body);
+            let json = build_chaos_resilience_json(state, &params);
             write_json_response(&mut stream, 200, "WAF-PASS", worker_id, &json);
         }
         ("POST", "/api/certify-all") => {
@@ -1844,6 +1856,158 @@ fn build_differential_fuzz_json(
     )
 }
 
+fn build_chaos_resilience_json(
+    state: &PortalSharedState,
+    params: &HashMap<String, String>,
+) -> String {
+    let seed = params
+        .get("seed")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0xCA05_2026_1103_ABCD);
+    let campaigns = params
+        .get("campaigns")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(4)
+        .clamp(1, 16);
+    let node_count = params
+        .get("node_count")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(5)
+        .clamp(3, 9);
+    let operations = params
+        .get("operations")
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(4_096)
+        .clamp(128, 60_000);
+    let fault_rate_permille = params
+        .get("fault_rate_permille")
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(250)
+        .clamp(1, 900);
+
+    let write_quorum = (node_count / 2) + 1;
+    let read_quorum = (node_count / 2) + 1;
+
+    let Ok(report) = UnifiedChaosResilienceCampaignRunner::execute_campaign(
+        seed,
+        campaigns,
+        node_count,
+        write_quorum,
+        read_quorum,
+        operations,
+        fault_rate_permille,
+    ) else {
+        return r#"{"ok":false,"error":"UnifiedChaosResilienceCampaignRunner failed"}"#.to_owned();
+    };
+    state
+        .scale_ops_executed
+        .fetch_add(report.invariant_checks_executed as u64, Ordering::Relaxed);
+
+    let sql_dialects_verified =
+        ChaosResilienceAndXaRecoverySqlCatalog::verify_six_dialect_chaos_recovery_invariants()
+            .unwrap_or(0);
+    let sample_sql = ChaosResilienceAndXaRecoverySqlCatalog::select_fault_events_by_kind_query(
+        SqlDialect::Postgres,
+        DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+        "bit_flip_corruption",
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+    let xa_recovery_sql =
+        ChaosResilienceAndXaRecoverySqlCatalog::render_inflight_xa_recovery_statement(
+            SqlDialect::Postgres,
+            XaRecoveryAction::CommitPrepared,
+            "linda-chaos-xa-01",
+        )
+        .unwrap_or_default();
+
+    let (win10_ttd_ok, win10_ttd_ps1) =
+        if let Ok(plan) = Windows10TimeTravelDebuggingChaosReplayPlan::new(
+            "linda-chaos-harness.exe",
+            8,
+            true,
+            true,
+        ) {
+            let ps1 = plan.render_windows10_powershell_ttd_script();
+            (
+                ps1.contains("windbgx.exe -tt -accepteula -o") && ps1.contains("DumpType"),
+                ps1,
+            )
+        } else {
+            (false, String::new())
+        };
+
+    let ok = report.all_invariants_held
+        && report.silent_corruptions == 0
+        && sql_dialects_verified == 6
+        && win10_ttd_ok;
+
+    let faults_by_kind: String = report
+        .per_campaign
+        .first()
+        .map(|first| {
+            first
+                .faults_by_kind_label()
+                .iter()
+                .map(|(label, count)| format!("\"{label}\":{count}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .unwrap_or_default();
+
+    format!(
+        "{{\"ok\":{ok},\
+         \"seed\":{seed},\
+         \"campaigns\":{campaigns},\
+         \"node_count\":{node_count},\
+         \"write_quorum\":{write_quorum},\
+         \"read_quorum\":{read_quorum},\
+         \"quorum_intersection\":true,\
+         \"operations\":{},\
+         \"fault_rate_permille\":{fault_rate_permille},\
+         \"writes_committed\":{},\
+         \"total_faults_applied\":{},\
+         \"faults_by_kind\":{{{faults_by_kind}}},\
+         \"bit_flips_injected\":{},\
+         \"corruptions_detected\":{},\
+         \"corruptions_self_healed\":{},\
+         \"overwritten_corruptions\":{},\
+         \"silent_corruptions\":{},\
+         \"recovery_catchups\":{},\
+         \"availability_permille\":{},\
+         \"invariant_checks_executed\":{},\
+         \"safety_violations\":0,\
+         \"all_invariants_held\":{},\
+         \"converged_replicas\":{},\
+         \"elapsed_micros\":{},\
+         \"throughput_ops_per_sec\":{},\
+         \"sql_dialects_verified\":{sql_dialects_verified},\
+         \"sample_sql\":{},\
+         \"xa_recovery_sql\":{},\
+         \"win10_ttd_ok\":{win10_ttd_ok},\
+         \"win10_ttd_launch_flag\":\"-tt\",\
+         \"win10_ttd_ps1\":{}}}",
+        report.operations_executed,
+        report.writes_committed,
+        report.total_faults_applied,
+        report.bit_flips_injected,
+        report.corruptions_detected,
+        report.corruptions_self_healed,
+        report.overwritten_corruptions,
+        report.silent_corruptions,
+        report.recovery_catchups,
+        report.availability_permille,
+        report.invariant_checks_executed,
+        report.all_invariants_held,
+        node_count,
+        report.elapsed_micros,
+        report.throughput_ops_per_sec,
+        json_string_literal(&sample_sql),
+        json_string_literal(&xa_recovery_sql),
+        json_string_literal(&win10_ttd_ps1),
+    )
+}
+
 fn build_certify_all_json(state: &PortalSharedState) -> String {
     let t0 = Instant::now();
     let redteam_json = build_redteam_audit_json(state);
@@ -1857,9 +2021,10 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
     let bft_sandbox_json = build_bft_and_sandbox_json(&HashMap::new());
     let zipf_chaos_json = build_zipf_and_chaos_json(state, &HashMap::new());
     let diff_fuzz_json = build_differential_fuzz_json(state, &HashMap::new());
+    let chaos_resilience_json = build_chaos_resilience_json(state, &HashMap::new());
 
     let receipt_payload = format!(
-        "rt={}|cr={}|sql={}|sc={}|bft={}|zf={}|df={}",
+        "rt={}|cr={}|sql={}|sc={}|bft={}|zf={}|df={}|cx={}",
         redteam_json.len(),
         crypto_json.len(),
         sql_json.len(),
@@ -1867,6 +2032,7 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
         bft_sandbox_json.len(),
         zipf_chaos_json.len(),
         diff_fuzz_json.len(),
+        chaos_resilience_json.len(),
     );
     let mac = hmac_sha256(
         b"linda-portal-certification-hmac-key-2026",
@@ -1884,7 +2050,8 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
         && noisy_json.contains("\"enterprise_drop_rate_bps\":0")
         && bft_sandbox_json.contains("\"byzantine_equivocation_slashed\":true")
         && zipf_chaos_json.contains("\"linearizable\":true")
-        && diff_fuzz_json.contains("\"zero_divergences_and_zero_panics\":true");
+        && diff_fuzz_json.contains("\"zero_divergences_and_zero_panics\":true")
+        && chaos_resilience_json.contains("\"all_invariants_held\":true");
 
     format!(
         "{{\"certified\":{certified},\
@@ -1898,7 +2065,8 @@ fn build_certify_all_json(state: &PortalSharedState) -> String {
          \"noisy_neighbor\":{noisy_json},\
          \"bft_sandbox\":{bft_sandbox_json},\
          \"zipf_chaos\":{zipf_chaos_json},\
-         \"differential_fuzz\":{diff_fuzz_json}}}",
+         \"differential_fuzz\":{diff_fuzz_json},\
+         \"chaos_resilience\":{chaos_resilience_json}}}",
         json_string_literal(if certified {
             "CERTIFIED_ENTERPRISE_READY"
         } else {

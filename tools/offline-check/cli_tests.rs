@@ -81,6 +81,8 @@ mod payments_attestation_grid_gen;
 mod quic_lineage_gnss_gen;
 #[path = "../../crates/linda-cli/src/rail_quantum_otn_gen.rs"]
 mod rail_quantum_otn_gen;
+#[path = "../../crates/linda-cli/src/resilience_gen.rs"]
+mod resilience_gen;
 #[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
 mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/scada_genomics_dnssec_gen.rs"]

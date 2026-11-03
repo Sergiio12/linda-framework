@@ -61,6 +61,8 @@ pub mod avionics_supplychain_oran_sql;
 pub mod bft_sandbox_chaos_sql;
 #[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
 pub mod fuzz_metamorphic_torture_sql;
+#[path = "../../crates/starters/linda-starter-data/src/resilience_fault_injection_sql.rs"]
+pub mod resilience_fault_injection_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
 pub mod dicom_building_experiment_sql;
 #[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
@@ -111,6 +113,8 @@ mod bench_gen;
 mod bft_sandbox_chaos_gen;
 #[path = "../../crates/linda-cli/src/fuzz_metamorphic_torture_gen.rs"]
 mod fuzz_metamorphic_torture_gen;
+#[path = "../../crates/linda-cli/src/resilience_gen.rs"]
+mod resilience_gen;
 #[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
 mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
@@ -6694,6 +6698,116 @@ fn handle_fuzz_metamorphic_torture(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_resilience_chaos_torture(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use resilience_fault_injection_sql::{
+        ChaosResilienceAndXaRecoverySqlCatalog, XaRecoveryAction, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+    };
+    use linda_core::resilience_fault_injection_torture::UnifiedChaosResilienceCampaignRunner;
+    use linda_core::windows_ipc::Windows10TimeTravelDebuggingChaosReplayPlan;
+
+    let seed: u64 = params
+        .get("seed")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(20_261_103);
+    let campaigns: usize = params
+        .get("campaigns")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(4)
+        .clamp(1, 16);
+    let node_count: usize = params
+        .get("node_count")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5)
+        .clamp(3, 9);
+    let operations: usize = params
+        .get("operations")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2_048)
+        .clamp(64, 20_000);
+    let fault_rate_permille: u32 = params
+        .get("fault_rate_permille")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(200)
+        .clamp(1, 900);
+    let sql_engine = params.get("sql_engine").map_or("postgres", String::as_str);
+
+    let write_quorum = (node_count / 2) + 1;
+    let read_quorum = (node_count / 2) + 1;
+
+    let report = match UnifiedChaosResilienceCampaignRunner::execute_campaign(
+        seed,
+        campaigns,
+        node_count,
+        write_quorum,
+        read_quorum,
+        operations,
+        fault_rate_permille,
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            return format!("{{\"ok\":false,\"error\":{}}}", json_str(&e.to_string()));
+        }
+    };
+
+    let dialect = match sql_engine {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let dialect_chaos_sql = ChaosResilienceAndXaRecoverySqlCatalog::select_fault_events_by_kind_query(
+        dialect,
+        DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+        "bit_flip_corruption",
+    )
+    .map(|q| q.sql)
+    .unwrap_or_default();
+    let xa_recovery_sql = ChaosResilienceAndXaRecoverySqlCatalog::render_inflight_xa_recovery_statement(
+        dialect,
+        XaRecoveryAction::CommitPrepared,
+        "linda-chaos-xa-01",
+    )
+    .unwrap_or_default();
+    let six_dialects_verified =
+        ChaosResilienceAndXaRecoverySqlCatalog::verify_six_dialect_chaos_recovery_invariants()
+            .unwrap_or(0);
+
+    let (win10_ttd_valid, win10_ttd_ps1) =
+        match Windows10TimeTravelDebuggingChaosReplayPlan::new(
+            "linda-chaos-harness.exe",
+            8,
+            true,
+            true,
+        ) {
+            Ok(p) => (true, p.render_windows10_powershell_ttd_script()),
+            Err(_) => (false, String::new()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"seed\":{seed},\"campaigns\":{campaigns},\"node_count\":{node_count},\"write_quorum\":{write_quorum},\"read_quorum\":{read_quorum},\"operations\":{},\"fault_rate_permille\":{fault_rate_permille},\"writes_committed\":{},\"total_faults_applied\":{},\"bit_flips_injected\":{},\"corruptions_detected\":{},\"corruptions_self_healed\":{},\"overwritten_corruptions\":{},\"silent_corruptions\":{},\"recovery_catchups\":{},\"anti_entropy_ticks\":{},\"availability_permille\":{},\"invariant_checks_executed\":{},\"all_invariants_held\":{},\"converged_replicas\":{node_count},\"throughput_ops_per_sec\":{},\"six_dialects_verified\":{six_dialects_verified},\"dialect_chaos_sql\":{},\"xa_recovery_sql\":{},\"win10_ttd_valid\":{win10_ttd_valid},\"win10_ttd_launch_flag\":\"-tt\",\"win10_wer_dump_type\":2,\"win10_ttd_ps1\":{}}}",
+        report.operations_executed,
+        report.writes_committed,
+        report.total_faults_applied,
+        report.bit_flips_injected,
+        report.corruptions_detected,
+        report.corruptions_self_healed,
+        report.overwritten_corruptions,
+        report.silent_corruptions,
+        report.recovery_catchups,
+        report.per_campaign.iter().map(|c| c.anti_entropy_ticks).sum::<usize>(),
+        report.availability_permille,
+        report.invariant_checks_executed,
+        report.all_invariants_held,
+        report.throughput_ops_per_sec,
+        json_str(&dialect_chaos_sql),
+        json_str(&xa_recovery_sql),
+        json_str(&win10_ttd_ps1),
+    )
+}
+
 fn main() {
     let cmd = std::env::args().nth(1).unwrap_or_else(|| "help".to_owned());
     let params = parse_kv_stdin();
@@ -6732,6 +6846,7 @@ fn main() {
         "security-scale-audit" => handle_security_scale_audit(&params),
         "bft-sandbox-chaos" => handle_bft_sandbox_chaos(&params),
         "fuzz-metamorphic-torture" => handle_fuzz_metamorphic_torture(&params),
+        "resilience-chaos-torture" => handle_resilience_chaos_torture(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))

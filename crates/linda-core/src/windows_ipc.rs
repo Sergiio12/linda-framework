@@ -5743,6 +5743,164 @@ impl Windows10PageHeapAppVerifierAndWerLocalDumpPlan {
     }
 }
 
+/// Windows 10 WinDbg Preview Time-Travel Debugging (`TTD`) recorder launch flag (`-tt`).
+pub const WIN32_TTD_RECORDER_LAUNCH_FLAG: &str = "-tt";
+/// Windows 10 WER `LocalDumps` full-dump `DumpType` (`2`).
+pub const WIN32_WER_FULL_DUMP_TYPE: u32 = 2;
+/// Windows 10 `wpr.exe` file-mode circular trace recording switch.
+pub const WIN32_WPR_FILE_MODE_SWITCH: &str = "-filemode";
+
+/// Windows 10 **Time-Travel Debugging** (`WinDbg Preview` `TTD`) chaos-replay plan (#60):
+/// wires `IFEO` `Debugger` to the `TTD` recorder so every launch of the chaos
+/// harness records a deterministic, rewindable execution trace, pairs it with
+/// `WER LocalDumps` full memory dumps (`DumpType = 2`), and optionally arms a
+/// `wpr.exe -filemode` circular performance capture for latency-spike triage.
+///
+/// Unlike `Spring Cloud Chaos Monkey` (which only injects faults and hopes for a
+/// reproducing trace), the recorded `.tt`/`.run` trace lets an engineer step
+/// backwards through the exact interleaving that broke an invariant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10TimeTravelDebuggingChaosReplayPlan {
+    image_file_name: String,
+    max_trace_count: u32,
+    enable_full_memory_dumps: bool,
+    enable_circular_wpr: bool,
+}
+
+impl Windows10TimeTravelDebuggingChaosReplayPlan {
+    /// Validates `image_file_name` (ASCII `.exe`, non-DOS-device) and `max_trace_count`
+    /// (`1..=32`): each kept `.tt` trace of a long chaos campaign can reach gigabytes,
+    /// so the retention ceiling is deliberately lower than the PageHeap dump budget.
+    pub fn new(
+        image_file_name: impl Into<String>,
+        max_trace_count: u32,
+        enable_full_memory_dumps: bool,
+        enable_circular_wpr: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let name = image_file_name.into();
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        let Some(stem) = trimmed.strip_suffix(".exe") else {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        };
+        let _ = LocalIpcEndpoint::new(stem)?;
+        if !(1..=32).contains(&max_trace_count) {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        }
+        Ok(Self {
+            image_file_name: trimmed.to_owned(),
+            max_trace_count,
+            enable_full_memory_dumps,
+            enable_circular_wpr,
+        })
+    }
+
+    /// Target `.exe` whose launches are recorded.
+    #[must_use]
+    pub fn image_file_name(&self) -> &str {
+        &self.image_file_name
+    }
+
+    /// Maximum number of kept time-travel traces.
+    #[must_use]
+    pub const fn max_trace_count(&self) -> u32 {
+        self.max_trace_count
+    }
+
+    /// Whether `WER LocalDumps` full memory dumps are armed alongside traces.
+    #[must_use]
+    pub const fn enable_full_memory_dumps(&self) -> bool {
+        self.enable_full_memory_dumps
+    }
+
+    /// Whether the circular `wpr.exe` file-mode capture is armed.
+    #[must_use]
+    pub const fn enable_circular_wpr(&self) -> bool {
+        self.enable_circular_wpr
+    }
+
+    /// Renders a Win32 C11 snippet invoking `MiniDumpWriteDump` (`dbghelp.dll`) from
+    /// an unhandled-exception filter so the crash that ends a time-travel session
+    /// always leaves a matching dump on Windows 10.
+    #[must_use]
+    pub fn render_win32_ttd_crash_dump_c_snippet(&self) -> String {
+        let dump_type = if self.enable_full_memory_dumps {
+            WIN32_WER_FULL_DUMP_TYPE
+        } else {
+            1
+        };
+        format!(
+            "/* Linda Win10 Time-Travel Debugging + WER LocalDumps chaos replay */\n\
+             #include <windows.h>\n\
+             #include <dbghelp.h>\n\
+             static LONG WINAPI linda_ttd_crash_dump(EXCEPTION_POINTERS *info) {{\n\
+                 HANDLE file = CreateFileW(L\"C:\\\\LindaChaosTraces\\\\dumps\\\\{exe}.dmp\",\n\
+                     GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);\n\
+                 /* WER DumpType = {dtype}U, MaxTraceCount = {tcount}U */\n\
+                 MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,\n\
+                     (MINIDUMP_TYPE){dtype}U, NULL, NULL, NULL);\n\
+                 CloseHandle(file);\n\
+                 return EXCEPTION_EXECUTE_HANDLER;\n\
+             }}\n\
+             void linda_win10_arm_ttd_crash_capture(void) {{\n\
+                 /* TTD launch flag {ttd_flag} recorded every launch of {exe} */\n\
+                 SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);\n\
+                 SetUnhandledExceptionFilter(linda_ttd_crash_dump);\n\
+             }}\n",
+            ttd_flag = WIN32_TTD_RECORDER_LAUNCH_FLAG,
+            exe = self.image_file_name.trim_end_matches(".exe"),
+            dtype = dump_type,
+            tcount = self.max_trace_count,
+        )
+    }
+
+    /// Renders an ASCII PowerShell 5.1 script arming `IFEO` `Debugger` with the
+    /// `TTD` recorder (`windbgx.exe -tt -accepteula -o`), `WER LocalDumps`
+    /// (`DumpType = 2`, `DumpCount`), and the circular `wpr.exe -filemode` capture.
+    #[must_use]
+    pub fn render_windows10_powershell_ttd_script(&self) -> String {
+        let dump_type = if self.enable_full_memory_dumps {
+            WIN32_WER_FULL_DUMP_TYPE
+        } else {
+            1
+        };
+        let wpr_lines = if self.enable_circular_wpr {
+            format!(
+                "wpr -start CPU {filemode} -recordtempto C:\\LindaChaosTraces\\wpr\n",
+                filemode = WIN32_WPR_FILE_MODE_SWITCH
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $TargetExe = '{exe}'\n\
+             $IfeoKey = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\{exe}'\n\
+             $TtdDebugger = 'windbgx.exe {ttd_flag} -accepteula -o'\n\
+             $WerDumpType = {dtype}\n\
+             $MaxTraceCount = {tcount}\n\
+             New-Item -Path $IfeoKey -Force | Out-Null\n\
+             Set-ItemProperty -Path $IfeoKey -Name Debugger -Value $TtdDebugger\n\
+             $LocalDumps = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps\\{exe}'\n\
+             New-Item -Path $LocalDumps -Force | Out-Null\n\
+             Set-ItemProperty -Path $LocalDumps -Name DumpType -Value $WerDumpType\n\
+             Set-ItemProperty -Path $LocalDumps -Name DumpCount -Value $MaxTraceCount\n\
+             Set-ItemProperty -Path $LocalDumps -Name DumpFolder -Value 'C:\\LindaChaosTraces\\dumps'\n\
+             {wpr}\
+             Write-Output \"[Linda Win10 TTD Chaos Replay] Exe=$TargetExe TTD=$TtdDebugger DumpType=$WerDumpType Traces=$MaxTraceCount\"\n",
+            exe = self.image_file_name,
+            ttd_flag = WIN32_TTD_RECORDER_LAUNCH_FLAG,
+            dtype = dump_type,
+            tcount = self.max_trace_count,
+            wpr = wpr_lines,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7064,6 +7222,73 @@ mod tests {
         assert!(Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
             "linda-fuzz.exe",
             0,
+            true,
+            true
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn win10_ttd_chaos_replay_plan_validates_and_renders_ascii_ps1_and_c_snippet() {
+        let plan = Windows10TimeTravelDebuggingChaosReplayPlan::new(
+            "linda-chaos-harness.exe",
+            8,
+            true,
+            true,
+        )
+        .expect("valid Win10 TTD chaos-replay plan");
+        assert_eq!(plan.image_file_name(), "linda-chaos-harness.exe");
+        assert_eq!(plan.max_trace_count(), 8);
+        assert!(plan.enable_full_memory_dumps());
+        assert!(plan.enable_circular_wpr());
+
+        let ps1 = plan.render_windows10_powershell_ttd_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("Image File Execution Options"));
+        assert!(ps1.contains("windbgx.exe -tt -accepteula -o"));
+        assert!(ps1.contains("$WerDumpType = 2"));
+        assert!(ps1.contains("wpr -start CPU -filemode"));
+
+        let c_code = plan.render_win32_ttd_crash_dump_c_snippet();
+        assert!(c_code.contains("MiniDumpWriteDump"));
+        assert!(c_code.contains("-tt"));
+
+        // WPR-less variant omits the circular capture line.
+        let lean = Windows10TimeTravelDebuggingChaosReplayPlan::new(
+            "linda-chaos-harness.exe",
+            4,
+            false,
+            false,
+        )
+        .expect("lean TTD plan");
+        let lean_ps1 = lean.render_windows10_powershell_ttd_script();
+        assert!(lean_ps1.is_ascii());
+        assert!(!lean_ps1.contains("wpr -start"));
+        assert!(lean_ps1.contains("$WerDumpType = 1"));
+    }
+
+    #[test]
+    fn win10_ttd_chaos_replay_plan_rejects_dos_devices_and_bad_budgets() {
+        assert!(
+            Windows10TimeTravelDebuggingChaosReplayPlan::new("CON.exe", 8, true, true).is_err()
+        );
+        assert!(Windows10TimeTravelDebuggingChaosReplayPlan::new(
+            "linda-chaos",
+            8,
+            true,
+            true
+        )
+        .is_err());
+        assert!(Windows10TimeTravelDebuggingChaosReplayPlan::new(
+            "linda-chaos.exe",
+            0,
+            true,
+            true
+        )
+        .is_err());
+        assert!(Windows10TimeTravelDebuggingChaosReplayPlan::new(
+            "linda-chaos.exe",
+            33,
             true,
             true
         )

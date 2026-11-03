@@ -1143,6 +1143,10 @@ pub use bft_hotstuff_ebpf_lsm_zipf_chaos_scale::*;
 pub mod differential_fuzz_metamorphic_torture;
 pub use differential_fuzz_metamorphic_torture::*;
 
+#[path = "../../crates/linda-core/src/resilience_fault_injection_torture.rs"]
+pub mod resilience_fault_injection_torture;
+pub use resilience_fault_injection_torture::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

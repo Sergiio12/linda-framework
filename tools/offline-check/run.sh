@@ -159,7 +159,7 @@ CARGO_MANIFEST_DIR="$root" \
 # removed has to update them (and the documents) instead of quietly making the
 # documented numbers wrong.
 EXPECTED_BINARIES=16
-EXPECTED_TESTS=1803
+EXPECTED_TESTS=1836
 binaries_run=0
 tests_passed=0
 

@@ -79,8 +79,7 @@ pub mod fts_catalog;
 #[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
 pub mod fuzz_metamorphic_torture_sql;
 #[path = "../../crates/starters/linda-starter-data/src/geo_spatial_sql.rs"]
-pub mod geo_spatial_sql;
-#[path = "../../crates/starters/linda-starter-data/src/graph_cte.rs"]
+pub mod geo_spatial_sql;#[path = "../../crates/starters/linda-starter-data/src/graph_cte.rs"]
 pub mod graph_cte;
 #[path = "../../crates/starters/linda-starter-data/src/identity_amqp_hal_sql.rs"]
 pub mod identity_amqp_hal_sql;
@@ -140,6 +139,8 @@ pub mod rail_quantum_otn_sql;
 pub mod rebac_zanzibar_sql;
 #[path = "../../crates/starters/linda-starter-data/src/relational.rs"]
 pub mod relational;
+#[path = "../../crates/starters/linda-starter-data/src/resilience_fault_injection_sql.rs"]
+pub mod resilience_fault_injection_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
 pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/scada_genomics_dnssec_sql.rs"]

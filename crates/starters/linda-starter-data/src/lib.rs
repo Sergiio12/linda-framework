@@ -62,6 +62,7 @@ pub mod rail_quantum_otn_sql;
 pub mod rebac_zanzibar_sql;
 pub mod relational;
 mod repository;
+pub mod resilience_fault_injection_sql;
 pub mod robotics_hft_mpc_sql;
 pub mod scada_genomics_dnssec_sql;
 pub mod scheduler_lock_oidc_sql;
@@ -267,6 +268,12 @@ pub use rail_quantum_otn_sql::{
 pub use rebac_zanzibar_sql::{
     SqlRelationTupleDraft, ZanzibarRebacSqlCatalog, DEFAULT_REBAC_TUPLES_TABLE,
     MAX_REBAC_SQL_CTE_DEPTH,
+};
+pub use resilience_fault_injection_sql::{
+    CHAOS_FAULT_KIND_LABELS, ChaosResilienceAndXaRecoverySqlCatalog, ChaosResilienceSqlError,
+    PersistedChaosCampaignRunRow, PersistedChaosFaultEventRow, PersistedXaInflightRecoveryRow,
+    XaRecoveryAction, DEFAULT_CHAOS_CAMPAIGN_RUNS_TABLE, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+    DEFAULT_XA_INFLIGHT_RECOVERY_TABLE,
 };
 pub use relational::{
     RecordingWireDriver, RelationalColumn, RelationalDecodeError, RelationalPlanner,

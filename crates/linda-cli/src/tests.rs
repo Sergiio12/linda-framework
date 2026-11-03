@@ -6136,3 +6136,94 @@ fn generates_fuzz_torture_bundle_z3_smtlib2_sdk_and_six_engine_migrations() {
         .expect("verify fuzz-torture migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_resilience_torture_bundle_nusmv_sdk_and_six_engine_migrations() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("resilience-chaos-svc");
+    super::project::create_project_command(&[
+        "resilience-chaos-svc".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "resilience-torture".to_string(),
+        "--nodes".to_string(),
+        "7".to_string(),
+        "--operations".to_string(),
+        "2048".to_string(),
+        "--fault-rate".to_string(),
+        "250".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate resilience-torture bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("resilience-torture/resilience-chaos-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("node_count = 7")
+            && toml_cfg.contains("write_quorum = 4")
+            && toml_cfg.contains("linda_chaos_campaign_runs")
+            && toml_cfg.contains("linda_xa_inflight_recovery_decisions"),
+        "{toml_cfg}"
+    );
+
+    let harness =
+        std::fs::read_to_string(dest.join("resilience-torture/resilience_chaos_harness.rs"))
+            .unwrap();
+    assert!(
+        harness.contains("UnifiedChaosResilienceCampaignRunner")
+            && harness.contains("Windows10TimeTravelDebuggingChaosReplayPlan"),
+        "{harness}"
+    );
+
+    let ps1 = std::fs::read_to_string(dest.join(
+        "resilience-torture/Configure-Win10TtdChaosReplay.ps1",
+    ))
+    .unwrap();
+    assert!(ps1.is_ascii() && ps1.contains("windbgx.exe -tt -accepteula -o"), "{ps1}");
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "nusmv".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate NuSMV model checker SDK");
+    let nusmv_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client.smv")).unwrap();
+    assert!(
+        nusmv_sdk.contains("MODULE main")
+            && nusmv_sdk.contains("CTLSPEC AG (committed -> AG committed)")
+            && nusmv_sdk.contains("CTLSPEC AG (quorum_acks < write_quorum -> !committed)"),
+        "{nusmv_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("resilience_chaos_{idx}"),
+            "--template".to_string(),
+            "resilience-chaos".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add resilience-chaos migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify resilience-chaos migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

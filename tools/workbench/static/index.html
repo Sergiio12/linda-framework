@@ -12,7 +12,7 @@
         <div class="brand">
           <div class="brand-mark" aria-hidden="true">L</div>
           <div>
-            <div class="brand-title">Linda Framework · Deep Testing Workbench v27.0</div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v28.0</div>
             <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
           </div>
         </div>
@@ -97,6 +97,7 @@
         <button class="tab-btn" data-tab="tab-security-scale-audit" type="button">31. Seguridad Red-Team OWASP, Edge WAF RFC 9112, Escalabilidad Multi-Core &amp; Win10 DDoS</button>
         <button class="tab-btn" data-tab="tab-bft-sandbox-chaos" type="button">32. Consenso BFT HotStuff, Sandbox Seccomp/Landlock/WASI, Zipf/Jepsen &amp; Win10 WDAC</button>
         <button class="tab-btn" data-tab="tab-fuzz-metamorphic-torture" type="button">33. Fuzzer Diferencial SplitMix64, Oráculo BTreeMap, Metamórfico Cripto/BFT &amp; Win10 PageHeap</button>
+        <button class="tab-btn" data-tab="tab-chaos-resilience-torture" type="button">34. Caos Determinista: Inyección de Fallos, Clúster Quórum W+R&gt;N, XA 2PC &amp; Win10 TTD</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1660,6 +1661,57 @@ impl PetController {
             <button class="btn btn-primary" id="run-fmt-btn" type="button">Ejecutar Campaña Diferencial SplitMix64 + Oráculo BTreeMap + Metamórfico</button>
           </div>
           <div class="output-box" id="fmt-output"></div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-chaos-resilience-torture">
+        <div class="card">
+          <div class="card-header">
+            <h2>Inyección Determinista de Fallos `SplitMix64` + Clúster `KV` con Quórum `W+R&gt;N` + Anti-Entropía `FNV-1a` + Recuperación `XA 2PC` + Win10 `Time-Travel Debugging`</h2>
+            <span class="badge badge-pass" id="cxr-verdict">CAOS DETERMINISTA &amp; RESILIENCIA XA OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor <code>UnifiedChaosResilienceCampaignRunner</code>: campañas con 8 familias de fallos (<code>CrashStop</code>, <code>NetworkPartition</code>, <code>ClockSkew</code>, <code>DiskFull</code>, <code>BitFlipCorruption</code>, <code>LatencySpike</code>, <code>CpuStarvation</code>, <code>MemoryPressure</code>) sobre un clúster replicado con intersección de quórum, respetando el límite de tolerancia a caídas (<code>W-1</code>) y el espaciado de bit-flips por ventana anti-entropía; verifica que ningún write confirmado se pierde, que toda corrupción se detecta y auto-repara (<code>0</code> silenciosas) y que todas las réplicas convergen al oráculo comprometido; planifica la recuperación <code>XA 2PC</code> en vuelo (<code>COMMIT PREPARED</code> / <code>XA COMMIT</code> / <code>COMMIT FORCE</code>) del catálogo <code>ChaosResilienceAndXaRecoverySqlCatalog</code> y arma el plan <code>Windows 10 TTD (windbgx.exe -tt) + WER DumpType=2</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="cxr-seed">Semilla Reproducible `u64`</label>
+              <input class="mono" type="number" id="cxr-seed" value="20261103" min="1" />
+            </div>
+            <div class="field">
+              <label for="cxr-campaigns">Campañas Encadenadas</label>
+              <input class="mono" type="number" id="cxr-campaigns" value="2" min="1" max="16" />
+            </div>
+            <div class="field">
+              <label for="cxr-nodes">Réplicas del Clúster `N`</label>
+              <input class="mono" type="number" id="cxr-nodes" value="5" min="3" max="9" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="cxr-operations">Operaciones Cliente</label>
+              <input class="mono" type="number" id="cxr-operations" value="2048" min="64" max="20000" />
+            </div>
+            <div class="field">
+              <label for="cxr-rate">Tasa de Fallos (por mil)</label>
+              <input class="mono" type="number" id="cxr-rate" value="250" min="1" max="900" />
+            </div>
+            <div class="field">
+              <label for="cxr-sql">Motor SQL Recuperación XA</label>
+              <select id="cxr-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-cxr-btn" type="button">Ejecutar Campaña de Caos + Recuperación XA + Win10 TTD</button>
+          </div>
+          <div class="output-box" id="cxr-output"></div>
         </div>
       </section>
     </main>
