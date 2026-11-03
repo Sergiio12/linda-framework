@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
@@ -31,7 +32,9 @@ WORKBENCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = WORKBENCH_DIR.parent.parent
 STATIC_DIR = WORKBENCH_DIR / "static"
 AGENTS_DIR = REPO_ROOT / ".agents"
-OUT_DIR = Path(os.environ.get("LINDA_OFFLINE_OUT", "/tmp/linda-offline-check"))
+DEFAULT_OUT_DIR = Path(tempfile.gettempdir()) / "linda-offline-check"
+OUT_DIR = Path(os.environ.get("LINDA_OFFLINE_OUT", str(DEFAULT_OUT_DIR)))
+EXE_SUFFIX = ".exe" if os.name == "nt" else ""
 
 sys.path.insert(0, str(AGENTS_DIR / "graph"))
 sys.path.insert(0, str(AGENTS_DIR / "plugins"))
@@ -258,19 +261,99 @@ def _rust_env() -> dict[str, str]:
     return env
 
 
-def ensure_rust_binaries() -> tuple[Path, Path]:
-    engine_bin = OUT_DIR / "linda_workbench_engine"
-    autoconfig_bin = OUT_DIR / "linda_autoconfig_probe"
+def _proc_macro_filename(stem: str) -> str:
+    if sys.platform == "win32":
+        return f"{stem}.dll"
+    if sys.platform == "darwin":
+        return f"lib{stem}.dylib"
+    return f"lib{stem}.so"
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    env = _rust_env()
-    if not (OUT_DIR / "liblinda_core_shim.rlib").is_file():
+
+def _ensure_cross_platform_shims(env: dict[str, str]) -> Path:
+    shim_dir = REPO_ROOT / "tools/offline-check"
+    rustc = os.environ.get("RUSTC", "rustc")
+    for crate_name, src_name, rlib_name in (
+        ("parking_lot", "shim_parking_lot.rs", "libparking_lot_shim.rlib"),
+        ("tempfile", "shim_tempfile.rs", "libtempfile_shim.rlib"),
+        ("toml", "shim_toml.rs", "libtoml_shim.rlib"),
+        ("ctrlc", "shim_ctrlc.rs", "libctrlc_shim.rlib"),
+        ("libc", "shim_libc.rs", "liblibc_shim.rlib"),
+    ):
+        out_rlib = OUT_DIR / rlib_name
+        if not out_rlib.is_file():
+            subprocess.run(
+                [
+                    rustc,
+                    "--edition=2021",
+                    "--crate-type",
+                    "lib",
+                    "--crate-name",
+                    crate_name,
+                    str(shim_dir / src_name),
+                    "-o",
+                    str(out_rlib),
+                ],
+                cwd=str(REPO_ROOT),
+                env=env,
+                check=True,
+            )
+    thiserror_dylib = OUT_DIR / _proc_macro_filename("thiserror_shim")
+    if not thiserror_dylib.is_file():
         subprocess.run(
-            ["bash", str(REPO_ROOT / "tools/offline-check/run.sh")],
+            [
+                rustc,
+                "--edition=2021",
+                "--crate-type",
+                "proc-macro",
+                "--crate-name",
+                "thiserror",
+                str(shim_dir / "shim_thiserror.rs"),
+                "-o",
+                str(thiserror_dylib),
+            ],
             cwd=str(REPO_ROOT),
             env=env,
             check=True,
         )
+    core_rlib = OUT_DIR / "liblinda_core_shim.rlib"
+    if not core_rlib.is_file():
+        subprocess.run(
+            [
+                rustc,
+                "--edition=2021",
+                "--crate-type",
+                "lib",
+                "--crate-name",
+                "linda_core",
+                str(shim_dir / "linda_core_shim.rs"),
+                "-L",
+                f"dependency={OUT_DIR}",
+                "--extern",
+                f"thiserror={thiserror_dylib}",
+                "--extern",
+                f"parking_lot={OUT_DIR}/libparking_lot_shim.rlib",
+                "--extern",
+                f"tempfile={OUT_DIR}/libtempfile_shim.rlib",
+                "--extern",
+                f"toml={OUT_DIR}/libtoml_shim.rlib",
+                "-o",
+                str(core_rlib),
+            ],
+            cwd=str(REPO_ROOT),
+            env=env,
+            check=True,
+        )
+    return thiserror_dylib
+
+
+def ensure_rust_binaries() -> tuple[Path, Path]:
+    engine_bin = OUT_DIR / f"linda_workbench_engine{EXE_SUFFIX}"
+    autoconfig_bin = OUT_DIR / f"linda_autoconfig_probe{EXE_SUFFIX}"
+
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    env = _rust_env()
+    thiserror_dylib = _ensure_cross_platform_shims(env)
+    rustc = os.environ.get("RUSTC", "rustc")
     autoconfig_lib_rlib = OUT_DIR / "libautoconfig_lib.rlib"
     autoconfig_src = REPO_ROOT / "tools/offline-check/autoconfigure_tests.rs"
     core_lib_src = REPO_ROOT / "crates/linda-autoconfigure/src/lib.rs"
@@ -280,7 +363,7 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
     ):
         subprocess.run(
             [
-                "rustc",
+                rustc,
                 "--edition=2021",
                 "--crate-type",
                 "rlib",
@@ -290,9 +373,13 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
                 "-L",
                 f"dependency={OUT_DIR}",
                 "--extern",
-                f"thiserror={OUT_DIR}/libthiserror_shim.so",
+                f"linda_core={OUT_DIR}/liblinda_core_shim.rlib",
+                "--extern",
+                f"thiserror={thiserror_dylib}",
                 "--extern",
                 f"parking_lot={OUT_DIR}/libparking_lot_shim.rlib",
+                "--extern",
+                f"tempfile={OUT_DIR}/libtempfile_shim.rlib",
                 "-A",
                 "warnings",
                 "-o",
@@ -309,7 +396,7 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
     ):
         subprocess.run(
             [
-                "rustc",
+                rustc,
                 "--edition=2021",
                 str(probe_src),
                 "-L",
@@ -317,7 +404,7 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
                 "--extern",
                 f"autoconfig_lib={autoconfig_lib_rlib}",
                 "--extern",
-                f"thiserror={OUT_DIR}/libthiserror_shim.so",
+                f"thiserror={thiserror_dylib}",
                 "--extern",
                 f"parking_lot={OUT_DIR}/libparking_lot_shim.rlib",
                 "-o",
@@ -335,13 +422,13 @@ def ensure_rust_binaries() -> tuple[Path, Path]:
     ):
         subprocess.run(
             [
-                "rustc",
+                rustc,
                 "--edition=2021",
                 str(engine_src),
                 "-L",
                 f"dependency={OUT_DIR}",
                 "--extern",
-                f"thiserror={OUT_DIR}/libthiserror_shim.so",
+                f"thiserror={thiserror_dylib}",
                 "--extern",
                 f"linda_core={core_shim_rlib}",
                 "--extern",
