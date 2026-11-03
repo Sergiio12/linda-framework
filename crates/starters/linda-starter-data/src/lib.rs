@@ -92,6 +92,7 @@ pub use aviation_medical_uds_sql::{
     DEFAULT_ADSB_TCAS_RVSM_SURVEILLANCE_TABLE, DEFAULT_MEDICAL_IEC60601_AID_SAFETY_TABLE,
     DEFAULT_UDS_DOIP_XCP_SESSIONS_TABLE,
 };
+pub mod security_scale_audit_sql;
 pub mod space_subsea_logistics_sql;
 pub use avionics_supplychain_oran_sql::{
     AvionicsSupplyChainAndOranSqlCatalog, PersistedCanFdCcsdsRow, PersistedPfcpOranSessionRow,
@@ -276,6 +277,12 @@ pub use scheduler_lock_oidc_sql::{
     DEFAULT_OIDC_JWK_CACHE_TABLE, DEFAULT_SHEDLOCK_FENCED_TABLE,
 };
 pub use schema_introspect::SchemaIntrospectionCatalog;
+pub use security_scale_audit_sql::{
+    PersistedNoisyNeighborAuditRow, PersistedScalabilityBenchmarkRow,
+    PersistedSecurityWafPentestRow, SecurityPentestWafAndScalabilityTelemetrySqlCatalog,
+    SecurityScaleSqlError, DEFAULT_NOISY_NEIGHBOR_QUOTA_AUDITS_TABLE,
+    DEFAULT_SCALABILITY_LOAD_BENCHMARKS_TABLE, DEFAULT_SECURITY_WAF_PENTEST_EVENTS_TABLE,
+};
 pub use sharding_routing_sql::{
     ReadWriteReplicaPolicy, ReplicaTarget, ShardRoutingSqlCatalog, DEFAULT_SHARD_MAP_TABLE,
     MAX_HASH_PARTITIONS,

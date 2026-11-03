@@ -5383,6 +5383,114 @@ impl Windows10SerialRs485ToggleUartPlan {
     }
 }
 
+/// WinSock2 `SO_CONDITIONAL_ACCEPT` (`0x3002` — kernel TCP pre-accept callback before buffer allocation).
+pub const WIN32_SO_CONDITIONAL_ACCEPT: u32 = 0x0000_3002;
+/// Windows 10 TCP/IP `SynAttackProtect` kernel SYN-cookie defense (`HKLM\...\Tcpip\Parameters = 1`).
+pub const WIN32_TCP_SYN_ATTACK_PROTECT_ENABLED: u32 = 0x0000_0001;
+/// Windows 10 Defender Exploit Guard `EnableNetworkProtection = 1` (`Block` mode).
+pub const WIN32_DEFENDER_NETWORK_PROTECTION_BLOCK: u32 = 0x0000_0001;
+
+/// Windows 10 `SO_CONDITIONAL_ACCEPT` DDoS Gate, Kernel `SynAttackProtect` & Defender Network Protection Plan (#57).
+///
+/// Hardens high-concurrency HTTP/gRPC listeners on **Windows 10** against L4/L7 connection floods
+/// and outbound C2/SSRF exfiltration by combining:
+/// - **WinSock2 `SO_CONDITIONAL_ACCEPT` (`0x3002`)** via `WSAAccept` condition callback so abusive
+///   IPs/tenants are rejected (`CF_REJECT`) before full socket memory allocation,
+/// - **Kernel TCP SYN-Flood Defense** (`SynAttackProtect = 1`, `TcpMaxPortsExhausted = 5`), and
+/// - **Windows Defender Network Protection** (`Set-MpPreference -EnableNetworkProtection Enabled`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Windows10DefenderNetworkProtectionAndSynAttackPlan {
+    listener_alias: String,
+    listen_port: u16,
+    max_half_open_sockets: u32,
+    enable_conditional_accept: bool,
+}
+
+impl Windows10DefenderNetworkProtectionAndSynAttackPlan {
+    /// Validates listener alias (rejecting DOS devices) and non-privileged/valid TCP port & backlog.
+    pub fn new(
+        listener_alias: &str,
+        listen_port: u16,
+        max_half_open_sockets: u32,
+        enable_conditional_accept: bool,
+    ) -> Result<Self, LocalIpcError> {
+        let trimmed = listener_alias.trim();
+        if trimmed.is_empty() {
+            return Err(LocalIpcError::EmptyName);
+        }
+        let _ = LocalIpcEndpoint::new(trimmed)?;
+        if listen_port == 0 || !(256..=1_048_576).contains(&max_half_open_sockets) {
+            return Err(LocalIpcError::InvalidCharacter(':'));
+        }
+        Ok(Self {
+            listener_alias: trimmed.to_owned(),
+            listen_port,
+            max_half_open_sockets,
+            enable_conditional_accept,
+        })
+    }
+
+    #[must_use]
+    pub fn listener_alias(&self) -> &str {
+        &self.listener_alias
+    }
+
+    #[must_use]
+    pub const fn listen_port(&self) -> u16 {
+        self.listen_port
+    }
+
+    #[must_use]
+    pub const fn max_half_open_sockets(&self) -> u32 {
+        self.max_half_open_sockets
+    }
+
+    #[must_use]
+    pub const fn enable_conditional_accept(&self) -> bool {
+        self.enable_conditional_accept
+    }
+
+    /// Renders a Win32 C WinSock2 snippet configuring `SO_CONDITIONAL_ACCEPT` (`0x3002`).
+    #[must_use]
+    pub fn render_win32_conditional_accept_c_snippet(&self) -> String {
+        let cond_on = i32::from(self.enable_conditional_accept);
+        format!(
+            "/* Linda Windows 10 DDoS SO_CONDITIONAL_ACCEPT & SYN-Flood Gate (`{alias}`:{port}) */\n\
+             BOOL bCondAccept = {cond_on};\n\
+             setsockopt(listenSock, SOL_SOCKET, 0x{opt:08X}, (const char*)&bCondAccept, sizeof(bCondAccept));\n\
+             /* Kernel TcpMaxHalfOpen={half_open}, SynAttackProtect=0x{syn:08X} */\n",
+            alias = self.listener_alias,
+            port = self.listen_port,
+            opt = WIN32_SO_CONDITIONAL_ACCEPT,
+            half_open = self.max_half_open_sockets,
+            syn = WIN32_TCP_SYN_ATTACK_PROTECT_ENABLED,
+        )
+    }
+
+    /// Renders a 100% ASCII Windows 10 PowerShell 5.1 script auditing `SynAttackProtect` & Network Protection.
+    #[must_use]
+    pub fn render_windows10_powershell_ddos_shield_script(&self) -> String {
+        format!(
+            "#Requires -Version 5.1\n\
+             Set-StrictMode -Version Latest\n\
+             $ErrorActionPreference = 'Stop'\n\
+             $ListenerAlias = '{alias}'\n\
+             $ListenPort = {port}\n\
+             $SoConditionalAcceptHex = '0x{opt:08X}'\n\
+             $SynAttackProtect = {syn}\n\
+             $NetworkProtectionMode = {netp}\n\
+             $MaxHalfOpen = {half_open}\n\
+             Write-Output \"[Linda Win10 DDoS & NetworkProtection] Alias=$ListenerAlias Port=$ListenPort CondAccept=$SoConditionalAcceptHex SynProtect=$SynAttackProtect NetProtect=$NetworkProtectionMode HalfOpen=$MaxHalfOpen\"\n",
+            alias = self.listener_alias,
+            port = self.listen_port,
+            opt = WIN32_SO_CONDITIONAL_ACCEPT,
+            syn = WIN32_TCP_SYN_ATTACK_PROTECT_ENABLED,
+            netp = WIN32_DEFENDER_NETWORK_PROTECTION_BLOCK,
+            half_open = self.max_half_open_sockets,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6600,6 +6708,40 @@ mod tests {
         assert!(Windows10SerialRs485ToggleUartPlan::new("Rs485Port0", 1_200, 4_096, true).is_err());
         assert!(
             Windows10SerialRs485ToggleUartPlan::new("Rs485Port0", 115_200, 1_000, true).is_err()
+        );
+    }
+
+    #[test]
+    fn renders_windows10_defender_network_protection_and_syn_attack_plan() {
+        let plan = Windows10DefenderNetworkProtectionAndSynAttackPlan::new(
+            "LindaEdgeHttpListener",
+            8088,
+            16_384,
+            true,
+        )
+        .expect("valid Win10 DDoS & NetworkProtection plan");
+        assert_eq!(plan.listener_alias(), "LindaEdgeHttpListener");
+        assert_eq!(plan.listen_port(), 8088);
+        assert_eq!(plan.max_half_open_sockets(), 16_384);
+        assert!(plan.enable_conditional_accept());
+
+        let c_code = plan.render_win32_conditional_accept_c_snippet();
+        assert!(c_code.contains("0x00003002") && c_code.contains("16384"));
+        let ps1 = plan.render_windows10_powershell_ddos_shield_script();
+        assert!(ps1.is_ascii());
+        assert!(ps1.contains("$SoConditionalAcceptHex = '0x00003002'"));
+
+        assert!(
+            Windows10DefenderNetworkProtectionAndSynAttackPlan::new("CON", 8088, 4_096, true)
+                .is_err()
+        );
+        assert!(
+            Windows10DefenderNetworkProtectionAndSynAttackPlan::new("Edge0", 0, 4_096, true)
+                .is_err()
+        );
+        assert!(
+            Windows10DefenderNetworkProtectionAndSynAttackPlan::new("Edge0", 8088, 64, true)
+                .is_err()
         );
     }
 }

@@ -62,17 +62,17 @@ use linda_core::{
     Gs1Sgtin96EpcGen2v2SingulationGuard, HalResourceAssembler, HardwareProfile, HashedTimingWheel,
     HierarchicalShaperPort, HierarchicalTokenBucket, HilbertSpatialIndexEngine,
     HipaaSafeHarborDeIdentifier, HnswIndex, HsmsSemiE37AndSecs2Codec, HtbClassSpec,
-    Http3WebTransportMultiplexer, HybridLogicalClock, IataOneOrderAndTypeBEngine, IbltSketch,
-    IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog, Icrp103AlaraDosimetrySievertLedger,
-    Iec60601DrugLibraryDoseErrorReductionGuard, Iec61513TwoOutOfFourReactorTripVoter,
-    Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo, Ieee8021QbvTsnTasSchedule,
-    IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser, InMemoryAuditLedger,
-    InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue, InMemoryPasskeyRegistry,
-    InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine, InTotoSlsaProvenanceGate,
-    IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr, Iso11783IsobusTelemetryCodec,
-    Iso13628SubseaBopEdsAndDeadmanShearRamEngine, Iso20022SettlementValidator,
-    Iso7816SmartcardApduSecureChannel, Iso8583BitmapMessageCodec, Itch50Ouch50Gateway,
-    ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
+    Http3WebTransportMultiplexer, HttpEdgeWafAndRequestSmugglingGuard, HybridLogicalClock,
+    IataOneOrderAndTypeBEngine, IbltSketch, IceRfc8445ConnectivityEngine, IcebergV2SnapshotCatalog,
+    Icrp103AlaraDosimetrySievertLedger, Iec60601DrugLibraryDoseErrorReductionGuard,
+    Iec61513TwoOutOfFourReactorTripVoter, Iec61850GooseProtectionRelay, Ieee1588PtpBoundaryServo,
+    Ieee8021QbvTsnTasSchedule, IeeeC37118SynchrophasorPmuEngine, ImuOdometryDeadReckoningFuser,
+    InMemoryAuditLedger, InMemoryBlobStore, InMemoryDoubleEntryLedger, InMemoryJobQueue,
+    InMemoryPasskeyRegistry, InMemoryPrivacyRegistry, InMemoryTenantQuotaEngine,
+    InTotoSlsaProvenanceGate, IpfixRfc7011FlowCodec, Ipmi20lanPlusRmcpSessionFramer, Ipv4Cidr,
+    Iso11783IsobusTelemetryCodec, Iso13628SubseaBopEdsAndDeadmanShearRamEngine,
+    Iso20022SettlementValidator, Iso7816SmartcardApduSecureChannel, Iso8583BitmapMessageCodec,
+    Itch50Ouch50Gateway, ItuG6941FlexGridSpectrumAndOsnrPlanner, ItuG709Otu4FrameAndBip8FecMonitor,
     ItuR1371AisNmeaCodec, JobTiming, JumbfSuperBoxCodec, JwkKeySetCache, KllQuantileSketch,
     KnxNetIpGroupTelegramCodec, LdapSafeQueryBuilder, LiquidCoolingCduAndPueGovernor,
     LocalityAwareDiscoveryRegistry, LogRegistry, LoggingError, LorawanTs001FrameMicAndAdrEngine,
@@ -8630,6 +8630,97 @@ impl AutoConfiguration
     }
 }
 
+/// Auto-configuration (#63) registering `HttpEdgeWafAndRequestSmugglingGuard`,
+/// `SecurityRedTeamAuditSuite`, and `MultiCoreScalabilityStressEngine` under
+/// `linda.enterprise.security_scale_audit.*`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration;
+
+impl AutoConfiguration for EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration {
+    fn name(&self) -> &'static str {
+        "linda.enterprise.security_scale_audit"
+    }
+
+    fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
+        vec![
+            Box::new(
+                PropertyCondition::equals("linda.enterprise.security_scale_audit.enabled", "true")
+                    .match_if_missing(true),
+            ),
+            Box::new(MissingComponentCondition::<
+                HttpEdgeWafAndRequestSmugglingGuard,
+            >::new()),
+        ]
+    }
+
+    fn configure(&self, context: &ApplicationContext) -> Result<(), linda_core::ContextError> {
+        use linda_core::{MultiCoreScalabilityStressEngine, SecurityRedTeamAuditSuite};
+
+        let env = context.environment();
+        let signing_secret = env
+            .get("linda.enterprise.security_scale_audit.audit-signing-secret")
+            .unwrap_or("linda-default-redteam-audit-signing-secret-2026");
+        if signing_secret.trim().len() < 16 {
+            return Err(linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.security_scale_audit.audit-signing-secret".into(),
+                    value: "****".to_owned(),
+                    expected: "audit-signing-secret >= 16 bytes",
+                },
+            ));
+        }
+
+        let max_body_bytes = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.security_scale_audit.waf-max-body-bytes",
+            262_144,
+            "Edge WAF max HTTP body bytes in 512..=16_777_216",
+        )? as usize;
+        let max_headers = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.security_scale_audit.waf-max-headers",
+            64,
+            "Edge WAF max HTTP headers >= 1",
+        )? as usize;
+        let cache_cap = parse_runtime_u32_prop(
+            &env,
+            "linda.enterprise.security_scale_audit.bench-cache-capacity",
+            4_096,
+            "Scalability benchmark cache capacity >= 64",
+        )? as usize;
+
+        let waf = HttpEdgeWafAndRequestSmugglingGuard::new(max_body_bytes, max_headers, 4_096)
+            .map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.security_scale_audit.waf-max-body-bytes".into(),
+                        value: max_body_bytes.to_string(),
+                        expected: "waf-max-body-bytes >= 512 and waf-max-headers >= 1",
+                    },
+                )
+            })?;
+        let scale_engine =
+            MultiCoreScalabilityStressEngine::new(cache_cap, 2_048).map_err(|_| {
+                linda_core::ContextError::ConfigurationProperties(
+                    ConfigurationPropertiesError::InvalidValue {
+                        key: "linda.enterprise.security_scale_audit.bench-cache-capacity".into(),
+                        value: cache_cap.to_string(),
+                        expected: "bench-cache-capacity >= 64",
+                    },
+                )
+            })?;
+
+        context.register(waf)?;
+        if !context.contains::<SecurityRedTeamAuditSuite>() {
+            context.register(SecurityRedTeamAuditSuite)?;
+        }
+        if !context.contains::<MultiCoreScalabilityStressEngine>() {
+            context.register(scale_engine)?;
+        }
+        Ok(())
+    }
+}
+
 /// Full enterprise auto-configuration set: [`standard()`] plus [`TelemetryAutoConfiguration`],
 /// [`HardwareAutoConfiguration`], [`FeatureFlagAutoConfiguration`],
 /// [`JobQueueAutoConfiguration`], [`AuditChainAutoConfiguration`],
@@ -8738,6 +8829,9 @@ pub fn enterprise() -> Vec<Box<dyn AutoConfiguration>> {
     ));
     all.push(Box::new(
         EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
+    ));
+    all.push(Box::new(
+        EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration,
     ));
     all.push(Box::new(MtlsTrustAutoConfiguration));
     all.push(Box::new(WebhookAutoConfiguration));
@@ -9661,7 +9755,7 @@ mod tests {
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-                true, true, true, true, false, false
+                true, true, true, true, true, false, false
             ]
         );
         let tracer = context.get::<Tracer>().expect("tracer bean");
@@ -12226,6 +12320,70 @@ mod tests {
         assert!(apply(
             &EnterpriseSpaceDtnBpv7SubseaBopPipelineAndVda5050ColdChainAutoConfiguration,
             &bad_pipe,
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn enterprise_security_pentest_waf_and_scalability_registers_beans_and_masks_short_secret() {
+        let ctx = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.security_scale_audit.audit-signing-secret",
+                    "redteam-enterprise-signing-key-2026",
+                )
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration,
+            &ctx,
+        )
+        .expect("apply security+scalability"));
+        assert!(ctx.contains::<linda_core::HttpEdgeWafAndRequestSmugglingGuard>());
+        assert!(ctx.contains::<linda_core::SecurityRedTeamAuditSuite>());
+        assert!(ctx.contains::<linda_core::MultiCoreScalabilityStressEngine>());
+
+        let bad_secret = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.security_scale_audit.audit-signing-secret",
+                    "too-short",
+                )
+                .build(),
+        );
+        let err = apply(
+            &EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration,
+            &bad_secret,
+        )
+        .expect_err("short secret must fail");
+        assert!(err.to_string().contains("****"));
+        assert!(!err.to_string().contains("too-short"));
+    }
+
+    #[test]
+    fn enterprise_security_pentest_waf_and_scalability_respects_disabled_toggle_and_bounds() {
+        let disabled = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property("linda.enterprise.security_scale_audit.enabled", "false")
+                .build(),
+        );
+        assert!(!apply(
+            &EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration,
+            &disabled,
+        )
+        .expect("disabled toggle"));
+
+        let bad_waf = ApplicationContext::new(
+            EnvironmentBuilder::new()
+                .property(
+                    "linda.enterprise.security_scale_audit.waf-max-body-bytes",
+                    "64",
+                )
+                .build(),
+        );
+        assert!(apply(
+            &EnterpriseSecurityPentestWafAndScalabilityBenchAutoConfiguration,
+            &bad_waf,
         )
         .is_err());
     }

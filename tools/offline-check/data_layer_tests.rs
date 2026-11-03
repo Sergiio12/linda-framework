@@ -144,6 +144,8 @@ pub mod scada_genomics_dnssec_sql;
 pub mod scheduler_lock_oidc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/schema_introspect.rs"]
 pub mod schema_introspect;
+#[path = "../../crates/starters/linda-starter-data/src/security_scale_audit_sql.rs"]
+pub mod security_scale_audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/sharding_routing_sql.rs"]
 pub mod sharding_routing_sql;
 #[path = "../../crates/starters/linda-starter-data/src/snapshot_cut_sql.rs"]

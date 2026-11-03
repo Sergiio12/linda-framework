@@ -450,3 +450,19 @@ npm run build
 ```
 
 The workspace MSRV is Rust 1.88, matching the minimum required by the current dependency set. On Windows, Rust links with MSVC (`link.exe` and its libraries come from the Visual Studio C++ build tools, not from the Windows SDK alone). [`docs/windows.md`](docs/windows.md) lists exactly what to install, where and how (Build Tools for Visual Studio 2022, Rust, Git, Node.js), and [`tools/check-windows-toolchain.ps1`](tools/check-windows-toolchain.ps1), which `install.ps1` runs first from any PowerShell, reproduces the toolchain selection `rustc` makes and prints the command that installs what is missing, instead of a build that dies on `LNK1104: cannot open file 'msvcrt.lib'`. CI checks MSRV compatibility on Rust 1.88 and runs workspace and SQLx tests on Linux, macOS, and Windows; a separate Node job checks Petclinic Angular formatting, tests, and production build. `cargo expand` can be installed with `cargo install cargo-expand`; inspect the component and controller-route expansions with `cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust`. The installer runs formatting, checking, tests and clippy before installing `cargo-linda`, then builds the demo. If a Rust toolchain is unavailable, install Rust via <https://rustup.rs> first.
+
+## Interactive Web Testing Suites
+
+Two standalone web testing suites exercise the entire enterprise framework end-to-end without requiring external registries:
+
+- **Linda Security & Scalability Torture Lab** (`tools/security-scale-portal/`, listening on `0.0.0.0:8088`): a multi-threaded native Rust HTTP server (`16` OS worker threads, zero-dependency socket pool, `EnterpriseEdgeWafHttpGuard` RFC 9112 smuggling/fuzzing firewall, `TenantQuotaManager` noisy-neighbor isolation, `14`-vector OWASP Red-Team suite, `ChaCha20-Poly1305` KMS + Shamir `GF(256)` + `57` Windows 10 kernel/IPC hardening plans, `6`-dialect SQL injection parameterization matrix, and `MultiCoreScalabilityStressEngine` across `S3-FIFO`, `W-TinyLFU`, `Masstree`, `Maglev`, `Disruptor`, `AdaptiveConcurrencyController`, and `DDSketch` `p50/p95/p99/p99.9` tail latency):
+  ```sh
+  python3 tools/security-scale-portal/run_portal.py --host 0.0.0.0 --port 8088
+  python3 tools/security-scale-portal/test_security_and_scalability_e2e.py
+  ```
+- **Linda Deep Workbench v25.0** (`tools/workbench/`, listening on `0.0.0.0:4321`): interactive `31`-tab enterprise playground covering `63` `enterprise()` auto-configurations, `61` `cargo linda generate` Clean Architecture generators & `6`-dialect SQL catalogs, `60` polyglot OpenAPI 3.1 SDK targets (including bounded model checking `cbmc`), `130` JSON-RPC 2.0 MCP tools, `18` Spring Boot Actuator endpoints, and a `33/33` automated smoke suite:
+  ```sh
+  python3 tools/workbench/server.py --host 0.0.0.0 --port 4321
+  python3 tools/workbench/test_workbench_e2e.py
+  ```
+

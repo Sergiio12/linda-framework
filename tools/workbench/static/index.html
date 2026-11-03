@@ -94,6 +94,7 @@
         <button class="tab-btn" data-tab="tab-nuclear-seismic-uwb" type="button">28. Nuclear IEC 61513/EPICS/ICRP 103, Sísmico EEW/SHM/DART &amp; LoRaWAN/UWB/WinSCard</button>
         <button class="tab-btn" data-tab="tab-aviation-medical-uds" type="button">29. Aviación ADS-B/TCAS/RVSM, Médico IEC 60601/ARDSNet/AID &amp; DoIP/UDS/XCP/WinUSB</button>
         <button class="tab-btn" data-tab="tab-space-subsea-logistics" type="button">30. Espacio DTN BPv7/CCSDS CDM, Subsea BOP/Pipeline/NACE &amp; GS1/VDA5050/ColdChain/RS485</button>
+        <button class="tab-btn" data-tab="tab-security-scale-audit" type="button">31. Seguridad Red-Team OWASP, Edge WAF RFC 9112, Escalabilidad Multi-Core &amp; Win10 DDoS</button>
       </nav>
 
       <!-- TAB 1: AUDIT & PII -->
@@ -1519,6 +1520,48 @@ impl PetController {
             <button class="btn btn-warn" id="preset-ssl-atk-btn" type="button">Simular Conjunción Roja `CDM Burn` + Corte Umbilical `BOP Deadman` + Pico Térmico `+26.5 °C`</button>
           </div>
           <div class="output-box" id="ssl-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 31: SECURITY RED-TEAM OWASP, EDGE WAF RFC 9112, MULTI-CORE SCALABILITY & WIN10 CONDITIONAL ACCEPT -->
+      <section class="tab-panel" id="tab-security-scale-audit">
+        <div class="card">
+          <div class="card-header">
+            <h2>Seguridad Red-Team OWASP (12 Vectores `10 000 bps`) + Edge WAF RFC 9112 (`CL.TE/CRLF/SSRF/SQLi`) + Escalabilidad Multi-Core (`S3-FIFO/Masstree/DDSketch`) + Aislamiento DDoS `429` + Win10 `SO_CONDITIONAL_ACCEPT`</h2>
+            <span class="badge badge-pass" id="ssa-verdict">SEGURIDAD RED-TEAM OWASP &amp; ESCALABILIDAD MULTI-CORE OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el cortafuegos perimetral <code>HttpEdgeWafAndRequestSmugglingGuard</code>, la suite <code>SecurityRedTeamAuditSuite</code>, el motor concurrente <code>MultiCoreScalabilityStressEngine</code>, el catálogo 6-SQL <code>SecurityPentestWafAndScalabilityTelemetrySqlCatalog</code> y el escudo <code>Windows 10 WinSock2 SO_CONDITIONAL_ACCEPT (0x00003002) + SynAttackProtect</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="ssa-smug">Trama HTTP/1.1 <code>RFC 9112 §6.3</code></label>
+              <select id="ssa-smug">
+                <option value="false" selected>Tráfico Empresarial Limpio (`X-Trace-Id` válido)</option>
+                <option value="true">Ataque HTTP Smuggling (`Content-Length` + `Transfer-Encoding: chunked`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ssa-threads">Hilos Concurrentes <code>std::thread::scope</code></label>
+              <input class="mono" type="number" id="ssa-threads" value="8" min="1" max="16" />
+            </div>
+            <div class="field">
+              <label for="ssa-sql">Motor SQL Telemetría WAF &amp; Escalabilidad</label>
+              <select id="ssa-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-ssa-btn" type="button">Ejecutar Auditoría Seguridad Red-Team + Escalabilidad Multi-Core + Win10 DDoS</button>
+            <button class="btn btn-warn" id="preset-ssa-atk-btn" type="button">Simular Ataque RFC 9112 `CL.TE Smuggling`</button>
+          </div>
+          <div class="output-box" id="ssa-output"></div>
         </div>
       </section>
     </main>

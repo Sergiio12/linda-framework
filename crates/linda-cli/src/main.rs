@@ -56,6 +56,7 @@ mod rollout_gen;
 mod sbom_gen;
 mod scada_genomics_dnssec_gen;
 mod sdk_gen;
+mod security_scale_audit_gen;
 mod shedlock_federation_gen;
 mod soap_fix_discovery_gen;
 mod space_subsea_logistics_gen;
@@ -131,6 +132,7 @@ USAGE:\n\
   cargo linda generate nuclear-seismic-uwb [--name <app>] [--rps-max-flux 1090] [--apdu-buffer 4096] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate aviation-medical-uds [--name <app>] [--tcas-ra-tau 30] [--winusb-transfer 65536] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda generate space-subsea-logistics [--name <app>] [--cdm-clearance 2000] [--rs485-fifo 16384] [--out <dir>] [--path <dir>] [--force]\n\
+  cargo linda generate security-scale-audit [--name <app>] [--waf-max-body 262144] [--bench-workers 8] [--out <dir>] [--path <dir>] [--force]\n\
   cargo linda audit [--path <dir>] [--json] [--strict]\n\
   cargo linda doctor [--path <dir>] [--json]\n\
   Starters: web,data,data-sqlx,data-postgres,data-mysql,data-mariadb,data-mssql,data-oracle,security,\n\

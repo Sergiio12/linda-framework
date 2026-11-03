@@ -83,17 +83,17 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         status, _, body = self._post_json("/api/workbench/smoke-suite", {})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
-        self.assertEqual(body["passed_count"], 32)
-        self.assertEqual(body["total_count"], 32)
+        self.assertEqual(body["passed_count"], 33)
+        self.assertEqual(body["total_count"], 33)
 
         st_ov, _, raw_ov = self._get("/api/workbench/overview")
         ov = json.loads(raw_ov)
         self.assertEqual(st_ov, 200)
-        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 62)
-        self.assertEqual(ov["stats"]["polyglot_sdks"], 59)
-        self.assertEqual(ov["stats"]["cli_generators"], 60)
-        self.assertEqual(ov["stats"]["migration_templates"], 60)
-        self.assertEqual(ov["stats"]["mcp_tools"], 128)
+        self.assertEqual(ov["stats"]["enterprise_autoconfigs"], 63)
+        self.assertEqual(ov["stats"]["polyglot_sdks"], 60)
+        self.assertEqual(ov["stats"]["cli_generators"], 61)
+        self.assertEqual(ov["stats"]["migration_templates"], 61)
+        self.assertEqual(ov["stats"]["mcp_tools"], 130)
 
     def test_modulith_gateway_bitemporal_and_initializr_preview_endpoints(self) -> None:
         st_mgb, _, mgb = self._post_json(
@@ -882,6 +882,25 @@ class WorkbenchEndToEndTests(unittest.TestCase):
         g62 = json.loads(raw_g62)
         self.assertEqual(st_g62, 200)
         self.assertGreater(g62["count"], 0)
+
+        st_ssa, _, ssa = self._post_json(
+            "/api/workbench/security-scale-audit",
+            {"sql_engine": "oracle", "simulate_smuggling": "false", "worker_threads": "8"},
+        )
+        self.assertEqual(st_ssa, 200)
+        self.assertTrue(ssa["ok"])
+        self.assertTrue(ssa["waf_clean_ok"])
+        self.assertEqual(ssa["redteam_score_bps"], 10000)
+        self.assertTrue(ssa["noisy_isolated_ok"])
+        self.assertIn(":1", ssa["dialect_waf_events_sql"])
+        self.assertTrue(ssa["win10_ddos_valid"])
+
+        st_ssa_atk, _, ssa_atk = self._post_json(
+            "/api/workbench/security-scale-audit",
+            {"simulate_smuggling": "true", "worker_threads": "4"},
+        )
+        self.assertEqual(st_ssa_atk, 200)
+        self.assertFalse(ssa_atk["waf_clean_ok"])
 
 
 if __name__ == "__main__":

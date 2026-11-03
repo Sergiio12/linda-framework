@@ -81,6 +81,8 @@ mod rail_quantum_otn_gen;
 mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/scada_genomics_dnssec_gen.rs"]
 mod scada_genomics_dnssec_gen;
+#[path = "../../crates/linda-cli/src/security_scale_audit_gen.rs"]
+mod security_scale_audit_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]

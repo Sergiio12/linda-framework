@@ -1070,6 +1070,35 @@
     runSpaceSubseaLogistics();
   });
 
+  // Tab 31: Security Red-Team OWASP + Edge WAF RFC 9112 + Multi-Core Scalability + Win10 DDoS
+  async function runSecurityScaleAudit() {
+    const { body } = await apiPost('/api/workbench/security-scale-audit', {
+      simulate_smuggling: $('ssa-smug').value,
+      worker_threads: $('ssa-threads').value,
+      sql_engine: $('ssa-sql').value,
+    });
+    const ok = Boolean(
+      body.ok &&
+        body.waf_clean_ok &&
+        body.redteam_score_bps === 10000 &&
+        body.noisy_isolated_ok &&
+        body.win10_ddos_valid
+    );
+    const verdict = $('ssa-verdict');
+    verdict.textContent = ok
+      ? `Red-Team 100% + Escalabilidad ${body.throughput_ops_per_sec} ops/s + Win10 DDoS OK · ${body.rust_latency_ms} ms`
+      : `ATAQUE HTTP SMUGGLING BLOQUEADO (${body.waf_rule})`;
+    verdict.className = `badge ${ok ? 'badge-pass' : 'badge-fail'}`;
+    $('ssa-output').textContent = pretty(body);
+  }
+  $('run-ssa-btn').addEventListener('click', runSecurityScaleAudit);
+  $('ssa-smug').addEventListener('change', runSecurityScaleAudit);
+  $('ssa-sql').addEventListener('change', runSecurityScaleAudit);
+  $('preset-ssa-atk-btn').addEventListener('click', () => {
+    $('ssa-smug').value = 'true';
+    runSecurityScaleAudit();
+  });
+
   // Initial bootstrap
   async function bootstrap() {
     try {
@@ -1188,6 +1217,7 @@
         runNuclearSeismicUwb(),
         runAviationMedicalUds(),
         runSpaceSubseaLogistics(),
+        runSecurityScaleAudit(),
       ]);
     } catch (err) {
       $('engine-status-text').textContent = `Error: ${err}`;

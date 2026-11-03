@@ -80,6 +80,7 @@ SDK_TARGETS: list[dict[str, str]] = [
     {"id": "isabelle", "label": "Isabelle/HOL 2025 (Higher-Order Logic Verified HTTP SDK)"},
     {"id": "alloy", "label": "Alloy 6.1 / Kodkod SAT (Temporal Relational Model-Checked HTTP SDK)"},
     {"id": "promela", "label": "SPIN 6.5 / Promela (Holzmann LTL Model-Checked HTTP SDK)"},
+    {"id": "cbmc", "label": "CPROVER CBMC 6.3+ (Bounded Model-Checked C99 HTTP SDK)"},
     {"id": "powershell", "label": "PowerShell 5.1+ (Windows 10 Invoke-RestMethod)"},
     {"id": "shell", "label": "POSIX Shell (curl + RFC 9457)"},
     {"id": "php", "label": "PHP 8.2+"},
@@ -163,6 +164,7 @@ MIGRATION_TEMPLATES: list[str] = [
     "nuclear-seismic-uwb",
     "aviation-medical-uds",
     "space-subsea-logistics",
+    "security-scale-audit",
 ]
 
 ACTUATOR_ENDPOINTS: list[str] = [
@@ -497,10 +499,10 @@ class WorkbenchRuntime:
             "uptime_secs": round(time.time() - self.started_at, 1),
             "stats": {
                 "publishable_crates": 12,
-                "enterprise_autoconfigs": 62,
+                "enterprise_autoconfigs": 63,
                 "sql_engines": 6,
                 "polyglot_sdks": len(SDK_TARGETS),
-                "cli_generators": 60,
+                "cli_generators": 61,
                 "migration_templates": len(MIGRATION_TEMPLATES),
                 "mcp_tools": len(self.mcp_tools),
                 "actuator_endpoints": len(ACTUATOR_ENDPOINTS),
@@ -520,13 +522,13 @@ class WorkbenchRuntime:
         t0 = time.perf_counter()
         checks: list[dict[str, Any]] = []
 
-        # 1. Autoconfiguration 62 modules
+        # 1. Autoconfiguration 63 modules
         ac = self.run_autoconfig("application.name=smoke-test\nlinda.quotas.api-requests-limit=25000\n")
         checks.append(
             {
-                "id": "autoconfig-enterprise-62",
-                "title": "Autoconfiguración Spring-Grade (62 módulos enterprise)",
-                "passed": bool(ac.get("ok") and ac.get("suite_total") == 62 and ac.get("matched_modules", 0) >= 60),
+                "id": "autoconfig-enterprise-63",
+                "title": "Autoconfiguración Spring-Grade (63 módulos enterprise)",
+                "passed": bool(ac.get("ok") and ac.get("suite_total") == 63 and ac.get("matched_modules", 0) >= 61),
                 "latency_ms": ac["rust_latency_ms"],
                 "detail": f"{ac.get('matched_modules')}/{ac.get('suite_total')} módulos aplicados sin errores",
             }
@@ -666,8 +668,8 @@ class WorkbenchRuntime:
             }
         )
 
-        # 8. Polyglot SDK Generator + 128-Tool MCP Server
-        sdk = self.run_engine("sdk-gen", {"target": "promela"})
+        # 8. Polyglot SDK Generator + 130-Tool MCP Server
+        sdk = self.run_engine("sdk-gen", {"target": "cbmc"})
         mcp = self.call_mcp(
             "session_sql_ai_gateway_and_fortran_helper",
             {"principal_id": "O'Reilly", "engine": "postgres"},
@@ -675,7 +677,7 @@ class WorkbenchRuntime:
         checks.append(
             {
                 "id": "polyglot-sdk-and-mcp",
-                "title": "Generador Políglota (SPIN 6.5 Promela / 59 SDKs) + Servidor MCP (128 Tools)",
+                "title": "Generador Políglota (CPROVER CBMC / 60 SDKs) + Servidor MCP (130 Tools)",
                 "passed": bool(
                     sdk.get("ok")
                     and sdk.get("file_count") == 1
@@ -1441,6 +1443,34 @@ class WorkbenchRuntime:
             }
         )
 
+        # 33. Security Red-Team OWASP + RFC 9112 Edge WAF + Multi-Core Scalability + Win10 SO_CONDITIONAL_ACCEPT
+        ssa_ok = self.run_engine(
+            "security-scale-audit",
+            {"sql_engine": "mssql", "simulate_smuggling": "false", "worker_threads": "8"},
+        )
+        ssa_atk = self.run_engine(
+            "security-scale-audit",
+            {"simulate_smuggling": "true", "worker_threads": "4"},
+        )
+        checks.append(
+            {
+                "id": "security-scale-audit-win10",
+                "title": "OWASP Red-Team (12 Vectores) + Edge WAF RFC 9112 + Escalabilidad Multi-Core DDSketch + Win10 SO_CONDITIONAL_ACCEPT",
+                "passed": bool(
+                    ssa_ok.get("ok")
+                    and ssa_ok.get("waf_clean_ok") is True
+                    and ssa_atk.get("waf_clean_ok") is False
+                    and ssa_ok.get("redteam_score_bps") == 10000
+                    and ssa_ok.get("throughput_ops_per_sec", 0) > 10000
+                    and ssa_ok.get("noisy_isolated_ok") is True
+                    and "@P1" in ssa_ok.get("dialect_waf_events_sql", "")
+                    and ssa_ok.get("win10_ddos_valid") is True
+                ),
+                "latency_ms": round(ssa_ok["rust_latency_ms"] + ssa_atk["rust_latency_ms"], 2),
+                "detail": "RFC 9112 Smuggling WAF + 12/12 OWASP Red-Team (10000 bps) + Multi-Core S3-FIFO/Masstree/DDSketch + Noisy-Neighbor 429 + Win10 0x00003002",
+            }
+        )
+
         passed_count = sum(1 for c in checks if c["passed"])
         return {
             "ok": passed_count == len(checks),
@@ -1578,6 +1608,7 @@ class WorkbenchRuntime:
                 "/api/workbench/quic-lineage-gnss",
                 "/api/workbench/aviation-medical-uds",
                 "/api/workbench/space-subsea-logistics",
+                "/api/workbench/security-scale-audit",
                 "/api/workbench/mcp-tools",
                 "/api/workbench/mcp-call",
                 "/api/workbench/graph-search",
@@ -1613,6 +1644,7 @@ class WorkbenchRuntime:
                         "linda.enterprise.telco_spatial_zk",
                         "linda.enterprise.aviation_medical_uds",
                         "linda.enterprise.space_subsea_logistics",
+                        "linda.enterprise.security_scale_audit",
                     ]
                 },
             )
@@ -1829,6 +1861,7 @@ def make_handler(runtime: WorkbenchRuntime) -> type[BaseHTTPRequestHandler]:
                     "/api/workbench/nuclear-seismic-uwb",
                     "/api/workbench/aviation-medical-uds",
                     "/api/workbench/space-subsea-logistics",
+                    "/api/workbench/security-scale-audit",
                 ):
                     sub = path.rsplit("/", 1)[-1]
                     self._send_json(200, runtime.run_engine(sub, body))

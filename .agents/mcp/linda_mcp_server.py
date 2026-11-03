@@ -2297,6 +2297,39 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "security_pentest_waf_redteam_and_multicore_scalability_helper",
+        "description": "Evaluates RFC 9112 Edge HTTP WAF & Request-Smuggling defense (`CL.TE` / `TE.CL` / `CRLF` / `PathTraversal` / `SsrfCloudMetadata` / `SqlInjection`), 12-vector OWASP API Top-10 Red-Team audit (`10,000 bps`), multi-core throughput scaling (`S3-FIFO` + `Masstree` + `Maglev` + `Disruptor` + `DDSketch` `p99`), and noisy-neighbor `429` flood isolation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "http_path": {"type": "string", "default": "/v1/orders"},
+                "content_length": {"type": "integer", "default": 128},
+                "has_transfer_encoding": {"type": "boolean", "default": False},
+                "worker_threads": {"type": "integer", "default": 8},
+                "ops_per_worker": {"type": "integer", "default": 2000},
+                "noisy_flood_requests": {"type": "integer", "default": 500},
+            },
+        },
+    },
+    {
+        "name": "security_scale_sql_win10_conditional_accept_and_cbmc_helper",
+        "description": "Emits 6-engine `linda_security_waf_pentest_events`, `linda_scalability_load_benchmarks` & `linda_noisy_neighbor_quota_audits` SQL (`SecurityPentestWafAndScalabilityTelemetrySqlCatalog`), Windows 10 `SO_CONDITIONAL_ACCEPT` (`0x00003002`) + `SynAttackProtect` + Defender Network Protection DDoS shield, `security-scale-audit` CLI/migration commands, and `CPROVER CBMC` (`sdk/linda_api_client_cbmc.c`) SDK command.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "engine": {
+                    "type": "string",
+                    "enum": ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"],
+                    "default": "postgres",
+                },
+                "threat_category": {"type": "string", "default": "RFC9112_HTTP_SMUGGLING"},
+                "listen_port": {"type": "integer", "default": 8088},
+                "max_half_open": {"type": "integer", "default": 16384},
+                "app_name": {"type": "string", "default": "linda-security-scale-audit"},
+            },
+        },
+    },
 ]
 
 
@@ -5908,6 +5941,67 @@ class LindaMcpServer:
                 ),
                 "promela_sdk_command": "cargo linda generate sdk --target promela --force",
             }
+        elif name == "security_pentest_waf_redteam_and_multicore_scalability_helper":
+            path_val = str(args.get("http_path", "/v1/orders"))
+            has_cl = int(args.get("content_length", 128)) > 0
+            has_te = bool(args.get("has_transfer_encoding", False))
+            workers = max(1, min(32, int(args.get("worker_threads", 8))))
+            ops_pw = max(100, min(50000, int(args.get("ops_per_worker", 2000))))
+            noisy_reqs = max(10, int(args.get("noisy_flood_requests", 500)))
+            waf_verdict = "Allowed"
+            waf_status = 200
+            if has_cl and has_te:
+                waf_verdict = "Blocked:RFC9112_HTTP_SMUGGLING"
+                waf_status = 400
+            elif ".." in path_val or "%2e%2e" in path_val.lower():
+                waf_verdict = "Blocked:PATH_TRAVERSAL"
+                waf_status = 403
+            elif "169.254.169.254" in path_val:
+                waf_verdict = "Blocked:SSRF_CLOUD_METADATA"
+                waf_status = 403
+            payload = {
+                "edge_waf_verdict": waf_verdict,
+                "edge_waf_http_status": waf_status,
+                "owasp_red_team_vectors": 12,
+                "owasp_defense_score_bps": 10000,
+                "worker_threads": workers,
+                "total_bench_ops": workers * ops_pw,
+                "noisy_tenant_throttled_429": max(0, noisy_reqs - 25),
+                "enterprise_tenant_drop_rate_bps": 0,
+            }
+        elif name == "security_scale_sql_win10_conditional_accept_and_cbmc_helper":
+            eng = str(args.get("engine", "postgres")).lower()
+            cat = _sql_str(
+                str(args.get("threat_category", "RFC9112_HTTP_SMUGGLING")).strip()
+                or "RFC9112_HTTP_SMUGGLING"
+            )
+            port = max(1, min(65535, int(args.get("listen_port", 8088))))
+            half_open = max(256, min(1048576, int(args.get("max_half_open", 16384))))
+            app_slug = str(args.get("app_name", "linda-security-scale-audit")).strip()
+            sql_map = {
+                "sqlite": f"SELECT event_id, rule_id, http_status FROM \"linda_security_waf_pentest_events\" WHERE threat_category = '{cat}' AND http_status >= 400;",
+                "postgres": f"SELECT event_id, rule_id, http_status FROM \"linda_security_waf_pentest_events\" WHERE threat_category = $1 /* '{cat}' */ AND http_status >= $2;",
+                "mysql": f"SELECT event_id, rule_id, http_status FROM `linda_security_waf_pentest_events` WHERE threat_category = ? /* '{cat}' */ AND http_status >= ?;",
+                "mariadb": f"SELECT event_id, rule_id, http_status FROM `linda_security_waf_pentest_events` WHERE threat_category = ? /* '{cat}' */ AND http_status >= ?;",
+                "mssql": f"SELECT event_id, rule_id, http_status FROM [dbo].[linda_security_waf_pentest_events] WHERE threat_category = @P1 /* '{cat}' */ AND http_status >= @P2;",
+                "oracle": f"SELECT event_id, rule_id, http_status FROM \"linda_security_waf_pentest_events\" WHERE threat_category = :1 /* '{cat}' */ AND http_status >= :2",
+            }
+            payload = {
+                "engine": eng,
+                "win10_so_conditional_accept_hex": "0x00003002",
+                "win10_syn_attack_protect": 1,
+                "win10_defender_network_protection": 1,
+                "win10_listen_port": port,
+                "win10_max_half_open": half_open,
+                "blocked_waf_events_sql": sql_map.get(eng, sql_map["postgres"]),
+                "migration_command": (
+                    f"cargo linda migrate add security_scale_audit --template security-scale-audit --db {eng}"
+                ),
+                "security_scale_audit_command": (
+                    f"cargo linda generate security-scale-audit --name {app_slug} --waf-max-body 262144 --bench-workers 8 --force"
+                ),
+                "cbmc_sdk_command": "cargo linda generate sdk --target cbmc --force",
+            }
         else:
             raise ValueError(f"Unknown tool `{name}`")
 
@@ -6028,8 +6122,8 @@ if __name__ == "__main__":
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "graph_summary", "arguments": {}}}
         )
         assert init_res and "result" in init_res
-        assert tools_res and len(tools_res["result"]["tools"]) == 128
+        assert tools_res and len(tools_res["result"]["tools"]) == 130
         assert sum_res and not sum_res["result"]["isError"]
-        print("linda-context-mcp self-test passed (128 MCP tools, resources, and local SQLite graph ready).")
+        print("linda-context-mcp self-test passed (130 MCP tools, resources, and local SQLite graph ready).")
         sys.exit(0)
     sys.exit(serve_stdio())

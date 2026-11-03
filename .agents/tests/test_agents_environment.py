@@ -1670,6 +1670,37 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     },
                 },
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 119,
+                "method": "tools/call",
+                "params": {
+                    "name": "security_pentest_waf_redteam_and_multicore_scalability_helper",
+                    "arguments": {
+                        "http_path": "/v1/orders",
+                        "content_length": 128,
+                        "has_transfer_encoding": True,
+                        "worker_threads": 8,
+                        "ops_per_worker": 2000,
+                        "noisy_flood_requests": 500,
+                    },
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 120,
+                "method": "tools/call",
+                "params": {
+                    "name": "security_scale_sql_win10_conditional_accept_and_cbmc_helper",
+                    "arguments": {
+                        "engine": "postgres",
+                        "threat_category": "RFC9112_HTTP_SMUGGLING",
+                        "listen_port": 8088,
+                        "max_half_open": 16384,
+                        "app_name": "linda-security-scale-audit",
+                    },
+                },
+            },
         ]
         stdin_bytes = b"".join(encode_framed_rpc(r) for r in requests)
         proc = subprocess.run(
@@ -1679,9 +1710,9 @@ class AgentsEnvironmentTests(unittest.TestCase):
             check=True,
         )
         responses = decode_framed_stream(proc.stdout)
-        self.assertEqual(len(responses), 118)  # notification yields no response
+        self.assertEqual(len(responses), 120)  # notification yields no response
         self.assertEqual(responses[0]["result"]["serverInfo"]["name"], "linda-context-mcp")
-        self.assertEqual(len(responses[1]["result"]["tools"]), 128)
+        self.assertEqual(len(responses[1]["result"]["tools"]), 130)
         space_subsea = json.loads(responses[116]["result"]["content"][0]["text"])
         self.assertEqual(space_subsea["cdm_conjunction_verdict"], "RedManeuverRequired")
         self.assertEqual(space_subsea["api1130_npw_leak_offset_m"], 20000)
@@ -1689,6 +1720,12 @@ class AgentsEnvironmentTests(unittest.TestCase):
         logistics_pml = json.loads(responses[117]["result"]["content"][0]["text"])
         self.assertEqual(logistics_pml["win10_ioctl_serial_set_queue_size_hex"], "0x001B0008")
         self.assertIn("--target promela", logistics_pml["promela_sdk_command"])
+        sec_scale = json.loads(responses[118]["result"]["content"][0]["text"])
+        self.assertEqual(sec_scale["edge_waf_verdict"], "Blocked:RFC9112_HTTP_SMUGGLING")
+        self.assertEqual(sec_scale["owasp_defense_score_bps"], 10000)
+        sec_cbmc = json.loads(responses[119]["result"]["content"][0]["text"])
+        self.assertEqual(sec_cbmc["win10_so_conditional_accept_hex"], "0x00003002")
+        self.assertIn("--target cbmc", sec_cbmc["cbmc_sdk_command"])
 
         oracle_info = json.loads(responses[2]["result"]["content"][0]["text"])
         self.assertEqual(oracle_info["ping"], "SELECT 1 FROM DUAL")

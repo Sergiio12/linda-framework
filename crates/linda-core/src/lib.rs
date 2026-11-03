@@ -285,6 +285,8 @@ mod schedule;
 pub mod scim_provisioning;
 /// SEMI E37 `HSMS-SS`, SEMI E5 `SECS-II`, SEMI E30 `GEM` & Western Electric `SPC` 300mm Fab Engine.
 pub mod secs_gem_hsms_eda_semiconductor_fab;
+/// Continuous OWASP Red-Team Pentest, RFC 9112 Edge WAF & Multi-Core Scalability Stress Harness.
+pub mod security_pentest_and_scalability_bench;
 /// OWASP security header policies, constant-time API key ring, and RFC 6750 / RFC 9457 challenges.
 pub mod security_policy;
 /// Lease-backed service discovery registry, self-preservation guard & locality-aware failover.
@@ -930,6 +932,13 @@ pub use secs_gem_hsms_eda_semiconductor_fab::{
     SemiE30GemControlStateMachine, WaferMapAndSpcRunRulesEngine, HSMS_STYPE_DATA_MESSAGE,
     HSMS_STYPE_LINKTEST_REQ, HSMS_STYPE_LINKTEST_RSP, HSMS_STYPE_SELECT_REQ, HSMS_STYPE_SELECT_RSP,
 };
+pub use security_pentest_and_scalability_bench::{
+    EdgeHttpInspectionInput, EdgeWafVerdict, HttpEdgeWafAndRequestSmugglingGuard,
+    MultiCoreScalabilityStressEngine, NoisyNeighborIsolationReport, RedTeamVectorOutcome,
+    ScalabilityConcurrencyPoint, SecurityRedTeamAuditSuite, SecurityRedTeamReport,
+    SecurityScaleHarnessError, WafThreatCategory, DEFAULT_EDGE_WAF_MAX_BODY_BYTES,
+    DEFAULT_EDGE_WAF_MAX_HEADERS,
+};
 pub use security_policy::{
     constant_time_eq, format_bearer_challenge, render_security_problem_json, ApiKeyRing,
     ApiKeyStatus, SecurityHeadersPolicy, VerifiedApiKey,
@@ -1057,10 +1066,10 @@ pub use windows_ipc::{
     LocalIpcEndpoint, LocalIpcError, Windows10AlpcFastIpcPortPlan,
     Windows10AppContainerLpacSandboxPlan, Windows10CetAcgMitigationPlan,
     Windows10CngVbsKeyIsolationPlan, Windows10CpuSetEcoQosPlan, Windows10CredentialManagerPlan,
-    Windows10CredentialPersist, Windows10Direct3D11HardwareVideoDxgiPlan,
-    Windows10DirectMlDxcoreNpuComputePlan, Windows10DirectStorageIoRingPlan,
-    Windows10DpapiCngTpmSealPlan, Windows10DpapiScope, Windows10DpapiSecretVaultPlan,
-    Windows10EtwKernelPmcTracePlan, Windows10EtwTraceSessionPlan,
+    Windows10CredentialPersist, Windows10DefenderNetworkProtectionAndSynAttackPlan,
+    Windows10Direct3D11HardwareVideoDxgiPlan, Windows10DirectMlDxcoreNpuComputePlan,
+    Windows10DirectStorageIoRingPlan, Windows10DpapiCngTpmSealPlan, Windows10DpapiScope,
+    Windows10DpapiSecretVaultPlan, Windows10EtwKernelPmcTracePlan, Windows10EtwTraceSessionPlan,
     Windows10FibersUmsCooperativePlan, Windows10FilterManagerMinifilterPortPlan,
     Windows10FirewallRulePlan, Windows10HighResWaitableTimerPlan, Windows10HttpSysUrlAclPlan,
     Windows10HyperVEnclaveSocketHvsockPlan, Windows10JobObjectLimitPlan,
@@ -1083,9 +1092,9 @@ pub use windows_ipc::{
     MAX_WIN10_RSS_SOCKET_SHARDS, MAX_WIN32_NAMED_PIPE_CHARS, WIN32_AF_HYPERV,
     WIN32_AVRT_PRIORITY_CRITICAL, WIN32_CRYPTPROTECT_MACHINE_SILENT_FLAGS,
     WIN32_D3D11_CREATE_DEVICE_VIDEO_SUPPORT, WIN32_D3D12_COMMAND_LIST_TYPE_COMPUTE,
-    WIN32_DML_FEATURE_LEVEL_5_0, WIN32_DSCP_EXPEDITED_FORWARDING,
-    WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE, WIN32_ENCLAVE_TYPE_VBS,
-    WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
+    WIN32_DEFENDER_NETWORK_PROTECTION_BLOCK, WIN32_DML_FEATURE_LEVEL_5_0,
+    WIN32_DSCP_EXPEDITED_FORWARDING, WIN32_DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE,
+    WIN32_ENCLAVE_TYPE_VBS, WIN32_EVENT_TRACE_BUFFERING_MODE, WIN32_FILE_FLAG_DIRECT_WRITE_THROUGH,
     WIN32_FLTMGR_ACTIVITY_ALTITUDE_MIN, WIN32_FLT_PORT_ALL_ACCESS, WIN32_FWP_ACTION_BLOCK,
     WIN32_FWP_ACTION_PERMIT, WIN32_HVSOCKET_HIGH_VTL, WIN32_IOCTL_SERIAL_SET_QUEUE_SIZE,
     WIN32_IOCTL_STORAGE_PROTOCOL_COMMAND, WIN32_MSQUIC_API_VERSION_2,
@@ -1099,7 +1108,8 @@ pub use windows_ipc::{
     WIN32_QWAVE_DSCP_EXPEDITED_MEDIA, WIN32_ROCEV2_PFC_PRIORITY_3, WIN32_RTS_CONTROL_TOGGLE,
     WIN32_SCARD_PROTOCOL_T1, WIN32_SCARD_SCOPE_SYSTEM, WIN32_SCARD_SHARE_EXCLUSIVE,
     WIN32_SECBUFFER_CHANNEL_BINDINGS, WIN32_SECURITY_SQOS_IDENTIFICATION, WIN32_SIO_CPU_AFFINITY,
-    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS,
+    WIN32_SIO_TIMESTAMPING, WIN32_SIO_UDP_CONNRESET, WIN32_SO_CONDITIONAL_ACCEPT,
+    WIN32_SSPI_ASC_MUTUAL_REPLAY_FLAGS, WIN32_TCP_SYN_ATTACK_PROTECT_ENABLED,
     WIN32_THREAD_POWER_THROTTLING_CURRENT_VERSION, WIN32_THREAD_POWER_THROTTLING_EXECUTION_SPEED,
     WIN32_TIMESTAMPING_FLAG_RX_TX, WIN32_TRACE_PMC_COUNTER_LIST_INFO, WIN32_TRANSMITFILE_MAX_BYTES,
     WIN32_VBS_RUNNING_STATUS, WIN32_WINUSB_PIPE_POLICY_AUTO_CLEAR_STALL,

@@ -223,6 +223,12 @@ pub(super) fn generate_command(arguments: &[String]) -> Result<(), Box<dyn Error
             | "subsea-bop-pipeline"
             | "gs1-vda5050-coldchain",
         ) => super::space_subsea_logistics_gen::generate_space_subsea_logistics(&arguments[1..]),
+        Some(
+            "security-scale-audit"
+            | "pentest-waf-redteam"
+            | "multicore-scalability-bench"
+            | "noisy-neighbor-ddos",
+        ) => super::security_scale_audit_gen::generate_security_scale_audit(&arguments[1..]),
         Some("--help" | "-h") | None => {
             println!(
                 "Usage:\n\

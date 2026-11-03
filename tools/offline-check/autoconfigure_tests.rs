@@ -1131,6 +1131,10 @@ pub use subsea_bop_iso13628_pipeline_cpm_cathodic_protection::*;
 pub mod gs1_epc_rfid_vda5050_amr_coldchain_logistics;
 pub use gs1_epc_rfid_vda5050_amr_coldchain_logistics::*;
 
+#[path = "../../crates/linda-core/src/security_pentest_and_scalability_bench.rs"]
+pub mod security_pentest_and_scalability_bench;
+pub use security_pentest_and_scalability_bench::*;
+
 /// Quotes `value` as a JSON string, with the rule `property_sources` applies: the
 /// metrics documents are built with it, so the module above needs it here. Control
 /// characters other than the named ones are escaped as `\uXXXX` and the four named

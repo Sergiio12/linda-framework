@@ -182,6 +182,9 @@ mod aviation_medical_uds_gen;
 #[path = "{root}/crates/linda-cli/src/space_subsea_logistics_gen.rs"]
 #[allow(dead_code)]
 mod space_subsea_logistics_gen;
+#[path = "{root}/crates/linda-cli/src/security_scale_audit_gen.rs"]
+#[allow(dead_code)]
+mod security_scale_audit_gen;
 #[path = "{root}/crates/linda-cli/src/soap_fix_discovery_gen.rs"]
 #[allow(dead_code)]
 mod soap_fix_discovery_gen;
@@ -447,6 +450,7 @@ def main() -> None:
             assert (variant / "sdk/LindaApiClient.thy").is_file()
             assert (variant / "sdk/LindaApiClient.als").is_file()
             assert (variant / "sdk/linda_api_client.pml").is_file()
+            assert (variant / "sdk/linda_api_client_cbmc.c").is_file()
             assert (variant / "k8s/keda/scaledobject.yaml").is_file()
             assert (variant / "k8s/keda/envoy-ratelimit-filter.yaml").is_file()
             chart_yaml = (variant / "charts" / variant.name / "Chart.yaml").read_text(

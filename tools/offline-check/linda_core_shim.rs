@@ -266,6 +266,8 @@ pub mod sbe_itch_ouch_orderbook;
 pub mod scim_provisioning;
 #[path = "../../crates/linda-core/src/secs_gem_hsms_eda_semiconductor_fab.rs"]
 pub mod secs_gem_hsms_eda_semiconductor_fab;
+#[path = "../../crates/linda-core/src/security_pentest_and_scalability_bench.rs"]
+pub mod security_pentest_and_scalability_bench;
 #[path = "../../crates/linda-core/src/security_policy.rs"]
 pub mod security_policy;
 #[path = "../../crates/linda-core/src/service_discovery_lease_ring.rs"]

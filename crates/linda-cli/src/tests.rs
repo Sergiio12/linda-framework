@@ -5916,3 +5916,76 @@ fn generates_space_subsea_logistics_bundle_promela_spin_sdk_and_migrations_acros
         .expect("verify space-subsea-logistics migrations across 6 engines");
     assert_eq!(verified, 7);
 }
+
+#[test]
+fn generates_security_scale_audit_bundle_cbmc_sdk_and_migrations_across_all_six_engines() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dest = tmp.path().join("security-scale-audit-suite");
+    super::project::create_project_command(&[
+        "security-scale-audit-suite".to_string(),
+        "--architecture".to_string(),
+        "clean".to_string(),
+        "--db".to_string(),
+        "postgres".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("scaffold clean project");
+
+    super::codegen::generate_command(&[
+        "security-scale-audit".to_string(),
+        "--waf-max-body".to_string(),
+        "524288".to_string(),
+        "--bench-workers".to_string(),
+        "8".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate security-scale-audit bundle");
+
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("security-scale-audit/security-scale-audit-policy.toml"))
+            .unwrap();
+    assert!(
+        toml_cfg.contains("waf_max_body_bytes = 524288")
+            && toml_cfg.contains("linda_security_waf_pentest_events")
+            && toml_cfg.contains("linda_scalability_load_benchmarks"),
+        "{toml_cfg}"
+    );
+
+    super::codegen::generate_command(&[
+        "sdk".to_string(),
+        "--target".to_string(),
+        "cbmc".to_string(),
+        "--path".to_string(),
+        dest.to_string_lossy().into_owned(),
+    ])
+    .expect("generate CBMC SDK");
+    let cbmc_sdk = std::fs::read_to_string(dest.join("sdk/linda_api_client_cbmc.c")).unwrap();
+    assert!(
+        cbmc_sdk.contains("#define W3C_TRACEPARENT_OCTETS 55U")
+            && cbmc_sdk.contains("__CPROVER_assume")
+            && cbmc_sdk.contains("__CPROVER_assert"),
+        "{cbmc_sdk}"
+    );
+
+    for (idx, engine) in ["sqlite", "postgres", "mysql", "mariadb", "mssql", "oracle"]
+        .iter()
+        .enumerate()
+    {
+        super::migration::migrate_command(&[
+            "add".to_string(),
+            format!("sec_scale_{idx}"),
+            "--template".to_string(),
+            "security-scale-audit".to_string(),
+            "--db".to_string(),
+            (*engine).to_string(),
+            "--path".to_string(),
+            dest.to_string_lossy().into_owned(),
+        ])
+        .expect("add security-scale-audit migration");
+    }
+    let verified = super::migration::verify_migrations_dir(&dest.join("migrations"))
+        .expect("verify security-scale-audit migrations across 6 engines");
+    assert_eq!(verified, 7);
+}

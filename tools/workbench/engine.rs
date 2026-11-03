@@ -79,6 +79,8 @@ pub mod rail_quantum_otn_sql;
 pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/scada_genomics_dnssec_sql.rs"]
 pub mod scada_genomics_dnssec_sql;
+#[path = "../../crates/starters/linda-starter-data/src/security_scale_audit_sql.rs"]
+pub mod security_scale_audit_sql;
 #[path = "../../crates/starters/linda-starter-data/src/space_subsea_logistics_sql.rs"]
 pub mod space_subsea_logistics_sql;
 #[path = "../../crates/starters/linda-starter-data/src/telco_spatial_zk_sql.rs"]
@@ -201,6 +203,8 @@ mod sbom_gen;
 mod scada_genomics_dnssec_gen;
 #[path = "../../crates/linda-cli/src/sdk_gen.rs"]
 mod sdk_gen;
+#[path = "../../crates/linda-cli/src/security_scale_audit_gen.rs"]
+mod security_scale_audit_gen;
 #[path = "../../crates/linda-cli/src/shedlock_federation_gen.rs"]
 mod shedlock_federation_gen;
 #[path = "../../crates/linda-cli/src/soap_fix_discovery_gen.rs"]
@@ -6105,6 +6109,124 @@ fn handle_aviation_medical_uds(params: &HashMap<String, String>) -> String {
     )
 }
 
+fn handle_security_scale_audit(params: &HashMap<String, String>) -> String {
+    use dialect::SqlDialect;
+    use linda_core::security_pentest_and_scalability_bench::{
+        EdgeHttpInspectionInput, EdgeWafVerdict, HttpEdgeWafAndRequestSmugglingGuard,
+        MultiCoreScalabilityStressEngine, SecurityRedTeamAuditSuite,
+    };
+    use linda_core::windows_ipc::Windows10DefenderNetworkProtectionAndSynAttackPlan;
+    use security_scale_audit_sql::{
+        SecurityPentestWafAndScalabilityTelemetrySqlCatalog,
+        DEFAULT_SECURITY_WAF_PENTEST_EVENTS_TABLE,
+    };
+
+    let simulate_smuggling = params
+        .get("simulate_smuggling")
+        .is_some_and(|v| v == "true" || v == "1");
+    let worker_threads: usize = params
+        .get("worker_threads")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8)
+        .clamp(1, 16);
+    let noisy_flood_reqs: u64 = params
+        .get("noisy_flood_reqs")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(400)
+        .clamp(20, 5_000);
+    let sql_engine = params.get("sql_engine").map_or("postgres", String::as_str);
+
+    let waf = HttpEdgeWafAndRequestSmugglingGuard::default();
+    let hdrs: Vec<(&str, &str)> = if simulate_smuggling {
+        vec![("Content-Length", "16"), ("Transfer-Encoding", "chunked")]
+    } else {
+        vec![("X-Trace-Id", "wb-trace-01")]
+    };
+    let waf_verdict = waf.inspect_request(EdgeHttpInspectionInput {
+        method: "POST",
+        raw_target: "/v1/orders",
+        headers: &hdrs,
+        body_len: 16,
+        payload_sample: "{\"qty\":1}",
+    });
+    let (waf_clean_ok, waf_rule) = match waf_verdict {
+        EdgeWafVerdict::CleanAllow => (true, "ALLOW-CLEAN"),
+        EdgeWafVerdict::BlockedThreat { rule_id, .. } => (false, rule_id),
+    };
+
+    let (rt_blocked, rt_total, rt_bps) = match SecurityRedTeamAuditSuite::execute_full_audit() {
+        Ok(rep) => (
+            rep.blocked_vectors,
+            rep.total_vectors,
+            rep.defense_score_bps,
+        ),
+        Err(_) => (0, 12, 0),
+    };
+
+    let (throughput_ops_sec, p99_us) = match MultiCoreScalabilityStressEngine::new(2_048, 1_024)
+        .and_then(|eng| eng.run_concurrency_point(worker_threads, 1_500))
+    {
+        Ok(pt) => (pt.throughput_ops_per_sec, pt.latency_p99_us),
+        Err(_) => (0, 0.0),
+    };
+
+    let (noisy_isolated_ok, noisy_429) =
+        match MultiCoreScalabilityStressEngine::simulate_noisy_neighbor_flood(
+            noisy_flood_reqs,
+            15,
+            120,
+        ) {
+            Ok(rep) => (rep.isolation_preserved_100pct, rep.attacker_throttled_429),
+            Err(_) => (false, 0),
+        };
+
+    let dialect = match sql_engine {
+        "sqlite" => SqlDialect::Sqlite,
+        "mysql" => SqlDialect::MySql,
+        "mariadb" => SqlDialect::MariaDb,
+        "mssql" => SqlDialect::Mssql,
+        "oracle" => SqlDialect::Oracle,
+        _ => SqlDialect::Postgres,
+    };
+    let waf_sql =
+        SecurityPentestWafAndScalabilityTelemetrySqlCatalog::select_blocked_waf_events_query(
+            dialect,
+            DEFAULT_SECURITY_WAF_PENTEST_EVENTS_TABLE,
+            "RFC9112_HTTP_SMUGGLING",
+            400,
+        )
+        .map_or_else(|_| String::new(), |q| q.sql);
+
+    let (win10_ddos_valid, win10_c, win10_ps1) =
+        match Windows10DefenderNetworkProtectionAndSynAttackPlan::new(
+            "LindaWorkbenchListener",
+            8088,
+            16_384,
+            true,
+        ) {
+            Ok(plan) => (
+                true,
+                plan.render_win32_conditional_accept_c_snippet(),
+                plan.render_windows10_powershell_ddos_shield_script(),
+            ),
+            Err(_) => (false, String::new(), String::new()),
+        };
+
+    format!(
+        "{{\"ok\":true,\"waf_clean_ok\":{waf_clean_ok},\"waf_rule\":{},\"redteam_blocked\":{rt_blocked},\
+         \"redteam_total\":{rt_total},\"redteam_score_bps\":{rt_bps},\"worker_threads\":{worker_threads},\
+         \"throughput_ops_per_sec\":{throughput_ops_sec},\"latency_p99_us\":{p99_us:.2},\
+         \"noisy_isolated_ok\":{noisy_isolated_ok},\"noisy_throttled_429\":{noisy_429},\
+         \"dialect_waf_events_sql\":{},\"win10_ddos_valid\":{win10_ddos_valid},\
+         \"win10_so_conditional_accept_hex\":\"0x00003002\",\
+         \"win10_c_snippet\":{},\"win10_ps1_script\":{}}}",
+        json_str(waf_rule),
+        json_str(&waf_sql),
+        json_str(&win10_c),
+        json_str(&win10_ps1),
+    )
+}
+
 fn handle_space_subsea_logistics(params: &HashMap<String, String>) -> String {
     use dialect::SqlDialect;
     use linda_core::dtn_bpv7_rfc9171_ccsds_aos_space_conjunction::{
@@ -6345,6 +6467,7 @@ fn main() {
         "nuclear-seismic-uwb" => handle_nuclear_seismic_uwb(&params),
         "aviation-medical-uds" => handle_aviation_medical_uds(&params),
         "space-subsea-logistics" => handle_space_subsea_logistics(&params),
+        "security-scale-audit" => handle_security_scale_audit(&params),
         other => format!(
             "{{\"ok\":false,\"error\":{}}}",
             json_str(&format!("unknown workbench engine subcommand `{other}`"))
