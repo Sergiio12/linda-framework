@@ -177,6 +177,23 @@ jobs:
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
               fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
+              fi
               return "$status"
             fi
           }
@@ -236,6 +253,23 @@ jobs:
               )"
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
               fi
               exit "$status"
             fi
@@ -312,6 +346,23 @@ jobs:
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
               fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
+              fi
               return "$status"
             fi
           }
@@ -370,6 +421,23 @@ jobs:
               )"
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
               fi
               return "$status"
             fi
@@ -485,6 +553,23 @@ jobs:
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
               fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
+              fi
               return "$status"
             fi
           }
@@ -525,6 +610,23 @@ jobs:
               )"
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
               fi
               return "$status"
             fi
@@ -570,6 +672,23 @@ jobs:
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
               fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
+              fi
               return "$status"
             fi
           }
@@ -612,6 +731,23 @@ jobs:
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
               fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
+              fi
               return "$status"
             fi
           }
@@ -652,6 +788,23 @@ jobs:
               )"
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
               fi
               return "$status"
             fi
@@ -722,6 +875,23 @@ jobs:
               )"
               if [ -n "$failures_excerpt" ]; then
                 printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
+              # tail can cut earlier crates' errors, so every error gets an
+              # index entry paired with its source location as well.
+              local error_index
+              error_index="$(
+                awk '
+                  /^error/ { cur = substr($0, 1, 160); next }
+                  /^[[:space:]]*-->/ { if (cur != "") { printf "%s @%s\n", cur, $2; cur = ""; next } }
+                  { if (cur != "") { printf "%s\n", cur; cur = "" } }
+                ' "$log_file" |
+                  head -n 150 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$error_index" ]; then
+                printf '::error title=%s-error-index::%s\n' "$label" "$error_index"
               fi
               return "$status"
             fi

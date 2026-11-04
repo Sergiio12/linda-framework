@@ -345,9 +345,10 @@ mod tests {
             Wgs84Point::new(-5.90, 39.50).expect("p3"),
             Wgs84Point::new(-5.90, 39.40).expect("p4"),
         ];
-        let poly_wkb =
-            OgcWkbAndRfc7946SpatialCodec::encode_rfc7946_polygon_wkb(&[ccw_exterior.clone()])
-                .expect("valid CCW exterior ring");
+        let poly_wkb = OgcWkbAndRfc7946SpatialCodec::encode_rfc7946_polygon_wkb(
+            std::slice::from_ref(&ccw_exterior),
+        )
+        .expect("valid CCW exterior ring");
         assert_eq!(poly_wkb.len(), 9 + 4 + 5 * 16);
 
         // Reversed (clockwise) exterior ring violates RFC 7946 §3.1.6!

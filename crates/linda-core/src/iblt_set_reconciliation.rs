@@ -208,7 +208,7 @@ mod tests {
     fn digest_for(id: u64) -> [u8; 32] {
         let mut out = [0_u8; 32];
         let mut s = id.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        for chunk in out.chunks_exact_mut(8) {
+        for chunk in out.as_chunks_mut::<8>().0 {
             s = s.wrapping_add(0xBF58_476D_1CE4_E5B9);
             let z = (s ^ (s >> 29)).wrapping_mul(0x94D0_49BB_1331_11EB);
             chunk.copy_from_slice(&(z ^ (z >> 31)).to_le_bytes());
