@@ -189,7 +189,7 @@ where
         format!("DELETE FROM `{}`", self.table_name)
     }
 
-    fn count_to_usize(count: u64) -> Result<usize, RepositoryError> {
+    fn count_to_usize(count: i64) -> Result<usize, RepositoryError> {
         usize::try_from(count).map_err(|_| {
             map_repository_error("MySQL", "count", "row count is outside the supported range")
         })
@@ -393,7 +393,7 @@ where
         &self,
         transaction: &mut Transaction<'_, MySql>,
     ) -> Result<usize, RepositoryError> {
-        let count = sqlx::query_scalar::<_, u64>(&self.select_count_statement())
+        let count = sqlx::query_scalar::<_, i64>(&self.select_count_statement())
             .fetch_one(&mut **transaction)
             .await
             .map_err(|error| map_sqlx_error("MySQL", "count", error))?;
@@ -642,7 +642,7 @@ where
     }
 
     async fn count(&self) -> Result<usize, RepositoryError> {
-        let count = sqlx::query_scalar::<_, u64>(&self.select_count_statement())
+        let count = sqlx::query_scalar::<_, i64>(&self.select_count_statement())
             .fetch_one(self.database.pool())
             .await
             .map_err(|error| map_sqlx_error("MySQL", "count", error))?;
