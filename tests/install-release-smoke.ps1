@@ -173,3 +173,7 @@ if ($failures -gt 0) {
     exit 1
 }
 Write-Host 'install-release smoke: every case behaved as expected'
+# An explicit success exit: the cases above deliberately run the installer
+# against bad archives, and those child processes leave a non-zero
+# $LASTEXITCODE behind -- callers must not inherit it.
+exit 0

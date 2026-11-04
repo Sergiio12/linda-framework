@@ -715,16 +715,14 @@ pub fn scim_json_response(status: StatusCode, user: &ScimUserResource) -> Respon
         .unwrap_or_else(|_| Response::new(Body::empty()))
 }
 
-/// Executes a balanced Pacioli double-entry [`JournalEntryDraft`] against `ledger`
-/// using the current [`ExecutionContext`] Clock timestamp, mapping imbalanced/currency/idempotency
+/// Executes a balanced Pacioli double-entry [`JournalEntryDraft`] against `ledger`,
+/// which stamps the entry with the ledger Clock, mapping imbalanced/currency/idempotency
 /// violations to RFC 9457 [`ApiError`].
 pub fn post_balanced_journal_entry(
     ledger: &dyn LedgerPort,
-    _ctx: &ExecutionContext,
     draft: JournalEntryDraft,
-    now_millis: u64,
 ) -> Result<CommittedJournalEntry, ApiError> {
-    ledger.post_entry(draft, now_millis).map_err(ApiError::new)
+    ledger.post_entry(draft).map_err(ApiError::new)
 }
 
 /// Validates `Content-Type: application/json-patch+json` and protected-pointer immutability
@@ -1287,11 +1285,12 @@ pub fn lookup_or_populate_sieve_cache<F>(
 where
     F: FnOnce() -> Result<Vec<u8>, ApiError>,
 {
-    if let Some(hit) = sieve_cache.get(cache_key) {
+    let key_bytes = cache_key.as_bytes().to_vec();
+    if let Some(hit) = sieve_cache.get(&key_bytes) {
         return Ok((hit, true));
     }
     let fresh = loader()?;
-    sieve_cache.put(cache_key, fresh.clone());
+    sieve_cache.insert(key_bytes, fresh.clone());
     Ok((fresh, false))
 }
 
@@ -1301,7 +1300,7 @@ pub fn record_tdigest_tail_latency_us(
     tdigest: &ConcurrentTDigest,
     latency_us: u64,
 ) -> Result<TDigestSummary, ApiError> {
-    tdigest.record(latency_us as f64).map_err(ApiError::new)?;
+    tdigest.observe(latency_us as f64).map_err(ApiError::new)?;
     tdigest.summary().ok_or_else(|| {
         ApiError::new(DomainError::validation(
             "tdigest",

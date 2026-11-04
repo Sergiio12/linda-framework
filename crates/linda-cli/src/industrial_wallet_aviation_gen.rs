@@ -227,7 +227,7 @@ fn render_service_rs(app: &str, tsn_cycle_ns: u64, expected_wkc: u16) -> String 
          // Zero-panic Clean Architecture facade wiring Wave 51 industrial, EUDI wallet & aviation/AIS engines.\n\n\
          use linda_core::{{\n\
          \x20   BitstringStatusListRevocationRegistry, DidKeyAndWebResolver, EtherCatLrWDatagramCodec,\n\
-         \x20   IataOneOrderAndTypeBEngine, Ieee8021QbvTsnTasSchedule, IndustrialFieldbusError,\n\
+         \x20   IataOneOrderAndTypeBEngine, Ieee8021QbvTsnTasSchedule,\n\
          \x20   ItuR1371AisNmeaCodec, Oid4VpPresentationVerifier, ProfinetRtIocrWatchdog, TsnGateControlEntry,\n\
          }};\n\n\
          pub const DEFAULT_TSN_CYCLE_NS: u64 = {tsn_cycle_ns};\n\
@@ -240,27 +240,31 @@ fn render_service_rs(app: &str, tsn_cycle_ns: u64, expected_wkc: u16) -> String 
          \x20   pub ndc_engine: IataOneOrderAndTypeBEngine,\n\
          }}\n\n\
          impl IndustrialWalletAviationFacade {{\n\
-         \x20   pub fn bootstrap() -> Result<Self, IndustrialFieldbusError> {{\n\
+         \x20   pub fn bootstrap() -> Result<Self, String> {{\n\
          \x20       let half = DEFAULT_TSN_CYCLE_NS / 2;\n\
-         \x20       let tsn_schedule = Ieee8021QbvTsnTasSchedule::new(\n\
+         \x20       let tsn_schedule = Ieee8021QbvTsnTasSchedule::compile(\n\
          \x20           DEFAULT_TSN_CYCLE_NS,\n\
          \x20           5_000,\n\
          \x20           vec![\n\
+         \x20               TsnGateControlEntry {{ gate_states_mask: 0x00, interval_ns: 5_000 }},\n\
          \x20               TsnGateControlEntry {{ gate_states_mask: 0x80, interval_ns: half }},\n\
-         \x20               TsnGateControlEntry {{ gate_states_mask: 0x7F, interval_ns: DEFAULT_TSN_CYCLE_NS - half }},\n\
+         \x20               TsnGateControlEntry {{ gate_states_mask: 0x7F,\n\
+         \x20                   interval_ns: DEFAULT_TSN_CYCLE_NS.saturating_sub(half).saturating_sub(5_000) }},\n\
          \x20           ],\n\
-         \x20       )?;\n\
-         \x20       let profinet_watchdog = ProfinetRtIocrWatchdog::new(0x8000, 3)?;\n\
+         \x20       ).map_err(|e| e.to_string())?;\n\
+         \x20       let mut profinet_watchdog = ProfinetRtIocrWatchdog::new();\n\
+         \x20       profinet_watchdog\n\
+         \x20           .register_iocr(0x8000, DEFAULT_TSN_CYCLE_NS, 3)\n\
+         \x20           .map_err(|e| e.to_string())?;\n\
          \x20       let status_list = BitstringStatusListRevocationRegistry::new(8_192)\n\
-         \x20           .map_err(|_| IndustrialFieldbusError::EmptyPayload)?;\n\
+         \x20           .map_err(|e| e.to_string())?;\n\
          \x20       let oid4vp_verifier = Oid4VpPresentationVerifier::new(\n\
          \x20           \"https://verifier.linda.internal/oid4vp\",\n\
-         \x20           *b\"0123456789abcdef0123456789abcdef\",\n\
+         \x20           &*b\"0123456789abcdef0123456789abcdef\",\n\
          \x20       )\n\
-         \x20       .map_err(|_| IndustrialFieldbusError::EmptyPayload)?;\n\
-         \x20       let ndc_engine = IataOneOrderAndTypeBEngine::new(\"IB\")\n\
-         \x20           .map_err(|_| IndustrialFieldbusError::EmptyPayload)?;\n\
-         \x20       let _ = (EtherCatLrWDatagramCodec::encode_frame, DidKeyAndWebResolver::resolve_did_key, ItuR1371AisNmeaCodec::decode_class_a_nmea);\n\
+         \x20       .map_err(|e| e.to_string())?;\n\
+         \x20       let ndc_engine = IataOneOrderAndTypeBEngine::new();\n\
+         \x20       let _ = (EtherCatLrWDatagramCodec::encode_lrw_pdu, DidKeyAndWebResolver::encode_did_key, ItuR1371AisNmeaCodec::decode_class_a_aivdm);\n\
          \x20       Ok(Self {{\n\
          \x20           tsn_schedule,\n\
          \x20           profinet_watchdog,\n\

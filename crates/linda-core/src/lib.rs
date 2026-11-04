@@ -479,6 +479,7 @@ pub use canfd_someip_ccsds_space::{
     CCSDS_PRIMARY_HEADER_BYTES, CCSDS_SEQ_MODULO, SOMEIP_HEADER_BYTES, SOMEIP_PROTOCOL_VERSION,
 };
 pub use cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, UsersetRewrite, ZanzibarRebacEngine};
+pub use chandy_lamport_cut::{GlobalSnapshotReceipt, InFlightChannelRecord, SnapshotCutCoordinator};
 pub use chunk_batch_engine::{
     BatchExecutionCheckpoint, BatchItemProcessor, BatchItemReader, BatchItemWriter,
     BatchStepStatus, ChunkBatchEngine, FaultTolerantChunkPolicy, QuarantinedBatchItem,

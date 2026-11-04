@@ -592,12 +592,8 @@ jobs:
 
       - name: Exercise PowerShell installer with a mocked toolchain
         shell: pwsh
-        run: |
-          & ./tests/install-smoke.ps1
-          exit $LASTEXITCODE
+        run: '& ./tests/install-smoke.ps1'
 
       - name: Exercise the release installer against bad archives
         shell: pwsh
-        run: |
-          & ./tests/install-release-smoke.ps1
-          exit $LASTEXITCODE
+        run: '& ./tests/install-release-smoke.ps1'
