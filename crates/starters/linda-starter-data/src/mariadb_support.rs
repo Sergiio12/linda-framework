@@ -252,16 +252,15 @@ where
         if entities.is_empty() {
             return Ok(Vec::new());
         }
-        let mut rows = Vec::with_capacity(entities.len());
-        for entity in &entities {
-            let key = entity_id(entity, "MariaDB")?;
-            let payload = serialize_json(entity, "MariaDB")?;
-            rows.push((key, payload));
-        }
-        for chunk in collapse_batch_rows(rows).chunks(SQLX_JSON_ID_BATCH_SIZE) {
-            let stmt = self.upsert_batch_statement(chunk.len());
+        for batch in entities.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let rows = collapse_batch_rows(batch, |entity| {
+                let key = entity_id(entity, "MariaDB")?;
+                let payload = serialize_json(entity, "MariaDB")?;
+                Ok((key, payload))
+            })?;
+            let stmt = self.upsert_batch_statement(rows.len());
             let mut query = sqlx::query(&stmt);
-            for (k, p) in chunk {
+            for (k, p) in rows {
                 query = query.bind(k.as_bytes()).bind(p);
             }
             query
@@ -458,22 +457,20 @@ where
         if entities.is_empty() {
             return Ok(Vec::new());
         }
-        let mut rows = Vec::with_capacity(entities.len());
-        for entity in &entities {
-            let key = entity_id(entity, "MariaDB")?;
-            let payload = serialize_json(entity, "MariaDB")?;
-            rows.push((key, payload));
-        }
-        let collapsed = collapse_batch_rows(rows);
         let mut tx = self
             .database
             .begin()
             .await
             .map_err(|error| map_repository_error("MariaDB", "begin transaction", error))?;
-        for chunk in collapsed.chunks(SQLX_JSON_ID_BATCH_SIZE) {
-            let stmt = self.upsert_batch_statement(chunk.len());
+        for batch in entities.chunks(SQLX_JSON_ID_BATCH_SIZE) {
+            let rows = collapse_batch_rows(batch, |entity| {
+                let key = entity_id(entity, "MariaDB")?;
+                let payload = serialize_json(entity, "MariaDB")?;
+                Ok((key, payload))
+            })?;
+            let stmt = self.upsert_batch_statement(rows.len());
             let mut query = sqlx::query(&stmt);
-            for (k, p) in chunk {
+            for (k, p) in rows {
                 query = query.bind(k.as_bytes()).bind(p);
             }
             query
