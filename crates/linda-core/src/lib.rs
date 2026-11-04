@@ -257,6 +257,8 @@ pub mod qr;
 pub mod quantum_qec_surface_code_qkd_openqasm3;
 /// IETF RFC 9000 `QUIC v1`, RFC 9204 `QPACK` Dynamic Compression & `HTTP/3 WebTransport` Multiplexer.
 pub mod quic_rfc9000_http3_qpack_webtransport;
+/// Xia et al. (FAST 2016) `FastCDC` Gear-Hash content-defined chunking & content-addressed dedup store.
+pub mod rabin_cdc_dedup;
 /// Ongaro-Ousterhout Raft consensus quorum, Pre-Vote (§9.6), and ReadIndex linearizable barrier.
 pub mod raft_quorum;
 /// High-Speed Rail ERTMS/ETCS Level 2/3 (`SUBSET-036/037`), `IEEE 1474.1` CBTC & `SIL-4` Interlocking.
@@ -949,8 +951,9 @@ pub use schedule::{
     ShutdownReport,
 };
 pub use scim_provisioning::{
-    InMemoryScimDirectory, ScimFilterExpr, ScimFilterOp, ScimProvisioningPort, ScimUserResource,
-    SCIM_CORE_USER_SCHEMA, SCIM_LIST_RESPONSE_SCHEMA,
+    InMemoryScimDirectory, ScimFilterExpr, ScimFilterOp, ScimListResponse, ScimProvisioningPort,
+    ScimUserResource, SCIM_CORE_USER_SCHEMA, SCIM_JSON_CONTENT_TYPE, SCIM_LIST_RESPONSE_SCHEMA,
+    SCIM_MAX_PAGE_SIZE,
 };
 pub use secs_gem_hsms_eda_semiconductor_fab::{
     DecodedHsmsFrame, GemControlState, HsmsSemiE37AndSecs2Codec, Secs2Item, SecsGemFabError,

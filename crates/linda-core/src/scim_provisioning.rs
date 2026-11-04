@@ -16,6 +16,10 @@ use std::sync::RwLock;
 pub const SCIM_CORE_USER_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:User";
 /// RFC 7644 `ListResponse` message schema URN.
 pub const SCIM_LIST_RESPONSE_SCHEMA: &str = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
+/// RFC 7644 §3.1 SCIM media type (`Content-Type: application/scim+json`).
+pub const SCIM_JSON_CONTENT_TYPE: &str = "application/scim+json";
+/// RFC 7644 §3.4.2.4 upper bound for `count` (items per page).
+pub const SCIM_MAX_PAGE_SIZE: usize = 200;
 
 /// SCIM 2.0 User resource representation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +67,12 @@ impl ScimUserResource {
             ver = self.version,
         )
     }
+
+    /// Weak entity tag matching the `meta.version` rendered by [`Self::to_scim_json`].
+    #[must_use]
+    pub fn etag(&self) -> String {
+        format!("W/\"v{}\"", self.version)
+    }
 }
 
 /// Supported RFC 7644 §3.4.2.2 SCIM attribute comparison operators.
@@ -73,6 +83,56 @@ pub enum ScimFilterOp {
     Sw,
     Ew,
     Pr,
+}
+
+/// RFC 7644 §3.4.2.4 `ListResponse` message with 1-based pagination.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScimListResponse {
+    /// Total number of results matching the filter across every page.
+    pub total_results: usize,
+    /// 1-based index of the first result included in this page.
+    pub start_index: usize,
+    /// Number of results actually carried by this page.
+    pub items_per_page: usize,
+    /// The page of SCIM user resources.
+    pub resources: Vec<ScimUserResource>,
+}
+
+impl ScimListResponse {
+    /// Builds a paginated response from the full matched set, clamping `count`
+    /// to the RFC 7644 §3.4.2.4 bounds (`1..=200`).
+    #[must_use]
+    pub fn from_matched(matched: &[ScimUserResource], start_index: usize, count: usize) -> Self {
+        let one_based = start_index.max(1);
+        let offset = one_based - 1;
+        let page: Vec<ScimUserResource> = matched
+            .iter()
+            .skip(offset)
+            .take(count.clamp(1, SCIM_MAX_PAGE_SIZE))
+            .cloned()
+            .collect();
+        Self {
+            total_results: matched.len(),
+            start_index: one_based,
+            items_per_page: page.len(),
+            resources: page,
+        }
+    }
+
+    /// Renders the RFC 7644 `application/scim+json` `ListResponse` document.
+    #[must_use]
+    pub fn to_scim_json(&self) -> String {
+        let resources: Vec<String> = self.resources.iter().map(ScimUserResource::to_scim_json).collect();
+        format!(
+            "{{\"schemas\":[\"{schema}\"],\"totalResults\":{total},\
+             \"startIndex\":{start},\"itemsPerPage\":{ipp},\"Resources\":[{res}]}}",
+            schema = SCIM_LIST_RESPONSE_SCHEMA,
+            total = self.total_results,
+            start = self.start_index,
+            ipp = self.items_per_page,
+            res = resources.join(","),
+        )
+    }
 }
 
 /// Parsed single-clause SCIM 2.0 filter expression (`userName eq "ada@linda.dev"` or `externalId pr`).
@@ -323,29 +383,14 @@ impl ScimProvisioningPort for InMemoryScimDirectory {
             .users
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let matched: Vec<&ScimUserResource> = guard
+        let matched: Vec<ScimUserResource> = guard
             .values()
             .filter(|u| u.tenant_id == tenant_id.trim())
             .filter(|u| filter.is_none_or(|f| f.matches(u)))
+            .cloned()
             .collect();
 
-        let total = matched.len();
-        let one_based = start_index.max(1);
-        let offset = one_based - 1;
-        let page: Vec<String> = matched
-            .into_iter()
-            .skip(offset)
-            .take(count.clamp(1, 200))
-            .map(ScimUserResource::to_scim_json)
-            .collect();
-
-        format!(
-            "{{\"schemas\":[\"{schema}\"],\"totalResults\":{total},\
-             \"startIndex\":{one_based},\"itemsPerPage\":{ipp},\"Resources\":[{res}]}}",
-            schema = SCIM_LIST_RESPONSE_SCHEMA,
-            ipp = page.len(),
-            res = page.join(","),
-        )
+        ScimListResponse::from_matched(&matched, start_index, count).to_scim_json()
     }
 }
 
@@ -434,5 +479,52 @@ mod tests {
             .matches(&u));
         assert!(ScimFilterExpr::parse("externalId pr").unwrap().matches(&u));
         assert!(ScimFilterExpr::parse("userName eq unquoted").is_err());
+    }
+
+    #[test]
+    fn renders_list_response_pages_etags_and_scim_media_type() {
+        let dir = InMemoryScimDirectory::default();
+        let mut matched = Vec::new();
+        for i in 0..5 {
+            matched.push(
+                dir.provision_user(
+                    "acme",
+                    &format!("u{i}"),
+                    None,
+                    &format!("user{i}@acme.es"),
+                    &format!("User {i}"),
+                    &format!("user{i}@acme.es"),
+                    vec![],
+                )
+                .unwrap(),
+            );
+        }
+
+        // Weak ETag mirrors the `meta.version` rendered by `to_scim_json`:
+        assert_eq!(matched[0].etag(), "W/\"v1\"");
+        assert!(matched[0].to_scim_json().contains(&format!(
+            "\"version\":\"W/\\\"v{}\\\"\"",
+            matched[0].version
+        )));
+
+        // RFC 7644 §3.4.2.4 pagination: 1-based start, clamped page size:
+        let page = ScimListResponse::from_matched(&matched, 2, 2);
+        assert_eq!(page.total_results, 5);
+        assert_eq!(page.start_index, 2);
+        assert_eq!(page.items_per_page, 2);
+        assert_eq!(page.resources.len(), 2);
+        let json = page.to_scim_json();
+        assert!(json.contains("\"totalResults\":5"), "{json}");
+        assert!(json.contains("\"startIndex\":2"), "{json}");
+        assert!(json.contains("\"itemsPerPage\":2"), "{json}");
+        assert!(json.contains("user1@acme.es"));
+        assert!(!json.contains("user0@acme.es"));
+
+        // `count` above the RFC 7644 §3.4.2.4 bound is clamped, not trusted:
+        let clamped = ScimListResponse::from_matched(&matched, 1, 10_000);
+        assert_eq!(clamped.items_per_page, 5);
+
+        // The media type the HTTP layer answers with:
+        assert_eq!(SCIM_JSON_CONTENT_TYPE, "application/scim+json");
     }
 }

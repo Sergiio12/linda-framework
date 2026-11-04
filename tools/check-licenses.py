@@ -23,6 +23,7 @@ Usage (from the repository root):
 
 import argparse
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -38,6 +39,13 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
 # MPL-2.0 is the one weak copyleft here (`webpki-roots`, the Mozilla root store
 # that rustls reads): its obligations stay inside the files it covers, so it can
 # be linked into this MIT/Apache-2.0 work without relicensing it.
+#
+# `LicenseRef-ring` is ring's own SPDX reference (ring 0.17+, the crypto backend
+# rustls links): an ISC-style permissive licence for the whole crate plus
+# permissively-licensed third-party code (the OpenSSL-derived parts were
+# removed in 0.17). Reviewing and allowlisting it on purpose is exactly the
+# record this list is: the alternative -- banning `ring` -- would mean giving
+# up TLS.
 ALLOWED = {
     '0BSD',
     'Apache-2.0',
@@ -54,6 +62,7 @@ ALLOWED = {
     'Unicode-DFS-2016',
     'Unlicense',
     'Zlib',
+    'LicenseRef-ring',
 }
 
 # Families that relicense the whole work (or the whole file, for the `L` ones)
@@ -134,8 +143,14 @@ def main():
     arguments = parser.parse_args()
 
     found, external, seen = problems(resolve_metadata(arguments.metadata))
+    in_actions = os.environ.get('GITHUB_ACTIONS') == 'true'
     for name, message in found:
         print(f'{name}: {message}')
+        if in_actions:
+            # A workflow annotation, so the offending package shows up in the
+            # run's annotation feed (and its API) next to the failing step
+            # instead of only inside a log nobody re-reads.
+            print(f'::error title=licence:{name}::{name}: {message}')
     print(
         f'licenses: {external} external package(s), {len(seen)} distinct licence(s), '
         f'{len(found)} problem(s)'

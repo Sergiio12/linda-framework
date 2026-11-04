@@ -349,25 +349,153 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
+      # Cada comando va envuelto en run_logged: cuando falla, el final del log
+      # se convierte en una anotacion del run (visible en la API), porque el
+      # diagnostico de un fallo de compilacion no puede vivir solo en un log
+      # que nadie relee. Es la misma envoltura que usa el job de MSRV.
       - name: Check all workspace targets
-        run: cargo check --workspace --all-targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
+              return "$status"
+            fi
+          }
+          run_logged "${RUNNER_OS}-workspace" cargo check --workspace --all-targets
 
       - name: Run workspace tests
-        run: cargo test --workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
+              return "$status"
+            fi
+          }
+          run_logged "${RUNNER_OS}-workspace-tests" cargo test --workspace
 
       # La demo tiene su propio workspace, así que `--workspace` no la alcanza:
       # en macOS y Windows se comprueba aparte, que es donde importa que el
       # framework se pueda consumir de verdad.
       - name: Check and test the demo consumer
+        shell: bash
         run: |
-          cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
-          cargo test --manifest-path examples/petclinic-rust/Cargo.toml
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
+              return "$status"
+            fi
+          }
+          run_logged "${RUNNER_OS}-demo-check" cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
+          run_logged "${RUNNER_OS}-demo-tests" cargo test --manifest-path examples/petclinic-rust/Cargo.toml
 
       - name: Test SQLx SQLite adapter
-        run: cargo test -p linda-starter-data --features sqlx
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
+              return "$status"
+            fi
+          }
+          run_logged "${RUNNER_OS}-sqlx-sqlite" cargo test -p linda-starter-data --features sqlx
 
       - name: Check all facade features
-        run: cargo check -p linda --all-features
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
+              return "$status"
+            fi
+          }
+          run_logged "${RUNNER_OS}-facade-features" cargo check -p linda --all-features
 
       - name: Exercise the MSVC toolchain checker over a fake toolchain
         if: runner.os == 'Windows'
