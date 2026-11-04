@@ -6,12 +6,12 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
-use linda_core::{render_security_problem_json, ApiKeyRing, VerifiedApiKey};
+use linda_core::{render_security_problem_json, ApiKeyRing};
 use std::sync::Arc;
 
 /// Validates the configured API key header (`x-api-key` by default) in constant time.
 ///
-/// On success, inserts [`VerifiedApiKey`] into request extensions for downstream handlers.
+/// On success, inserts [`linda_core::VerifiedApiKey`] into request extensions for downstream handlers.
 /// On failure, returns `401 Unauthorized` with an RFC 9457 `application/problem+json` body.
 pub async fn api_key_auth(
     State(ring): State<Arc<ApiKeyRing>>,

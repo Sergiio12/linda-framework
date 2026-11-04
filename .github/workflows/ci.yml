@@ -89,7 +89,11 @@ jobs:
         run: python3 tools/check-licenses.py
 
       - name: Verify .agents Knowledge Graph and MCP stdio server
-        run: python3 .agents/tests/test_agents_environment.py
+        run: |
+          # The zero-panic production guard (AUD-07) reads the workspace with
+          # tree-sitter, so the Rust grammar has to be there before the audit.
+          python3 -m pip install --quiet tree-sitter tree-sitter-rust pyyaml
+          python3 .agents/tests/test_agents_environment.py
 
       - name: Check the PowerShell scripts parse and interpolate safely
         run: |

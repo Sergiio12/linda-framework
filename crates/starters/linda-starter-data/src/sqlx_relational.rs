@@ -4,9 +4,11 @@
 
 use crate::dialect::SqlDialect;
 use crate::query_builder::{BuiltQuery, SqlValue};
-use crate::relational::{
-    RelationalPlanner, RelationalRecordContract, RelationalRow, SqlColumnKind,
-};
+use crate::relational::{RelationalPlanner, RelationalRecordContract, RelationalRow};
+// Only the Postgres column mapping below reads the kind; with the feature off
+// the import would dangle and trip `-D warnings`.
+#[cfg(feature = "postgres")]
+use crate::relational::SqlColumnKind;
 use crate::repository::{Entity, Page, PageRequest, Repository, RepositoryError};
 use async_trait::async_trait;
 use std::marker::PhantomData;

@@ -196,36 +196,35 @@ impl AnyDatabase {
 
     /// Executes the engine's native liveness query (`SELECT 1` / `SELECT 1 FROM DUAL`).
     pub async fn ping(&self) -> Result<(), AnyDatabaseError> {
-        let dialect = self.dialect();
         match self {
             #[cfg(feature = "sqlite")]
             Self::Sqlite(db) => db.ping().await.map_err(|e| AnyDatabaseError::Backend {
-                dialect,
+                dialect: self.dialect(),
                 message: e.to_string(),
             }),
             #[cfg(feature = "postgres")]
             Self::Postgres(db) => db.ping().await.map_err(|e| AnyDatabaseError::Backend {
-                dialect,
+                dialect: self.dialect(),
                 message: e.to_string(),
             }),
             #[cfg(feature = "mysql")]
             Self::MySql(db) => db.ping().await.map_err(|e| AnyDatabaseError::Backend {
-                dialect,
+                dialect: self.dialect(),
                 message: e.to_string(),
             }),
             #[cfg(feature = "mariadb")]
             Self::MariaDb(db) => db.ping().await.map_err(|e| AnyDatabaseError::Backend {
-                dialect,
+                dialect: self.dialect(),
                 message: e.to_string(),
             }),
             #[cfg(feature = "mssql")]
             Self::Mssql(db) => db.ping().await.map_err(|e| AnyDatabaseError::Backend {
-                dialect,
+                dialect: self.dialect(),
                 message: e.to_string(),
             }),
             #[cfg(feature = "oracle")]
             Self::Oracle(db) => db.ping().await.map_err(|e| AnyDatabaseError::Backend {
-                dialect,
+                dialect: self.dialect(),
                 message: e.to_string(),
             }),
             Self::InMemory(_) => Ok(()),

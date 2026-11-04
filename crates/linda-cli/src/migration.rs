@@ -622,6 +622,7 @@ fn sanitize_migration_name(name: &str) -> Result<String, Box<dyn Error>> {
     Ok(safe_name)
 }
 
+#[cfg(test)]
 pub(super) fn create_migration_file(
     directory: &Path,
     safe_name: &str,
