@@ -49,6 +49,18 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Free runner disk space for the Cargo target directory
+        # This job compiles the workspace, five generated projects, the demo and
+        # the integration-test feature sets into one shared target directory,
+        # which outgrew the runner's free disk (rustc died on axum with "No
+        # space left on device"). The preinstalled SDKs nothing here uses hold
+        # most of the disk; removing them is the standard remedy.
+        shell: bash
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghcup /usr/local/.ghcup 2>/dev/null || true
+          sudo rm -rf /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+          df -h /
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
