@@ -77,11 +77,20 @@ impl<V: Clone> S3FifoCache<V> {
     /// Lock-free queue hit: increments 2-bit saturating frequency (`0..=3`) via `AtomicU8` without moving queue pointers.
     pub fn get(&self, key: &str) -> Option<V> {
         let slot = self.entries.get(key)?;
-        let _ = slot
-            .freq
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |f| {
-                Some(f.saturating_add(1).min(3))
-            });
+        // A hand-rolled compare-exchange loop: `fetch_update` is deprecated on
+        // newer rustc and its replacement post-dates the 1.88 MSRV, while this
+        // spelling is stable everywhere and says the same thing.
+        let mut current = slot.freq.load(Ordering::Relaxed);
+        while current < 3 {
+            let bumped = current.saturating_add(1);
+            match slot
+                .freq
+                .compare_exchange(current, bumped, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => break,
+                Err(observed) => current = observed,
+            }
+        }
         Some(slot.value.clone())
     }
 
