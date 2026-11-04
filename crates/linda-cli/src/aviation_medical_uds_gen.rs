@@ -130,7 +130,7 @@ fn parse_options(arguments: &[String]) -> Result<AviationMedicalUdsOptions, Box<
                     input_error("`--winusb-transfer` must be a u32 in 512..=4194304")
                 })?;
                 if !(512..=4_194_304).contains(&winusb_transfer_bytes)
-                    || winusb_transfer_bytes % 512 != 0
+                    || !winusb_transfer_bytes.is_multiple_of(512)
                 {
                     return Err(input_error(
                         "`--winusb-transfer` must be 512-byte aligned within 512..=4194304 bytes",

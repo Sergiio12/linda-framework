@@ -117,7 +117,9 @@ fn parse_options(arguments: &[String]) -> Result<RailQuantumOtnOptions, Box<dyn 
                 surface_code_distance = val.parse::<u8>().map_err(|_| {
                     input_error("`--surface-distance` must be an odd integer in 3..=63")
                 })?;
-                if !(3..=63).contains(&surface_code_distance) || surface_code_distance % 2 == 0 {
+                if !(3..=63).contains(&surface_code_distance)
+                    || surface_code_distance.is_multiple_of(2)
+                {
                     return Err(input_error(
                         "`--surface-distance` must be an odd integer in 3..=63",
                     ));
