@@ -162,15 +162,11 @@ impl MssqlConnectionConfig {
                             cfg.port = p;
                         }
                     }
-                    "database" | "initial catalog" => {
-                        if !val.is_empty() {
-                            cfg.database = val.to_owned();
-                        }
+                    "database" | "initial catalog" if !val.is_empty() => {
+                        cfg.database = val.to_owned();
                     }
-                    "user id" | "uid" | "user" => {
-                        if !val.is_empty() {
-                            cfg.username = Some(val.to_owned());
-                        }
+                    "user id" | "uid" | "user" if !val.is_empty() => {
+                        cfg.username = Some(val.to_owned());
                     }
                     "password" | "pwd" => {
                         cfg.password = Some(val.to_owned());
@@ -191,10 +187,8 @@ impl MssqlConnectionConfig {
                         cfg.trust_server_certificate =
                             matches!(val.to_ascii_lowercase().as_str(), "true" | "yes" | "1");
                     }
-                    "application name" | "app" => {
-                        if !val.is_empty() {
-                            cfg.application_name = val.to_owned();
-                        }
+                    "application name" | "app" if !val.is_empty() => {
+                        cfg.application_name = val.to_owned();
                     }
                     _ => {}
                 }

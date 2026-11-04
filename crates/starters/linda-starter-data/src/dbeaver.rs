@@ -308,15 +308,11 @@ fn parse_endpoint(dialect: SqlDialect, raw: &str) -> ParsedEndpoint {
                         port = p;
                     }
                 }
-                "database" | "initial catalog" => {
-                    if !val.is_empty() {
-                        database = val.to_owned();
-                    }
+                "database" | "initial catalog" if !val.is_empty() => {
+                    database = val.to_owned();
                 }
-                "user id" | "uid" | "user" => {
-                    if !val.is_empty() {
-                        username = Some(val.to_owned());
-                    }
+                "user id" | "uid" | "user" if !val.is_empty() => {
+                    username = Some(val.to_owned());
                 }
                 _ => {}
             }
