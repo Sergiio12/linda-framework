@@ -461,6 +461,66 @@ jobs:
       - name: Build the Petclinic demo
         run: cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
 
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space for the Cargo target directory
+        # Coverage rebuilds the workspace with profiling instrumentation, which
+        # is larger than the plain debug build, so the same preinstalled SDKs
+        # the quality job prunes go here too.
+        shell: bash
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghcup /usr/local/.ghcup 2>/dev/null || true
+          sudo rm -rf /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+          df -h /
+
+      - name: Install stable Rust with the profiling tools
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          # The instrumented builds must not share a target directory with the
+          # plain ones the other jobs cache.
+          prefix-key: coverage
+
+      - name: Install SQLite build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libsqlite3-dev pkg-config
+
+      - name: Install cargo-llvm-cov
+        run: |
+          curl -LsSf \
+            https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz |
+            tar xzf - -C "$HOME/.cargo/bin"
+          cargo llvm-cov --version
+
+      - name: Measure workspace coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo llvm-cov --workspace --summary-only --lcov --output-path lcov.info 2>&1 | tee coverage.log
+          {
+            echo '## Workspace coverage'
+            echo '```text'
+            tail -n 40 coverage.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: lcov.info
+          if-no-files-found: error
+
   angular-petclinic:
     name: Angular Petclinic
     runs-on: ubuntu-latest
