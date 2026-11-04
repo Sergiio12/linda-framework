@@ -169,40 +169,68 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The generated projects share the workspace target dir so the facade
+          # compiles once; every cargo invocation is logged so a failing one
+          # lands in the annotation feed (and the step summary) instead of a
+          # log blob nobody can fetch from the API.
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
+          run_logged() {
+            local label="$1"
+            shift
+            local log_file
+            log_file="$(mktemp)"
+            echo "Running: $*"
+            if CARGO_TERM_COLOR=never "$@" >"$log_file" 2>&1; then
+              cat "$log_file"
+            else
+              local status=$?
+              cat "$log_file"
+              {
+                echo "## $label failed"
+                echo '```text'
+                tail -n 80 "$log_file"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              local excerpt
+              excerpt="$(
+                tail -n 80 "$log_file" |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g' |
+                  cut -c1-50000
+              )"
+              printf '::error title=%s::%s\n' "$label" "$excerpt"
+              exit "$status"
+            fi
+          }
           project_dir="$RUNNER_TEMP/linda-generated"
-          cargo run --quiet -p cargo-linda -- new linda-generated \
+          run_logged scaffold cargo run --quiet -p cargo-linda -- new linda-generated \
             --starters web,data-sqlx,security,actuator-sqlx,validation,test --path "$project_dir"
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
-            cargo test --manifest-path "$project_dir/Cargo.toml"
+          run_logged generated-test cargo test --manifest-path "$project_dir/Cargo.toml"
 
           data_project_dir="$RUNNER_TEMP/linda-data-generated"
-          cargo run --quiet -p cargo-linda -- new linda-data-generated \
+          run_logged scaffold-data cargo run --quiet -p cargo-linda -- new linda-data-generated \
             --starters data --path "$data_project_dir"
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
-            cargo check --manifest-path "$data_project_dir/Cargo.toml"
+          run_logged data-check cargo check --manifest-path "$data_project_dir/Cargo.toml"
 
           postgres_project_dir="$RUNNER_TEMP/linda-postgres-generated"
-          cargo run --quiet -p cargo-linda -- new linda-postgres-generated \
+          run_logged scaffold-postgres cargo run --quiet -p cargo-linda -- new linda-postgres-generated \
             --starters web,actuator-postgres --path "$postgres_project_dir"
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
-            cargo check --manifest-path "$postgres_project_dir/Cargo.toml"
+          run_logged postgres-check cargo check --manifest-path "$postgres_project_dir/Cargo.toml"
 
           mysql_project_dir="$RUNNER_TEMP/linda-mysql-generated"
-          cargo run --quiet -p cargo-linda -- new linda-mysql-generated \
+          run_logged scaffold-mysql cargo run --quiet -p cargo-linda -- new linda-mysql-generated \
             --starters web,actuator-mysql --path "$mysql_project_dir"
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
-            cargo check --manifest-path "$mysql_project_dir/Cargo.toml"
+          run_logged mysql-check cargo check --manifest-path "$mysql_project_dir/Cargo.toml"
 
           clean_project_dir="$RUNNER_TEMP/linda-clean-generated"
-          cargo run --quiet -p cargo-linda -- new linda-clean-generated \
+          run_logged scaffold-clean cargo run --quiet -p cargo-linda -- new linda-clean-generated \
             --architecture clean --db postgres \
             --starters web,validation,actuator,security,test \
             --with-env --dbeaver --agents --path "$clean_project_dir"
-          cargo run --quiet -p cargo-linda -- generate slice OrderLine \
+          run_logged slice-gen cargo run --quiet -p cargo-linda -- generate slice OrderLine \
             --fields sku:String,quantity:i64,unit_price:f64 \
             --path "$clean_project_dir"
-          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
-            cargo test --manifest-path "$clean_project_dir/Cargo.toml"
+          run_logged clean-test cargo test --manifest-path "$clean_project_dir/Cargo.toml"
 
       - name: Run workspace and SQLx tests
         shell: bash
