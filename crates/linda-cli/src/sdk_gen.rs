@@ -552,7 +552,11 @@ pub(super) fn generate_sdk(arguments: &[String]) -> Result<(), Box<dyn Error>> {
     }
     if matches!(target, SdkTarget::Nusmv | SdkTarget::All) {
         let p = sdk_dir.join("linda_api_client.smv");
-        write_sdk_file(&p, &render_nusmv_model_checker_sdk(&base_url, &endpoints), force)?;
+        write_sdk_file(
+            &p,
+            &render_nusmv_model_checker_sdk(&base_url, &endpoints),
+            force,
+        )?;
         written.push(p);
     }
 

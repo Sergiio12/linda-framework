@@ -72,7 +72,9 @@ pub async fn http_rate_limit(
 ) -> Response {
     let key = policy.extract_bucket_key(&request);
     match policy.limiter.check_key(&key) {
-        RateLimitDecision::Allowed { remaining_tokens: remaining } => {
+        RateLimitDecision::Allowed {
+            remaining_tokens: remaining,
+        } => {
             let mut response = next.run(request).await;
             if let Ok(val) = HeaderValue::from_str(&remaining.to_string()) {
                 response.headers_mut().insert("x-ratelimit-remaining", val);

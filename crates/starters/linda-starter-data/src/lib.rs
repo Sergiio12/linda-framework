@@ -269,12 +269,6 @@ pub use rebac_zanzibar_sql::{
     SqlRelationTupleDraft, ZanzibarRebacSqlCatalog, DEFAULT_REBAC_TUPLES_TABLE,
     MAX_REBAC_SQL_CTE_DEPTH,
 };
-pub use resilience_fault_injection_sql::{
-    CHAOS_FAULT_KIND_LABELS, ChaosResilienceAndXaRecoverySqlCatalog, ChaosResilienceSqlError,
-    PersistedChaosCampaignRunRow, PersistedChaosFaultEventRow, PersistedXaInflightRecoveryRow,
-    XaRecoveryAction, DEFAULT_CHAOS_CAMPAIGN_RUNS_TABLE, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
-    DEFAULT_XA_INFLIGHT_RECOVERY_TABLE,
-};
 pub use relational::{
     RecordingWireDriver, RelationalColumn, RelationalDecodeError, RelationalPlanner,
     RelationalRecordContract, RelationalRow, SqlColumnKind, SyncSqlWireDriver,
@@ -282,6 +276,12 @@ pub use relational::{
 pub use repository::{
     Entity, InMemoryRepository, Page, PageRequest, PageRequestError, Repository, RepositoryError,
     RepositoryHandle,
+};
+pub use resilience_fault_injection_sql::{
+    ChaosResilienceAndXaRecoverySqlCatalog, ChaosResilienceSqlError, PersistedChaosCampaignRunRow,
+    PersistedChaosFaultEventRow, PersistedXaInflightRecoveryRow, XaRecoveryAction,
+    CHAOS_FAULT_KIND_LABELS, DEFAULT_CHAOS_CAMPAIGN_RUNS_TABLE, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+    DEFAULT_XA_INFLIGHT_RECOVERY_TABLE,
 };
 pub use robotics_hft_mpc_sql::{
     PersistedDdsRtpsQosRow, PersistedMpcPsiCohortRow, PersistedSbeLobExecutionRow,

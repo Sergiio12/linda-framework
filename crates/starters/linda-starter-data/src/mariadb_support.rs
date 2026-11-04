@@ -183,16 +183,15 @@ where
         transaction: &mut Transaction<'_, MySql>,
         id: &Id,
     ) -> Result<Option<T>, RepositoryError> {
-        let key = canonical_id(id)?;
+        let key = canonical_id(id, "MariaDB")?;
         let stmt = format!("SELECT `payload` FROM `{}` WHERE `id` = ?", self.table_name);
         let row: Option<(String,)> = sqlx::query_as(&stmt)
             .bind(key.as_bytes())
             .fetch_optional(&mut **transaction)
             .await
-            .map_err(map_sqlx_error)?;
-        row.map(|(payload,)| deserialize_json(&payload))
+            .map_err(|error| map_sqlx_error("MariaDB", "query", error))?;
+        row.map(|(payload,)| deserialize_json(&payload, "MariaDB"))
             .transpose()
-            .map_err(map_repository_error)
     }
 
     /// Inserts or updates an entity inside an open MariaDB transaction.
@@ -201,15 +200,15 @@ where
         transaction: &mut Transaction<'_, MySql>,
         entity: T,
     ) -> Result<T, RepositoryError> {
-        let key = entity_id(&entity)?;
-        let payload = serialize_json(&entity).map_err(map_repository_error)?;
+        let key = entity_id(&entity, "MariaDB")?;
+        let payload = serialize_json(&entity, "MariaDB")?;
         let stmt = self.upsert_batch_statement(1);
         sqlx::query(&stmt)
             .bind(key.as_bytes())
             .bind(payload)
             .execute(&mut **transaction)
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "upsert", error))?;
         Ok(entity)
     }
 
@@ -219,13 +218,13 @@ where
         transaction: &mut Transaction<'_, MySql>,
         id: &Id,
     ) -> Result<bool, RepositoryError> {
-        let key = canonical_id(id)?;
+        let key = canonical_id(id, "MariaDB")?;
         let stmt = format!("DELETE FROM `{}` WHERE `id` = ?", self.table_name);
         let result = sqlx::query(&stmt)
             .bind(key.as_bytes())
             .execute(&mut **transaction)
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "delete", error))?;
         Ok(result.rows_affected() > 0)
     }
 
@@ -238,9 +237,9 @@ where
         let rows: Vec<(String,)> = sqlx::query_as(&stmt)
             .fetch_all(&mut **transaction)
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "query", error))?;
         rows.into_iter()
-            .map(|(p,)| deserialize_json(&p).map_err(map_repository_error))
+            .map(|(p,)| deserialize_json(&p, "MariaDB"))
             .collect()
     }
 
@@ -255,8 +254,8 @@ where
         }
         let mut rows = Vec::with_capacity(entities.len());
         for entity in &entities {
-            let key = entity_id(entity)?;
-            let payload = serialize_json(entity).map_err(map_repository_error)?;
+            let key = entity_id(entity, "MariaDB")?;
+            let payload = serialize_json(entity, "MariaDB")?;
             rows.push((key, payload));
         }
         for chunk in collapse_batch_rows(rows).chunks(SQLX_JSON_ID_BATCH_SIZE) {
@@ -268,7 +267,7 @@ where
             query
                 .execute(&mut **transaction)
                 .await
-                .map_err(map_sqlx_error)?;
+                .map_err(|error| map_sqlx_error("MariaDB", "batch upsert", error))?;
         }
         Ok(entities)
     }
@@ -284,7 +283,7 @@ where
         }
         let mut keys = Vec::with_capacity(ids.len());
         for id in &ids {
-            keys.push(canonical_id(id)?);
+            keys.push(canonical_id(id, "MariaDB")?);
         }
         let mut deleted: u64 = 0;
         for chunk in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
@@ -297,7 +296,7 @@ where
             let res = query
                 .execute(&mut **transaction)
                 .await
-                .map_err(map_sqlx_error)?;
+                .map_err(|error| map_sqlx_error("MariaDB", "batch delete", error))?;
             deleted = deleted.saturating_add(res.rows_affected());
         }
         usize::try_from(deleted)
@@ -312,16 +311,15 @@ where
     Id: ToString + Send + Sync + 'static,
 {
     async fn find_by_id(&self, id: &Id) -> Result<Option<T>, RepositoryError> {
-        let key = canonical_id(id)?;
+        let key = canonical_id(id, "MariaDB")?;
         let stmt = format!("SELECT `payload` FROM `{}` WHERE `id` = ?", self.table_name);
         let row: Option<(String,)> = sqlx::query_as(&stmt)
             .bind(key.as_bytes())
             .fetch_optional(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
-        row.map(|(payload,)| deserialize_json(&payload))
+            .map_err(|error| map_sqlx_error("MariaDB", "query", error))?;
+        row.map(|(payload,)| deserialize_json(&payload, "MariaDB"))
             .transpose()
-            .map_err(map_repository_error)
     }
 
     async fn find_all_by_id(&self, ids: Vec<Id>) -> Result<Vec<T>, RepositoryError> {
@@ -330,7 +328,7 @@ where
         }
         let mut keys = Vec::with_capacity(ids.len());
         for id in &ids {
-            keys.push(canonical_id(id)?);
+            keys.push(canonical_id(id, "MariaDB")?);
         }
         let mut by_key: HashMap<String, String> = HashMap::new();
         for chunk in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
@@ -346,26 +344,26 @@ where
             let rows = query
                 .fetch_all(self.database.pool())
                 .await
-                .map_err(map_sqlx_error)?;
+                .map_err(|error| map_sqlx_error("MariaDB", "batch query", error))?;
             for (k, payload) in rows {
-                let _ = deserialize_json::<T>(&payload).map_err(map_repository_error)?;
+                let _ = deserialize_json(&payload, "MariaDB")?;
                 by_key.insert(k, payload);
             }
         }
         keys.into_iter()
             .filter_map(|k| by_key.get(&k))
-            .map(|payload| deserialize_json(payload).map_err(map_repository_error))
+            .map(|payload| deserialize_json(payload, "MariaDB"))
             .collect()
     }
 
     async fn exists_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
-        let key = canonical_id(id)?;
+        let key = canonical_id(id, "MariaDB")?;
         let stmt = format!("SELECT 1 FROM `{}` WHERE `id` = ? LIMIT 1", self.table_name);
         let row: Option<(i32,)> = sqlx::query_as(&stmt)
             .bind(key.as_bytes())
             .fetch_optional(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "existence query", error))?;
         Ok(row.is_some())
     }
 
@@ -375,7 +373,7 @@ where
         }
         let mut keys = Vec::with_capacity(ids.len());
         for id in &ids {
-            keys.push(canonical_id(id)?);
+            keys.push(canonical_id(id, "MariaDB")?);
         }
         let mut found = HashSet::new();
         for chunk in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
@@ -391,7 +389,7 @@ where
             for (k,) in query
                 .fetch_all(self.database.pool())
                 .await
-                .map_err(map_sqlx_error)?
+                .map_err(|error| map_sqlx_error("MariaDB", "batch existence query", error))?
             {
                 found.insert(k);
             }
@@ -404,9 +402,9 @@ where
         let rows: Vec<(String,)> = sqlx::query_as(&stmt)
             .fetch_all(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "query", error))?;
         rows.into_iter()
-            .map(|(p,)| deserialize_json(&p).map_err(map_repository_error))
+            .map(|(p,)| deserialize_json(&p, "MariaDB"))
             .collect()
     }
 
@@ -415,7 +413,7 @@ where
         let (total,): (i64,) = sqlx::query_as(&stmt)
             .fetch_one(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "count", error))?;
         usize::try_from(total).map_err(|_| RepositoryError::Storage("negative count".to_owned()))
     }
 
@@ -430,10 +428,10 @@ where
             .bind(u64::try_from(request.offset()).unwrap_or(u64::MAX))
             .fetch_all(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "pagination", error))?;
         let items: Result<Vec<T>, RepositoryError> = rows
             .into_iter()
-            .map(|(p,)| deserialize_json(&p).map_err(map_repository_error))
+            .map(|(p,)| deserialize_json(&p, "MariaDB"))
             .collect();
         Ok(Page {
             items: items?,
@@ -444,15 +442,15 @@ where
     }
 
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
-        let key = entity_id(&entity)?;
-        let payload = serialize_json(&entity).map_err(map_repository_error)?;
+        let key = entity_id(&entity, "MariaDB")?;
+        let payload = serialize_json(&entity, "MariaDB")?;
         let stmt = self.upsert_batch_statement(1);
         sqlx::query(&stmt)
             .bind(key.as_bytes())
             .bind(payload)
             .execute(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "upsert", error))?;
         Ok(entity)
     }
 
@@ -462,32 +460,41 @@ where
         }
         let mut rows = Vec::with_capacity(entities.len());
         for entity in &entities {
-            let key = entity_id(entity)?;
-            let payload = serialize_json(entity).map_err(map_repository_error)?;
+            let key = entity_id(entity, "MariaDB")?;
+            let payload = serialize_json(entity, "MariaDB")?;
             rows.push((key, payload));
         }
         let collapsed = collapse_batch_rows(rows);
-        let mut tx = self.database.begin().await.map_err(|e| e.into_inner())?;
+        let mut tx = self
+            .database
+            .begin()
+            .await
+            .map_err(|error| map_repository_error("MariaDB", "begin transaction", error))?;
         for chunk in collapsed.chunks(SQLX_JSON_ID_BATCH_SIZE) {
             let stmt = self.upsert_batch_statement(chunk.len());
             let mut query = sqlx::query(&stmt);
             for (k, p) in chunk {
                 query = query.bind(k.as_bytes()).bind(p);
             }
-            query.execute(&mut *tx).await.map_err(map_sqlx_error)?;
+            query
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| map_sqlx_error("MariaDB", "batch upsert", error))?;
         }
-        tx.commit().await.map_err(map_sqlx_error)?;
+        tx.commit()
+            .await
+            .map_err(|error| map_sqlx_error("MariaDB", "commit transaction", error))?;
         Ok(entities)
     }
 
     async fn delete_by_id(&self, id: &Id) -> Result<bool, RepositoryError> {
-        let key = canonical_id(id)?;
+        let key = canonical_id(id, "MariaDB")?;
         let stmt = format!("DELETE FROM `{}` WHERE `id` = ?", self.table_name);
         let res = sqlx::query(&stmt)
             .bind(key.as_bytes())
             .execute(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "delete", error))?;
         Ok(res.rows_affected() > 0)
     }
 
@@ -500,7 +507,7 @@ where
         let res = sqlx::query(&stmt)
             .execute(self.database.pool())
             .await
-            .map_err(map_sqlx_error)?;
+            .map_err(|error| map_sqlx_error("MariaDB", "delete all", error))?;
         usize::try_from(res.rows_affected())
             .map_err(|_| RepositoryError::Storage("affected row overflow".to_owned()))
     }
@@ -511,9 +518,13 @@ where
         }
         let mut keys = Vec::with_capacity(ids.len());
         for id in &ids {
-            keys.push(canonical_id(id)?);
+            keys.push(canonical_id(id, "MariaDB")?);
         }
-        let mut tx = self.database.begin().await.map_err(|e| e.into_inner())?;
+        let mut tx = self
+            .database
+            .begin()
+            .await
+            .map_err(|error| map_repository_error("MariaDB", "begin transaction", error))?;
         let mut deleted: u64 = 0;
         for chunk in keys.chunks(SQLX_JSON_ID_BATCH_SIZE) {
             let ph = anonymous_placeholders(chunk.len());
@@ -522,10 +533,15 @@ where
             for k in chunk {
                 query = query.bind(k.as_bytes());
             }
-            let res = query.execute(&mut *tx).await.map_err(map_sqlx_error)?;
+            let res = query
+                .execute(&mut *tx)
+                .await
+                .map_err(|error| map_sqlx_error("MariaDB", "batch delete", error))?;
             deleted = deleted.saturating_add(res.rows_affected());
         }
-        tx.commit().await.map_err(map_sqlx_error)?;
+        tx.commit()
+            .await
+            .map_err(|error| map_sqlx_error("MariaDB", "commit transaction", error))?;
         usize::try_from(deleted)
             .map_err(|_| RepositoryError::Storage("affected row overflow".to_owned()))
     }

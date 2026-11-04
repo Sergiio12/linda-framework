@@ -6089,10 +6089,9 @@ fn generates_fuzz_torture_bundle_z3_smtlib2_sdk_and_six_engine_migrations() {
     ])
     .expect("generate fuzz-torture bundle");
 
-    let toml_cfg = std::fs::read_to_string(
-        dest.join("fuzz-torture/fuzz-metamorphic-torture-policy.toml"),
-    )
-    .unwrap();
+    let toml_cfg =
+        std::fs::read_to_string(dest.join("fuzz-torture/fuzz-metamorphic-torture-policy.toml"))
+            .unwrap();
     assert!(
         toml_cfg.contains("fuzz_iterations = 256")
             && toml_cfg.contains("linda_fuzz_campaign_runs")
@@ -6185,11 +6184,13 @@ fn generates_resilience_torture_bundle_nusmv_sdk_and_six_engine_migrations() {
         "{harness}"
     );
 
-    let ps1 = std::fs::read_to_string(dest.join(
-        "resilience-torture/Configure-Win10TtdChaosReplay.ps1",
-    ))
-    .unwrap();
-    assert!(ps1.is_ascii() && ps1.contains("windbgx.exe -tt -accepteula -o"), "{ps1}");
+    let ps1 =
+        std::fs::read_to_string(dest.join("resilience-torture/Configure-Win10TtdChaosReplay.ps1"))
+            .unwrap();
+    assert!(
+        ps1.is_ascii() && ps1.contains("windbgx.exe -tt -accepteula -o"),
+        "{ps1}"
+    );
 
     super::codegen::generate_command(&[
         "sdk".to_string(),

@@ -7272,20 +7272,13 @@ mod tests {
         assert!(
             Windows10TimeTravelDebuggingChaosReplayPlan::new("CON.exe", 8, true, true).is_err()
         );
-        assert!(Windows10TimeTravelDebuggingChaosReplayPlan::new(
-            "linda-chaos",
-            8,
-            true,
-            true
-        )
-        .is_err());
-        assert!(Windows10TimeTravelDebuggingChaosReplayPlan::new(
-            "linda-chaos.exe",
-            0,
-            true,
-            true
-        )
-        .is_err());
+        assert!(
+            Windows10TimeTravelDebuggingChaosReplayPlan::new("linda-chaos", 8, true, true).is_err()
+        );
+        assert!(
+            Windows10TimeTravelDebuggingChaosReplayPlan::new("linda-chaos.exe", 0, true, true)
+                .is_err()
+        );
         assert!(Windows10TimeTravelDebuggingChaosReplayPlan::new(
             "linda-chaos.exe",
             33,

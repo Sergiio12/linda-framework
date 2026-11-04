@@ -104,9 +104,9 @@ fn parse_options(arguments: &[String]) -> Result<ResilienceTortureOptions, Box<d
                 let Some(val) = arguments.get(i) else {
                     return Err(input_error("`--operations` requires count in 64..=100000"));
                 };
-                operations = val.parse::<usize>().map_err(|_| {
-                    input_error("`--operations` must be an integer in 64..=100000")
-                })?;
+                operations = val
+                    .parse::<usize>()
+                    .map_err(|_| input_error("`--operations` must be an integer in 64..=100000"))?;
                 if !(64..=100_000).contains(&operations) {
                     return Err(input_error("`--operations` must be within 64..=100000"));
                 }
@@ -120,7 +120,9 @@ fn parse_options(arguments: &[String]) -> Result<ResilienceTortureOptions, Box<d
                     input_error("`--fault-rate` must be an integer in 1..=900 (permille)")
                 })?;
                 if !(1..=900).contains(&fault_rate_permille) {
-                    return Err(input_error("`--fault-rate` must be within 1..=900 (permille)"));
+                    return Err(input_error(
+                        "`--fault-rate` must be within 1..=900 (permille)",
+                    ));
                 }
             }
             "--force" => force = true,
@@ -311,8 +313,9 @@ mod tests {
         assert!(toml_raw.contains("write_quorum = 4"));
         assert!(toml_raw.contains("fault_rate_permille = 250"));
 
-        let harness = fs::read_to_string(dest.join("resilience-torture/resilience_chaos_harness.rs"))
-            .expect("harness");
+        let harness =
+            fs::read_to_string(dest.join("resilience-torture/resilience_chaos_harness.rs"))
+                .expect("harness");
         assert!(harness.contains("UnifiedChaosResilienceCampaignRunner"));
         assert!(harness.contains("Windows10TimeTravelDebuggingChaosReplayPlan"));
 

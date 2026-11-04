@@ -8855,9 +8855,9 @@ impl AutoConfiguration for EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoC
                 )
                 .match_if_missing(true),
             ),
-            Box::new(
-                MissingComponentCondition::<linda_core::DeterministicSplitMix64Fuzzer>::new(),
-            ),
+            Box::new(MissingComponentCondition::<
+                linda_core::DeterministicSplitMix64Fuzzer,
+            >::new()),
         ]
     }
 
@@ -8893,31 +8893,27 @@ impl AutoConfiguration for EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoC
             "Metamorphic Shamir/Poly1305/HotStuff trials in 4..=10_000",
         )? as usize;
 
-        let fuzzer =
-            DeterministicSplitMix64Fuzzer::new(seed, fuzz_iterations).map_err(|_| {
+        let fuzzer = DeterministicSplitMix64Fuzzer::new(seed, fuzz_iterations).map_err(|_| {
+            linda_core::ContextError::ConfigurationProperties(
+                ConfigurationPropertiesError::InvalidValue {
+                    key: "linda.enterprise.fuzz_metamorphic_torture.fuzz-iterations".into(),
+                    value: fuzz_iterations.to_string(),
+                    expected: "fuzz-iterations in 16..=200_000",
+                },
+            )
+        })?;
+        let oracle = DifferentialStorageAndCacheOracle::new(seed, oracle_operations, 256, 64)
+            .map_err(|_| {
                 linda_core::ContextError::ConfigurationProperties(
                     ConfigurationPropertiesError::InvalidValue {
-                        key: "linda.enterprise.fuzz_metamorphic_torture.fuzz-iterations".into(),
-                        value: fuzz_iterations.to_string(),
-                        expected: "fuzz-iterations in 16..=200_000",
+                        key: "linda.enterprise.fuzz_metamorphic_torture.oracle-operations".into(),
+                        value: oracle_operations.to_string(),
+                        expected: "oracle-operations in 32..=250_000",
                     },
                 )
             })?;
-        let oracle =
-            DifferentialStorageAndCacheOracle::new(seed, oracle_operations, 256, 64).map_err(
-                |_| {
-                    linda_core::ContextError::ConfigurationProperties(
-                        ConfigurationPropertiesError::InvalidValue {
-                            key: "linda.enterprise.fuzz_metamorphic_torture.oracle-operations"
-                                .into(),
-                            value: oracle_operations.to_string(),
-                            expected: "oracle-operations in 32..=250_000",
-                        },
-                    )
-                },
-            )?;
-        let metamorphic = MetamorphicCryptoAndBftPropertySuite::new(seed, crypto_trials).map_err(
-            |_| {
+        let metamorphic =
+            MetamorphicCryptoAndBftPropertySuite::new(seed, crypto_trials).map_err(|_| {
                 linda_core::ContextError::ConfigurationProperties(
                     ConfigurationPropertiesError::InvalidValue {
                         key: "linda.enterprise.fuzz_metamorphic_torture.crypto-trials".into(),
@@ -8925,8 +8921,7 @@ impl AutoConfiguration for EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoC
                         expected: "crypto-trials in 4..=10_000",
                     },
                 )
-            },
-        )?;
+            })?;
 
         context.register(fuzzer)?;
         if !context.contains::<DifferentialStorageAndCacheOracle>() {
@@ -8959,9 +8954,9 @@ impl AutoConfiguration for EnterpriseChaosResilienceFaultInjectionAutoConfigurat
                 )
                 .match_if_missing(true),
             ),
-            Box::new(
-                MissingComponentCondition::<linda_core::ReplicatedKvChaosCluster>::new(),
-            ),
+            Box::new(MissingComponentCondition::<
+                linda_core::ReplicatedKvChaosCluster,
+            >::new()),
         ]
     }
 
@@ -12907,7 +12902,10 @@ mod tests {
     fn enterprise_chaos_resilience_rejects_invalid_quorum_topology() {
         let ctx = ApplicationContext::new(
             EnvironmentBuilder::new()
-                .property("linda.enterprise.resilience_chaos_torture.write-quorum", "1")
+                .property(
+                    "linda.enterprise.resilience_chaos_torture.write-quorum",
+                    "1",
+                )
                 .build(),
         );
         assert!(apply(
@@ -12921,19 +12919,29 @@ mod tests {
     fn enterprise_set_grows_to_sixty_six_with_chaos_resilience() {
         let all = enterprise();
         assert_eq!(all.len(), 66);
-        assert!(all.iter().any(|cfg| cfg.name() == "linda.enterprise.resilience_chaos_torture"));
+        assert!(all
+            .iter()
+            .any(|cfg| cfg.name() == "linda.enterprise.resilience_chaos_torture"));
     }
 
     #[test]
     fn enterprise_differential_fuzz_metamorphic_rejects_out_of_range_budgets() {
         for (key, bad_val) in [
-            ("linda.enterprise.fuzz_metamorphic_torture.fuzz-iterations", "2"),
-            ("linda.enterprise.fuzz_metamorphic_torture.oracle-operations", "8"),
-            ("linda.enterprise.fuzz_metamorphic_torture.crypto-trials", "1"),
+            (
+                "linda.enterprise.fuzz_metamorphic_torture.fuzz-iterations",
+                "2",
+            ),
+            (
+                "linda.enterprise.fuzz_metamorphic_torture.oracle-operations",
+                "8",
+            ),
+            (
+                "linda.enterprise.fuzz_metamorphic_torture.crypto-trials",
+                "1",
+            ),
         ] {
-            let ctx = ApplicationContext::new(
-                EnvironmentBuilder::new().property(key, bad_val).build(),
-            );
+            let ctx =
+                ApplicationContext::new(EnvironmentBuilder::new().property(key, bad_val).build());
             assert!(apply(
                 &EnterpriseDifferentialFuzzMetamorphicAndPageHeapAutoConfiguration,
                 &ctx,

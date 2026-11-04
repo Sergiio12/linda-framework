@@ -502,9 +502,7 @@ fn canonicalize_prompt_for_inspection(prompt: &str) -> String {
                 | '\u{200D}'
                 | '\u{200E}'
                 | '\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'
-                | '\u{FEFF}'
+                | '\u{202A}'..='\u{202E}' | '\u{2060}' | '\u{FEFF}'
         ) {
             continue;
         }

@@ -92,7 +92,10 @@ impl fmt::Display for ChaosTortureError {
                 parameter,
                 value,
                 reason,
-            } => write!(f, "invalid cluster topology `{parameter}={value}`: {reason}"),
+            } => write!(
+                f,
+                "invalid cluster topology `{parameter}={value}`: {reason}"
+            ),
             Self::InvalidIterationBudget {
                 parameter,
                 value,
@@ -102,10 +105,16 @@ impl fmt::Display for ChaosTortureError {
                 write!(f, "chaos safety invariant `{invariant}` violated: {detail}")
             }
             Self::IntegrityViolation { invariant, detail } => {
-                write!(f, "chaos integrity invariant `{invariant}` violated: {detail}")
+                write!(
+                    f,
+                    "chaos integrity invariant `{invariant}` violated: {detail}"
+                )
             }
             Self::ConvergenceViolation { invariant, detail } => {
-                write!(f, "chaos convergence invariant `{invariant}` violated: {detail}")
+                write!(
+                    f,
+                    "chaos convergence invariant `{invariant}` violated: {detail}"
+                )
             }
         }
     }
@@ -238,8 +247,8 @@ impl FaultInjectionSchedule {
             });
         }
 
-        let target_faults = (((operations as u128) * (fault_rate_permille as u128)) / 1_000)
-            .max(1) as usize;
+        let target_faults =
+            (((operations as u128) * (fault_rate_permille as u128)) / 1_000).max(1) as usize;
         let mut rng = SplitMix64Rng::new(seed);
         let mut faults: Vec<ChaosFault> = Vec::with_capacity(target_faults);
         let mut active_crash_expiries: Vec<usize> = Vec::new();
@@ -262,16 +271,14 @@ impl FaultInjectionSchedule {
                 }
             }
             if matches!(kind, ChaosFaultKind::BitFlipCorruption)
-                && last_flip_operation
-                    .is_some_and(|previous| {
-                        at_operation.saturating_sub(previous) < BIT_FLIP_MIN_SPACING_OPS
-                    })
+                && last_flip_operation.is_some_and(|previous| {
+                    at_operation.saturating_sub(previous) < BIT_FLIP_MIN_SPACING_OPS
+                })
             {
                 continue;
             }
 
-            let duration_ops =
-                1 + (rng.next_index(MAX_FAULT_DURATION_OPS as usize) as u32);
+            let duration_ops = 1 + (rng.next_index(MAX_FAULT_DURATION_OPS as usize) as u32);
             if matches!(kind, ChaosFaultKind::CrashStop) {
                 active_crash_expiries.push(at_operation + duration_ops as usize);
             }
@@ -372,7 +379,8 @@ impl ReplicatedEntry {
     /// Returns `true` when the stored checksum matches the recomputed one.
     #[must_use]
     pub fn checksum_valid_for(&self, key: u64) -> bool {
-        self.checksum == chaos_entry_checksum(key, self.write_epoch, self.write_sequence, self.value)
+        self.checksum
+            == chaos_entry_checksum(key, self.write_epoch, self.write_sequence, self.value)
     }
 }
 
@@ -864,12 +872,7 @@ impl ReplicatedKvChaosCluster {
             let version_age = self
                 .committed_history
                 .get(&key)
-                .map(|versions| {
-                    versions
-                        .iter()
-                        .filter(|(_, v)| *v != value)
-                        .count()
-                })
+                .map(|versions| versions.iter().filter(|(_, v)| *v != value).count())
                 .unwrap_or(0);
             if version_age > 0 {
                 self.stats.stale_reads_served += 1;
@@ -992,14 +995,11 @@ impl ReplicatedKvChaosCluster {
                 if !entry.checksum_valid_for(*key) {
                     continue; // Corrupted copy: pending detection by reads or the scrub.
                 }
-                let committed = self
-                    .committed_history
-                    .get(key)
-                    .is_some_and(|versions| {
-                        versions
-                            .iter()
-                            .any(|(sequence, value)| *sequence == entry.write_sequence && *value == entry.value)
-                    });
+                let committed = self.committed_history.get(key).is_some_and(|versions| {
+                    versions.iter().any(|(sequence, value)| {
+                        *sequence == entry.write_sequence && *value == entry.value
+                    })
+                });
                 if !committed {
                     return Err(ChaosTortureError::SafetyViolation {
                         invariant: "storage_only_holds_committed_versions",
@@ -1193,8 +1193,7 @@ impl ChaosResilienceReport {
         self.safety_violations == 0
             && self.silent_corruptions == 0
             && self.converged_replicas == self.node_count
-            && self.corruptions_detected + self.overwritten_corruptions
-                == self.bit_flips_injected
+            && self.corruptions_detected + self.overwritten_corruptions == self.bit_flips_injected
     }
 }
 
@@ -1417,22 +1416,29 @@ impl UnifiedChaosResilienceCampaignRunner {
 
         let operations_executed: usize = per_campaign.iter().map(|r| r.operations_executed).sum();
         let writes_committed: usize = per_campaign.iter().map(|r| r.writes_committed).sum();
-        let total_faults_applied: usize =
-            per_campaign.iter().map(|r| r.total_faults_applied).sum();
+        let total_faults_applied: usize = per_campaign.iter().map(|r| r.total_faults_applied).sum();
         let bit_flips_injected: usize = per_campaign.iter().map(|r| r.bit_flips_injected).sum();
-        let corruptions_detected: usize =
-            per_campaign.iter().map(|r| r.corruptions_detected).sum();
+        let corruptions_detected: usize = per_campaign.iter().map(|r| r.corruptions_detected).sum();
         let corruptions_self_healed: usize =
             per_campaign.iter().map(|r| r.corruptions_self_healed).sum();
         let overwritten_corruptions: usize =
             per_campaign.iter().map(|r| r.overwritten_corruptions).sum();
         let silent_corruptions: usize = per_campaign.iter().map(|r| r.silent_corruptions).sum();
         let recovery_catchups: usize = per_campaign.iter().map(|r| r.recovery_catchups).sum();
-        let invariant_checks_executed: usize =
-            per_campaign.iter().map(|r| r.invariant_checks_executed).sum();
+        let invariant_checks_executed: usize = per_campaign
+            .iter()
+            .map(|r| r.invariant_checks_executed)
+            .sum();
         let attempts: usize = per_campaign
             .iter()
-            .map(|r| r.writes_committed + r.writes_unavailable + r.writes_shed_by_deadline + r.reads_served + r.reads_unavailable + r.reads_shed_by_deadline)
+            .map(|r| {
+                r.writes_committed
+                    + r.writes_unavailable
+                    + r.writes_shed_by_deadline
+                    + r.reads_served
+                    + r.reads_unavailable
+                    + r.reads_shed_by_deadline
+            })
             .sum();
         let served: usize = per_campaign
             .iter()
@@ -1449,7 +1455,9 @@ impl UnifiedChaosResilienceCampaignRunner {
         } else {
             ((operations_executed as u128) * 1_000_000) / (elapsed_micros as u128)
         } as u64;
-        let all_invariants_held = per_campaign.iter().all(ChaosResilienceReport::all_invariants_held);
+        let all_invariants_held = per_campaign
+            .iter()
+            .all(ChaosResilienceReport::all_invariants_held);
 
         Ok(UnifiedChaosResilienceReport {
             campaigns_executed: campaigns,
@@ -1485,7 +1493,10 @@ mod tests {
         assert_eq!(first, second, "same seed must produce identical schedules");
 
         let faults = first.faults();
-        assert!(!faults.is_empty(), "rate 120/1000 over 1024 ops must inject faults");
+        assert!(
+            !faults.is_empty(),
+            "rate 120/1000 over 1024 ops must inject faults"
+        );
         assert!(faults.len() <= 1_024 * 120 / 1_000 + 1);
 
         // Crash-tolerance bound: never more than 2 simultaneously active crash-stops.
@@ -1493,7 +1504,10 @@ mod tests {
         for fault in faults {
             if matches!(fault.kind, ChaosFaultKind::CrashStop) {
                 active.retain(|(until, _)| *until > fault.at_operation);
-                active.push((fault.at_operation + fault.duration_ops as usize, fault.at_operation));
+                active.push((
+                    fault.at_operation + fault.duration_ops as usize,
+                    fault.at_operation,
+                ));
                 assert!(
                     active.len() <= 2,
                     "crash bound W-1=2 exceeded at op {}",
@@ -1523,12 +1537,16 @@ mod tests {
         assert!(ReplicatedKvChaosCluster::new(2, 2, 1).is_err());
         assert!(ReplicatedKvChaosCluster::new(10, 6, 5).is_err());
         assert!(ReplicatedKvChaosCluster::new(5, 1, 5).is_err());
-        assert!(ReplicatedKvChaosCluster::new(5, 3, 2).is_err(), "W+R must exceed N");
+        assert!(
+            ReplicatedKvChaosCluster::new(5, 3, 2).is_err(),
+            "W+R must exceed N"
+        );
         assert!(FaultInjectionSchedule::generate(1, 5, 32, 100, 2).is_err());
         assert!(FaultInjectionSchedule::generate(1, 5, 1_024, 901, 2).is_err());
         assert!(ChaosResilienceCampaignRunner::new(1, 5, 3, 3, 32, 100).is_err());
         assert!(
-            UnifiedChaosResilienceCampaignRunner::execute_campaign(1, 0, 5, 3, 3, 128, 100).is_err()
+            UnifiedChaosResilienceCampaignRunner::execute_campaign(1, 0, 5, 3, 3, 128, 100)
+                .is_err()
         );
         // Error rendering covers every variant.
         let rendered = ChaosTortureError::InvalidClusterTopology {
@@ -1559,7 +1577,9 @@ mod tests {
                 other => panic!("unexpected read outcome: {other:?}"),
             }
         }
-        cluster.verify_checkpoint_invariants().expect("invariants hold");
+        cluster
+            .verify_checkpoint_invariants()
+            .expect("invariants hold");
         assert_eq!(cluster.committed_key_count(), 32);
     }
 
@@ -1569,7 +1589,10 @@ mod tests {
             .expect("runner")
             .execute_campaign()
             .expect("campaign completes");
-        assert!(report.faults_applied_by_kind[0] > 0, "crash faults injected");
+        assert!(
+            report.faults_applied_by_kind[0] > 0,
+            "crash faults injected"
+        );
         assert_eq!(report.safety_violations, 0);
         assert_eq!(report.converged_replicas, 5);
         assert!(
@@ -1617,13 +1640,20 @@ mod tests {
             .execute_campaign()
             .expect("campaign completes");
         let by_label: Vec<(&str, usize)> = report.faults_by_kind_label();
-        assert!(by_label.iter().any(|(label, count)| *label == "network_partition" && *count > 0));
-        assert!(by_label.iter().any(|(label, count)| *label == "disk_full" && *count > 0));
+        assert!(by_label
+            .iter()
+            .any(|(label, count)| *label == "network_partition" && *count > 0));
+        assert!(by_label
+            .iter()
+            .any(|(label, count)| *label == "disk_full" && *count > 0));
         let degraded = report.writes_unavailable
             + report.writes_shed_by_deadline
             + report.reads_unavailable
             + report.reads_shed_by_deadline;
-        assert!(degraded > 0, "aggressive faults must cause some degradation");
+        assert!(
+            degraded > 0,
+            "aggressive faults must cause some degradation"
+        );
         assert_eq!(report.safety_violations, 0);
         assert!(report.all_invariants_held());
     }
@@ -1641,7 +1671,10 @@ mod tests {
             report.bit_flips_injected
         );
         assert_eq!(report.corruptions_self_healed, report.corruptions_detected);
-        assert_eq!(report.silent_corruptions, 0, "no silent corruption may reach a client");
+        assert_eq!(
+            report.silent_corruptions, 0,
+            "no silent corruption may reach a client"
+        );
         assert!(report.all_invariants_held());
     }
 
@@ -1655,7 +1688,8 @@ mod tests {
         assert_eq!(report.converged_replicas, 5);
         // At least one degradation vector must have fired under this aggressive rate.
         assert!(
-            report.reads_shed_by_deadline + report.writes_shed_by_deadline
+            report.reads_shed_by_deadline
+                + report.writes_shed_by_deadline
                 + report.stale_reads_served
                 + report.starvation_ticks as usize
                 > 0
@@ -1669,7 +1703,10 @@ mod tests {
             ChaosResilienceCampaignRunner::new(0x0CC0_0ECC, 5, 3, 3, 512, 250).expect("runner");
         let report = runner.execute_campaign().expect("campaign completes");
         assert_eq!(report.converged_replicas, 5);
-        assert!(report.recovery_catchups > 0, "rejoining nodes must catch up");
+        assert!(
+            report.recovery_catchups > 0,
+            "rejoining nodes must catch up"
+        );
         assert!(report.anti_entropy_ticks > 0);
         assert_eq!(report.safety_violations, 0);
         assert!(report.all_invariants_held());

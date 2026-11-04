@@ -354,7 +354,9 @@ impl ChaosResilienceAndXaRecoverySqlCatalog {
             .iter()
             .all(|label| *label != row.fault_kind.trim())
         {
-            return Err(ChaosResilienceSqlError::UnknownFaultKind(row.fault_kind.clone()));
+            return Err(ChaosResilienceSqlError::UnknownFaultKind(
+                row.fault_kind.clone(),
+            ));
         }
         Ok(QueryBuilder::insert(dialect, table_name)
             .columns([
@@ -421,7 +423,9 @@ impl ChaosResilienceAndXaRecoverySqlCatalog {
             .iter()
             .all(|label| *label != fault_kind.trim())
         {
-            return Err(ChaosResilienceSqlError::UnknownFaultKind(fault_kind.to_owned()));
+            return Err(ChaosResilienceSqlError::UnknownFaultKind(
+                fault_kind.to_owned(),
+            ));
         }
         let q = dialect.quote_identifier(table_name)?;
         let p1 = dialect.placeholder(1);
@@ -509,7 +513,8 @@ impl ChaosResilienceAndXaRecoverySqlCatalog {
     /// into the SQL text), hostile identifiers are rejected lexically, single quotes
     /// in recovery statements are escaped, and the in-flight decision table stays
     /// idempotent under replay.
-    pub fn verify_six_dialect_chaos_recovery_invariants() -> Result<usize, ChaosResilienceSqlError> {
+    pub fn verify_six_dialect_chaos_recovery_invariants() -> Result<usize, ChaosResilienceSqlError>
+    {
         let hostile_event = PersistedChaosFaultEventRow {
             event_id: "evt-chaos-01".to_owned(),
             campaign_id: "camp-chaos-01".to_owned(),
@@ -794,17 +799,21 @@ mod tests {
         .expect_err("unknown verdict");
         assert!(err.to_string().contains("maybe"));
 
-        assert!(ChaosResilienceAndXaRecoverySqlCatalog::select_fault_events_by_kind_query(
-            SqlDialect::Oracle,
-            DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
-            "earthquake",
-        )
-        .is_err());
-        assert!(ChaosResilienceAndXaRecoverySqlCatalog::render_inflight_xa_recovery_statement(
-            SqlDialect::Postgres,
-            XaRecoveryAction::CommitPrepared,
-            "  ",
-        )
-        .is_err());
+        assert!(
+            ChaosResilienceAndXaRecoverySqlCatalog::select_fault_events_by_kind_query(
+                SqlDialect::Oracle,
+                DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+                "earthquake",
+            )
+            .is_err()
+        );
+        assert!(
+            ChaosResilienceAndXaRecoverySqlCatalog::render_inflight_xa_recovery_statement(
+                SqlDialect::Postgres,
+                XaRecoveryAction::CommitPrepared,
+                "  ",
+            )
+            .is_err()
+        );
     }
 }

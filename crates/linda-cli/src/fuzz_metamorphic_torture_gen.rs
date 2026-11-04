@@ -23,8 +23,7 @@ pub(super) fn generate_fuzz_torture(arguments: &[String]) -> Result<(), Box<dyn 
     let opts = parse_options(arguments)?;
     let app = match opts.app_name {
         Some(name) => name,
-        None => detect_package_slug(&opts.root)
-            .unwrap_or_else(|| "linda-fuzz-torture".to_owned()),
+        None => detect_package_slug(&opts.root).unwrap_or_else(|| "linda-fuzz-torture".to_owned()),
     };
     let target_dir = opts
         .out_dir
@@ -96,7 +95,9 @@ fn parse_options(arguments: &[String]) -> Result<FuzzTortureOptions, Box<dyn Err
                     input_error("`--fuzz-iterations` must be an integer in 16..=200000")
                 })?;
                 if !(16..=200_000).contains(&fuzz_iterations) {
-                    return Err(input_error("`--fuzz-iterations` must be within 16..=200000"));
+                    return Err(input_error(
+                        "`--fuzz-iterations` must be within 16..=200000",
+                    ));
                 }
             }
             "--oracle-operations" => {

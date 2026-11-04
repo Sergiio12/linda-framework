@@ -529,12 +529,13 @@ mod tests {
             rag_blocked_count: 4,
             panics_observed: 0,
         };
-        let err = DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::insert_fuzz_campaign_run_query(
-            SqlDialect::Postgres,
-            DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
-            &bad,
-        )
-        .expect_err("empty campaign_id");
+        let err =
+            DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::insert_fuzz_campaign_run_query(
+                SqlDialect::Postgres,
+                DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
+                &bad,
+            )
+            .expect_err("empty campaign_id");
         assert!(err.to_string().contains("campaign_id"));
         assert!(DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::select_evasion_regressions_by_finding_query(
             SqlDialect::Sqlite,

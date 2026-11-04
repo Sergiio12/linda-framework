@@ -122,7 +122,11 @@ impl ScimListResponse {
     /// Renders the RFC 7644 `application/scim+json` `ListResponse` document.
     #[must_use]
     pub fn to_scim_json(&self) -> String {
-        let resources: Vec<String> = self.resources.iter().map(ScimUserResource::to_scim_json).collect();
+        let resources: Vec<String> = self
+            .resources
+            .iter()
+            .map(ScimUserResource::to_scim_json)
+            .collect();
         format!(
             "{{\"schemas\":[\"{schema}\"],\"totalResults\":{total},\
              \"startIndex\":{start},\"itemsPerPage\":{ipp},\"Resources\":[{res}]}}",
