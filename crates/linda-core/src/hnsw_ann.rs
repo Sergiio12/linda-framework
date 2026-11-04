@@ -145,7 +145,7 @@ fn deterministic_level(doc_id: &str, m_links: usize) -> usize {
     let stride = m_links.max(2) as u64;
     let mut lvl = 0usize;
     let mut v = h;
-    while lvl < 8 && (v % stride) == 0 {
+    while lvl < 8 && v.is_multiple_of(stride) {
         lvl += 1;
         v /= stride;
     }

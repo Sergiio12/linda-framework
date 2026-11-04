@@ -638,7 +638,7 @@ fn compute_snapshot_checksum(epoch: u64, resolved: &BTreeMap<String, String>) ->
     let mut h1: u64 = 0xcbf2_9ce4_8422_2325 ^ epoch;
     let mut h2: u64 = 0x8422_2325_cbf2_9ce4 ^ epoch.rotate_left(19);
     for (k, v) in resolved {
-        for &b in k.as_bytes().iter().chain([b'='].iter()).chain(v.as_bytes()) {
+        for &b in k.as_bytes().iter().chain(b"=".iter()).chain(v.as_bytes()) {
             h1 = (h1 ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
             h2 = (h2.wrapping_add(u64::from(b))).rotate_left(11) ^ h1;
         }

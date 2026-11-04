@@ -287,7 +287,7 @@ impl InMemoryDoubleEntryLedger {
 
 impl Default for InMemoryDoubleEntryLedger {
     fn default() -> Self {
-        Self::new(CurrencyCode([b'E', b'U', b'R']), true)
+        Self::new(CurrencyCode(*b"EUR"), true)
     }
 }
 

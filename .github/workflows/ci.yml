@@ -168,7 +168,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -228,7 +228,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -303,7 +303,7 @@ jobs:
               # failing names, panics and assertions get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -362,7 +362,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -476,7 +476,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -517,7 +517,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -561,7 +561,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -603,7 +603,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -644,7 +644,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |
@@ -714,7 +714,7 @@ jobs:
               # failing names, panics, errors and lints get their own annotation.
               local failures_excerpt
               failures_excerpt="$(
-                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused|^help: try|^ *--> ' "$log_file" |
                   tail -n 60 |
                   awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
                   sed 's/%/%25/g; s/\r/%0D/g' |

@@ -1270,7 +1270,7 @@ impl ChaosResilienceCampaignRunner {
         )?;
         let mut cluster =
             ReplicatedKvChaosCluster::new(self.node_count, self.write_quorum, self.read_quorum)?;
-        let mut rng = SplitMix64Rng::new(self.seed ^ 0xD1B5_4A32_D192_ED5);
+        let mut rng = SplitMix64Rng::new(self.seed ^ 0x0D1B_54A3_2D19_2ED5);
         let mut next_fault_index = 0_usize;
         let mut last_anti_entropy_op = 0_usize;
         let mut invariant_checks = 0_usize;
