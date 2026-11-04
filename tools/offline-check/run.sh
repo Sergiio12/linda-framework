@@ -154,12 +154,46 @@ CARGO_MANIFEST_DIR="$root" \
 "$RUSTC" --edition 2021 --test "$here/validation_tests.rs" \
     -o "$out/validation_tests"
 
+# The whole `linda-core` library as it ships, on the same stand-ins: compiling
+# the crate root (every module at once) catches breakage that the per-module
+# binaries cannot see, and gives the fuzz corpora a real `linda_core` to link.
+"$RUSTC" --edition 2021 --crate-type lib --crate-name linda_core \
+    "$root/crates/linda-core/src/lib.rs" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
+    --extern "tokio=$out/libtokio_shim.rlib" \
+    --extern "toml=$out/libtoml_shim.rlib" \
+    -o "$out/liblinda_core.rlib"
+
+# The text-parser fuzz corpus, linked against that real library: configuration
+# surface inputs must be answered with a value or an error, never a panic.
+"$RUSTC" --edition 2021 --test "$root/crates/linda-core/tests/parsers_never_panic.rs" \
+    --extern "linda_core=$out/liblinda_core.rlib" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
+    --extern "tokio=$out/libtokio_shim.rlib" \
+    --extern "toml=$out/libtoml_shim.rlib" \
+    -L "$out" \
+    -o "$out/parsers_never_panic_tests"
+
+# The wire-codec fuzz corpus over the same library: every network decoder
+# (SOME/IP, RESP, WebSocket, QUIC, WKB, ITCH, WAL, ...) must stay total on
+# arbitrary bytes, and every encoder must round-trip its own output.
+"$RUSTC" --edition 2021 --test "$root/crates/linda-core/tests/wire_codecs_never_panic.rs" \
+    --extern "linda_core=$out/liblinda_core.rlib" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
+    --extern "tokio=$out/libtokio_shim.rlib" \
+    --extern "toml=$out/libtoml_shim.rlib" \
+    -L "$out" \
+    -o "$out/wire_codecs_never_panic_tests"
+
 # Every binary runs through this wrapper so the suite can be counted: the two
 # totals below are the ones the documentation states, and a test that is added or
 # removed has to update them (and the documents) instead of quietly making the
 # documented numbers wrong.
-EXPECTED_BINARIES=16
-EXPECTED_TESTS=1837
+EXPECTED_BINARIES=18
+EXPECTED_TESTS=1863
 binaries_run=0
 tests_passed=0
 
@@ -193,6 +227,8 @@ run_binary "$out/scheduler_tests" "$@"
 run_binary "$out/context_tests" "$@"
 run_binary "$out/data_layer_tests" "$@"
 run_binary "$out/validation_tests" "$@"
+run_binary "$out/parsers_never_panic_tests" "$@"
+run_binary "$out/wire_codecs_never_panic_tests" "$@"
 
 if [ "$#" -eq 0 ]; then
     if [ "$binaries_run" -ne "$EXPECTED_BINARIES" ] || [ "$tests_passed" -ne "$EXPECTED_TESTS" ]; then
