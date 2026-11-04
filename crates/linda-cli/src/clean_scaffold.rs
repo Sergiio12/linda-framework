@@ -1240,7 +1240,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {{
 
     let router = ItemController::linda_register_routes(Router::new(), controller)
         .route("/", linda::web::get(|| async {{ "Linda Clean Architecture ready" }}));
-    let router = linda::web::trace_requests(router, tracer);
+    let router = linda::web::trace_requests(router, (*tracer).clone());
 {actuator_block}    let address: std::net::SocketAddr = environment
         .get_or("server.address", "0.0.0.0:{server_port}")
         .parse()?;

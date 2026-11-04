@@ -632,7 +632,7 @@ use linda::core::{{DomainError, EventBus, SequenceGenerator}};
 use linda::data::Repository;
 use std::sync::Arc;
 
-static {upper_seq}: SequenceGenerator = SequenceGenerator::starting_at(1);
+static {upper_seq}: SequenceGenerator = SequenceGenerator::new(0);
 
 #[derive(Debug, Clone)]
 pub struct Create{entity}Command {{
