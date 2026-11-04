@@ -261,7 +261,7 @@ where
             let stmt = self.upsert_batch_statement(rows.len());
             let mut query = sqlx::query(&stmt);
             for (k, p) in rows {
-                query = query.bind(k.as_bytes()).bind(p);
+                query = query.bind(k.as_bytes().to_vec()).bind(p);
             }
             query
                 .execute(&mut **transaction)
@@ -290,7 +290,7 @@ where
             let stmt = format!("DELETE FROM `{}` WHERE `id` IN ({ph})", self.table_name);
             let mut query = sqlx::query(&stmt);
             for k in chunk {
-                query = query.bind(k.as_bytes());
+                query = query.bind(k.as_bytes().to_vec());
             }
             let res = query
                 .execute(&mut **transaction)
@@ -338,14 +338,14 @@ where
             );
             let mut query = sqlx::query_as::<_, (String, String)>(&stmt);
             for key in chunk {
-                query = query.bind(key.as_bytes());
+                query = query.bind(key.as_bytes().to_vec());
             }
             let rows = query
                 .fetch_all(self.database.pool())
                 .await
                 .map_err(|error| map_sqlx_error("MariaDB", "batch query", error))?;
             for (k, payload) in rows {
-                let _ = deserialize_json(&payload, "MariaDB")?;
+                let _ = deserialize_json::<T>(&payload, "MariaDB")?;
                 by_key.insert(k, payload);
             }
         }
@@ -383,7 +383,7 @@ where
             );
             let mut query = sqlx::query_as::<_, (String,)>(&stmt);
             for key in chunk {
-                query = query.bind(key.as_bytes());
+                query = query.bind(key.as_bytes().to_vec());
             }
             for (k,) in query
                 .fetch_all(self.database.pool())
@@ -471,7 +471,7 @@ where
             let stmt = self.upsert_batch_statement(rows.len());
             let mut query = sqlx::query(&stmt);
             for (k, p) in rows {
-                query = query.bind(k.as_bytes()).bind(p);
+                query = query.bind(k.as_bytes().to_vec()).bind(p);
             }
             query
                 .execute(&mut *tx)
@@ -528,7 +528,7 @@ where
             let stmt = format!("DELETE FROM `{}` WHERE `id` IN ({ph})", self.table_name);
             let mut query = sqlx::query(&stmt);
             for k in chunk {
-                query = query.bind(k.as_bytes());
+                query = query.bind(k.as_bytes().to_vec());
             }
             let res = query
                 .execute(&mut *tx)
