@@ -1077,7 +1077,8 @@ impl Windows10SharedMemoryRingPlan {
     ) -> Result<Self, LocalIpcError> {
         let name = channel_name.into().trim().to_owned();
         let _ = LocalIpcEndpoint::new(&name)?;
-        if !(4_096..=268_435_456).contains(&capacity_bytes) || capacity_bytes % 4_096 != 0 {
+        if !(4_096..=268_435_456).contains(&capacity_bytes) || !capacity_bytes.is_multiple_of(4_096)
+        {
             return Err(LocalIpcError::InvalidCharacter('0'));
         }
         Ok(Self {
@@ -1384,7 +1385,7 @@ impl Windows10NtfsStorageTuningPlan {
         {
             return Err(LocalIpcError::ReservedWindowsDevice(stem.to_owned()));
         }
-        if prealloc_bytes < 65_536 || prealloc_bytes % 4_096 != 0 {
+        if prealloc_bytes < 65_536 || !prealloc_bytes.is_multiple_of(4_096) {
             return Err(LocalIpcError::InvalidCharacter('0'));
         }
         Ok(Self {

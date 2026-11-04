@@ -211,7 +211,7 @@ fn is_prime(n: usize) -> bool {
     }
     let mut d = 5_usize;
     while d.saturating_mul(d) <= n {
-        if n % d == 0 || n % (d + 2) == 0 {
+        if n.is_multiple_of(d) || n.is_multiple_of(d + 2) {
             return false;
         }
         d += 6;

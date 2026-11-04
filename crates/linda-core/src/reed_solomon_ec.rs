@@ -75,9 +75,8 @@ impl ReedSolomonCodec {
         // Cauchy parity rows: C[i, j] = 1 / ((k + i) ^ j) in GF(2^8), disjoint x_i in [k..k+m) and y_j in [0..k)
         for i in 0..parity_shards {
             let x_i = (data_shards + i) as u8;
-            for j in 0..data_shards {
-                let y_j = j as u8;
-                generator[data_shards + i][j] = gf_inv(x_i ^ y_j);
+            for (j, cell) in generator[data_shards + i].iter_mut().enumerate() {
+                *cell = gf_inv(x_i ^ j as u8);
             }
         }
         Ok(Self {

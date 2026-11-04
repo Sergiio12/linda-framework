@@ -164,6 +164,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }
@@ -211,6 +224,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               exit "$status"
             fi
           }
@@ -332,6 +358,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }
@@ -433,6 +472,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }
@@ -461,6 +513,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }
@@ -492,6 +557,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }
@@ -521,6 +599,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }
@@ -549,6 +640,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }
@@ -606,6 +710,19 @@ jobs:
                   cut -c1-50000
               )"
               printf '::error title=%s::%s\n' "$label" "$excerpt"
+              # A long log buries the failures past the excerpt cap, so the
+              # failing names, panics, errors and lints get their own annotation.
+              local failures_excerpt
+              failures_excerpt="$(
+                grep -E 'FAILED|panicked at|^failures:|^test result:|assertion|left:|right:|^---- |^error|^warning: unused' "$log_file" |
+                  tail -n 60 |
+                  awk 'NR > 1 { printf " | " } { printf "%s", $0 }' |
+                  sed 's/%/%25/g; s/\r/%0D/g' |
+                  cut -c1-20000
+              )"
+              if [ -n "$failures_excerpt" ]; then
+                printf '::error title=%s-failures::%s\n' "$label" "$failures_excerpt"
+              fi
               return "$status"
             fi
           }

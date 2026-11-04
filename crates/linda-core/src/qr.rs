@@ -1111,14 +1111,14 @@ impl Matrix {
 fn mask_applies(mask: u8, row: usize, column: usize) -> bool {
     let (row, column) = (row as u32, column as u32);
     match mask {
-        0 => (row + column) % 2 == 0,
+        0 => (row + column).is_multiple_of(2),
         1 => row.is_multiple_of(2),
         2 => column.is_multiple_of(3),
-        3 => (row + column) % 3 == 0,
-        4 => (row / 2 + column / 3) % 2 == 0,
+        3 => (row + column).is_multiple_of(3),
+        4 => (row / 2 + column / 3).is_multiple_of(2),
         5 => (row * column) % 2 + (row * column) % 3 == 0,
-        6 => ((row * column) % 2 + (row * column) % 3) % 2 == 0,
-        _ => ((row * column) % 3 + (row + column) % 2) % 2 == 0,
+        6 => ((row * column) % 2 + (row * column) % 3).is_multiple_of(2),
+        _ => ((row * column) % 3 + (row + column) % 2).is_multiple_of(2),
     }
 }
 
