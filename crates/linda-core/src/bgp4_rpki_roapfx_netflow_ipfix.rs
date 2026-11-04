@@ -514,7 +514,7 @@ impl IpfixRfc7011FlowCodec {
         }
         let payload = &wire[data_set_offset + 4..data_set_offset + data_set_len];
         let mut records = Vec::with_capacity(payload.len() / 25);
-        for chunk in payload.chunks_exact(25) {
+        for chunk in payload.as_chunks::<25>().0 {
             let src_ip = Ipv4Addr::new(chunk[0], chunk[1], chunk[2], chunk[3]);
             let dst_ip = Ipv4Addr::new(chunk[4], chunk[5], chunk[6], chunk[7]);
             let mut oct_b = [0u8; 8];

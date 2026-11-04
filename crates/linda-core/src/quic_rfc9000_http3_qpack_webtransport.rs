@@ -114,7 +114,7 @@ impl fmt::Display for QuicWebTransportError {
             ),
             Self::InvalidWebTransportConnectStream { stream_id } => write!(
                 f,
-                "WebTransport CONNECT stream {stream_id} must be client-initiated bidirectional (stream_id % 4 == 0)"
+                "WebTransport CONNECT stream {stream_id} must be client-initiated bidirectional (stream_id.is_multiple_of(4))"
             ),
             Self::UnknownWebTransportSession { session_id } => {
                 write!(f, "unknown HTTP/3 WebTransport session {session_id}")
@@ -505,14 +505,14 @@ impl Http3WebTransportMultiplexer {
         Self::default()
     }
 
-    /// Registers a WebTransport session anchored on a client-initiated bidirectional HTTP/3 stream (`stream_id % 4 == 0`).
+    /// Registers a WebTransport session anchored on a client-initiated bidirectional HTTP/3 stream (`stream_id.is_multiple_of(4)`).
     pub fn accept_session(
         &mut self,
         connect_stream_id: u64,
         authority_and_path: &str,
         max_datagram_bytes: usize,
     ) -> Result<u64, QuicWebTransportError> {
-        if connect_stream_id % 4 != 0 || max_datagram_bytes == 0 {
+        if !connect_stream_id.is_multiple_of(4) || max_datagram_bytes == 0 {
             return Err(QuicWebTransportError::InvalidWebTransportConnectStream {
                 stream_id: connect_stream_id,
             });

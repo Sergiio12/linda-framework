@@ -171,7 +171,7 @@ impl PanPciSummary {
             sum += d;
             double_digit = !double_digit;
         }
-        if sum % 10 != 0 {
+        if !sum.is_multiple_of(10) {
             return Err(PaymentsTelecomError::InvalidCardPan);
         }
         let clean = String::from_utf8(digits).map_err(|_| PaymentsTelecomError::InvalidCardPan)?;

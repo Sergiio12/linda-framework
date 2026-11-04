@@ -1636,8 +1636,8 @@ impl Windows10LargePagesWorkingSetPlan {
         if !(16..=1_048_576).contains(&min_working_set_mib)
             || !(16..=1_048_576).contains(&max_working_set_mib)
             || min_working_set_mib > max_working_set_mib
-            || (min_working_set_mib % 2) != 0
-            || (max_working_set_mib % 2) != 0
+            || !min_working_set_mib.is_multiple_of(2)
+            || !max_working_set_mib.is_multiple_of(2)
         {
             return Err(LocalIpcError::InvalidCharacter('#'));
         }
@@ -1733,7 +1733,7 @@ impl Windows10RegisteredIoPlan {
         if !(16..=65_536).contains(&rq_depth)
             || !rq_depth.is_power_of_two()
             || !(64..=65_536).contains(&slice_bytes)
-            || (slice_bytes % 64) != 0
+            || !slice_bytes.is_multiple_of(64)
         {
             return Err(LocalIpcError::InvalidCharacter('#'));
         }

@@ -423,7 +423,7 @@ fn encode_claims(c: &VerifiedOidcClaims) -> String {
 }
 
 fn decode_claims(hex: &str) -> Result<VerifiedOidcClaims, OidcFederationError> {
-    if hex.len() % 2 != 0 {
+    if !hex.len().is_multiple_of(2) {
         return Err(OidcFederationError::TokenValidationFailed(
             "odd hex payload length".to_owned(),
         ));

@@ -235,7 +235,7 @@ impl ItuR1371AisNmeaCodec {
         write_uint_bits(&mut bits, 128, 9, 511); // True heading N/A
 
         let mut payload = String::with_capacity(28);
-        for chunk in bits.chunks_exact(6) {
+        for chunk in bits.as_chunks::<6>().0 {
             let mut val = 0u8;
             for &b in chunk {
                 val = (val << 1) | (b & 1);

@@ -460,9 +460,9 @@ mod tests {
         // Healthy balanced 20 vs 20 paired (pre_x, post_y) with strong pre-post correlation
         let mut control = Vec::new();
         let mut treatment = Vec::new();
-        for i in 0..20 {
+        for i in 0..20usize {
             let x = (i as f64) * 2.0;
-            let noise = if i % 2 == 0 { 0.15 } else { -0.15 };
+            let noise = if i.is_multiple_of(2) { 0.15 } else { -0.15 };
             control.push((x, 10.0 + 0.95 * x + noise));
             treatment.push((x, 11.8 + 0.95 * x - noise)); // true +1.80 treatment lift
         }

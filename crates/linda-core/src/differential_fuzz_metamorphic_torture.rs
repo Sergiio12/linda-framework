@@ -328,7 +328,7 @@ impl DeterministicSplitMix64Fuzzer {
             // 3. Arbitrary Predicate DSL fuzzing (must cleanly parse or return Err without panic/RCE)
             let mut pred_bytes = [0_u8; 24];
             rng.fill_bytes(&mut pred_bytes);
-            let candidate_expr = if step % 3 == 0 {
+            let candidate_expr = if step.is_multiple_of(3) {
                 format!(
                     "tenant == 't-{}' && score >= {}",
                     step % 17,
@@ -469,7 +469,7 @@ impl DifferentialStorageAndCacheOracle {
         for step in 0..self.operations {
             let key_id = rng.next_index(self.key_cardinality);
             // Multi-layer variable-length keys (>8 bytes & <=8 bytes) exercising Masstree layer splits + ART Node4..Node256 transitions!
-            let key_str = if key_id % 3 == 0 {
+            let key_str = if key_id.is_multiple_of(3) {
                 format!("k{key_id:04x}")
             } else {
                 format!(

@@ -1003,10 +1003,10 @@ impl Matrix {
     fn draw_timing(&mut self) {
         for index in 8..self.size - 8 {
             if !self.is_reserved(index, 6) {
-                self.set(index, 6, index % 2 == 0);
+                self.set(index, 6, index.is_multiple_of(2));
             }
             if !self.is_reserved(6, index) {
-                self.set(6, index, index % 2 == 0);
+                self.set(6, index, index.is_multiple_of(2));
             }
         }
     }
@@ -1112,8 +1112,8 @@ fn mask_applies(mask: u8, row: usize, column: usize) -> bool {
     let (row, column) = (row as u32, column as u32);
     match mask {
         0 => (row + column) % 2 == 0,
-        1 => row % 2 == 0,
-        2 => column % 3 == 0,
+        1 => row.is_multiple_of(2),
+        2 => column.is_multiple_of(3),
         3 => (row + column) % 3 == 0,
         4 => (row / 2 + column / 3) % 2 == 0,
         5 => (row * column) % 2 + (row * column) % 3 == 0,

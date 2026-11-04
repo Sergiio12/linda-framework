@@ -21,7 +21,7 @@ fn splitmix64(mut x: u64) -> u64 {
 #[inline]
 fn digest_hash_check(digest: &[u8; 32]) -> u64 {
     let mut acc = 0xD6E8_FEB8_6659_FD93_u64;
-    for chunk in digest.chunks_exact(8) {
+    for chunk in digest.as_chunks::<8>().0 {
         let mut word = [0_u8; 8];
         word.copy_from_slice(chunk);
         acc = splitmix64(acc ^ u64::from_le_bytes(word));

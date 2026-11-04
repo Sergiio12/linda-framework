@@ -171,13 +171,12 @@ fn poly1305_aead_mac(otk: &[u8; 32], aad: &[u8], ciphertext: &[u8]) -> [u8; 16] 
     };
 
     for slice in [aad, ciphertext] {
-        let mut iter = slice.chunks_exact(16);
-        for full in &mut iter {
+        let (full_blocks, rem) = slice.as_chunks::<16>();
+        for full in full_blocks {
             let mut blk = [0_u8; 16];
             blk.copy_from_slice(full);
             absorb_block(&blk);
         }
-        let rem = iter.remainder();
         if !rem.is_empty() {
             let mut padded = [0_u8; 16];
             padded[..rem.len()].copy_from_slice(rem);

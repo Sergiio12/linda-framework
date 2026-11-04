@@ -199,7 +199,7 @@ impl AutosarSecOcCanFdVerifier {
                 "ecu_secret",
             ));
         }
-        if !(24..=64).contains(&truncated_mac_bits) || truncated_mac_bits % 8 != 0 {
+        if !(24..=64).contains(&truncated_mac_bits) || !truncated_mac_bits.is_multiple_of(8) {
             return Err(AvionicsAutomotiveError::InvalidTruncatedMacBits(
                 truncated_mac_bits,
             ));

@@ -17,15 +17,15 @@ const B64URL_ALPHABET: &[u8; 64] =
 
 fn base64url_encode_nopad(bytes: &[u8]) -> String {
     let mut out = String::with_capacity((bytes.len() * 4).div_ceil(3));
-    let mut chunks = bytes.chunks_exact(3);
-    for chunk in &mut chunks {
+    let (chunks, rem) = bytes.as_chunks::<3>();
+    for chunk in chunks {
         let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
         out.push(B64URL_ALPHABET[((n >> 18) & 63) as usize] as char);
         out.push(B64URL_ALPHABET[((n >> 12) & 63) as usize] as char);
         out.push(B64URL_ALPHABET[((n >> 6) & 63) as usize] as char);
         out.push(B64URL_ALPHABET[(n & 63) as usize] as char);
     }
-    let rem = chunks.remainder();
+
     if rem.len() == 1 {
         let n = u32::from(rem[0]) << 16;
         out.push(B64URL_ALPHABET[((n >> 18) & 63) as usize] as char);

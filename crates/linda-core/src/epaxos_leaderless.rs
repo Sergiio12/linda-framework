@@ -80,7 +80,7 @@ impl EpaxosReplicaEngine {
     /// Creates an `EpaxosReplicaEngine` for `replica_id` in an odd-sized cluster ($N \in 3..=65$).
     pub fn new(replica_id: u16, cluster_size: usize) -> Result<Self, DomainError> {
         if !(3..=65).contains(&cluster_size)
-            || cluster_size % 2 == 0
+            || cluster_size.is_multiple_of(2)
             || usize::from(replica_id) >= cluster_size
         {
             return Err(DomainError::validation(
