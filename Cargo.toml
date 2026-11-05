@@ -26,7 +26,7 @@ members = [
     "crates/linda",
     "crates/linda-cli",
 ]
-exclude = ["examples/petclinic-rust"]
+exclude = ["examples/petclinic-rust", "examples/linda-studio"]
 
 [workspace.package]
 version = "0.1.0"

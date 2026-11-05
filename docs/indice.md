@@ -17,6 +17,11 @@ Linda es un backend framework Rust modular en versión `0.1.0`. El [README](../R
 - [Windows: qué instalar, dónde y cómo (MSVC, Rust, Git, Node.js)](windows.md)
 - [Web, OpenAPI e integración Angular](angular-integration.md)
 
+## Aplicación web Linda Studio
+
+- [Web completa, playground e instrucciones de ejecución](../examples/linda-studio/README.md)
+- [Análisis arquitectónico y decisiones de integración](linda-studio-analisis.md)
+
 ## Referencia técnica
 
 - [Auditoría arquitectónica profunda (Fase 1)](auditoria-fase1.md)

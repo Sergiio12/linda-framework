@@ -1,0 +1,19 @@
+[package]
+name = "linda-studio"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+# An independent consumer, never part of the framework's published workspace.
+[workspace]
+
+[dependencies]
+linda = { version = "0.1.0", path = "../../crates/linda", default-features = false, features = ["web", "data", "validation", "actuator"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tower-http = { version = "0.5", features = ["fs"] }
+
+[dev-dependencies]
+linda-starter-test = { version = "0.1.0", path = "../../crates/starters/linda-starter-test" }

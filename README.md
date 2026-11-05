@@ -4,6 +4,10 @@ Linda is a modular Rust backend framework inspired by Spring Boot. This reposito
 
 > **Project status:** Linda is an early-stage framework (0.1.0), not a drop-in Spring replacement. Rust does not permit general runtime field injection or arbitrary compile-time discovery of types. Linda makes registration explicit; `#[component]` provides context-backed constructors for required, optional, and collection `Arc<T>` fields marked `#[inject]`. Conditional proc-macro attributes are build-environment gates, while runtime conditions use `linda-autoconfigure`.
 
+## Linda Studio · interactive website
+
+[**Linda Studio**](examples/linda-studio/README.md) is a complete Spanish-language website with framework guides, a module catalog, architecture diagrams, search, and an API playground. Its independent Rust backend uses Linda's IoC, controller macros, repository, validation, OpenAPI, and Actuator. An explicitly labeled Node demo is available for environments without Rust; it is not the framework backend. See the [architecture analysis](docs/linda-studio-analisis.md) for integration decisions and verification limits.
+
 ## Workspace
 
 | Crate | Purpose |

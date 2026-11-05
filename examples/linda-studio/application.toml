@@ -1,0 +1,10 @@
+[application]
+name = "linda-studio"
+
+[server]
+address = "0.0.0.0:8081"
+
+# Only read-only management endpoints. Do not expose unrestricted management
+# controls on a public interface. This is an unauthenticated local example.
+[management.endpoints.web.exposure]
+include = "health,info,metrics,mappings"
