@@ -158,7 +158,7 @@ Consulta [Configuración y perfiles](docs/configuracion.md) para precedencia, ap
 
 ## 5. Bases de datos y migraciones
 
-Linda ofrece SQLite embebido (`data-sqlx`) y pools SQLx para PostgreSQL (`data-postgres`) y MySQL (`data-mysql`). SQLite puede ser efímero en memoria o persistente en un archivo. PostgreSQL/MySQL pueden ejecutarse localmente con Docker Compose o conectarse a una instancia externa; la configuración `database.url` puede sobrescribirse siempre con `LINDA_DATABASE_URL`.
+Linda ofrece SQLite embebido (`data-sqlx`) y pools SQLx para PostgreSQL (`data-postgres`), MySQL (`data-mysql`), MariaDB (`data-mariadb`), SQL Server (`data-mssql`) y Oracle (`data-oracle`). SQLite puede ser efímero en memoria o persistente en un archivo. Los motores de servidor pueden ejecutarse localmente con Docker Compose o conectarse a una instancia externa; la configuración `database.url` puede sobrescribirse siempre con `LINDA_DATABASE_URL`.
 
 Ejemplo de proyecto con un servidor PostgreSQL local:
 

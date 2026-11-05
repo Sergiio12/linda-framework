@@ -172,7 +172,7 @@ El prefijo `LINDA_` se quita, el resto se convierte a minúsculas, `__` se tradu
 | `LINDA_DATABASE_URL=sqlite::memory:` | `database.url` |
 | `LINDA_FEATURE__CACHE_ENABLED=true` | `feature.cache.enabled` |
 
-Las variables sobrescriben siempre los archivos y también a `.env`. Para `database.url`, `LINDA_DATABASE_URL` acepta la URL del driver seleccionado: `sqlite://service.db?mode=rwc` (archivo local), `sqlite::memory:` (memoria), `postgres://user:password@db.example:5432/app` o `mysql://user:password@db.example:3306/app`. PostgreSQL y MySQL permiten conectar a servidores locales o remotos; activa el starter correspondiente (`data-postgres` o `data-mysql`) y configura TLS/opciones con la sintaxis de URL de SQLx. Mantén credenciales fuera de archivos versionados.
+Las variables sobrescriben siempre los archivos y también a `.env`. Para `database.url`, `LINDA_DATABASE_URL` acepta la URL del driver seleccionado: `sqlite://service.db?mode=rwc` (archivo local), `sqlite::memory:` (memoria), `postgres://user:password@db.example:5432/app`, `mysql://user:password@db.example:3306/app`, `mariadb://…`, `mssql://…` o `oracle://…`. Los motores de servidor permiten conectar a instancias locales o remotas; activa el starter correspondiente (`data-postgres`, `data-mysql`, `data-mariadb`, `data-mssql` o `data-oracle`) y configura TLS/opciones con la sintaxis de URL de SQLx. Mantén credenciales fuera de archivos versionados.
 
 La CLI de generación deja `application-dev.toml` con un perfil de desarrollo; el `main.rs` generado activa `dev` por defecto si no se define `LINDA_PROFILE`. La demo Petclinic carga `dev` explícitamente.
 

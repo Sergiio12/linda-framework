@@ -197,7 +197,7 @@ Exige exactamente una de `fixed_rate`, `fixed_delay` o `cron` —`#[scheduled(cr
 
 ## `#[transactional]`
 
-Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En resumen: método async, `Result<T,E>`, exactamente un argumento `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`, y `E: From<linda::data::sqlx::Error>` (`RepositoryError` ya lo cumple). Crea el binding `transaction` (o el nombre elegido), commitea con éxito y revierte en error. El cuerpo debe utilizar APIs repository `*_in_transaction`. Requiere `data-sqlx`, `data-postgres` o `data-mysql` según el parámetro.
+Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En resumen: método async, `Result<T,E>`, exactamente un argumento `&SqliteDatabase`, `&PostgresDatabase`, `&MySqlDatabase`, `&MariaDbDatabase`, `&MssqlDatabase` o `&OracleDatabase`, y `E: From<linda::data::sqlx::Error>` (`RepositoryError` ya lo cumple). Crea el binding `transaction` (o el nombre elegido), commitea con éxito y revierte en error. El cuerpo debe utilizar APIs repository `*_in_transaction`. Requiere el starter `data-*` del motor del parámetro.
 
 ## `#[linda_application]` y tests Tokio
 

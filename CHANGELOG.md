@@ -44,6 +44,14 @@ follows the workspace manifest, and every release tag is `v<version>`.
 
 ### Changed
 
+- The starter and feature lists that summarize the generator — the README, the
+  install guide, `docs/cli.md`, `docs/funcionalidades.md`,
+  `docs/configuracion.md` and `docs/macros.md` — name all six database
+  engines (`data-mariadb`, `data-mssql`, `data-oracle` and their `actuator-*`
+  variants included). The CLI, the facade features and `#[transactional]`
+  already accepted them and the per-engine reference tables already
+  documented them; only the summary lists lagged behind, and the
+  `#[transactional]` doc comment in `linda-macros` said "three engines".
 - CI and release workflows pin `ubuntu-24.04` instead of the floating
   `ubuntu-latest` label. GitHub repoints that label to Ubuntu 26.04 over
   2026-10-19 → 2026-11-19 (actions/runner-images#14748), and during the
