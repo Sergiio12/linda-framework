@@ -6,6 +6,22 @@ follows the workspace manifest, and every release tag is `v<version>`.
 
 ## [Unreleased]
 
+### Added
+
+- The offline check harness compiles the **real** `linda-macros` and
+  `linda-autoconfigure-macros` and typechecks their expansions the way the
+  generated projects use them: `macro_contract_tests` (7 tests) drives
+  `#[derive(Repository)]`, `#[transactional]`, `#[profile]`, `#[scheduled]`
+  and `#[configuration_properties]` against the real core, autoconfigure and
+  data rlibs through a facade stand-in, and `macro_application_runner`
+  executes the `#[linda_application]` path on an async `main`. The five
+  proc-macro toolchain crates those macros need (`unicode-ident`,
+  `proc-macro2`, `quote`, `syn`, `async-trait`) are vendored under
+  `tools/offline-check/vendor/` with their licences, so a template drifting
+  from the macros' output no longer waits for CI to surface. The harness
+  grows to 20 binaries and 1871 tests; the SQLx databases, serde derives and
+  the web/actuator surface stay covered by the workspace build.
+
 ### Changed
 
 - CI and release workflows pin `ubuntu-24.04` instead of the floating

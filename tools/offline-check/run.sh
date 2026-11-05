@@ -6,7 +6,7 @@
 #
 #   RUSTC=/path/to/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
 #
-# Fourteen binaries come out of this, each replacing exactly what its crate would
+# Twenty binaries come out of this, each replacing exactly what its crate would
 # pull from the registry with a stand-in of the same name:
 #
 #   config_tests        `linda-cli`'s config module, on the core stand-in.
@@ -32,6 +32,13 @@
 #                       scheduler; the checks cover what needs no runtime.
 #   shim_*_tests        the stand-ins' own tests, so a broken double cannot make
 #                       the real tests pass.
+#   macro_contract_tests the generated mains' macro contract: the real
+#                       linda-macros (on the vendored proc-macro toolchain)
+#                       expanding the way `cargo linda new` templates use
+#                       them, resolved against the real core, autoconfigure
+#                       and data rlibs through the facade stand-in.
+#   macro_application_  the `#[linda_application]` main-path as a binary,
+#     runner            running behind the poll-once `tokio::main` double.
 #
 # The real workspace (`cargo test --workspace`) stays the source of truth; this is
 # the fallback for sandboxes without network access.
@@ -188,12 +195,118 @@ CARGO_MANIFEST_DIR="$root" \
     -L "$out" \
     -o "$out/wire_codecs_never_panic_tests"
 
+# The vendored proc-macro toolchain (see vendor/README.md): the four dtolnay
+# crates compile as plain rlibs — each with the edition and feature cfgs its
+# consumers get through Cargo, and syn with the workspace's `full` +
+# `extra-traits` plus every generator its consumers enable — then
+# `async-trait`, which the data starter's `Repository` contract links. The
+# `--extern` rlibs carry dependencies of their own, so `-L "$out"` lets rustc
+# resolve them by name.
+vendor="$here/vendor"
+"$RUSTC" --edition 2018 --crate-type lib --crate-name unicode_ident \
+    "$vendor/unicode-ident-1.0.14/src/lib.rs" -o "$out/libunicode_ident.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name proc_macro2 \
+    "$vendor/proc-macro2-1.0.92/src/lib.rs" --cfg 'feature="proc-macro"' \
+    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
+    -o "$out/libproc_macro2.rlib"
+"$RUSTC" --edition 2018 --crate-type lib --crate-name quote \
+    "$vendor/quote-1.0.38/src/lib.rs" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
+    -o "$out/libquote.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name syn \
+    "$vendor/syn-2.0.90/src/lib.rs" \
+    --cfg 'feature="derive"' --cfg 'feature="full"' --cfg 'feature="parsing"' \
+    --cfg 'feature="printing"' --cfg 'feature="clone-impls"' --cfg 'feature="proc-macro"' \
+    --cfg 'feature="visit"' --cfg 'feature="visit-mut"' --cfg 'feature="fold"' \
+    --cfg 'feature="extra-traits"' \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
+    -o "$out/libsyn.rlib"
+"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name async_trait \
+    "$vendor/async-trait-0.1.83/src/lib.rs" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/libasync_trait.so"
+
+# The REAL macro crates, compiled against that chain. `--extern proc_macro`
+# is what Cargo passes and bare rustc does not: without it the crate links,
+# but `use proc_macro::…` in a submodule does not resolve.
+sysroot=$("$RUSTC" --print sysroot)
+proc_macro_rlib=$(ls "$sysroot"/lib/rustlib/*/lib/libproc_macro-*.rlib 2>/dev/null | head -n 1)
+"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name linda_macros \
+    "$root/crates/linda-macros/src/lib.rs" \
+    --extern "proc_macro=$proc_macro_rlib" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/liblinda_macros.so"
+"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name linda_autoconfigure_macros \
+    "$root/crates/linda-autoconfigure-macros/src/lib.rs" \
+    --extern "proc_macro=$proc_macro_rlib" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/liblinda_autoconfigure_macros.so"
+# `#[tokio::main]` for the facade: the poll-once double from
+# shim_tokio_macros.rs, compiled with the same vendored toolchain.
+"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name tokio_macros \
+    "$here/shim_tokio_macros.rs" \
+    --extern "proc_macro=$proc_macro_rlib" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/libtokio_macros.so"
+
+# The real `linda-autoconfigure` and `linda-starter-data` as rlibs, linked on
+# the real core rlib above (plus async-trait for the repository contract).
+CARGO_MANIFEST_DIR="$root" \
+    "$RUSTC" --edition 2021 --crate-type lib --crate-name linda_autoconfigure \
+    "$root/crates/linda-autoconfigure/src/lib.rs" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
+    --extern "linda_core=$out/liblinda_core.rlib" -L "$out" \
+    -o "$out/liblinda_autoconfigure.rlib"
+CARGO_MANIFEST_DIR="$root" \
+    "$RUSTC" --edition 2021 --crate-type lib --crate-name linda_starter_data \
+    "$root/crates/starters/linda-starter-data/src/lib.rs" \
+    --extern "thiserror=$out/libthiserror_shim.so" \
+    --extern "parking_lot=$out/libparking_lot_shim.rlib" \
+    --extern "linda_core=$out/liblinda_core.rlib" \
+    --extern "async_trait=$out/libasync_trait.so" -L "$out" \
+    -o "$out/liblinda_starter_data.rlib"
+
+# The facade stand-in: the macros' expansions speak in `::linda::` paths, so
+# `linda_facade_shim.rs` re-exports the real core, autoconfigure, data and
+# macro crates the way `crates/linda/src/lib.rs` does, with the inert `tokio`
+# double behind `linda::tokio`.
+"$RUSTC" --edition 2021 --crate-type lib --crate-name linda \
+    "$here/linda_facade_shim.rs" \
+    --extern "linda_core=$out/liblinda_core.rlib" \
+    --extern "linda_autoconfigure=$out/liblinda_autoconfigure.rlib" \
+    --extern "linda_autoconfigure_macros=$out/liblinda_autoconfigure_macros.so" \
+    --extern "linda_macros=$out/liblinda_macros.so" \
+    --extern "linda_starter_data=$out/liblinda_starter_data.rlib" \
+    --extern "tokio=$out/libtokio_shim.rlib" \
+    --extern "tokio_macros=$out/libtokio_macros.so" \
+    -L "$out" -o "$out/liblinda_facade.rlib"
+
+# The generated mains' macro contract: `macro_contract_tests.rs` compiles the
+# templates' macro usage against the real macros and rlibs, and
+# `macro_application_runner.rs` is the `#[linda_application]` main-path as a
+# binary — the attribute's injected `tokio::main` is the poll-once double, so
+# the await-free body runs behind it.
+"$RUSTC" --edition 2021 --test "$here/macro_contract_tests.rs" \
+    --extern "linda=$out/liblinda_facade.rlib" -L "$out" \
+    -o "$out/macro_contract_tests"
+"$RUSTC" --edition 2021 "$here/macro_application_runner.rs" \
+    --extern "linda=$out/liblinda_facade.rlib" -L "$out" \
+    -o "$out/macro_application_runner"
+
 # Every binary runs through this wrapper so the suite can be counted: the two
 # totals below are the ones the documentation states, and a test that is added or
 # removed has to update them (and the documents) instead of quietly making the
 # documented numbers wrong.
-EXPECTED_BINARIES=18
-EXPECTED_TESTS=1863
+EXPECTED_BINARIES=20
+EXPECTED_TESTS=1871
 binaries_run=0
 tests_passed=0
 
@@ -229,6 +342,8 @@ run_binary "$out/data_layer_tests" "$@"
 run_binary "$out/validation_tests" "$@"
 run_binary "$out/parsers_never_panic_tests" "$@"
 run_binary "$out/wire_codecs_never_panic_tests" "$@"
+run_binary "$out/macro_contract_tests" "$@"
+run_binary "$out/macro_application_runner" "$@"
 
 if [ "$#" -eq 0 ]; then
     if [ "$binaries_run" -ne "$EXPECTED_BINARIES" ] || [ "$tests_passed" -ne "$EXPECTED_TESTS" ]; then
