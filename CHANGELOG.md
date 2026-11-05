@@ -14,6 +14,11 @@ follows the workspace manifest, and every release tag is `v<version>`.
   window reruns land on different images; the pinned one is the image the
   last green runs were validated on. Moving to Ubuntu 26.04 will be a
   deliberate, tested change once the runner image is exercised on purpose.
+- `tools/offline-check/bootstrap-rust.sh` now assembles Clippy 1.88
+  (`clippy-driver`/`cargo-clippy`) into the offline sysroot too, and
+  completes sysroots that predate the change; the offline-check README
+  documents the registry-free Clippy pass (`RUSTC=clippy-driver run.sh`),
+  which compiles, lints and runs the 1863 harness tests in one sweep.
 
 ## [0.1.0] — 2026-11-05
 

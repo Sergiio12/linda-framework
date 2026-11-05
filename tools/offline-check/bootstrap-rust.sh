@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Assembles a Rust 1.88 sysroot (rustc, cargo, rustfmt and the x86_64
-# linux rust-std) from the @rustbin npm packages, for sandboxes whose /tmp
-# starts empty and whose network allowlist covers registry.npmjs.org but not
-# static.rust-lang.org.
+# Assembles a Rust 1.88 sysroot (rustc, cargo, rustfmt, clippy and the
+# x86_64 linux rust-std) from the @rustbin npm packages, for sandboxes whose
+# /tmp starts empty and whose network allowlist covers registry.npmjs.org but
+# not static.rust-lang.org.
 #
 #   tools/offline-check/bootstrap-rust.sh
 #
@@ -38,8 +38,21 @@ else
     cp -a "$root/package/rust-std-x86_64-unknown-linux-gnu/lib/rustlib" "$sysroot/lib/"
 fi
 
+# Clippy va en su propio bloque para completar también un sysroot arrancado
+# antes de que el bootstrap lo incluyera: basta con que falte clippy-driver.
+if [ ! -x "$sysroot/bin/clippy-driver" ]; then
+    mkdir -p "$root" "$sysroot/bin" "$sysroot/lib"
+    package=clippy-1.88.0-x86_64-unknown-linux-gnu
+    url=$(curl -fsS "https://registry.npmjs.org/@rustbin/$package" |
+        python3 -c 'import json,sys; d=json.load(sys.stdin); v=d["dist-tags"]["latest"]; print(d["versions"][v]["dist"]["tarball"])')
+    curl -fsSL -o "$root/$(basename "$url")" "$url"
+    tar xzf "$root/$(basename "$url")" -C "$root"
+    cp -a "$root/package/clippy-preview/bin/." "$sysroot/bin/"
+fi
+
 export PATH="$sysroot/bin:$PATH" LD_LIBRARY_PATH="$sysroot/lib"
 rustc --version
 cargo --version
 rustfmt --version
+clippy-driver --version
 echo "bootstrap-rust: export PATH=$sysroot/bin:\$PATH LD_LIBRARY_PATH=$sysroot/lib"

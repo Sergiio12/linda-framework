@@ -17,7 +17,8 @@ RUSTC=/ruta/a/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
 
 Si el sandbox ni siquiera tiene `rustc` (y su red alcanza npm pero no
 static.rust-lang.org), `bootstrap-rust.sh` monta un sysroot 1.88 completo a
-partir de los paquetes `@rustbin` de npm:
+partir de los paquetes `@rustbin` de npm (rustc, cargo, rustfmt, rust-std y
+clippy; el bloque de clippy completa también un sysroot montado antes sin él):
 
 ```sh
 tools/offline-check/bootstrap-rust.sh
@@ -26,6 +27,20 @@ export PATH=/tmp/rs/bin:$PATH LD_LIBRARY_PATH=/tmp/rs/lib
 
 Si el `rustc` trae bibliotecas compartidas (los paquetes `@rustbin` de npm, por
 ejemplo), exporta antes su directorio `lib` en `LD_LIBRARY_PATH`.
+
+### Clippy sin registry
+
+`cargo clippy` del workspace necesita resolver las dependencias del registry
+(sqlx, axum, …), que el sandbox offline no alcanza; el equivalente local es
+compilar el harness con `clippy-driver` de rustc: compila, linta **y** ejecuta
+los 1.863 tests en la misma pasada, así que los shims y los módulos reales se
+auditan juntos:
+
+```sh
+RUSTC=clippy-driver OUT=/tmp/linda-offline-check-clippy \
+PATH=/tmp/rs/bin:$PATH LD_LIBRARY_PATH=/tmp/rs/lib \
+tools/offline-check/run.sh
+```
 
 ## Qué compila
 
