@@ -3,7 +3,7 @@
 `run.sh` compila y ejecuta tests reales de los crates de Linda con un `rustc`
 suelto: sin cargo, sin crates.io y sin red. Es la red de seguridad para entornos
 sin registro, no la comprobación de verdad —`cargo test --workspace` sigue
-siéndolo—, y sale con **21 binarios** y **1877 tests** cuando todo está en orden
+siéndolo—, y sale con **22 binarios** y **1879 tests** cuando todo está en orden
 (el recuento por binario está en `docs/testing-y-desarrollo.md`). Los dos totales
 están en el propio script y se comprueban al terminar: añadir o quitar un test
 obliga a actualizarlos a mano (y con ellos la documentación) en vez de dejar las
@@ -33,7 +33,7 @@ ejemplo), exporta antes su directorio `lib` en `LD_LIBRARY_PATH`.
 `cargo clippy` del workspace necesita resolver las dependencias del registry
 (sqlx, axum, …), que el sandbox offline no alcanza; el equivalente local es
 compilar el harness con `clippy-driver` de rustc: compila, linta **y** ejecuta
-los 1.877 tests en la misma pasada, así que los shims y los módulos reales se
+los 1.879 tests en la misma pasada, así que los shims y los módulos reales se
 auditan juntos:
 
 ```sh
@@ -85,6 +85,17 @@ shim roto no debe hacer pasar el test que lo usa:
   vuelta de repositorio, las dos ramas de `#[transactional]` (commit y
   rollback, ejecutadas de verdad con un solo poll), la consulta keyset, el
   contexto con sus autoconfiguraciones y un registro de calendario con huso.
+- `generated_main_tests`: un main generado **real**, ejecutado. El paso de
+  render reconstruye la variante `worker` desde las mismas plantillas de
+  `project.rs` que `cargo linda new` escribe —y el par `application.toml`
+  que el comando deja al lado— y el test hace `include!` de ese texto exacto,
+  lo compila contra la fachada real y lo corre dentro del directorio
+  generado: perfiles, logging, el `from_environment` de `application.name` y
+  el arranque del contexto. El `tokio` de doble ahora re-exporta
+  `#[tokio::main]` igual que el crate real re-exporta tokio-macros (que es a
+  lo que resuelve `#[::linda::tokio::main]`), y un worker sin jobs
+  programados no toca el runtime, así que el main termina en el mismo
+  `Ok(())` que con un runtime de verdad.
 - `scheduler_tests` y `context_tests`: **runners**, no binarios `--test`. El
   planificador y el contexto tienen tests `#[tokio::test]` que lanzan tareas
   reales, así que compilarlos como crate de test arrastraría tests que aquí no

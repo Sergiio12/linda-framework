@@ -13,7 +13,11 @@
 //! build in CI.
 //!
 //! Only the `main` shape matters here: attribute macros with other names, or
-//! a non-async `main`, pass through untouched.
+//! a non-async `main`, pass through untouched. The expansion emits the
+//! preserved body as `pub async fn __linda_main_body` next to the `pub fn
+//! main()` that polls it once — the first is what a harness test polls to
+//! assert on the outcome (see `generated_main_tests.rs`), the second is the
+//! path a real binary takes.
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
@@ -29,27 +33,30 @@ pub fn main(_attributes: TokenStream, item: TokenStream) -> TokenStream {
     let output = &function.sig.output;
     let wrapped = format_ident!("__linda_main_body");
     quote! {
-        fn main() {
+        // The body, preserved and callable: a test polls this directly and
+        // asserts on the outcome instead of guessing from exit codes.
+        #[allow(unused)]
+        pub async fn #wrapped() #output #body
+
+        // The binary path, the same shape a real runtime macro leaves: run
+        // the body once. One poll on a waker that never wakes — ready bodies
+        // (no pending awaits) run to completion, suspended ones are dropped,
+        // and the contract under test — the expansion compiling and starting
+        // — holds either way.
+        #[allow(unused)]
+        pub fn main() {
             #[allow(unused)]
-            async fn #wrapped() #output #body
-            // One poll on a waker that never wakes: ready bodies (no pending
-            // awaits) run to completion, suspended ones are dropped, and the
-            // contract under test — the expansion compiling and starting —
-            // holds either way.
-            {
-                #[allow(unused)]
-                use ::std::future::Future as _;
-                struct __LindaNeverWakes;
-                impl ::std::task::Wake for __LindaNeverWakes {
-                    fn wake(self: ::std::sync::Arc<Self>) {}
-                }
-                let mut future = ::std::boxed::Box::pin(#wrapped());
-                let waker: ::std::task::Waker =
-                    ::std::sync::Arc::new(__LindaNeverWakes).into();
-                let mut context =
-                    ::std::task::Context::from_waker(&waker);
-                let _ = future.as_mut().poll(&mut context);
+            use ::std::future::Future as _;
+            struct __LindaNeverWakes;
+            impl ::std::task::Wake for __LindaNeverWakes {
+                fn wake(self: ::std::sync::Arc<Self>) {}
             }
+            let mut future = ::std::boxed::Box::pin(#wrapped());
+            let waker: ::std::task::Waker =
+                ::std::sync::Arc::new(__LindaNeverWakes).into();
+            let mut context =
+                ::std::task::Context::from_waker(&waker);
+            let _ = future.as_mut().poll(&mut context);
         }
     }
     .into()

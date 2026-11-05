@@ -28,6 +28,19 @@ follows the workspace manifest, and every release tag is `v<version>`.
   and the macros, with the repository roundtrip and **both branches** of the
   `#[transactional]` wrapper (commit and rollback) actually executed through
   a single poll. The harness totals move to 21 binaries and 1877 tests.
+- A **real generated main** now runs in the offline harness.
+  `render_generated_mains.py` rebuilds the `worker` variant from the same
+  `project.rs` template literals `cargo linda new` writes — together with the
+  `application.toml` pair the command drops next to it — and
+  `generated_main_tests` `include!`s that exact text, compiles it against the
+  real facade and executes it: the poll-once `tokio::main` double (now
+  re-exported by the `tokio` stand-in the way the real crate re-exports
+  tokio-macros) runs the whole boot — profiles, logging, the generated
+  `from_environment` binding, the context start — inside the generated
+  directory, and a worker with no scheduled jobs needs no runtime, so the
+  main ends in the same `Ok(())` a real runtime produces. The variants that
+  need registry crates (`web`, `sqlx`, `actuator`) stay covered by the
+  workspace build. The harness totals move to 22 binaries and 1879 tests.
 
 ### Changed
 

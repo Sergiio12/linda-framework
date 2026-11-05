@@ -43,6 +43,11 @@
 #                       only) compiled on the rlib chain, its 292 top-level
 #                       data re-exports and the macros exercised the way
 #                       consuming code does.
+#   generated_main_tests a REAL generated main (the `worker` variant), rendered
+#                       from the same templates `cargo linda new` writes plus
+#                       its `application.toml` pair, included, compiled
+#                       against the real facade and run inside the generated
+#                       directory to its `Ok(())`.
 #
 # The real workspace (`cargo test --workspace`) stays the source of truth; this is
 # the fallback for sandboxes without network access.
@@ -53,6 +58,55 @@ root=$(cd "$here/../.." && pwd)
 out=${OUT:-/tmp/linda-offline-check}
 RUSTC=${RUSTC:-rustc}
 mkdir -p "$out"
+
+# The vendored proc-macro toolchain (see vendor/README.md), built before
+# the stand-ins: the `tokio` stand-in below re-exports `#[tokio::main]` the
+# way the real crate re-exports tokio-macros behind its `macros` feature —
+# that is what `#[linda::tokio::main]` resolves to — so its proc-macro
+# double has to exist before the stand-in links it. The four dtolnay crates
+# compile as plain rlibs — each with the edition and feature cfgs its
+# consumers get through Cargo, and syn with the workspace's `full` +
+# `extra-traits` plus every generator its consumers enable — then
+# `async-trait`, which the data starter's `Repository` contract links. The
+# `--extern` rlibs carry dependencies of their own, so `-L "$out"` lets rustc
+# resolve them by name.
+sysroot=$("$RUSTC" --print sysroot)
+proc_macro_rlib=$(ls "$sysroot"/lib/rustlib/*/lib/libproc_macro-*.rlib 2>/dev/null | head -n 1)
+vendor="$here/vendor"
+"$RUSTC" --edition 2018 --crate-type lib --crate-name unicode_ident \
+    "$vendor/unicode-ident-1.0.14/src/lib.rs" -o "$out/libunicode_ident.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name proc_macro2 \
+    "$vendor/proc-macro2-1.0.92/src/lib.rs" --cfg 'feature="proc-macro"' \
+    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
+    -o "$out/libproc_macro2.rlib"
+"$RUSTC" --edition 2018 --crate-type lib --crate-name quote \
+    "$vendor/quote-1.0.38/src/lib.rs" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
+    -o "$out/libquote.rlib"
+"$RUSTC" --edition 2021 --crate-type lib --crate-name syn \
+    "$vendor/syn-2.0.90/src/lib.rs" \
+    --cfg 'feature="derive"' --cfg 'feature="full"' --cfg 'feature="parsing"' \
+    --cfg 'feature="printing"' --cfg 'feature="clone-impls"' --cfg 'feature="proc-macro"' \
+    --cfg 'feature="visit"' --cfg 'feature="visit-mut"' --cfg 'feature="fold"' \
+    --cfg 'feature="extra-traits"' \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
+    -o "$out/libsyn.rlib"
+"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name async_trait \
+    "$vendor/async-trait-0.1.83/src/lib.rs" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/libasync_trait.so"
+# `#[tokio::main]` for the facade: the poll-once double from
+# shim_tokio_macros.rs, compiled with the same vendored toolchain.
+"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name tokio_macros \
+    "$here/shim_tokio_macros.rs" \
+    --extern "proc_macro=$proc_macro_rlib" \
+    --extern "proc_macro2=$out/libproc_macro2.rlib" \
+    --extern "quote=$out/libquote.rlib" \
+    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/libtokio_macros.so"
 
 # Stand-ins for the registry crates the CLI links, built under their real names so
 # `--extern` resolves the `use` statements without touching the sources.
@@ -67,7 +121,9 @@ mkdir -p "$out"
 "$RUSTC" --edition 2021 --crate-type lib --crate-name ctrlc \
     "$here/shim_ctrlc.rs" -o "$out/libctrlc_shim.rlib"
 "$RUSTC" --edition 2021 --crate-type lib --crate-name tokio \
-    "$here/shim_tokio.rs" -o "$out/libtokio_shim.rlib"
+    "$here/shim_tokio.rs" \
+    --extern "tokio_macros=$out/libtokio_macros.so" -L "$out" \
+    -o "$out/libtokio_shim.rlib"
 # `libc` is not a stand-in: it declares the same process calls the real crate
 # does, so the watcher's process-group handling runs against the C library.
 "$RUSTC" --edition 2021 --crate-type lib --crate-name libc \
@@ -137,6 +193,7 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "thiserror=$out/libthiserror_shim.so" \
     --extern "parking_lot=$out/libparking_lot_shim.rlib" \
     --extern "tokio=$out/libtokio_shim.rlib" \
+    -L "$out" \
     -o "$out/scheduler_tests"
 
 # The context on top of those modules plus the scheduler: it is the file that wires
@@ -149,6 +206,7 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "tempfile=$out/libtempfile_shim.rlib" \
     --extern "toml=$out/libtoml_shim.rlib" \
     --extern "tokio=$out/libtokio_shim.rlib" \
+    -L "$out" \
     -o "$out/context_tests"
 
 # The multi-engine database connectivity layer (`dialect`, `query_builder`,
@@ -174,6 +232,7 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "parking_lot=$out/libparking_lot_shim.rlib" \
     --extern "tokio=$out/libtokio_shim.rlib" \
     --extern "toml=$out/libtoml_shim.rlib" \
+    -L "$out" \
     -o "$out/liblinda_core.rlib"
 
 # The text-parser fuzz corpus, linked against that real library: configuration
@@ -199,46 +258,10 @@ CARGO_MANIFEST_DIR="$root" \
     -L "$out" \
     -o "$out/wire_codecs_never_panic_tests"
 
-# The vendored proc-macro toolchain (see vendor/README.md): the four dtolnay
-# crates compile as plain rlibs — each with the edition and feature cfgs its
-# consumers get through Cargo, and syn with the workspace's `full` +
-# `extra-traits` plus every generator its consumers enable — then
-# `async-trait`, which the data starter's `Repository` contract links. The
-# `--extern` rlibs carry dependencies of their own, so `-L "$out"` lets rustc
-# resolve them by name.
-vendor="$here/vendor"
-"$RUSTC" --edition 2018 --crate-type lib --crate-name unicode_ident \
-    "$vendor/unicode-ident-1.0.14/src/lib.rs" -o "$out/libunicode_ident.rlib"
-"$RUSTC" --edition 2021 --crate-type lib --crate-name proc_macro2 \
-    "$vendor/proc-macro2-1.0.92/src/lib.rs" --cfg 'feature="proc-macro"' \
-    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
-    -o "$out/libproc_macro2.rlib"
-"$RUSTC" --edition 2018 --crate-type lib --crate-name quote \
-    "$vendor/quote-1.0.38/src/lib.rs" \
-    --extern "proc_macro2=$out/libproc_macro2.rlib" \
-    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
-    -o "$out/libquote.rlib"
-"$RUSTC" --edition 2021 --crate-type lib --crate-name syn \
-    "$vendor/syn-2.0.90/src/lib.rs" \
-    --cfg 'feature="derive"' --cfg 'feature="full"' --cfg 'feature="parsing"' \
-    --cfg 'feature="printing"' --cfg 'feature="clone-impls"' --cfg 'feature="proc-macro"' \
-    --cfg 'feature="visit"' --cfg 'feature="visit-mut"' --cfg 'feature="fold"' \
-    --cfg 'feature="extra-traits"' \
-    --extern "proc_macro2=$out/libproc_macro2.rlib" \
-    --extern "quote=$out/libquote.rlib" \
-    --extern "unicode_ident=$out/libunicode_ident.rlib" -L "$out" \
-    -o "$out/libsyn.rlib"
-"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name async_trait \
-    "$vendor/async-trait-0.1.83/src/lib.rs" \
-    --extern "proc_macro2=$out/libproc_macro2.rlib" \
-    --extern "quote=$out/libquote.rlib" \
-    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/libasync_trait.so"
 
 # The REAL macro crates, compiled against that chain. `--extern proc_macro`
 # is what Cargo passes and bare rustc does not: without it the crate links,
 # but `use proc_macro::…` in a submodule does not resolve.
-sysroot=$("$RUSTC" --print sysroot)
-proc_macro_rlib=$(ls "$sysroot"/lib/rustlib/*/lib/libproc_macro-*.rlib 2>/dev/null | head -n 1)
 "$RUSTC" --edition 2021 --crate-type proc-macro --crate-name linda_macros \
     "$root/crates/linda-macros/src/lib.rs" \
     --extern "proc_macro=$proc_macro_rlib" \
@@ -251,14 +274,6 @@ proc_macro_rlib=$(ls "$sysroot"/lib/rustlib/*/lib/libproc_macro-*.rlib 2>/dev/nu
     --extern "proc_macro2=$out/libproc_macro2.rlib" \
     --extern "quote=$out/libquote.rlib" \
     --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/liblinda_autoconfigure_macros.so"
-# `#[tokio::main]` for the facade: the poll-once double from
-# shim_tokio_macros.rs, compiled with the same vendored toolchain.
-"$RUSTC" --edition 2021 --crate-type proc-macro --crate-name tokio_macros \
-    "$here/shim_tokio_macros.rs" \
-    --extern "proc_macro=$proc_macro_rlib" \
-    --extern "proc_macro2=$out/libproc_macro2.rlib" \
-    --extern "quote=$out/libquote.rlib" \
-    --extern "syn=$out/libsyn.rlib" -L "$out" -o "$out/libtokio_macros.so"
 
 # The real `linda-autoconfigure` and `linda-starter-data` as rlibs, linked on
 # the real core rlib above (plus async-trait for the repository contract).
@@ -327,12 +342,28 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "linda=$out/liblinda_real_facade.rlib" -L "$out" \
     -o "$out/facade_surface_tests"
 
+# A real generated main, rendered from the same template literals `cargo
+# linda new` writes (the `worker` variant: the one that needs nothing from
+# the registry) together with the `application.toml` pair the same command
+# drops next to it, and compiled against the real facade. `LINDA_GENERATED_
+# MAIN_DIR` tells `generated_main_tests.rs` where to `include!` the main
+# from, so the rendered text itself — not just its syntax — has to be
+# type-correct, and the poll-once `tokio::main` double runs it: the worker
+# registers no scheduled jobs, so its whole boot (profiles, logging, the
+# generated `from_environment` binding, the context start) completes offline
+# and returns the same `Ok(())` a real runtime would.
+python3 "$here/render_generated_mains.py" "$out/generated-mains"
+LINDA_GENERATED_MAIN_DIR="$out/generated-mains" \
+    "$RUSTC" --edition 2021 --test "$here/generated_main_tests.rs" \
+    --extern "linda=$out/liblinda_real_facade.rlib" -L "$out" \
+    -o "$out/generated_main_tests"
+
 # Every binary runs through this wrapper so the suite can be counted: the two
 # totals below are the ones the documentation states, and a test that is added or
 # removed has to update them (and the documents) instead of quietly making the
 # documented numbers wrong.
-EXPECTED_BINARIES=21
-EXPECTED_TESTS=1877
+EXPECTED_BINARIES=22
+EXPECTED_TESTS=1879
 binaries_run=0
 tests_passed=0
 
@@ -371,6 +402,7 @@ run_binary "$out/wire_codecs_never_panic_tests" "$@"
 run_binary "$out/macro_contract_tests" "$@"
 run_binary "$out/macro_application_runner" "$@"
 run_binary "$out/facade_surface_tests" "$@"
+run_binary "$out/generated_main_tests" "$@"
 
 if [ "$#" -eq 0 ]; then
     if [ "$binaries_run" -ne "$EXPECTED_BINARIES" ] || [ "$tests_passed" -ne "$EXPECTED_TESTS" ]; then
