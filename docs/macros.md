@@ -197,13 +197,33 @@ Exige exactamente una de `fixed_rate`, `fixed_delay` o `cron` —`#[scheduled(cr
 
 ## `#[transactional]`
 
-Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En resumen: método async, `Result<T,E>`, exactamente un argumento `&SqliteDatabase`, `&PostgresDatabase` o `&MySqlDatabase`, y `E: From<linda::data::sqlx::Error>` (`RepositoryError` ya lo cumple). Crea el binding `transaction` (o el nombre elegido), commitea con éxito y revierte en error. El cuerpo debe utilizar APIs repository `*_in_transaction`. Requiere `data-sqlx`, `data-postgres` o `data-mysql` según el parámetro.
+Ver detalle y ejemplo de repositorio en [Datos y transacciones](datos.md). En resumen: método async, `Result<T,E>`, exactamente un argumento `&SqliteDatabase`, `&PostgresDatabase`, `&MySqlDatabase`, `&MariaDbDatabase`, `&MssqlDatabase` o `&OracleDatabase`, y `E: From<linda::data::sqlx::Error>` (`RepositoryError` ya lo cumple). Crea el binding `transaction` (o el nombre elegido), commitea con éxito y revierte en error. El cuerpo debe utilizar APIs repository `*_in_transaction`. Requiere el starter `data-*` del motor del parámetro.
 
 ## `#[linda_application]` y tests Tokio
 
 `#[linda_application]` solo modifica una función llamada `main` que sea async: añade `#[tokio::main]` vía la fachada si no existe ya un atributo Tokio main. Funciones sync/no-main se conservan.
 
 `#[linda_web_test]` y `#[linda_data_test]` requieren una función async y añaden `#[tokio::test]`; eliminan un `#[test]` ordinario para evitar doble atributo. No configuran base de datos, entorno ni `TestContext` automáticamente. El atributo Tokio test preexistente se conserva. La feature `test` expone estas macros y helpers.
+
+## `#[derive(RelationalRecord)]`
+
+Genera automáticamente `linda::data::RelationalRecordContract` para persistencia mapeada por columnas en los **6 motores soportados** (`PostgreSQL`, `MySQL`, `MariaDB`, `Microsoft SQL Server`, `Oracle` y `SQLite`), infiriendo `SqlColumnKind`, anulabilidad (`Option<T>`), valores SQL y decodificación segura desde `RelationalRow`:
+
+```rust
+use linda::{RelationalRecord, Repository};
+
+#[derive(Clone, Debug, Repository, RelationalRecord)]
+#[relational(table = "customer_orders")]
+pub struct OrderRecord {
+    #[id]
+    pub id: i64,
+    #[column(name = "customer_email")]
+    pub email: String,
+    pub total_cents: i64,
+    pub notes: Option<String>,
+    pub paid: bool,
+}
+```
 
 ## Autoconfiguración condicional
 

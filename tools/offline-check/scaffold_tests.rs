@@ -10,7 +10,12 @@
 #[path = "../../crates/linda-cli/src/error.rs"]
 mod error;
 
+#[path = "../../crates/linda-cli/src/clean_scaffold.rs"]
+#[allow(dead_code)]
+mod clean_scaffold;
+
 #[path = "../../crates/linda-cli/src/project.rs"]
+#[allow(dead_code)]
 mod project;
 
 #[cfg(test)]

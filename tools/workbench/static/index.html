@@ -1,0 +1,1721 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Linda Framework — Laboratorio Profundo &amp; Workbench Empresarial</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">L</div>
+          <div>
+            <div class="brand-title">Linda Framework · Deep Testing Workbench v28.0</div>
+            <div class="brand-sub">Ejecución nativa en Rust 1.88 · Clean Architecture SOLID · Multi-SQL · Windows 10 Ready</div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" id="engine-status-pill">
+            <span class="status-dot"></span>
+            <span id="engine-status-text">Conectando motor Rust…</span>
+          </span>
+          <button class="btn" id="export-report-btn" type="button">
+            📥 Exportar Informe JSON
+          </button>
+          <button class="btn btn-primary" id="run-smoke-btn" type="button">
+            ⚡ Ejecutar Autodiagnóstico E2E (34 Subsistemas)
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="kpi-strip" id="kpi-strip" aria-label="Métricas del framework">
+        <div class="kpi-card"><div class="kpi-value" id="kpi-crates">12</div><div class="kpi-label">Crates Publicables</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-autoconf">64</div><div class="kpi-label">Autoconfigs Enterprise</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sql">6</div><div class="kpi-label">Motores SQL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-sdks">61</div><div class="kpi-label">SDKs Políglotas</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-migrations">62</div><div class="kpi-label">Plantillas DDL</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-mcp">132</div><div class="kpi-label">Herramientas MCP</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-actuator">18</div><div class="kpi-label">Endpoints Actuator</div></div>
+        <div class="kpi-card"><div class="kpi-value" id="kpi-graph">—</div><div class="kpi-label">Nodos Grafo SQLite</div></div>
+      </section>
+
+      <section class="card smoke-banner" id="smoke-banner" aria-live="polite">
+        <div class="card-header">
+          <h2 id="smoke-title">Resultado de Suite E2E en Vivo</h2>
+          <span class="badge badge-pass" id="smoke-summary-badge">LISTO</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Estado</th>
+                <th>Subsistema Probado en Binario Rust / MCP</th>
+                <th>Diagnóstico Técnico</th>
+                <th>Latencia</th>
+              </tr>
+            </thead>
+            <tbody id="smoke-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <nav class="tabs" role="tablist" aria-label="Módulos del laboratorio">
+        <button class="tab-btn active" data-tab="tab-audit" type="button">1. Auditoría &amp; Seguridad PII</button>
+        <button class="tab-btn" data-tab="tab-autoconfig" type="button">2. Autoconfiguración (60)</button>
+        <button class="tab-btn" data-tab="tab-core" type="button">3. Core: IA/RAG, Sesiones &amp; Win10</button>
+        <button class="tab-btn" data-tab="tab-sql" type="button">4. Multi-SQL (6 Motores &amp; 58 DDL)</button>
+        <button class="tab-btn" data-tab="tab-validation" type="button">5. Validación RFC 9457 &amp; Actuator (18)</button>
+        <button class="tab-btn" data-tab="tab-polyglot" type="button">6. 57 SDKs, MCP (124) &amp; Grafo</button>
+        <button class="tab-btn" data-tab="tab-modulith" type="button">7. Modulith, Gateway &amp; Bi-Temporal</button>
+        <button class="tab-btn" data-tab="tab-initializr" type="button">8. Initializr Clean Arch</button>
+        <button class="tab-btn" data-tab="tab-stream-acl" type="button">9. Stream, Durable Replay &amp; ACL/SDDL</button>
+        <button class="tab-btn" data-tab="tab-shedlock-oidc" type="button">10. ShedLock, GraphQL &amp; OIDC/WFP</button>
+        <button class="tab-btn" data-tab="tab-config-dmn" type="button">11. Config MVCC, RSocket &amp; DMN/TPM</button>
+        <button class="tab-btn" data-tab="tab-identity-amqp" type="button">12. LDAP/SAML2, AMQP Quorum &amp; HAL/SSPI</button>
+        <button class="tab-btn" data-tab="tab-soap-fix" type="button">13. SOAP/WS-Sec, FIX/ISO20022 &amp; CET/ACG</button>
+        <button class="tab-btn" data-tab="tab-iot-edi-pqc" type="button">14. MQTT5/CoAP/OPC-UA, FHIR/X12 &amp; PQC/VBS</button>
+        <button class="tab-btn" data-tab="tab-payments-tee-grid" type="button">15. ISO8583/Diameter, TEE/SD-JWT &amp; OCPP/LPAC</button>
+        <button class="tab-btn" data-tab="tab-avionics-oran" type="button">16. CAN-FD/CCSDS, Rekor/SLSA &amp; O-RAN/PTP</button>
+        <button class="tab-btn" data-tab="tab-robotics-hft-mpc" type="button">17. ROS2/DDS-RTPS, SBE/ITCH LOB &amp; PSI/PIR/MPC</button>
+        <button class="tab-btn" data-tab="tab-dicom-building-exp" type="button">18. DICOM/HIPAA PACS, BACnet/Matter &amp; CUPED/mSPRT</button>
+        <button class="tab-btn" data-tab="tab-industrial-wallet-aviation" type="button">19. EtherCAT/PROFINET/TSN, DID/OID4VP &amp; NDC/AIS</button>
+        <button class="tab-btn" data-tab="tab-media-broadcast-jmap" type="button">20. C2PA/JUMBF, SMPTE 2110/SCTE-35 &amp; JMAP/CalDAV</button>
+        <button class="tab-btn" data-tab="tab-telco-spatial-zk" type="button">21. 5G SA Slicing/SUCI, WKB/Hilbert/ISOBUS &amp; ZK/VBS</button>
+        <button class="tab-btn" data-tab="tab-lakehouse-regtech-mls" type="button">22. Arrow/Parquet/Iceberg, XBRL/FRTB/EMIR &amp; MLS/OHTTP</button>
+        <button class="tab-btn" data-tab="tab-netsec-cxl-dora" type="button">23. BGP-4/RPKI/IPFIX, RoCEv2/NVMe-oF/CXL 3.0 &amp; DORA/OSCAL</button>
+        <button class="tab-btn" data-tab="tab-quic-lineage-gnss" type="button">24. QUIC v1/HTTP3/WebTransport, OpenLineage/WAP &amp; RTCM3/RAIM/MsQuic</button>
+        <button class="tab-btn" data-tab="tab-webrtc-bmc-fab" type="button">25. WebRTC ICE/STUN/SRTP, Redfish/SPDM/CDU &amp; SEMI SECS/GEM/SPC/qWAVE</button>
+        <button class="tab-btn" data-tab="tab-scada-genomics-dnssec" type="button">26. SCADA DNP3/Modbus/PMU, Genómica SAM/VCF/CRISPR &amp; DNSSEC/DANE/DirectML</button>
+        <button class="tab-btn" data-tab="tab-rail-quantum-otn" type="button">27. ERTMS/ETCS/CBTC SIL-4, Cuántico QEC/QKD/OpenQASM 3 &amp; Óptico OTN/DWDM/FltMgr</button>
+        <button class="tab-btn" data-tab="tab-nuclear-seismic-uwb" type="button">28. Nuclear IEC 61513/EPICS/ICRP 103, Sísmico EEW/SHM/DART &amp; LoRaWAN/UWB/WinSCard</button>
+        <button class="tab-btn" data-tab="tab-aviation-medical-uds" type="button">29. Aviación ADS-B/TCAS/RVSM, Médico IEC 60601/ARDSNet/AID &amp; DoIP/UDS/XCP/WinUSB</button>
+        <button class="tab-btn" data-tab="tab-space-subsea-logistics" type="button">30. Espacio DTN BPv7/CCSDS CDM, Subsea BOP/Pipeline/NACE &amp; GS1/VDA5050/ColdChain/RS485</button>
+        <button class="tab-btn" data-tab="tab-security-scale-audit" type="button">31. Seguridad Red-Team OWASP, Edge WAF RFC 9112, Escalabilidad Multi-Core &amp; Win10 DDoS</button>
+        <button class="tab-btn" data-tab="tab-bft-sandbox-chaos" type="button">32. Consenso BFT HotStuff, Sandbox Seccomp/Landlock/WASI, Zipf/Jepsen &amp; Win10 WDAC</button>
+        <button class="tab-btn" data-tab="tab-fuzz-metamorphic-torture" type="button">33. Fuzzer Diferencial SplitMix64, Oráculo BTreeMap, Metamórfico Cripto/BFT &amp; Win10 PageHeap</button>
+        <button class="tab-btn" data-tab="tab-chaos-resilience-torture" type="button">34. Caos Determinista: Inyección de Fallos, Clúster Quórum W+R&gt;N, XA 2PC &amp; Win10 TTD</button>
+      </nav>
+
+      <!-- TAB 1: AUDIT & PII -->
+      <section class="tab-panel active" id="tab-audit">
+        <div class="card">
+          <div class="card-header">
+            <h2>Hallazgos Detectados y Corregidos en la Auditoría Profunda (TDD)</h2>
+            <span class="badge badge-pass">0 Violaciones Clean Arch · 0 Unwraps/Expects en 12 Crates</span>
+          </div>
+          <p class="card-desc">
+            Resumen verificable de defectos reales localizados en el código fuente y corregidos bajo ciclo estricto <code>RED → GREEN → REFACTOR</code>.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Severidad</th>
+                  <th>Componente Auditado</th>
+                  <th>Defecto Detectado</th>
+                  <th>Corrección Aplicada</th>
+                </tr>
+              </thead>
+              <tbody id="audit-findings-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h3>Probador en Vivo: Redacción PII JSON + Auditor Estático Clean Architecture</h3>
+              <span class="badge badge-info" id="pii-latency-badge">Rust Engine</span>
+            </div>
+            <p class="card-desc">
+              Ejecuta <code>linda_core::pii_redaction</code> (incluyendo valores <code>null</code>, booleanos, arrays y objetos anidados) y <code>cargo linda audit</code> sobre código Rust editable.
+            </p>
+            <div class="field">
+              <label for="pii-json-input">Payload JSON con Secretos / PII</label>
+              <textarea class="mono" id="pii-json-input">{"usuario":"NIÑO","password":null,"token":true,"secret":["clave-1","clave-2"],"api_key":{"nested":"top-secret"},"card_number":"4111111111114242"}</textarea>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="pii-email-input">Email (Blind Index + Mask)</label>
+                <input type="text" id="pii-email-input" value="sergio.arquitecto@linda.dev" />
+              </div>
+              <div class="field">
+                <label for="pii-dburl-input">URL SQL con Credenciales</label>
+                <input class="mono" type="text" id="pii-dburl-input" value="postgres://admin:SuperSecreto2026!@db.internal:5432/linda" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="pii-domain-code">Código de Capa <code>src/domain/mod.rs</code> para Auditar</label>
+              <textarea class="mono" id="pii-domain-code">pub struct Appointment {
+    pub id: u64,
+    pub pet_name: String,
+}</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-pii-btn" type="button">Auditar y Redactar en Rust</button>
+              <button class="btn btn-warn" id="preset-pii-violation-btn" type="button">Inyectar Violación sqlx + .unwrap() en Domain</button>
+              <button class="btn" id="preset-pii-clean-btn" type="button">Restaurar Domain Limpio</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Resultado del Motor Nativo</h3>
+              <span class="badge badge-pass" id="pii-audit-verdict">PENDIENTE</span>
+            </div>
+            <div class="output-box" id="pii-output">Pulsa «Auditar y Redactar en Rust» para ejecutar el motor nativo.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: AUTOCONFIG -->
+      <section class="tab-panel" id="tab-autoconfig">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Evaluador Spring-Grade: <code>linda_autoconfigure::enterprise()</code> (58 Módulos)</h2>
+              <span class="badge badge-info" id="autoconfig-latency-badge">58 Módulos</span>
+            </div>
+            <p class="card-desc">
+              Modifica propiedades del entorno (<code>key=value</code>) y observa en vivo qué beans se registran, qué condiciones se omiten y cómo los valores inválidos devuelven errores tipados sin pánicos.
+            </p>
+            <div class="field">
+              <label for="autoconfig-props">Propiedades de Entorno (<code>EnvironmentBuilder</code>)</label>
+              <textarea class="mono" id="autoconfig-props" style="min-height: 170px">application.name = linda-caceres-prod
+management.tracing.enabled = true
+linda.quotas.default-tier = enterprise
+linda.quotas.api-requests-limit = 50000
+linda.quotas.storage-bytes-limit = 10GB
+linda.quotas.soft-warn-bps = 8000
+linda.privacy.default-retention-days = 365</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-autoconfig-btn" type="button">Evaluar 53 Autoconfiguraciones</button>
+              <button class="btn btn-warn" id="preset-autoconfig-bad-btn" type="button">Probar Error Tipado (soft-warn-bps = 99999)</button>
+              <button class="btn" id="preset-autoconfig-minimal-btn" type="button">Desactivar Telemetría y Privacidad</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>ConditionEvaluationReport en Vivo</h3>
+              <span class="badge badge-pass" id="autoconfig-verdict">LISTO</span>
+            </div>
+            <div class="output-box" id="autoconfig-output">Ejecuta el evaluador para inspeccionar los 53 módulos y sus condiciones.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: CORE RUST -->
+      <section class="tab-panel" id="tab-core">
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-header">
+              <h3>Spring AI Gateway &amp; RAG Híbrido</h3>
+              <span class="badge badge-info">BM25 + RRF + MMR</span>
+            </div>
+            <div class="field">
+              <label for="rag-query">Consulta o Prompt del Usuario</label>
+              <input type="text" id="rag-query" value="optimización Windows 10 IOCP y sesiones distribuidas" />
+            </div>
+            <div class="field">
+              <label for="rag-lambda">Diversificación MMR (<code>lambda_bps</code> 0..10000)</label>
+              <input type="number" id="rag-lambda" value="6500" min="0" max="10000" />
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-rag-btn" type="button">Ejecutar Pipeline RAG</button>
+              <button class="btn btn-warn" id="preset-rag-attack-btn" type="button">Simular Jailbreak</button>
+            </div>
+            <div class="output-box" id="rag-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Sesiones Zero-Trust, FSM &amp; ReBAC</h3>
+              <span class="badge badge-info">Anti-Fijación + Zanzibar</span>
+            </div>
+            <div class="field">
+              <label for="sess-principal">Principal Autenticado</label>
+              <input type="text" id="sess-principal" value="dra.elena.garcia" />
+            </div>
+            <div class="field">
+              <label for="sess-fp">Huella Cliente TLS/Device</label>
+              <input class="mono" type="text" id="sess-fp" value="fp_win10_edge_sha256_9a8b7c6d" />
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-sess-btn" type="button">Probar Rotación, FSM y ReBAC</button>
+            </div>
+            <div class="output-box" id="sess-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>Resiliencia, Cripto, SSI &amp; Windows 10</h3>
+              <span class="badge badge-info">Shamir + KMS + Win10</span>
+            </div>
+            <div class="field">
+              <label for="win10-pipe">Nombre Named Pipe Windows 10</label>
+              <input class="mono" type="text" id="win10-pipe" value="linda-petclinic-ipc" />
+            </div>
+            <div class="field">
+              <label for="crypto-secret">Secreto para Shamir (3-de-5) &amp; KMS</label>
+              <input type="text" id="crypto-secret" value="ClaveMaestra-Extremadura-2026!" />
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-win10-btn" type="button">Ejecutar Cripto + SSI + Win10</button>
+              <button class="btn btn-warn" id="preset-win10-dos-btn" type="button">Probar Dispositivo Reservado CON</button>
+            </div>
+            <div class="output-box" id="win10-output"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: MULTI-SQL -->
+      <section class="tab-panel" id="tab-sql">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Constructor Multi-SQL (6 Motores) &amp; 51 Plantillas DDL</h2>
+              <span class="badge badge-info">SQLi Safe</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="sql-engine">Motor SQL</label>
+                <select id="sql-engine">
+                  <option value="postgres" selected>PostgreSQL ($1, ON CONFLICT)</option>
+                  <option value="mssql">SQL Server / MSSQL (@P1, MERGE INTO)</option>
+                  <option value="oracle">Oracle (:1, MERGE INTO DUAL)</option>
+                  <option value="sqlite">SQLite (?1, ON CONFLICT)</option>
+                  <option value="mysql">MySQL (?, ON DUPLICATE KEY)</option>
+                  <option value="mariadb">MariaDB (?, ON DUPLICATE KEY)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="sql-template">Plantilla Empresarial (51)</label>
+                <select id="sql-template"></select>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label for="sql-table">Tabla</label>
+                <input class="mono" type="text" id="sql-table" value="appointments" />
+              </div>
+              <div class="field">
+                <label for="sql-col">Columna Filtro</label>
+                <input class="mono" type="text" id="sql-col" value="specialty" />
+              </div>
+              <div class="field">
+                <label for="sql-val">Valor Ligado (Bind)</label>
+                <input type="text" id="sql-val" value="cardiology" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-sql-btn" type="button">Generar SQL + Migración DDL</button>
+              <button class="btn btn-warn" id="preset-sqli-btn" type="button">Simular Ataque SQL Injection en Tabla</button>
+              <button class="btn" id="preset-sql-clean-btn" type="button">Restaurar Tabla Válida</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>SQL Parametrizado &amp; DDL Generado</h3>
+              <span class="badge badge-pass" id="sql-verdict">LISTO</span>
+            </div>
+            <div class="output-box" id="sql-output"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: VALIDATION & ACTUATOR -->
+      <section class="tab-panel" id="tab-validation">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Validador Estructural &amp; RFC 9457 Problem Details</h2>
+              <span class="badge badge-pass" id="val-status-badge">HTTP 200 / 422</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="val-username">Username (required, 3..=32 Unicode)</label>
+                <input type="text" id="val-username" value="sergio_caceres" />
+              </div>
+              <div class="field">
+                <label for="val-email">Email</label>
+                <input type="text" id="val-email" value="sergio@linda.dev" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="val-website">Website URL (IPv4 / Dominio / IPv6 + Puerto)</label>
+                <input class="mono" type="text" id="val-website" value="http://[::1]:8080/actuator/health" />
+              </div>
+              <div class="field">
+                <label for="val-slug">Slug (kebab-case)</label>
+                <input class="mono" type="text" id="val-slug" value="clinica-veterinaria-v2" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="val-uuid">Tenant UUID (8-4-4-4-12)</label>
+                <input class="mono" type="text" id="val-uuid" value="550e8400-e29b-41d4-a716-446655440000" />
+              </div>
+              <div class="field">
+                <label for="val-age">Edad (18..=120)</label>
+                <input type="number" id="val-age" value="32" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-val-btn" type="button">Validar Payload</button>
+              <button class="btn btn-warn" id="preset-val-invalid-btn" type="button">Cargar Payload Inválido (Disparar HTTP 422)</button>
+              <button class="btn" id="preset-val-valid-btn" type="button">Cargar Payload Válido con IPv6</button>
+            </div>
+            <div class="output-box" id="val-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Inspector en Vivo: 18 Endpoints <code>/actuator/*</code></h2>
+              <span class="badge badge-info">Paridad Spring Boot Actuator</span>
+            </div>
+            <p class="card-desc">Haz clic en cualquier endpoint para consultarlo en tiempo real contra el servidor activo:</p>
+            <div class="pill-list" id="actuator-chips"></div>
+            <div class="output-box" id="actuator-output">Selecciona un endpoint Actuator arriba.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: POLYGLOT SDKs, MCP & GRAPH -->
+      <section class="tab-panel" id="tab-polyglot">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <h2>Generador Políglota en Vivo (48 Lenguajes SDK)</h2>
+              <span class="badge badge-info" id="sdk-file-badge">W3C Trace + RFC 9457</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="sdk-target">Lenguaje Destino (48)</label>
+                <select id="sdk-target"></select>
+              </div>
+              <div class="field">
+                <label for="sdk-baseurl">URL Base del Servicio</label>
+                <input class="mono" type="text" id="sdk-baseurl" value="https://api.petclinic.linda.internal" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="sdk-controller">Controlador Rust de Entrada (<code>#[controller]</code>)</label>
+              <textarea class="mono" id="sdk-controller" style="min-height: 145px">use linda::web::{controller, get, post};
+
+#[controller("/api/v1/pets")]
+impl PetController {
+    #[get("")]
+    async fn list_pets(&self) {}
+
+    #[post("")]
+    async fn register_pet(&self) {}
+
+    #[get("/{pet_id}")]
+    async fn get_pet_detail(&self) {}
+}</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-sdk-btn" type="button">Generar Cliente SDK Tipado</button>
+            </div>
+            <div class="output-box" id="sdk-output"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Consola MCP (106 Herramientas) &amp; Grafo SQLite</h2>
+              <span class="badge badge-info">JSON-RPC 2.0</span>
+            </div>
+            <div class="field">
+              <label for="mcp-tool-select">Herramienta MCP (106 disponibles)</label>
+              <select id="mcp-tool-select"></select>
+            </div>
+            <div class="field">
+              <label for="mcp-args">Argumentos JSON</label>
+              <textarea class="mono" id="mcp-args" style="min-height: 76px">{"principal_id": "O'Reilly", "engine": "mssql"}</textarea>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="run-mcp-btn" type="button">Invocar Herramienta MCP</button>
+            </div>
+            <div class="output-box" id="mcp-output"></div>
+
+            <hr style="border: 0; border-top: 1px solid var(--border); margin: 16px 0" />
+            <div class="field">
+              <label for="graph-query">Buscar Entidades en el Grafo de Conocimiento SQLite</label>
+              <div style="display: flex; gap: 8px">
+                <input type="text" id="graph-query" value="Session" />
+                <button class="btn btn-primary" id="run-graph-btn" type="button">Buscar</button>
+              </div>
+            </div>
+            <div class="output-box" id="graph-output"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 7: MODULITH, API GATEWAY, BI-TEMPORAL & WIN10 SIO_CPU_AFFINITY -->
+      <section class="tab-panel" id="tab-modulith">
+        <div class="card">
+          <div class="card-header">
+            <h2>Spring Modulith + Cloud Gateway + Hibernate Envers 2D + Win10 <code>SIO_CPU_AFFINITY</code></h2>
+            <span class="badge badge-pass" id="mgb-verdict">DAG ACÍCLICO</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador topológico de contextos acotados (<code>ModuleBoundaryGraph</code>), el registro transaccional de publicaciones (<code>TransactionalEventPublicationRegistry</code>), el enrutador sin regex con partición Canary FNV-1a/Murmur3 (<code>CompiledApiGateway</code>), el libro mayor bitemporal 2D (<code>AS OF valid_time, tx_time</code>) y Winsock2 <code>SIO_CPU_AFFINITY (0x98000015)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="mgb-path">Ruta HTTP Entrante al API Gateway</label>
+              <input class="mono" type="text" id="mgb-path" value="/api/v1/orders/ord-2026/confirm" />
+            </div>
+            <div class="field">
+              <label for="mgb-sticky">Clave Sticky Tenant / Sesión</label>
+              <input class="mono" type="text" id="mgb-sticky" value="tenant-extremadura-01" />
+            </div>
+            <div class="field">
+              <label for="mgb-canary">Peso Canary (0..10000 bps)</label>
+              <input class="mono" type="number" id="mgb-canary" value="2500" min="0" max="10000" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="mgb-rss">Colas NIC RSS / Shards por Núcleo (Windows 10)</label>
+              <input class="mono" type="number" id="mgb-rss" value="8" min="1" max="256" />
+            </div>
+            <div class="field">
+              <label for="mgb-cycle">Topología de Contextos Acotados</label>
+              <select id="mgb-cycle">
+                <option value="false" selected>Arquitectura Limpia Acíclica (checkout → orders/payments → inventory/ledger)</option>
+                <option value="true">Inyectar Ciclo Ilegal (inventory → checkout) — Bloqueo Modulith</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-mgb-btn" type="button">Ejecutar Motor Modulith + Gateway + Bi-Temporal</button>
+            <button class="btn btn-warn" id="preset-mgb-cycle-btn" type="button">Probar Detección de Ciclo Entre Módulos</button>
+          </div>
+          <div class="output-box" id="mgb-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 8: INITIALIZR CLEAN ARCHITECTURE -->
+      <section class="tab-panel" id="tab-initializr">
+        <div class="card">
+          <div class="card-header">
+            <h2>Linda Initializr en Vivo — Generador Real de Proyectos Clean Architecture (4 Capas)</h2>
+            <span class="badge badge-info" id="init-badge">cargo linda new</span>
+          </div>
+          <p class="card-desc">
+            Invoca el scaffolder real de <code>cargo-linda</code> en Rust para generar las capas <code>domain</code>, <code>application</code>, <code>infrastructure</code> y <code>presentation</code> junto con DBeaver y configuración MCP.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="init-name">Nombre del Microservicio</label>
+              <input class="mono" type="text" id="init-name" value="clinica-extremadura" />
+            </div>
+            <div class="field">
+              <label for="init-arch">Arquitectura</label>
+              <select id="init-arch">
+                <option value="clean" selected>Clean Architecture (4 Capas SOLID)</option>
+                <option value="minimal">Minimal (Prototipo Rápido)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="init-db">Motor SQL</label>
+              <select id="init-db">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+                <option value="none">En Memoria (Sin SQL)</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-init-btn" type="button">Generar Proyecto e Inspeccionar Archivos</button>
+          </div>
+          <div class="pill-list" id="init-file-chips" style="margin-bottom: 12px"></div>
+          <div class="output-box" id="init-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 9: STREAM BINDER, DURABLE WORKFLOW REPLAY, OBJECT ACL/TRANSIT & WIN10 NAMED PIPE SDDL -->
+      <section class="tab-panel" id="tab-stream-acl">
+        <div class="card">
+          <div class="card-header">
+            <h2>Spring Cloud Stream + Durable Replay + Object ACL/Transit + Win10 Named-Pipe SDDL</h2>
+            <span class="badge badge-pass" id="swa-verdict">REPLAY DETERMINISTA</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el binder particionado Cooperative-Sticky con DLQ (<code>PartitionedStreamBroker</code>), el journal determinista de workflows con deduplicación transaccional de inbox (<code>DurableExecutionJournal</code> + <code>TransactionalInboxDeduplicator</code>), la herencia de máscaras de bits ACL + rotación criptográfica Transit (<code>ObjectAclEngine</code> + <code>TransitKeyRing</code>) y el descriptor SDDL Windows 10 <code>PIPE_REJECT_REMOTE_CLIENTS (0x00000008)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="swa-pkey">Clave de Partición Stream (FNV-1a/Murmur3)</label>
+              <input class="mono" type="text" id="swa-pkey" value="order-extremadura-2026" />
+            </div>
+            <div class="field">
+              <label for="swa-parts">Particiones del Topic (2..64)</label>
+              <input class="mono" type="number" id="swa-parts" value="8" min="2" max="64" />
+            </div>
+            <div class="field">
+              <label for="swa-sql">Motor SQL Journal/Inbox/ACL</label>
+              <select id="swa-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="swa-pipe">Named Pipe Windows 10 (Zero-Trust SDDL + MIC High)</label>
+              <input class="mono" type="text" id="swa-pipe" value="linda-workflow-ipc" />
+            </div>
+            <div class="field">
+              <label for="swa-nondet">Verificador de Determinismo en Replay</label>
+              <select id="swa-nondet">
+                <option value="false" selected>Replay Determinista Limpio (0 re-ejecuciones de efectos laterales)</option>
+                <option value="true">Inyectar Mutación No-Determinista — Bloqueo DurableExecutionJournal</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-swa-btn" type="button">Ejecutar Stream + Durable Replay + ACL/Transit + Win10 SDDL</button>
+            <button class="btn btn-warn" id="preset-swa-nondet-btn" type="button">Probar Bloqueo de Replay No-Determinista</button>
+          </div>
+          <div class="output-box" id="swa-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 10: SHEDLOCK FENCING, GRAPHQL APQ FIREWALL, OIDC RFC 8693 & WIN10 WFP LOOPBACK -->
+      <section class="tab-panel" id="tab-shedlock-oidc">
+        <div class="card">
+          <div class="card-header">
+            <h2>ShedLock Monotonic Fencing + GraphQL APQ/DataLoader + OIDC RFC 8693 + Win10 WFP</h2>
+            <span class="badge badge-pass" id="sgo-verdict">FENCING &amp; FIREWALL OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el gestor de cerrojos distribuidos con tokens de esgrima monotónicos y olas DAG Kahn (<code>FencedTaskLockManager</code> + <code>DagWorkflowScheduler</code>), el cortafuegos GraphQL anti-DoS con APQ y colapso <code>N+1</code> (<code>QueryComplexityFirewall</code> + <code>BatchDataLoader</code>), la federación OIDC multi-emisor con rotación <code>kid</code> sin cortes + <code>RFC 8693 Token Exchange</code> y el aislamiento kernel <code>FWPM_LAYER_ALE_AUTH_CONNECT_V4</code> en Windows 10.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="sgo-task">Tarea Cron Distribuida (ShedLock)</label>
+              <input class="mono" type="text" id="sgo-task" value="billing.nightly_settlement" />
+            </div>
+            <div class="field">
+              <label for="sgo-depth">Profundidad Máxima GraphQL (1..32)</label>
+              <input class="mono" type="number" id="sgo-depth" value="6" min="1" max="32" />
+            </div>
+            <div class="field">
+              <label for="sgo-sql">Motor SQL ShedLock/JWK/APQ</label>
+              <select id="sgo-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="sgo-port">Puerto Loopback Protegido por WFP Windows 10</label>
+              <input class="mono" type="number" id="sgo-port" value="8443" min="1" max="65535" />
+            </div>
+            <div class="field">
+              <label for="sgo-attack">Modo Cortafuegos GraphQL</label>
+              <select id="sgo-attack">
+                <option value="false" selected>Consulta Legítima + APQ + N+1 BatchDataLoader (1 lote SQL)</option>
+                <option value="true">Inyectar Ataque Introspección __schema — Bloqueo QueryComplexityFirewall</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="sgo-query">Documento GraphQL a Inspeccionar</label>
+            <textarea class="mono" id="sgo-query" style="min-height: 68px">{ orders { id total customer { name tier } } }</textarea>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-sgo-btn" type="button">Ejecutar ShedLock + GraphQL Firewall + OIDC RFC 8693 + Win10 WFP</button>
+            <button class="btn btn-warn" id="preset-sgo-attack-btn" type="button">Simular Ataque Introspección GraphQL (__schema)</button>
+          </div>
+          <div class="output-box" id="sgo-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 11: MVCC {cipher} CONFIG BUS, RSOCKET/STOMP BROKER, OMG DMN 1.4 & WIN10 DPAPI/TPM -->
+      <section class="tab-panel" id="tab-config-dmn">
+        <div class="card">
+          <div class="card-header">
+            <h2>Spring Cloud Config MVCC <code>{cipher}</code> + RSocket/STOMP + OMG DMN 1.4 + Win10 DPAPI/TPM 2.0</h2>
+            <span class="badge badge-pass" id="crd-verdict">MVCC, RSOCKET &amp; DMN OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el resolvedor criptográfico <code>CipherPropertyResolver</code> con vinculación de clave anti-sustitución + rollback atómico MVCC (<code>AtomicEpochConfigBus</code>), el multiplexor <code>RSocket v1.0</code> (<code>REQUEST_N</code> + <code>LEASE</code>) + broker <code>STOMP 1.2</code> con comodines <code>*</code>/<code>&gt;</code> y DLQ, el motor determinista de tablas de decisión <code>OMG DMN 1.4</code> (<code>DmnDecisionTable</code> / FEEL) y el sellado hardware <code>Windows 10 DPAPI + CNG Microsoft Platform Crypto Provider (TPM 2.0)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="crd-prop">Propiedad Cifrada <code>{cipher}</code> Vinculada</label>
+              <input class="mono" type="text" id="crd-prop" value="spring.datasource.password" />
+            </div>
+            <div class="field">
+              <label for="crd-score">Puntuación Crediticia DMN FEEL (300..900)</label>
+              <input class="mono" type="number" id="crd-score" value="760" min="300" max="900" />
+            </div>
+            <div class="field">
+              <label for="crd-sql">Motor SQL Config Epochs / STOMP / DMN</label>
+              <select id="crd-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="crd-container">Contenedor CNG TPM 2.0 Windows 10</label>
+              <input class="mono" type="text" id="crd-container" value="linda-cipher-master-v1" />
+            </div>
+            <div class="field">
+              <label for="crd-overlap">Modo HitPolicy::Unique OMG DMN 1.4</label>
+              <select id="crd-overlap">
+                <option value="false" selected>Reglas Disjuntas Válidas (R1-PRIME-EU / R2-REVIEW)</option>
+                <option value="true">Inyectar Solapamiento Ilegal (R3-OVERLAP-VIP) — Bloqueo UniqueHitPolicyViolation</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-crd-btn" type="button">Ejecutar Config MVCC + RSocket/STOMP + DMN 1.4 + Win10 DPAPI/TPM</button>
+            <button class="btn btn-warn" id="preset-crd-overlap-btn" type="button">Simular Conflicto de Reglas Solapadas en HitPolicy::Unique</button>
+          </div>
+          <div class="output-box" id="crd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 12: LDAP RFC 4515 / SAML 2.0 XSW / SPNEGO, AMQP QUORUM, HAL-FORMS & WIN10 SSPI EPA -->
+      <section class="tab-panel" id="tab-identity-amqp">
+        <div class="card">
+          <div class="card-header">
+            <h2>LDAP/AD RFC 4515 + SAML 2.0 XSW/SPNEGO + AMQP Quorum Confirms + HAL-FORMS + Win10 SSPI EPA</h2>
+            <span class="badge badge-pass" id="iah-verdict">IDENTITY, AMQP &amp; HAL OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el generador anti-inyección <code>LdapSafeQueryBuilder</code> (RFC 4515/4514 + Active Directory <code>1.2.840.113556.1.4.1941</code>), el verificador <code>Saml2AssertionVerifier</code> resistente a <em>XML Signature Wrapping</em> (<code>XSW</code>) + <code>SpnegoTicketValidator</code> EPA, el broker <code>AmqpQuorumBroker</code> (colas Quorum con <code>x-delivery-count</code> DLQ + Publisher Confirms), el ensamblador hipermédia <code>HalResourceAssembler</code> (<code>HAL-FORMS</code> + RFC 8288 <code>Link</code>) y el plan <code>Windows 10 SSPI Negotiate/Kerberos EPA (secur32.dll)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="iah-sam">Cuenta AD <code>sAMAccountName</code> (Prueba Inyección RFC 4515)</label>
+              <input class="mono" type="text" id="iah-sam" value="jdoe*)(uid=*" />
+            </div>
+            <div class="field">
+              <label for="iah-state">Estado de Recurso para Affordances <code>HAL-FORMS</code></label>
+              <select id="iah-state">
+                <option value="PENDING" selected>PENDING (Affordance `approve` habilitada)</option>
+                <option value="SETTLED">SETTLED (Affordance `approve` recortada por estado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iah-sql">Motor SQL SAML Replay / AMQP Confirms</label>
+              <select id="iah-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="iah-xsw">Modo Defensa XML Signature Wrapping (XSW) en SAML 2.0</label>
+            <select id="iah-xsw">
+              <option value="false" selected>Aserción SAML 2.0 Legítima (`AssertionID == Reference URI`)</option>
+              <option value="true">Inyectar Ataque XML Signature Wrapping (`XSW`) — Bloqueo SamlXswReferenceMismatch</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-iah-btn" type="button">Ejecutar LDAP/SAML2/SPNEGO + AMQP Quorum + HAL-FORMS + Win10 SSPI</button>
+            <button class="btn btn-warn" id="preset-iah-xsw-btn" type="button">Simular Ataque SAML 2.0 XML Signature Wrapping (XSW)</button>
+          </div>
+          <div class="output-box" id="iah-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 13: SOAP 1.2 WS-SECURITY / MTOM, FIX 4.4 / ISO 20022, LOCALITY DISCOVERY & WIN10 CET/ACG -->
+      <section class="tab-panel" id="tab-soap-fix">
+        <div class="card">
+          <div class="card-header">
+            <h2>SOAP 1.2 WS-Security/MTOM + FIX 4.4 / ISO 20022 + Locality Discovery + Win10 CET/ACG</h2>
+            <span class="badge badge-pass" id="sfd-verdict">SOAP, FIX &amp; CET OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador Zero-XXE <code>SoapWsSecurityVerifier</code> (OASIS WS-Security 1.1 <code>PasswordDigest</code> + anti-replay de nonces + W3C MTOM/XOP acotado), el motor bursátil <code>FixSessionEngine</code> (<code>FIXT.1.1 / FIX 4.4</code> con detección de huecos <code>35=2</code> y recuperación <code>PossDup 43=Y</code>), el liquidador <code>Iso20022SettlementValidator</code> (<code>pacs.008</code> en céntimos exactos + <code>IBAN</code> Mod-97 + <code>LEI</code> ISO 17442), el registro <code>LocalityAwareDiscoveryRegistry</code> con autoprotección anti-partición y el blindaje hardware <code>Windows 10 Intel CET Shadow Stack (15) + ACG (2) + Win32k Disable (9)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="sfd-iban">IBAN Ordenante <code>pacs.008</code> (Validación Mod-97)</label>
+              <input class="mono" type="text" id="sfd-iban" value="DE89370400440532013000" />
+            </div>
+            <div class="field">
+              <label for="sfd-sql">Motor SQL FIX Journal / WSSE Nonces</label>
+              <select id="sfd-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sfd-xxe">Modo Defensa Zero-XXE en SOAP 1.2 / MTOM</label>
+              <select id="sfd-xxe">
+                <option value="false" selected>Sobre SOAP 1.2 + WS-Security 1.1 + MTOM Legítimo</option>
+                <option value="true">Inyectar Ataque XML External Entity (`&lt;!DOCTYPE` / `&lt;!ENTITY`) — Bloqueo Zero-XXE</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-sfd-btn" type="button">Ejecutar SOAP/WS-Sec + FIX 4.4/ISO 20022 + Discovery + Win10 CET/ACG</button>
+            <button class="btn btn-warn" id="preset-sfd-xxe-btn" type="button">Simular Ataque SOAP XXE (`&lt;!DOCTYPE` / `&lt;!ENTITY`)</button>
+          </div>
+          <div class="output-box" id="sfd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 14: INDUSTRIAL IOT (MQTT5/COAP/OPC-UA), HEALTHCARE/EDI (FHIR/HL7V2/X12), NIST PQC & WIN10 VBS KEYGUARD -->
+      <section class="tab-panel" id="tab-iot-edi-pqc">
+        <div class="card">
+          <div class="card-header">
+            <h2>MQTT v5.0 / CoAP Block1 / OPC UA + SMART-on-FHIR R4 / HL7 v2 MLLP / ASC X12 + NIST PQC (FIPS 203/204) + Win10 VBS KeyGuard</h2>
+            <span class="badge badge-pass" id="iep-verdict">IOT, FHIR/EDI &amp; PQC OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el broker <code>Mqtt5SharedSubscriptionBroker</code> (suscripciones compartidas <code>$share/&lt;grupo&gt;/&lt;filtro&gt;</code>, Topic Aliases y deduplicación exacta <code>QoS 2</code>), el reensamblador <code>CoapExchangeDeduplicator</code> (<code>Block1</code> RFC 7959), el filtro industrial <code>OpcUaMonitoredItemFilter</code> (Deadband porcentual y anti-replay de secuencia IEC 62541), el autorizador clínico <code>SmartOnFhirScopeAuthorizer</code> (aislamiento de compartimento anti-BOLA + <code>HL7 FHIR R4</code> + <code>HL7 v2 MLLP</code> + <code>ASC X12 850</code>), la criptografía post-cuántica híbrida <code>X25519MLKEM768 (0x11EC)</code> + firmas conjuntivas <code>Ed25519 + ML-DSA-65</code> y el aislamiento <code>Windows 10 VBS LsaIso.exe (VTL1) CNG Key Guard (0x00020000)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="iep-patient">Compartimento Paciente <code>SMART-on-FHIR v2</code> (Sesión: <code>pat-1001</code>)</label>
+              <input class="mono" type="text" id="iep-patient" value="pat-1001" />
+            </div>
+            <div class="field">
+              <label for="iep-pqc">Suite Criptográfica Evaluada por <code>CryptoAgilityPolicyGate</code> (CNSA 2.0)</label>
+              <select id="iep-pqc">
+                <option value="X25519MLKEM768" selected>X25519MLKEM768 (FIPS 203 Híbrido Post-Cuántico — Permitido)</option>
+                <option value="SecP256r1MLKEM768">SecP256r1MLKEM768 (FIPS 203 P-256 Híbrido — Permitido)</option>
+                <option value="Ed25519MLDSA65">Ed25519MLDSA65 (FIPS 204 Firma Dual Conjuntiva — Permitido)</option>
+                <option value="RSA-2048">RSA-2048 Clásico (Vulnerable a Shor — Bloqueado por CNSA 2.0)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iep-sql">Motor SQL Inventario de Claves PQC / MQTT5 Inbox</label>
+              <select id="iep-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-iep-btn" type="button">Ejecutar MQTT5/CoAP/OPC-UA + FHIR/X12 + NIST PQC + Win10 VBS KeyGuard</button>
+            <button class="btn btn-warn" id="preset-iep-bola-btn" type="button">Simular Acceso BOLA Cross-Patient (`pat-9999`) + Downgrade `RSA-2048`</button>
+          </div>
+          <div class="output-box" id="iep-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 15: FINTECH ISO 8583 & DIAMETER OCS, CONFIDENTIAL TEE RATS & SD-JWT, SMART GRID OCPP 2.0.1 / IEC 61850 GOOSE & WIN10 LPAC -->
+      <section class="tab-panel" id="tab-payments-tee-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>ISO 8583 (128-bit Bitmap + DUKPT) &amp; 3GPP Diameter OCS + IETF RFC 9334 RATS TEE &amp; SD-JWT + OCPP 2.0.1 / IEC 61850 GOOSE + Win10 LPAC</h2>
+            <span class="badge badge-pass" id="pag-verdict">PAGOS, TEE RATS &amp; SMART GRID OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec adquirente <code>Iso8583BitmapMessageCodec</code> (bitmap primario/secundario de 128 bits + enmascarado PCI-DSS v4.0) + <code>DukptCounterGuard</code> (contador estrictamente monótono ANSI X9.24) + <code>Diameter3gppRoRfSessionEngine</code> (cuota 5G/LTE OCS con redirección <code>Final-Unit-Indication</code>), el verificador de enclaves confidenciales <code>TeeAttestationQuoteVerifier</code> (<code>AMD SEV-SNP / Intel TDX / Azure vTPM</code> con política <code>min_tcb_svn = 16</code>) + <code>SelectiveDisclosureSdJwtBbsEngine</code> (RFC 9449/SD-JWT), el controlador <code>Ocpp201SmartChargingController</code> (<code>ISO 15118-20 V2G</code> + firma fiscal <code>OCMF</code>) + relé de subestación <code>Iec61850GooseProtectionRelay</code> (<code>0x88B8</code>) y el sandbox <code>Windows 10 LPAC AppContainer (0x00020012)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="pag-tcb">Versión Seguridad Hardware Enclave <code>TCB SVN</code> (Mínimo: <code>16</code>)</label>
+              <input class="mono" type="number" id="pag-tcb" value="21" min="1" max="1024" />
+            </div>
+            <div class="field">
+              <label for="pag-dukpt">Guardia Anti-Replay Terminal <code>ANSI X9.24 DUKPT KSN</code></label>
+              <select id="pag-dukpt">
+                <option value="false" selected>KSN Monótono Válido (`FFFF9876543210E0002B` — Permitido)</option>
+                <option value="true">Inyectar Replay de KSN (`FFFF9876543210E0002A` — Bloqueado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pag-sql">Motor SQL Auditoría RATS TEE / ISO 8583 STAN / OCPP</label>
+              <select id="pag-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-pag-btn" type="button">Ejecutar ISO 8583/Diameter + RATS TEE/SD-JWT + OCPP 2.0.1/GOOSE + Win10 LPAC</button>
+            <button class="btn btn-warn" id="preset-pag-atk-btn" type="button">Simular Replay `DUKPT KSN` + Enclave `TCB SVN = 4` Vulnerable</button>
+          </div>
+          <div class="output-box" id="pag-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 16: AUTOSAR CAN-FD / CCSDS SPACE, SIGSTORE REKOR / SLSA / QTSA & 5G O-RAN PTP / PFCP + WIN10 PHC -->
+      <section class="tab-panel" id="tab-avionics-oran">
+        <div class="card">
+          <div class="card-header">
+            <h2>AUTOSAR SecOC CAN-FD &amp; CCSDS 133.0-B-2 Space + Sigstore Rekor / SLSA v1.0 / eIDAS 2.0 QTSA + 5G O-RAN IEEE 1588 PTP / PFCP + Win10 PHC</h2>
+            <span class="badge badge-pass" id="aso-verdict">AVIÓNICA, SLSA/REKOR &amp; 5G O-RAN OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador automotriz <code>AutosarSecOcCanFdVerifier</code> (tramas de 64 bytes con frescura estrictamente monótona) + <code>SomeIpServiceDiscoveryEngine</code> + telemetría espacial <code>CcsdsSpacePacketTelemetryEngine</code> (<code>CRC-16-CCITT = 0x29B1</code> y secuencia de 14 bits), el verificador de transparencia <code>RekorMerkleInclusionVerifier</code> (<code>RFC 6962</code> separación <code>0x00/0x01</code>) + <code>InTotoSlsaProvenanceGate</code> + <code>Rfc3161QualifiedTimestampVerifier</code>, el servo de reloj <code>Ieee1588PtpBoundaryServo</code> (<code>ITU-T G.8275.1</code> &le; 1500 ns) + plano de usuario <code>PfcpN4UpfSessionEngine</code> + guardia <code>OranE2SmKpmIndicationGuard</code> y la captura hardware <code>Windows 10 SIO_TIMESTAMPING (0x980000EB)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="aso-ptp">Retardo Recepción Esclavo <code>t2 - t1 (ns)</code> (Presupuesto ITU-T: <code>&plusmn;1500 ns</code>)</label>
+              <input class="mono" type="number" id="aso-ptp" value="900" min="50" max="50000" />
+            </div>
+            <div class="field">
+              <label for="aso-secoc">Guardia Anti-Replay Bus ECU <code>AUTOSAR SecOC Freshness</code></label>
+              <select id="aso-secoc">
+                <option value="false" selected>Freshness Monótono Válido (`100 -> 101` — Permitido)</option>
+                <option value="true">Inyectar Replay CAN-FD (`100 -> 100` — Bloqueado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="aso-sql">Motor SQL Auditoría 5G O-RAN PFCP / CCSDS / SLSA</label>
+              <select id="aso-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-aso-btn" type="button">Ejecutar CAN-FD/CCSDS + Rekor/SLSA/QTSA + 5G O-RAN PTP/PFCP + Win10 PHC</button>
+            <button class="btn btn-warn" id="preset-aso-atk-btn" type="button">Simular Replay `CAN-FD SecOC` + Deriva Reloj `PTP &gt; 1500 ns`</button>
+          </div>
+          <div class="output-box" id="aso-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 17: ROS 2 DDS-RTPS V2.5, FIX SBE V2.0 / ITCH-OUCH L3 LOB & OPRF PSI / K-SERVER PIR / MPC + WIN10 MMCSS -->
+      <section class="tab-panel" id="tab-robotics-hft-mpc">
+        <div class="card">
+          <div class="card-header">
+            <h2>OMG DDS-RTPS v2.5 &amp; ROS 2 Security + FIX SBE v2.0 / ITCH-OUCH L3 LOB + OPRF PSI / 3-Server PIR / MPC + Win10 MMCSS DSCP 46</h2>
+            <span class="badge badge-pass" id="rhm-verdict">ROBÓTICA, HFT LOB &amp; MPC/PSI OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>RtpsHeaderAndSubmessageCodec</code> (<code>RTPS v2.5</code> 20-byte header + <code>DATA 0x15</code>) + <code>DdsQosHistoryAndDeadlineEngine</code> + <code>DdsSecurityPermissionsGuard</code> (puerto <code>17900</code>), el motor HFT <code>SbeMessageHeaderCodec</code> (<code>SBE v2.0</code>) + <code>Itch50Ouch50Gateway</code> + <code>DeterministicL3OrderBook</code> (Price-Time FIFO con <code>STP</code> y <code>VWAP</code>), la analítica confidencial <code>OprfPrivateSetIntersectionEngine</code> (umbral <code>k-anonymity &ge; 3</code>) + <code>InformationTheoreticXorPirEngine</code> + <code>AdditiveHomomorphicTallyEngine</code> (<code>M_61</code>) y el planificador <code>Windows 10 Avrt.dll MMCSS + DSCP 46</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="rhm-psi">Tamaño Cohorte Intersección <code>OPRF PSI</code> (Umbral <code>k-anonymity &ge; 3</code>)</label>
+              <input class="mono" type="number" id="rhm-psi" value="4" min="0" max="8" />
+            </div>
+            <div class="field">
+              <label for="rhm-dds">Guardia Criptográfica <code>DDS-Security v1.1 Permissions Token</code></label>
+              <select id="rhm-dds">
+                <option value="false" selected>Token HMAC Firmado Válido (`CN=arm_controller_node` — Permitido)</option>
+                <option value="true">Inyectar Falsificación de Token DDS-Security (`0xFF` — Bloqueado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rhm-sql">Motor SQL Auditoría Ejecuciones L3 LOB / DDS QoS / PSI</label>
+              <select id="rhm-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-rhm-btn" type="button">Ejecutar ROS 2 DDS-RTPS + SBE/OUCH L3 LOB + OPRF PSI/PIR/MPC + Win10 MMCSS</button>
+            <button class="btn btn-warn" id="preset-rhm-atk-btn" type="button">Simular Cohorte `PSI &lt; k` (`2`) + Falsificación `DDS-Security`</button>
+          </div>
+          <div class="output-box" id="rhm-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 18: NEMA DICOM PS3.5/PS3.10 & HIPAA PACS, ASHRAE 135 BACNET/MATTER/KNX & OPENFEATURE CUPED/MSPRT + WIN10 ETW/PMC -->
+      <section class="tab-panel" id="tab-dicom-building-exp">
+        <div class="card">
+          <div class="card-header">
+            <h2>NEMA DICOM PS3.5/PS3.10 &amp; HIPAA Safe-Harbor PACS + ASHRAE 135 BACnet/IP / CSA Matter 1.3 / KNX + OpenFeature / CUPED / mSPRT + Win10 ETW/PMC</h2>
+            <span class="badge badge-pass" id="dbe-verdict">DICOM PACS, BACNET/MATTER &amp; CUPED OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec radiológico <code>DicomExplicitVrCodec</code> (<code>Explicit VR Little Endian</code>) + des-identificador longitudinal <code>HipaaSafeHarborDeIdentifier</code> (<code>2.25.&lt;u128&gt;</code>) + <code>DicomWebStowWadoMultipartEngine</code>, la automatización de edificios <code>BacnetIpPriorityArrayEngine</code> (Prioridad 16 <code>Life-Safety</code>) + <code>MatterFabricAclAndWindowGuard</code> + <code>KnxNetIpGroupTelegramCodec</code> (<code>DPT 9.001 = 21.50 &deg;C</code>), la inferencia causal <code>OpenFeatureContextEvaluator</code> + <code>SrmAndCupedExperimentAnalyzer</code> (<code>SRM Chi-Square</code> + <code>CUPED</code> + <code>mSPRT</code>) y el anillo <code>Windows 10 ETW Buffering (0x00000400) + TracePmcCounterListInfo (24)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="dbe-treat">Muestras Brazo Tratamiento <code>CUPED / SRM</code> (Control fijo <code>N = 50</code>, split <code>50/50</code>)</label>
+              <input class="mono" type="number" id="dbe-treat" value="50" min="10" max="200" />
+            </div>
+            <div class="field">
+              <label for="dbe-matter">Guardia Anti-Replay Sesión <code>CSA Matter 1.3 CASE Counter</code></label>
+              <select id="dbe-matter">
+                <option value="false" selected>Contador CASE Monótono Válido (`10 -> 11` — Permitido)</option>
+                <option value="true">Inyectar Replay de Contador Matter (`10 -> 10` — Bloqueado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="dbe-sql">Motor SQL Auditoría Instancias PACS DICOM / BACnet / CUPED</label>
+              <select id="dbe-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-dbe-btn" type="button">Ejecutar DICOM/HIPAA PACS + BACnet/Matter/KNX + OpenFeature/CUPED/mSPRT + Win10 ETW/PMC</button>
+            <button class="btn btn-warn" id="preset-dbe-atk-btn" type="button">Simular Desequilibrio `SRM (50 vs 12)` + Replay `Matter 1.3 CASE`</button>
+          </div>
+          <div class="output-box" id="dbe-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 19: ETHERCAT/PROFINET/TSN, W3C DID/VC/OID4VP EUDI WALLET & IATA NDC/ARINC/AIS + WIN10 LOW-LATENCY NIC -->
+      <section class="tab-panel" id="tab-industrial-wallet-aviation">
+        <div class="card">
+          <div class="card-header">
+            <h2>IEC 61158 EtherCAT / PROFINET RT / IEEE 802.1Qbv TSN + W3C DID / Bitstring / OpenID4VP Wallet + IATA ONE Order / ARINC / AIS + Win10 NDIS TSN</h2>
+            <span class="badge badge-pass" id="iwa-verdict">ETHERCAT/TSN, OID4VP &amp; AIS OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>EtherCatLrWDatagramCodec</code> (<code>0x88A4 LRW + WKC</code>) + <code>ProfinetRtIocrWatchdog</code> (<code>0x8892 CycleCounter</code>) + <code>Ieee8021QbvTsnTasSchedule</code> (<code>TC7 + Guard Band</code>), el verificador EUDI Wallet <code>DidKeyAndWebResolver</code> + <code>BitstringStatusListRevocationRegistry</code> + <code>Oid4VpPresentationVerifier</code> (<code>KB-JWT HMAC</code>), la máquina de órdenes aéreas/marítimas <code>IataOneOrderAndTypeBEngine</code> + <code>ItuR1371AisNmeaCodec</code> (<code>!AIVDM</code> 6-bit armor) y el plan <code>Windows 10 SIO_UDP_CONNRESET (0x9800000C) + NtSetTimerResolution (500 &mu;s) + NDIS RSC Bypass</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="iwa-wkc">Working Counter Observado <code>EtherCAT LRW WKC</code> (Esperado <code>6</code> esclavos)</label>
+              <input class="mono" type="number" id="iwa-wkc" value="6" min="0" max="64" />
+            </div>
+            <div class="field">
+              <label for="iwa-oid4vp">Estado de Revocación <code>W3C Bitstring Status List</code> (Índice <code>42</code>)</label>
+              <select id="iwa-oid4vp">
+                <option value="false" selected>Credencial EUDI Activa (`bit 42 = 0` — Presentación OpenID4VP Válida)</option>
+                <option value="true">Revocar Credencial (`bit 42 = 1` — Bloqueo Instantáneo OpenID4VP)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iwa-sql">Motor SQL Auditoría Ciclos EtherCAT/TSN / OID4VP / NDC-AIS</label>
+              <select id="iwa-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-iwa-btn" type="button">Ejecutar EtherCAT/PROFINET/TSN + DID/OID4VP Wallet + IATA NDC/AIS + Win10 NDIS</button>
+            <button class="btn btn-warn" id="preset-iwa-atk-btn" type="button">Simular Esclavo EtherCAT Caído (`WKC = 4`) + Credencial `OID4VP` Revocada</button>
+          </div>
+          <div class="output-box" id="iwa-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 20: C2PA/JUMBF PROVENANCE, SMPTE ST 2110/SCTE-35/RIST BROADCAST & RFC 8620 JMAP/CALDAV/SIEVE + WIN10 D3D11/DXGI -->
+      <section class="tab-panel" id="tab-media-broadcast-jmap">
+        <div class="card">
+          <div class="card-header">
+            <h2>C2PA v2.1 / ISO 19566-5 JUMBF Provenance + SMPTE ST 2110-20/21 / ANSI SCTE-35 / RIST + RFC 8620 JMAP / CalDAV / Sieve + Win10 D3D11/DXGI</h2>
+            <span class="badge badge-pass" id="mbj-verdict">C2PA/JUMBF, ST 2110/SCTE-35 &amp; JMAP OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador criptográfico <code>JumbfSuperBoxCodec</code> + <code>C2paClaimManifestVerifier</code> (<code>c2pa.hash.data</code> con exclusión JUMBF + divulgación <code>EU AI Act Art. 50 IPTC DigitalSourceType</code>), el modelo broadcast <code>Smpte211021VrxBufferModel</code> (<code>VRX_FULL = 16</code>) + <code>Scte35SpliceInfoSectionCodec</code> (<code>90 kHz + MPEG-2 CRC-32</code>) + <code>RistMainProfileArqBuffer</code>, el motor groupware <code>Rfc8620JmapDeltaSyncEngine</code> + <code>Rfc5545ICalRruleAndFreeBusyEngine</code> + <code>Rfc5228SieveMailFilterVm</code> y el plan <code>Windows 10 D3D11_CREATE_DEVICE_VIDEO_SUPPORT (0x00000800) + DXGI Waitable SwapChain (0x00000040) + WDDM 2.7 HwSch</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="mbj-burst">Ráfaga Microburst Paquetes RTP <code>SMPTE ST 2110-21 VRX</code> (Límite <code>VRX_FULL = 16</code>)</label>
+              <input class="mono" type="number" id="mbj-burst" value="12" min="1" max="64" />
+            </div>
+            <div class="field">
+              <label for="mbj-tamper">Integridad de Píxeles Fuera de Exclusión <code>C2PA Hard-Binding SHA-256</code></label>
+              <select id="mbj-tamper">
+                <option value="false" selected>Píxeles Auténticos + JUMBF Actualizado (`VERIFIED`)</option>
+                <option value="true">Inyectar Manipulación de Píxel 1-Bit (`HardBindingDigestMismatch`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="mbj-sql">Motor SQL Auditoría Manifiestos C2PA / SCTE-35 / JMAP</label>
+              <select id="mbj-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-mbj-btn" type="button">Ejecutar C2PA/JUMBF + SMPTE 2110/SCTE-35/RIST + JMAP/CalDAV/Sieve + Win10 D3D11/DXGI</button>
+            <button class="btn btn-warn" id="preset-mbj-atk-btn" type="button">Simular Desbordamiento `ST 2110 VRX (24 pkts)` + Tamper Píxel `C2PA`</button>
+          </div>
+          <div class="output-box" id="mbj-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 21: 3GPP 5G SA SBA/NAS-5GS/CAMARA, OGC WKB/GEOJSON/HILBERT/ISOBUS & ZK PEDERSEN/RANGEPROOF16/IVMS101 + WIN10 AF_HYPERV/VBS -->
+      <section class="tab-panel" id="tab-telco-spatial-zk">
+        <div class="card">
+          <div class="card-header">
+            <h2>3GPP 5G SA SBA (S-NSSAI) / NAS-5GS COUNT &amp; SUCI / CAMARA QoD + OGC WKB / RFC 7946 GeoJSON / Hilbert-16 / ISOBUS + ZK Pedersen / RangeProof16 / IVMS101 + Win10 AF_HYPERV/VBS</h2>
+            <span class="badge badge-pass" id="tsz-verdict">5G SA SBA/SUCI, WKB/Hilbert &amp; ZK/VBS OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el gobernador <code>Sba5gSliceAdmissionEngine</code> (<code>3gpp-Sbi-Binding S-NSSAI</code>) + <code>Nas5gsSecurityAndSuciGuard</code> (privacidad <code>SUCI</code> + <code>NAS-MAC32</code> y anti-replay <code>COUNT</code> de 24 bits) + <code>CamaraQodSessionGovernor</code> (<code>5QI = 7</code>), el codec espacial <code>WkbAndGeoJsonSpatialCodec</code> (<code>OGC WKB</code> + regla de la mano derecha <code>RFC 7946</code>) + <code>HilbertSpatialGeofenceIndex</code> (curva de Hilbert orden 16) + <code>Iso11783IsobusAgriculturalEngine</code> (<code>PGN 61444 EEC1</code>), el motor de conocimiento cero <code>PedersenCommitmentEngine</code> + <code>FiatShamirRangeProof16Engine</code> (<code>OR</code>-Sigma 16 bits) + <code>ConfidentialNullifierAndTravelRuleLedger</code> (<code>IVMS101</code>) y el plan <code>Windows 10 AF_HYPERV (34) + HVSOCKET_HIGH_VTL (8) + ENCLAVE_TYPE_VBS (0x00000010)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="tsz-count">Secuencia <code>3GPP TS 24.501 NAS-5GS COUNT</code> (Último aceptado: <code>10</code>, ventana <code>&le; 74</code>)</label>
+              <input class="mono" type="number" id="tsz-count" value="11" min="0" max="500" />
+            </div>
+            <div class="field">
+              <label for="tsz-replay">Prevención Doble Gasto <code>ZK Confidential Nullifier + IVMS101</code></label>
+              <select id="tsz-replay">
+                <option value="false" selected>Nulificador Único + Prueba Rango 16-bit (`VERIFIED`)</option>
+                <option value="true">Inyectar Doble Gasto de Nulificador (`NullifierAlreadySpent`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tsz-sql">Motor SQL Libro Mayor 5G S-NSSAI / Geocercas Hilbert / ZK Nullifiers</label>
+              <select id="tsz-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-tsz-btn" type="button">Ejecutar 5G SA SBA/SUCI + WKB/Hilbert/ISOBUS + ZK Pedersen/IVMS101 + Win10 AF_HYPERV/VBS</button>
+            <button class="btn btn-warn" id="preset-tsz-atk-btn" type="button">Simular Replay `NAS-5GS COUNT = 10` + Doble Gasto `ZK Nullifier`</button>
+          </div>
+          <div class="output-box" id="tsz-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 22: APACHE ARROW IPC / PARQUET SBBF / ICEBERG V2, XBRL 2.1 / BASEL FRTB & SA-CCR / EMIR REFIT & MLS RFC 9420 / OHTTP / PRIVACY PASS + WIN10 STORNVME -->
+      <section class="tab-panel" id="tab-lakehouse-regtech-mls">
+        <div class="card">
+          <div class="card-header">
+            <h2>Apache Arrow IPC (64B) / Parquet SBBF / Iceberg v2 CAS + XBRL 2.1 / Basel FRTB &amp; SA-CCR / EMIR Refit + IETF RFC 9420 MLS TreeKEM / OHTTP / Privacy Pass + Win10 StorNVMe</h2>
+            <span class="badge badge-pass" id="lrm-verdict">Arrow/Iceberg v2, XBRL/FRTB/EMIR &amp; MLS/StorNVMe OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec columnar <code>ArrowIpcInt64BatchCodec</code> (<code>ARROW1</code> alineado a 64B) + <code>ParquetSplitBlockBloomFilter256</code> (poda de grupos de filas) + <code>IcebergV2MetadataCatalog</code> (<code>MoR</code> CAS), el motor regulatorio <code>XbrlCalculationLinkbaseVerifier</code> (<code>i128</code> exacto) + <code>FrtbAndSaCcrRiskEngine</code> (<code>97.5% ES</code> + <code>1.4x EAD</code>) + <code>EmirRefitRegulatoryValidator</code> (<code>LEI/UTI</code>), el motor de privacidad <code>MlsTreeKemGroupEngine</code> (<code>RFC 9420 TreeKEM</code>) + <code>ObliviousHttpRelayGuard</code> (<code>RFC 9458</code>) + <code>PrivacyPassTokenRedemptionVault</code> (<code>RFC 9576</code>) y el plan <code>Windows 10 StorNVMe IOCTL_STORAGE_PROTOCOL_COMMAND (0x002DD380) + 0xC0000000</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="lrm-seq">Secuencia Esperada <code>Apache Iceberg v2 CAS</code> (Actual en catálogo: <code>0</code>)</label>
+              <input class="mono" type="number" id="lrm-seq" value="0" min="0" max="999" />
+            </div>
+            <div class="field">
+              <label for="lrm-pp">Redención de Token Anónimo <code>RFC 9576 Privacy Pass</code></label>
+              <select id="lrm-pp">
+                <option value="false" selected>Nonce Único 32-Byte (`REDEEMED`)</option>
+                <option value="true">Inyectar Doble Canje de Nonce (`PrivacyPassDoubleSpend`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lrm-sql">Motor SQL Catálogo Iceberg v2 Time-Travel / EMIR / MLS</label>
+              <select id="lrm-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-lrm-btn" type="button">Ejecutar Arrow/Iceberg v2 + XBRL/FRTB/EMIR + MLS/OHTTP/PrivacyPass + Win10 StorNVMe</button>
+            <button class="btn btn-warn" id="preset-lrm-atk-btn" type="button">Simular Conflicto `Iceberg CAS (seq=99)` + Doble Canje `Privacy Pass`</button>
+          </div>
+          <div class="output-box" id="lrm-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 23: BGP-4/RPKI/IPFIX + ROCEV2/NVME-OF/CXL 3.0 + EU DORA/NIS2/OSCAL 1.1.2/CVSS V4.0 + WIN10 NDV2 RDMA -->
+      <section class="tab-panel" id="tab-netsec-cxl-dora">
+        <div class="card">
+          <div class="card-header">
+            <h2>Carrier BGP-4 / RPKI ROV (RFC 6811) / IPFIX (RFC 7011) + RoCEv2 / NVMe-oF TCP / CXL 3.0 Tiered Memory + EU DORA / NIS2 / NIST OSCAL 1.1.2 / CVSS v4.0 + Win10 NDv2 RDMA</h2>
+            <span class="badge badge-pass" id="ncd-verdict">BGP/RPKI, ROCEV2/CXL 3.0 &amp; DORA/OSCAL OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor carrier <code>Bgp4BestPathAndFlapDampener</code> (<code>RFC 4271</code> + amortiguación <code>RFC 2439</code>) + <code>RpkiRovPrefixTable</code> (<code>ROA 198.51.100.0/22 maxLength /23</code>) + <code>IpfixRfc7011FlowCodec</code> (<code>0x000A</code>), el tejido <code>RoceV2QueuePairEngine</code> (<code>UDP/4791</code> PSN 24-bit) + <code>NvmeOverFabricsTcpFramer</code> (<code>CapsuleCmd CRC-32C</code>) + <code>Cxl3TieredMemoryPlanner</code> (<code>LocalDdr5Tier0 / CxlFabricPoolTier1</code>), el motor regulatorio <code>DoraAndNis2IncidentEngine</code> (<code>4h / 24h / 72h / 30d</code>) + <code>NistOscal112AssessmentVerifier</code> (<code>ATO + POA&amp;M</code>) + <code>CvssV40VectorScorer</code> y el plan <code>Windows 10 NetworkDirect v2 (NDv2 / ndproxy.sys) + PFC Priority 3 (0x00000001)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="ncd-plen">Longitud de Prefijo Anunciado <code>BGP-4 / RPKI ROV</code> (<code>maxLength = /23</code>)</label>
+              <select id="ncd-plen">
+                <option value="23" selected>/23 Autorizado por ROA (`RovValidity::Valid`)</option>
+                <option value="24">/24 Sub-Prefix Hijack (`InvalidPrefixLength` — Drop)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ncd-hours">Horas Transcurridas sin Notificación Inicial <code>UE DORA (SLA &le; 4h)</code></label>
+              <input class="mono" type="number" id="ncd-hours" value="2" min="0" max="120" />
+            </div>
+            <div class="field">
+              <label for="ncd-sql">Motor SQL Catálogo RPKI VRP / CXL 3.0 / Incidentes DORA-OSCAL</label>
+              <select id="ncd-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-ncd-btn" type="button">Ejecutar BGP-4/RPKI/IPFIX + RoCEv2/NVMe-oF/CXL 3.0 + DORA/OSCAL/CVSS v4.0 + Win10 NDv2</button>
+            <button class="btn btn-warn" id="preset-ncd-atk-btn" type="button">Simular Secuestro Sub-Prefijo `BGP /24` + Incumplimiento `UE DORA (6h &gt; 4h)`</button>
+          </div>
+          <div class="output-box" id="ncd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 24: QUIC V1/HTTP3/QPACK/WEBTRANSPORT + OPENLINEAGE V2/ODCS V3.0/WAP + RTCM 3.3/RAIM FDE/DR + WIN10 MSQUIC -->
+      <section class="tab-panel" id="tab-quic-lineage-gnss">
+        <div class="card">
+          <div class="card-header">
+            <h2>IETF RFC 9000 QUIC v1 / RFC 9204 QPACK / RFC 9297 HTTP/3 WebTransport + LF AI OpenLineage v2 / ODCS v3.0 / WAP + RTCM 10403.3 CRC-24Q / RAIM FDE / IMU DR + Win10 MsQuic</h2>
+            <span class="badge badge-pass" id="qlg-verdict">QUIC/WEBTRANSPORT, OPENLINEAGE/WAP &amp; RTCM3/RAIM OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>QuicV1VarIntAndHeaderCodec</code> (<code>RFC 9000 Initial</code> + anti-amplificación 3x + <code>PTO</code>) + <code>QpackRfc9204DynamicTableCodec</code> (fallback anti-bloqueo <code>HoL</code>) + <code>Http3WebTransportMultiplexer</code> (<code>quarter_stream_id = 18</code>), el grafo de linaje <code>OpenLineageV2GraphTracker</code> (<code>ColumnLineage PII</code>) + <code>OdcsV3DataContractValidator</code> + cortacircuitos <code>DataQualitySlaCircuitBreaker</code> (<code>WAP</code>), la cinemática satelital <code>Rtcm3RtkFrameCodec</code> (<code>CRC-24Q 0x1864CFB</code>) + <code>RaimFaultDetectionAndExclusion</code> (<code>FDE PRN 24</code>) + <code>ImuOdometryDeadReckoningFuser</code> y el plan <code>Windows 10 MsQuic v2 (msquic.dll + Schannel TLS 1.3 + Offload)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="qlg-null">Tasa de Nulos del Lote <code>Write-Audit-Publish (SLA &le; 50 bps)</code></label>
+              <input class="mono" type="number" id="qlg-null" value="15" min="0" max="10000" />
+            </div>
+            <div class="field">
+              <label for="qlg-crc">Integridad de Trama Satelital <code>RTCM 10403.3 MSM7 (CRC-24Q)</code></label>
+              <select id="qlg-crc">
+                <option value="false" selected>Íntegra (`0xD3` + `CRC-24Q` Válido)</option>
+                <option value="true">Corromper Byte de Efemérides (`CRC-24Q` Rechazado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="qlg-sql">Motor SQL Catálogo Sesiones QUIC / Contratos WAP / Épocas RAIM GNSS</label>
+              <select id="qlg-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-qlg-btn" type="button">Ejecutar QUIC v1/QPACK/WebTransport + OpenLineage/ODCS/WAP + RTCM 3.3/RAIM/DR + Win10 MsQuic</button>
+            <button class="btn btn-warn" id="preset-qlg-atk-btn" type="button">Simular Cuarentena `WAP (null=180 bps)` + Trama `RTCM 3.3 CRC-24Q` Corrupta</button>
+          </div>
+          <div class="output-box" id="qlg-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 25: WEBRTC ICE/STUN/TURN/SRTP/DCEP + DMTF REDFISH/SPDM/IPMI/CDU LIQUID COOLING + SEMI E37 HSMS/E30 GEM/SPC + WIN10 QWAVE -->
+      <section class="tab-panel" id="tab-webrtc-bmc-fab">
+        <div class="card">
+          <div class="card-header">
+            <h2>IETF RFC 8445 ICE / RFC 8489 STUN / RFC 8656 TURN / RFC 3711 SRTP / RFC 8832 DCEP + DMTF Redfish / SPDM v1.2 / IPMI RMCP+ / CDU Liquid-Cooling PUE + SEMI E37 HSMS / E30 GEM / Western Electric SPC + Win10 qWAVE</h2>
+            <span class="badge badge-pass" id="wbf-verdict">WEBRTC/SRTP, REDFISH/SPDM/CDU &amp; SECS/GEM/SPC OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el codec <code>StunTurnRfc8489Codec</code> (<code>0x2112A442</code> + <code>CRC-32</code> fingerprint + <code>TURN ChannelData</code>) + <code>IceRfc8445ConnectivityEngine</code> + <code>SrtpReplayWindowAndSctpDataChannel</code> (<code>ROC</code> 48-bit + <code>DCEP 0x03</code>), el gobernador bare-metal <code>DmtfRedfishAndSpdmHardwareGuard</code> (<code>ETag</code> CAS + atestación silicio <code>SPDM v1.2</code>) + <code>Ipmi20lanPlusRmcpSessionFramer</code> (<code>Suite 17</code>) + <code>LiquidCoolingCduAndPueGovernor</code> (anti-condensación + <code>milli-PUE</code>), la automatización de sala blanca 300mm <code>HsmsSemiE37AndSecs2Codec</code> (<code>S6F11</code>) + <code>SemiE30GemControlStateMachine</code> + <code>WaferMapAndSpcRunRulesEngine</code> (<code>WECO 3&sigma;</code>) y el plan <code>Windows 10 WinSock2 qWAVE (QOS2.dll DSCP 46 EF)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="wbf-spc">Dimensión Crítica Litografía EUV <code>CD (pm)</code> (Objetivo <code>14000 pm</code>, <code>3&sigma; = &plusmn;450 pm</code>)</label>
+              <input class="mono" type="number" id="wbf-spc" value="14120" min="10000" max="20000" />
+            </div>
+            <div class="field">
+              <label for="wbf-spdm">Atestación de Silicio Bare-Metal <code>DMTF SPDM v1.2 Slot Measurement</code></label>
+              <select id="wbf-spdm">
+                <option value="false" selected>Golden Hash Íntegro (`GPU-NVLink-Slot0` Válido)</option>
+                <option value="true">Simular Firmware Comprometido (`SPDM` Rechazado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wbf-sql">Motor SQL Catálogo WebRTC ICE / Redfish SPDM CDU / Lotes Wafer SPC</label>
+              <select id="wbf-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-wbf-btn" type="button">Ejecutar WebRTC ICE/STUN/SRTP + Redfish/SPDM/CDU + SEMI HSMS/GEM/SPC + Win10 qWAVE</button>
+            <button class="btn btn-warn" id="preset-wbf-atk-btn" type="button">Simular Deriva Litográfica `SPC &gt; 3&sigma; (14900 pm)` + Firmware `SPDM` Comprometido</button>
+          </div>
+          <div class="output-box" id="wbf-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 26: SCADA DNP3/MODBUS/IEEE C37.118 PMU + GENOMICS SAM/VCF/CRISPR + DNSSEC/DANE/CT + WIN10 DIRECTML -->
+      <section class="tab-panel" id="tab-scada-genomics-dnssec">
+        <div class="card">
+          <div class="card-header">
+            <h2>IEEE 1815 DNP3 (`0x0564` SBO/SAv5) / Modbus TCP Firewall / IEEE C37.118.2 PMU ROCOF + Genómica Clínica SAM CIGAR/Phred+33 / VCF v4.3 HWE / CRISPR-Cas9 + DNSSEC RFC 4034 / DANE TLSA RFC 6698 / CT RFC 6962 + Win10 DirectML</h2>
+            <span class="badge badge-pass" id="sgd-verdict">SCADA DNP3/PMU, GENÓMICA/CRISPR &amp; DNSSEC/DANE/CT OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el cortafuegos <code>ModbusTcpExceptionFirewall</code> + <code>Dnp3SecureAuthV5OutstationGuard</code> (<code>0x0564</code> + <code>Select-Before-Operate</code> + secuencia monotónica <code>SAv5</code>) + <code>IeeeC37118SynchrophasorPmuEngine</code> (<code>0xAA01</code> + disparo anti-isla <code>ROCOF</code>), la bioinformática clínica <code>SamCigarAndPhredQualityEngine</code> (<code>Q30</code>) + <code>Vcf43VariantNormalizerAndHardyWeinberg</code> + <code>CrisprCas9SpacerOffTargetGuard</code> (<code>SpCas9 NGG PAM</code>), la resolución criptográfica <code>DnsWireCodecAndDnssecKeyTag</code> (anti-bucle de punteros <code>0xC0</code> + <code>RFC 4034 KeyTag</code>) + <code>DaneTlsaRfc6698AndCaaGuard</code> + <code>CtRfc6962SctDiversityPolicyEngine</code> y el plan <code>Windows 10 DirectML (DML_FEATURE_LEVEL_5_0 = 0x00005000) + DXCore MCDM NPU/GPU</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="sgd-rocof">Derivada Sincrofasorial <code>IEEE C37.118.2 ROCOF (mHz/s)</code> (Umbral <code>&plusmn;1000 mHz/s</code>)</label>
+              <input class="mono" type="number" id="sgd-rocof" value="-40" min="-5000" max="5000" />
+            </div>
+            <div class="field">
+              <label for="sgd-dane">Anclaje Criptográfico <code>RFC 6698 DANE TLSA (3 1 1 SPKI SHA-256)</code></label>
+              <select id="sgd-dane">
+                <option value="false" selected>Digest SPKI SHA-256 Íntegro (`DANE-EE` Válido)</option>
+                <option value="true">Simular Certificado MitM (`DANE TLSA` Rechazado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sgd-sql">Motor SQL Catálogo SCADA DNP3 PMU / Genómica VCF CRISPR / DNSSEC DANE CT</label>
+              <select id="sgd-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-sgd-btn" type="button">Ejecutar SCADA DNP3/Modbus/PMU + Genómica SAM/VCF/CRISPR + DNSSEC/DANE/CT + Win10 DirectML</button>
+            <button class="btn btn-warn" id="preset-sgd-atk-btn" type="button">Simular Isla Eléctrica `ROCOF = -1450 mHz/s` + Suplantación `DANE TLSA SPKI`</button>
+          </div>
+          <div class="output-box" id="sgd-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 27: ERTMS/CBTC RAIL, QUANTUM QEC/QKD & OPTICAL OTN/DWDM -->
+      <section class="tab-panel" id="tab-rail-quantum-otn">
+        <div class="card">
+          <div class="card-header">
+            <h2>Señalización Ferroviaria ERTMS/ETCS Nivel 2/3 &amp; CBTC SIL-4 + Computación Cuántica Surface-Code QEC / ETSI QKD 014 BB84 / OpenQASM 3.0 + Transporte Óptico ITU-T G.709 OTU4 / G.694.1 DWDM / SyncE + Win10 FltMgr</h2>
+            <span class="badge badge-pass" id="rqo-verdict">ERTMS/CBTC SIL-4, CUÁNTICO QEC/QKD &amp; ÓPTICO OTN/DWDM OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el enlazado de eurobalizas <code>EurobaliseTelegramScramblingGuard</code> + capa segura <code>EtcsEuroradioSubset037SafetyLayer</code> + curva parabólica ATP y enclavamiento vital <code>CbtcSafeBrakingAndVitalInterlockingEngine</code> (<code>CENELEC EN 50128 SIL-4</code>), el decodificador estabilizador <code>SurfaceCodeSyndromeAndLogicalErrorGuard</code> (<code>d = 7</code>) + destilación Shor-Preskill <code>Bb84QkdSiftingAndQberPrivacyAmplifier</code> (<code>QBER &le; 11%</code>) + <code>OpenQASM 3.0</code>, el monitor submarino <code>ItuG709Otu4FrameAndBip8FecMonitor</code> (<code>0xF6F6F6282828</code>) + espectro coherente <code>ItuG6941FlexGridSpectrumAndOsnrPlanner</code> + <code>SyncE G.8264 ESMC</code> y el plan <code>Windows 10 FltMgr Minifilter Port (0x001F0001)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="rqo-eoa">Distancia al Fin de Autorización de Movimiento <code>EOA (mm)</code> a <code>300 km/h</code> (<code>d_EBI = 3,647,195 mm</code>)</label>
+              <input class="mono" type="number" id="rqo-eoa" value="5000000" min="500000" max="20000000" />
+            </div>
+            <div class="field">
+              <label for="rqo-eve">Errores Cuánticos Inducidos en Canal <code>ETSI QKD 014 BB84</code> (sobre <code>100</code> qubits tamizados)</label>
+              <select id="rqo-eve">
+                <option value="2" selected>Canal Cuántico Limpio (`2% QBER = 200 bps` &le; `11%`)</option>
+                <option value="25">Ataque Intercept-Resend Espía Eve (`25% QBER = 2500 bps` Abortado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="rqo-sql">Motor SQL Catálogo ERTMS/CBTC / Cuántico QKD-QEC / Óptico OTN-DWDM</label>
+              <select id="rqo-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-rqo-btn" type="button">Ejecutar ERTMS/ETCS &amp; CBTC SIL-4 + Cuántico QEC/QKD/OpenQASM 3 + Óptico OTN/DWDM/SyncE + Win10 FltMgr</button>
+            <button class="btn btn-warn" id="preset-rqo-atk-btn" type="button">Simular Rebose de Curva `EOA = 3.2 km` (Freno Emergencia `EBI`) + Espía Cuántico `Eve 25% QBER`</button>
+          </div>
+          <div class="output-box" id="rqo-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 28: NUCLEAR IEC 61513/EPICS/ICRP 103, SEISMIC EEW/SHM/DART & LORAWAN/UWB/ISO 7816-4/WINSCARD -->
+      <section class="tab-panel" id="tab-nuclear-seismic-uwb">
+        <div class="card">
+          <div class="card-header">
+            <h2>Seguridad Nuclear IEC 61513 (`2oo4` RPS SCRAM) / EPICS v7 pvAccess (`0xCA` ASG) / ICRP 103 Dosimetría + Alerta Sísmica Allen STA/LTA / Eurocode 8 PGA / Puentes SHM / NOAA DART + LoRaWAN / FiRa UWB STS / ISO 7816-4 APDU + Win10 WinSCard</h2>
+            <span class="badge badge-pass" id="nsu-verdict">NUCLEAR IEC 61513/EPICS, SÍSMICO EEW/SHM/DART &amp; UWB/WINSCARD OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el votador Clase 1E <code>Iec61513TwoOutOfFourReactorTripVoter</code> (<code>2oo4</code> / degradación <code>2oo3</code>) + pasarela de acelerador <code>EpicsPvAccessWireGuard</code> (<code>0xCA</code> + <code>ASG</code>) + dosimetría <code>Icrp103AlaraDosimetrySievertLedger</code> (<code>20,000 uSv</code>), el motor sísmico <code>SeismicPWaveStaLtaAndPgaIntensityEngine</code> (<code>Eurocode 8 OBE/SSE</code>) + <code>BridgeModalFrequencyDegradationTracker</code> (<code>&Delta;k/k_0</code>) + tsunámetro abisal <code>NoaaDartBprTsunamiWaveletDetector</code>, la pila inalámbrica <code>LorawanTs001FrameMicAndAdrEngine</code> + <code>FiraIeee802154zUwbStsRangingGuard</code> (<code>AltDS-TWR</code>) + <code>Iso7816SmartcardApduSecureChannel</code> (<code>0x9000</code>) y el plan <code>Windows 10 WinSCard PC/SC T=1 (0x00000002)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="nsu-flux">Flujo Neutrónico Divisiones A/B <code>%RTP &times; 10</code> (Umbral Disparo SCRAM <code>1090 = 109.0% RTP</code>)</label>
+              <input class="mono" type="number" id="nsu-flux" value="1015" min="500" max="1500" />
+            </div>
+            <div class="field">
+              <label for="nsu-sts">Calidad Criptográfica Impulso <code>IEEE 802.15.4z FiRa UWB STS FoM (%)</code></label>
+              <select id="nsu-sts">
+                <option value="92" selected>Lóbulo Directo Íntegro (`92% STS FoM` &ge; `80%`)</option>
+                <option value="45">Ataque Relay / Cicada Ghost Peak (`45% STS FoM` Rechazado)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="nsu-sql">Motor SQL Catálogo Nuclear RPS/EPICS / Sísmico EEW/SHM/DART / LoRaWAN-UWB-APDU</label>
+              <select id="nsu-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-nsu-btn" type="button">Ejecutar Nuclear IEC 61513/EPICS/ICRP 103 + Sísmico EEW/SHM/DART + LoRaWAN/UWB/ISO 7816-4 + Win10 WinSCard</button>
+            <button class="btn btn-warn" id="preset-nsu-atk-btn" type="button">Simular Excursión Neutrónica `112.0% RTP` (`2oo4 SCRAM`) + Ataque Relay `UWB STS 45%`</button>
+          </div>
+          <div class="output-box" id="nsu-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 29: AVIATION ADS-B/TCAS/RVSM, MEDICAL IEC 60601/ARDSNET/AID & AUTOMOTIVE DOIP/UDS/XCP/WINUSB -->
+      <section class="tab-panel" id="tab-aviation-medical-uds">
+        <div class="card">
+          <div class="card-header">
+            <h2>Vigilancia Aérea 1090ES ADS-B (`CRC-24 0xFFF409` / `CPR`) / TCAS II v7.1 (`&tau;_mod RA`) / RVSM + Seguridad Médica Clase III IEC 60601-2-24 (`DERS`) / ARDSNet Ventilador / Páncreas Artificial (`AID PLGS`) + Automoción DoIP 13400 / UDS (`0x27/0x34..0x37`) / ASAM XCP v1.5 + Win10 WinUSB</h2>
+            <span class="badge badge-pass" id="amu-verdict">AVIACIÓN ADS-B/TCAS/RVSM, MÉDICO IEC 60601/AID &amp; DOIP/UDS/XCP/WINUSB OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el verificador aeronáutico <code>ModeS1090EsAdsbCrc24ParityAndCprGuard</code> (<code>DF17 CRC-24</code> + <code>CPR</code>) + anticolisión <code>TcasIiResolutionAdvisoryTauEngine</code> (<code>DO-185B SL6</code>) + <code>RvsmFlightLevelAltimetryAndWakeTurbulenceGuard</code> (<code>FL290..=FL410</code>), el enclave clínico <code>Iec60601DrugLibraryDoseErrorReductionGuard</code> + <code>LungProtectiveMechanicalVentilatorGuard</code> (<code>&Delta;P &le; 15 cmH2O</code>) + <code>ClosedLoopInsulinAidIobHypoglycemiaGuard</code> (<code>PLGS &lt; 70 mg/dL</code>), la pasarela automotriz <code>DoipIso13400HeaderAndRoutingActivationCodec</code> + <code>UdsIso14229SecurityAccessAndFlashSessionEngine</code> + <code>AsamXcp15CalibrationMemoryFirewallAndDaqGuard</code> y el plan <code>Windows 10 WinUSB RAW_IO (0x00000007)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="amu-range">Distancia Oblicua Intruso <code>TCAS II v7.1 Slant Range (m)</code> (Cierre <code>230 m/s</code>)</label>
+              <input class="mono" type="number" id="amu-range" value="14000" min="500" max="50000" />
+            </div>
+            <div class="field">
+              <label for="amu-cgm">Glucemia Intersticial Actual <code>iCGM (mg/dL)</code> (Tendencia <code>-1.0 mg/dL/min</code>)</label>
+              <input class="mono" type="number" id="amu-cgm" value="125" min="40" max="400" />
+            </div>
+            <div class="field">
+              <label for="amu-xcp">Cortafuegos Memoria ECU <code>ASAM MCD-1 XCP v1.5 SHORT_DOWNLOAD (0xED)</code></label>
+              <select id="amu-xcp">
+                <option value="false" selected>Segmento Calibración RAM (`0x20001000` Permitido)</option>
+                <option value="true">Inyección Escritura Código ASIL-D Safety-ROM (`0x08001000` Bloqueado)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top: 0.75rem;">
+            <label for="amu-sql">Motor SQL Catálogo Vigilancia ADS-B/TCAS/RVSM / Médico IEC 60601-AID / DoIP-UDS-XCP</label>
+            <select id="amu-sql">
+              <option value="postgres" selected>PostgreSQL</option>
+              <option value="sqlite">SQLite</option>
+              <option value="mysql">MySQL</option>
+              <option value="mariadb">MariaDB</option>
+              <option value="mssql">SQL Server (MSSQL)</option>
+              <option value="oracle">Oracle Database</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-amu-btn" type="button">Ejecutar Aviación ADS-B/TCAS/RVSM + Médico IEC 60601/ARDSNet/AID + DoIP/UDS/XCP + Win10 WinUSB</button>
+            <button class="btn btn-warn" id="preset-amu-atk-btn" type="button">Simular Intrusión `TCAS RA Climb +1500 fpm` + Hipoglucemia `PLGS Suspend` + Ataque `XCP Safety-ROM`</button>
+          </div>
+          <div class="output-box" id="amu-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 30: SPACE DTN BPV7/CCSDS AOS/CDM, SUBSEA ISO 13628-6 BOP/API 1130 NPW/NACE SP0169 & GS1 SGTIN-96/VDA 5050/USP <1079.2>/WIN10 RS-485 -->
+      <section class="tab-panel" id="tab-space-subsea-logistics">
+        <div class="card">
+          <div class="card-header">
+            <h2>Espacio Profundo IETF RFC 9171 BPv7 (`CRC-32C 0x82F63B78`) / CCSDS 132.0-B-3 AOS / CCSDS 508.0-B-1 CDM + Subsea ISO 13628-6 BOP (`EDS/Deadman`) / API RP 1130 NPW / NACE SP0169 + Logística GS1 SGTIN-96 (`TAM1`) / VDA 5050 v2.0 AMR / USP &lt;1079.2&gt; MKT + Win10 RS-485</h2>
+            <span class="badge badge-pass" id="ssl-verdict">ESPACIO DTN BPV7/CDM, SUBSEA BOP/NPW/NACE &amp; GS1/VDA5050/MKT/RS485 OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor interplanetario <code>Rfc9171Bpv7BundlePrimaryAndHopBlockEngine</code> (<code>CBOR 0x9F/0xFF</code> + <code>CRC-32C</code> + <code>DTN Epoch 2000</code>) + <code>CcsdsAos132TransferFrameVirtualChannelGuard</code> (<code>VCFC 24b</code>) + <code>Ccsds508CdmSpaceDebrisConjunctionAvoidanceEngine</code> (<code>P_c &ge; 10^-4</code>), el guardián submarino <code>Api1130PipelineMassBalanceAndNpwLeakLocator</code> + <code>Iso13628SubseaBopEdsAndDeadmanShearRamEngine</code> + <code>NaceSp0169CathodicProtectionPolarizationGuard</code>, la logística <code>Gs1Sgtin96EpcGen2v2SingulationGuard</code> + <code>Vda5050AmrHorizonBaseNodeAndCollisionZoneEngine</code> + <code>PharmaceuticalColdChainMktAndExcursionGuard</code> y el plan <code>Windows 10 Serial.sys RTS_CONTROL_TOGGLE (0x00000003)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="ssl-pc">Probabilidad Colisión Orbital <code>CCSDS 508.0-B-1 CDM P_c (ppb)</code> (Umbral Rojo <code>100,000</code>)</label>
+              <input class="mono" type="number" id="ssl-pc" value="5000" min="0" max="5000000" />
+            </div>
+            <div class="field">
+              <label for="ssl-umbilical">Umbilical Electro-Hidráulico <code>ISO 13628-6 Subsea BOP SEM A/B</code></label>
+              <select id="ssl-umbilical">
+                <option value="true" selected>Umbilical Activo (`235/230 bar` · Perforación Nominal)</option>
+                <option value="false">Corte Total Umbilical (`Deadman Autoshear` Cierre Cabezal)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ssl-cold">Cadena de Frío Farmacéutica <code>USP &lt;1079.2&gt; / EU GDP (2..8 &deg;C)</code></label>
+              <select id="ssl-cold">
+                <option value="false" selected>Perfil Térmico Nominal (`4.2..5.5 &deg;C` MKT Conforme)</option>
+                <option value="true">Pico Térmico Crítico (`+26.5 &deg;C` Cuarentena Lote Vacunas)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top: 0.75rem;">
+            <label for="ssl-sql">Motor SQL Catálogo DTN BPv7/CDM / Subsea BOP-Pipeline / GS1-VDA5050-ColdChain</label>
+            <select id="ssl-sql">
+              <option value="postgres" selected>PostgreSQL</option>
+              <option value="sqlite">SQLite</option>
+              <option value="mysql">MySQL</option>
+              <option value="mariadb">MariaDB</option>
+              <option value="mssql">SQL Server (MSSQL)</option>
+              <option value="oracle">Oracle Database</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-ssl-btn" type="button">Ejecutar Espacio DTN BPv7/CDM + Subsea BOP/NPW/NACE + GS1/VDA5050/ColdChain + Win10 RS-485</button>
+            <button class="btn btn-warn" id="preset-ssl-atk-btn" type="button">Simular Conjunción Roja `CDM Burn` + Corte Umbilical `BOP Deadman` + Pico Térmico `+26.5 °C`</button>
+          </div>
+          <div class="output-box" id="ssl-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 31: SECURITY RED-TEAM OWASP, EDGE WAF RFC 9112, MULTI-CORE SCALABILITY & WIN10 CONDITIONAL ACCEPT -->
+      <section class="tab-panel" id="tab-security-scale-audit">
+        <div class="card">
+          <div class="card-header">
+            <h2>Seguridad Red-Team OWASP (12 Vectores `10 000 bps`) + Edge WAF RFC 9112 (`CL.TE/CRLF/SSRF/SQLi`) + Escalabilidad Multi-Core (`S3-FIFO/Masstree/DDSketch`) + Aislamiento DDoS `429` + Win10 `SO_CONDITIONAL_ACCEPT`</h2>
+            <span class="badge badge-pass" id="ssa-verdict">SEGURIDAD RED-TEAM OWASP &amp; ESCALABILIDAD MULTI-CORE OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el cortafuegos perimetral <code>HttpEdgeWafAndRequestSmugglingGuard</code>, la suite <code>SecurityRedTeamAuditSuite</code>, el motor concurrente <code>MultiCoreScalabilityStressEngine</code>, el catálogo 6-SQL <code>SecurityPentestWafAndScalabilityTelemetrySqlCatalog</code> y el escudo <code>Windows 10 WinSock2 SO_CONDITIONAL_ACCEPT (0x00003002) + SynAttackProtect</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="ssa-smug">Trama HTTP/1.1 <code>RFC 9112 §6.3</code></label>
+              <select id="ssa-smug">
+                <option value="false" selected>Tráfico Empresarial Limpio (`X-Trace-Id` válido)</option>
+                <option value="true">Ataque HTTP Smuggling (`Content-Length` + `Transfer-Encoding: chunked`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ssa-threads">Hilos Concurrentes <code>std::thread::scope</code></label>
+              <input class="mono" type="number" id="ssa-threads" value="8" min="1" max="16" />
+            </div>
+            <div class="field">
+              <label for="ssa-sql">Motor SQL Telemetría WAF &amp; Escalabilidad</label>
+              <select id="ssa-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-ssa-btn" type="button">Ejecutar Auditoría Seguridad Red-Team + Escalabilidad Multi-Core + Win10 DDoS</button>
+            <button class="btn btn-warn" id="preset-ssa-atk-btn" type="button">Simular Ataque RFC 9112 `CL.TE Smuggling`</button>
+          </div>
+          <div class="output-box" id="ssa-output"></div>
+        </div>
+      </section>
+
+      <!-- TAB 32: BFT HOTSTUFF, SECCOMP/LANDLOCK/WASI SANDBOX, ZIPF/JEPSEN CHAOS & WIN10 RESTRICTED TOKEN -->
+      <section class="tab-panel" id="tab-bft-sandbox-chaos">
+        <div class="card">
+          <div class="card-header">
+            <h2>Consenso Bizantino `HotStuff` 3-Chain (`3f+1` + Slashing) + Sandbox Zero-Trust (`Seccomp-BPF / Landlock ABI v4 / WASI Preview 2`) + Estampida `Zipf(s)` Single-Flight + Linealizabilidad `Jepsen` + Win10 `CreateRestrictedToken / WDAC / AMSI`</h2>
+            <span class="badge badge-pass" id="bsc-verdict">BFT HOTSTUFF, SANDBOX ZERO-TRUST &amp; CAOS ZIPF/JEPSEN OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor de consenso bizantino <code>HotStuffThreeChainBftEngine</code>, el cortafuegos de syscalls y capacidades <code>ZeroTrustSyscallAndCapabilitySandbox</code>, el coalescedor de avalanchas <code>ZipfianHotspotCoalescerAndChaosVerifier</code>, el catálogo 6-SQL <code>BftQuorumSandboxAuditAndChaosLedgerSqlCatalog</code> y el plan <code>Windows 10 CreateRestrictedToken (0x00000007) + WDAC + AMSI (0x00008000)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="bsc-esc">Syscall Evaluada en Sandbox <code>Seccomp-BPF</code></label>
+              <select id="bsc-esc">
+                <option value="false" selected>Syscall I/O Permitida (`epoll_wait`)</option>
+                <option value="true">Intento Escape Kernel (`ptrace` · `SECCOMP_RET_KILL_PROCESS`)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="bsc-vals">Validadores BFT <code>3f + 1</code></label>
+              <input class="mono" type="number" id="bsc-vals" value="7" min="4" max="64" />
+            </div>
+            <div class="field">
+              <label for="bsc-sql">Motor SQL Auditoría BFT &amp; Sandbox</label>
+              <select id="bsc-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-bsc-btn" type="button">Ejecutar BFT HotStuff + Sandbox Seccomp/Landlock/WASI + Zipf/Jepsen + Win10 WDAC</button>
+            <button class="btn btn-warn" id="preset-bsc-atk-btn" type="button">Simular Escape de Contenedor `ptrace`</button>
+          </div>
+          <div class="output-box" id="bsc-output"></div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-fuzz-metamorphic-torture">
+        <div class="card">
+          <div class="card-header">
+            <h2>Fuzzer Adversario Determinista `SplitMix64` + Oráculo Diferencial `BTreeMap` + Tortura Metamórfica `Shamir / ChaCha20-Poly1305 / HotStuff` + 6-SQL Metamórfico + Win10 `PageHeap + AppVerifier + WER LocalDumps`</h2>
+            <span class="badge badge-pass" id="fmt-verdict">FUZZER DIFERENCIAL, ORÁCULO BTREEMAP &amp; METAMÓRFICO OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor <code>UnifiedDeepTortureCampaignRunner</code>: miles de mutaciones polimórficas contra WAF/RAG/Predicados/Sandbox, verificación paso a paso de <code>MasstreeIndex</code>, <code>AdaptiveRadixTree</code>, <code>S3FifoCache</code> y <code>SieveCache</code> frente al oráculo exacto <code>BTreeMap</code>, invariantes metamórficos de <code>Shamir GF(2^8)</code>, <code>Poly1305</code> y <code>HotStuff 3-Chain</code>, el catálogo 6-SQL <code>DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog</code> y el plan <code>Windows 10 PageHeap (0x02000000) + WER LocalDumps (0x00001006)</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="fmt-seed">Semilla Reproducible `u64`</label>
+              <input class="mono" type="number" id="fmt-seed" value="20261103" min="1" />
+            </div>
+            <div class="field">
+              <label for="fmt-fuzz">Mutaciones Fuzzer Adversario</label>
+              <input class="mono" type="number" id="fmt-fuzz" value="600" min="64" max="5000" />
+            </div>
+            <div class="field">
+              <label for="fmt-oracle">Operaciones Oráculo `BTreeMap`</label>
+              <input class="mono" type="number" id="fmt-oracle" value="4000" min="128" max="30000" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="fmt-trials">Rondas Cripto/Shamir/BFT</label>
+              <input class="mono" type="number" id="fmt-trials" value="10" min="4" max="48" />
+            </div>
+            <div class="field">
+              <label for="fmt-sql">Motor SQL Auditoría Evasiones</label>
+              <select id="fmt-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="fmt-preset">Mutación Polimórfica</label>
+              <select id="fmt-preset">
+                <option value="default" selected>Semilla Estándar (Reproducible)</option>
+                <option value="chaos">Semilla Caótica Alternativa</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-fmt-btn" type="button">Ejecutar Campaña Diferencial SplitMix64 + Oráculo BTreeMap + Metamórfico</button>
+          </div>
+          <div class="output-box" id="fmt-output"></div>
+        </div>
+      </section>
+
+      <section class="tab-panel" id="tab-chaos-resilience-torture">
+        <div class="card">
+          <div class="card-header">
+            <h2>Inyección Determinista de Fallos `SplitMix64` + Clúster `KV` con Quórum `W+R&gt;N` + Anti-Entropía `FNV-1a` + Recuperación `XA 2PC` + Win10 `Time-Travel Debugging`</h2>
+            <span class="badge badge-pass" id="cxr-verdict">CAOS DETERMINISTA &amp; RESILIENCIA XA OK</span>
+          </div>
+          <p class="card-desc">
+            Ejecuta en binario nativo Rust el motor <code>UnifiedChaosResilienceCampaignRunner</code>: campañas con 8 familias de fallos (<code>CrashStop</code>, <code>NetworkPartition</code>, <code>ClockSkew</code>, <code>DiskFull</code>, <code>BitFlipCorruption</code>, <code>LatencySpike</code>, <code>CpuStarvation</code>, <code>MemoryPressure</code>) sobre un clúster replicado con intersección de quórum, respetando el límite de tolerancia a caídas (<code>W-1</code>) y el espaciado de bit-flips por ventana anti-entropía; verifica que ningún write confirmado se pierde, que toda corrupción se detecta y auto-repara (<code>0</code> silenciosas) y que todas las réplicas convergen al oráculo comprometido; planifica la recuperación <code>XA 2PC</code> en vuelo (<code>COMMIT PREPARED</code> / <code>XA COMMIT</code> / <code>COMMIT FORCE</code>) del catálogo <code>ChaosResilienceAndXaRecoverySqlCatalog</code> y arma el plan <code>Windows 10 TTD (windbgx.exe -tt) + WER DumpType=2</code>.
+          </p>
+          <div class="grid-3">
+            <div class="field">
+              <label for="cxr-seed">Semilla Reproducible `u64`</label>
+              <input class="mono" type="number" id="cxr-seed" value="20261103" min="1" />
+            </div>
+            <div class="field">
+              <label for="cxr-campaigns">Campañas Encadenadas</label>
+              <input class="mono" type="number" id="cxr-campaigns" value="2" min="1" max="16" />
+            </div>
+            <div class="field">
+              <label for="cxr-nodes">Réplicas del Clúster `N`</label>
+              <input class="mono" type="number" id="cxr-nodes" value="5" min="3" max="9" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="cxr-operations">Operaciones Cliente</label>
+              <input class="mono" type="number" id="cxr-operations" value="2048" min="64" max="20000" />
+            </div>
+            <div class="field">
+              <label for="cxr-rate">Tasa de Fallos (por mil)</label>
+              <input class="mono" type="number" id="cxr-rate" value="250" min="1" max="900" />
+            </div>
+            <div class="field">
+              <label for="cxr-sql">Motor SQL Recuperación XA</label>
+              <select id="cxr-sql">
+                <option value="postgres" selected>PostgreSQL</option>
+                <option value="sqlite">SQLite</option>
+                <option value="mysql">MySQL</option>
+                <option value="mariadb">MariaDB</option>
+                <option value="mssql">SQL Server (MSSQL)</option>
+                <option value="oracle">Oracle Database</option>
+              </select>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="run-cxr-btn" type="button">Ejecutar Campaña de Caos + Recuperación XA + Win10 TTD</button>
+          </div>
+          <div class="output-box" id="cxr-output"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

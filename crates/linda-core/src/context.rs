@@ -892,7 +892,8 @@ impl ApplicationContext {
     ///
     /// This operation is idempotent: only the first call transitions the context
     /// and publishes the event; later calls do nothing. Starting a stopped context
-    /// is still rejected with [`ContextError::ContextStopped`].
+    /// is still rejected with [`ContextError::ContextStopped`]; build a new
+    /// context instead of reopening a closed one.
     pub fn close(&self) {
         let was_stopped = {
             let mut registry = self.inner.registry.write();

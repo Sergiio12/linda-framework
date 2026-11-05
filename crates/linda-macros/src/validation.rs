@@ -13,6 +13,9 @@ use syn::{
 enum Rule {
     Required,
     Email,
+    Uuid,
+    Url,
+    Slug,
     Length {
         min: Option<usize>,
         max: Option<usize>,
@@ -92,6 +95,9 @@ fn parse_field_rules(attributes: &[Attribute]) -> syn::Result<Vec<Rule>> {
             let rule = match &meta {
                 Meta::Path(path) if path.is_ident("required") => Rule::Required,
                 Meta::Path(path) if path.is_ident("email") => Rule::Email,
+                Meta::Path(path) if path.is_ident("uuid") => Rule::Uuid,
+                Meta::Path(path) if path.is_ident("url") => Rule::Url,
+                Meta::Path(path) if path.is_ident("slug") => Rule::Slug,
                 Meta::List(list) if list.path.is_ident("length") => {
                     let (min, max) = parse_length_bounds(list)?;
                     if min.is_none() && max.is_none() {
@@ -115,13 +121,16 @@ fn parse_field_rules(attributes: &[Attribute]) -> syn::Result<Vec<Rule>> {
                 _ => {
                     return Err(syn::Error::new_spanned(
                         meta,
-                        "supported validation constraints are required, email, length(...), and range(...)",
+                        "supported validation constraints are required, email, uuid, url, slug, length(...), and range(...)",
                     ));
                 }
             };
             let rule_name = match &rule {
                 Rule::Required => "required",
                 Rule::Email => "email",
+                Rule::Uuid => "uuid",
+                Rule::Url => "url",
+                Rule::Slug => "slug",
                 Rule::Length { .. } => "length",
                 Rule::Range { .. } => "range",
             };
@@ -243,6 +252,33 @@ fn expand_rule(field: &syn::Ident, field_type: &Type, rule: Rule) -> TokenStream
                     #field_name,
                     "email",
                     "no tiene un formato básico de correo electrónico válido",
+                );
+            }
+        },
+        Rule::Uuid => quote! {
+            if !::linda::validation::UuidValue::has_valid_uuid_shape(&self.#field) {
+                __linda_validation_errors.push(
+                    #field_name,
+                    "uuid",
+                    "no tiene un formato UUID canónico válido",
+                );
+            }
+        },
+        Rule::Url => quote! {
+            if !::linda::validation::UrlValue::has_valid_url_shape(&self.#field) {
+                __linda_validation_errors.push(
+                    #field_name,
+                    "url",
+                    "no es una URL HTTP/HTTPS válida",
+                );
+            }
+        },
+        Rule::Slug => quote! {
+            if !::linda::validation::SlugValue::has_valid_slug_shape(&self.#field) {
+                __linda_validation_errors.push(
+                    #field_name,
+                    "slug",
+                    "solo admite minúsculas ASCII, dígitos y guiones intermedios",
                 );
             }
         },

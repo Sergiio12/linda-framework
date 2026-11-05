@@ -1,516 +1,41 @@
-use linda::data::{
-    Repository, RepositoryError, RepositoryHandle, SqliteDatabase, SqliteRecord, SqliteRepository,
-    SqliteRow, SqliteRowExt, SqliteValue, SqlxError,
+//! Composition Root de Petclinic Rust estructurado bajo Clean Architecture:
+//!
+//! - [`domain`]: Entidades puras (`Pet`), invariantes y eventos (`PetSaved`, `PetDeleted`).
+//! - [`application`]: Casos de uso (`PetService`, `seed_pets`) desacoplados de transporte y SQL.
+//! - [`infrastructure`]: Adaptadores SQLite (`SqliteRecord`), autoconfiguración, jobs y logs.
+//! - [`presentation`]: DTOs validados (`NewPet`, `PetPatch`) y `PetController` REST.
+
+mod application;
+mod domain;
+mod infrastructure;
+mod presentation;
+
+use application::{seed_pets, PetService, NEXT_PET_ID};
+use domain::{Pet, PetDeleted, PetRepository, PetSaved};
+use infrastructure::{
+    register_heartbeat, register_local_morning, register_log_application_started,
+    register_log_pet_deleted, register_log_pet_saved, register_morning_round, AuditTrail,
+    AuditTrailAutoConfiguration, CorsProperties, DemoDataset,
 };
+use linda::data::{Repository, SqliteDatabase, SqliteRepository};
+use linda::linda_application;
 use linda::security::CorsPolicy;
-use linda::validation::ValidatedJson;
-use linda::web::extract::Path;
-use linda::web::{Json, Router, StatusCode};
-use linda::{
-    component, configuration_properties, event_listener, linda_application, profile,
-    rest_controller, scheduled,
-};
-use serde::{Deserialize, Serialize};
+use linda::web::Router;
+use presentation::PetController;
 use std::net::SocketAddr;
 use std::path::Path as FilePath;
-use std::time::Duration;
-
-/// Reports the demo dataset used while developing, never in production.
-///
-/// `#[profile("dev", "!prod")]` keeps the bean out of production builds even
-/// though the registration code below always runs: the context skips it when
-/// none of the expressions match.
-#[profile("dev", "!prod")]
-struct DemoDataset {
-    pets: Vec<Pet>,
-}
-
-impl DemoDataset {
-    fn new() -> Self {
-        Self {
-            pets: vec![
-                Pet {
-                    id: 1,
-                    name: "Milo".to_owned(),
-                    species: "cat".to_owned(),
-                },
-                Pet {
-                    id: 2,
-                    name: "Luna".to_owned(),
-                    species: "dog".to_owned(),
-                },
-            ],
-        }
-    }
-
-    fn summary(&self) -> String {
-        format!("{} demo pets available", self.pets.len())
-    }
-}
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-
-/// Development-only audit trail registered through auto-configuration.
-///
-/// It exists to show the conditional path end to end: `AutoConfiguration` declares
-/// its conditions, `linda::autoconfigure::apply` evaluates and records them, and the
-/// bean only lands in the context when every one holds. `/actuator/conditions`
-/// explains the outcome (matched in `dev`, skipped in `prod`).
-struct AuditTrail {
-    saved: AtomicUsize,
-    deleted: AtomicUsize,
-    /// Dropping an `EventSubscription` unsubscribes, so the bean keeps its own.
-    _listeners: std::sync::Mutex<Vec<linda::core::EventSubscription>>,
-}
-
-impl AuditTrail {
-    fn new() -> Self {
-        Self {
-            saved: AtomicUsize::new(0),
-            deleted: AtomicUsize::new(0),
-            _listeners: std::sync::Mutex::new(Vec::new()),
-        }
-    }
-
-    /// Human-readable counters, e.g. `2 saved, 1 deleted`.
-    fn summary(&self) -> String {
-        format!(
-            "{} saved, {} deleted",
-            self.saved.load(Ordering::Relaxed),
-            self.deleted.load(Ordering::Relaxed)
-        )
-    }
-}
-
-struct AuditTrailAutoConfiguration;
-
-impl linda::autoconfigure::AutoConfiguration for AuditTrailAutoConfiguration {
-    fn name(&self) -> &'static str {
-        "petclinic.audit-trail"
-    }
-
-    fn conditions(&self) -> Vec<Box<dyn linda::autoconfigure::DescribedCondition>> {
-        vec![
-            Box::new(linda::autoconfigure::ProfileCondition::any(["dev"])),
-            Box::new(linda::autoconfigure::MissingComponentCondition::<AuditTrail>::new()),
-        ]
-    }
-
-    fn configure(
-        &self,
-        context: &linda::core::ApplicationContext,
-    ) -> Result<(), linda::core::ContextError> {
-        let audit_trail = Arc::new(AuditTrail::new());
-        let saved = Arc::clone(&audit_trail);
-        let saved_subscription = context.on_event::<PetSaved>(move |_| {
-            saved.saved.fetch_add(1, Ordering::Relaxed);
-        });
-        let deleted = Arc::clone(&audit_trail);
-        let deleted_subscription = context.on_event::<PetDeleted>(move |_| {
-            deleted.deleted.fetch_add(1, Ordering::Relaxed);
-        });
-        audit_trail
-            ._listeners
-            .lock()
-            .expect("audit trail listeners")
-            .extend([saved_subscription, deleted_subscription]);
-        context.register_named_arc("audit_trail", audit_trail, Vec::new())?;
-        Ok(())
-    }
-}
-
-/// Frontend origins accepted by CORS, bound from `cors.origins`.
-///
-/// The environment flattens `cors.origins = ["https://app.example.com"]` into a
-/// comma-separated value, so an empty or absent property yields an empty list and
-/// CORS stays disabled.
-#[configuration_properties(prefix = "cors")]
-struct CorsProperties {
-    #[property(default = "")]
-    origins: Vec<String>,
-}
-
-static NEXT_PET_ID: AtomicI64 = AtomicI64::new(0);
-
-/// Published after a pet is stored, either created or updated.
-#[derive(Debug, Clone)]
-struct PetSaved {
-    pet: Pet,
-}
-
-/// Published after a pet is removed.
-#[derive(Debug, Clone)]
-struct PetDeleted {
-    id: i64,
-}
-
-/// Announced by the context once the dependency graph has been validated.
-#[event_listener]
-fn log_application_started(event: &linda::core::ApplicationStarted) {
-    linda::log_info!(
-        target: "petclinic_rust",
-        "petclinic-rust {} ready with profiles [{}]",
-        env!("CARGO_PKG_VERSION"),
-        event.profiles.join(", ")
-    );
-}
-
-/// Records writes without touching the pet service.
-#[event_listener]
-fn log_pet_saved(event: &PetSaved) {
-    linda::log_debug!(
-        target: "petclinic_rust::pets",
-        "pet saved: {} ({})",
-        event.pet.name,
-        event.pet.species
-    );
-}
-
-/// Reports removals; the identifier is enough because the row is already gone.
-#[event_listener]
-fn log_pet_deleted(event: &PetDeleted) {
-    linda::log_debug!(target: "petclinic_rust::pets", "pet deleted: id={}", event.id);
-}
-
-/// Generates `register_heartbeat`, counted by `/actuator/jobs`.
-///
-/// The rate is deliberately slow: the job only proves that the scheduler is
-/// wired, while the pet inventory job below does the real work.
-#[scheduled(fixed_rate = "1m", initial_delay = "10s", name = "heartbeat")]
-async fn heartbeat() {
-    linda::log_debug!(target: "petclinic_rust::jobs", "heartbeat");
-}
-
-/// Generates `register_morning_round`, a calendar job counted by `/actuator/jobs`.
-///
-/// A fixed rate cannot say "every weekday at 08:30": the period knows nothing
-/// about the calendar, and a 24-hour period would drift across a weekend. The cron
-/// expression names the instants instead, and `/actuator/jobs` publishes the one
-/// that comes next.
-///
-/// A round that talks to an external service is allowed to fail, so it gets three
-/// attempts: the next one waits a minute, the one after that three. Every attempt
-/// is a run of its own in the counters, which is what makes a retried failure
-/// visible instead of invisible.
-///
-/// It is also allowed to hang, so each attempt is capped at half a minute: a run
-/// that outstays the limit is cut and counted as a failure, and the wait before
-/// the next attempt is the same one a failure would get. The limit keeps a stuck
-/// round from holding the cadence for the rest of the day.
-#[scheduled(
-    cron = "0 30 8 * * MON-FRI",
-    name = "morning_round",
-    retry = 3,
-    backoff = "1m",
-    backoff_multiplier = 3,
-    timeout = "30s"
-)]
-async fn morning_round() -> Result<(), String> {
-    linda::log_info!(
-        target: "petclinic_rust::jobs",
-        "morning round: the clinic opens in half an hour"
-    );
-    Ok(())
-}
-
-/// Generates `register_local_morning`, the same weekday rule on the clinic's own
-/// clock.
-///
-/// `zone = "+02:00"` reads the fields in that fixed offset, so 08:30 there is
-/// 06:30 UTC and stays 06:30 UTC — a named zone such as `Europe/Madrid` would
-/// need a time zone database the framework does not carry, and is rejected with
-/// that reason. `/actuator/jobs` publishes the offset next to the instant.
-///
-/// It is registered **parked** (`paused = true`): a deployment that wants the
-/// round written down and quiet until an operator starts it gets that from the
-/// attribute, without a pause right after boot and without the job ever firing.
-#[scheduled(
-    cron = "0 30 8 * * MON-FRI",
-    zone = "+02:00",
-    name = "local_morning",
-    paused = true
-)]
-async fn local_morning() {
-    linda::log_debug!(target: "petclinic_rust::jobs", "local morning round");
-}
-
-/// Key the whole listing lives under, so the write handlers can drop it.
-const LISTING_KEY: &str = "all";
-
-type PetRepository = RepositoryHandle<Pet, i64>;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, linda::Repository)]
-struct Pet {
-    id: i64,
-    name: String,
-    species: String,
-}
-
-impl SqliteRecord<i64> for Pet {
-    const TABLE_NAME: &'static str = "pets";
-    const COLUMNS: &'static [&'static str] = &["name", "species"];
-
-    fn from_sqlite_row(row: SqliteRow) -> Result<Self, SqlxError> {
-        Ok(Self {
-            id: row.try_get("id")?,
-            name: row.try_get("name")?,
-            species: row.try_get("species")?,
-        })
-    }
-
-    fn sqlite_values(&self) -> Vec<SqliteValue> {
-        vec![self.name.clone().into(), self.species.clone().into()]
-    }
-}
-
-async fn seed_pets(repository: &PetRepository) -> Result<i64, RepositoryError> {
-    if let Some(last_id) = repository.find_all().await?.iter().map(|pet| pet.id).max() {
-        return Ok(last_id);
-    }
-
-    repository
-        .save(Pet {
-            id: 1,
-            name: "Milo".to_owned(),
-            species: "cat".to_owned(),
-        })
-        .await?;
-    Ok(1)
-}
-
-fn reserve_next_pet_id(sequence: &AtomicI64) -> Result<i64, RepositoryError> {
-    let mut last_id = sequence.load(Ordering::Relaxed);
-    loop {
-        let Some(next_id) = last_id.checked_add(1) else {
-            return Err(RepositoryError::Storage(
-                "pet ID sequence is exhausted".to_owned(),
-            ));
-        };
-        match sequence.compare_exchange_weak(last_id, next_id, Ordering::Relaxed, Ordering::Relaxed)
-        {
-            Ok(_) => return Ok(next_id),
-            Err(current_id) => last_id = current_id,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize, linda::Validate)]
-struct NewPet {
-    #[validate(required, length(min = 1, max = 80))]
-    name: String,
-    #[validate(required, length(min = 1, max = 40))]
-    species: String,
-}
-
-#[derive(Debug, Default, Deserialize, Serialize, linda::Validate)]
-struct PetPatch {
-    #[validate(length(min = 1, max = 80))]
-    name: Option<String>,
-    #[validate(length(min = 1, max = 40))]
-    species: Option<String>,
-}
-
-/// Cache the listing is stored in; `/actuator/caches` reports it too.
-type PetCache = linda::core::Cache<Vec<Pet>>;
-
-#[component]
-struct PetService {
-    #[inject]
-    repository: Arc<PetRepository>,
-    /// Bus shared with the application context, used to publish domain events.
-    #[inject]
-    events: Arc<linda::core::EventBus>,
-    /// Listing cache: read on every `GET /pets`, dropped on every write.
-    #[inject]
-    cache: Arc<PetCache>,
-}
-
-impl PetService {
-    /// The whole listing, from the cache when it is fresh.
-    ///
-    /// The repository is only read on a miss, and every write below drops the
-    /// cached listing, so a client never sees a stale list. The awaited variant
-    /// hands the query to the cache, so `[cache.names.pets] sync = true` also
-    /// holds for this one: a cold listing serving ten requests at once reads the
-    /// database once, and a query that fails is not cached.
-    async fn all(&self) -> Result<Vec<Pet>, linda::data::RepositoryError> {
-        self.cache
-            .get_or_try_insert_with_async(LISTING_KEY, || self.repository.find_all())
-            .await
-    }
-
-    async fn find(&self, id: &i64) -> Result<Option<Pet>, linda::data::RepositoryError> {
-        self.repository.find_by_id(id).await
-    }
-
-    async fn create(&self, new_pet: NewPet) -> Result<Pet, linda::data::RepositoryError> {
-        let pet = Pet {
-            id: reserve_next_pet_id(&NEXT_PET_ID)?,
-            name: new_pet.name,
-            species: new_pet.species,
-        };
-        let pet = self.repository.save(pet).await?;
-        self.cache.remove(LISTING_KEY);
-        self.events.publish(PetSaved { pet: pet.clone() });
-        Ok(pet)
-    }
-
-    async fn replace(
-        &self,
-        id: i64,
-        replacement: NewPet,
-    ) -> Result<Option<Pet>, linda::data::RepositoryError> {
-        if self.repository.find_by_id(&id).await?.is_none() {
-            return Ok(None);
-        }
-        let pet = self
-            .repository
-            .save(Pet {
-                id,
-                name: replacement.name,
-                species: replacement.species,
-            })
-            .await?;
-        self.cache.remove(LISTING_KEY);
-        self.events.publish(PetSaved { pet: pet.clone() });
-        Ok(Some(pet))
-    }
-
-    async fn patch(
-        &self,
-        id: i64,
-        changes: PetPatch,
-    ) -> Result<Option<Pet>, linda::data::RepositoryError> {
-        let Some(mut pet) = self.repository.find_by_id(&id).await? else {
-            return Ok(None);
-        };
-        if let Some(name) = changes.name {
-            pet.name = name;
-        }
-        if let Some(species) = changes.species {
-            pet.species = species;
-        }
-        let pet = self.repository.save(pet).await?;
-        self.cache.remove(LISTING_KEY);
-        self.events.publish(PetSaved { pet: pet.clone() });
-        Ok(Some(pet))
-    }
-
-    async fn delete(&self, id: i64) -> Result<bool, linda::data::RepositoryError> {
-        if !self.repository.delete_by_id(&id).await? {
-            return Ok(false);
-        }
-        self.cache.remove(LISTING_KEY);
-        self.events.publish(PetDeleted { id });
-        Ok(true)
-    }
-}
-
-#[component]
-struct PetController {
-    #[inject]
-    service: Arc<PetService>,
-}
-
-#[rest_controller("/api/v1/pets")]
-impl PetController {
-    #[get("")]
-    async fn list_pets(&self) -> Result<Json<Vec<Pet>>, StatusCode> {
-        self.service
-            .all()
-            .await
-            .map(Json)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
-    }
-
-    #[get("/:id")]
-    async fn get_pet(&self, Path(id): Path<i64>) -> Result<Json<Pet>, StatusCode> {
-        match self
-            .service
-            .find(&id)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        {
-            Some(pet) => Ok(Json(pet)),
-            None => Err(StatusCode::NOT_FOUND),
-        }
-    }
-
-    #[post("")]
-    async fn create_pet(
-        &self,
-        ValidatedJson(new_pet): ValidatedJson<NewPet>,
-    ) -> Result<(StatusCode, Json<Pet>), StatusCode> {
-        self.service
-            .create(new_pet)
-            .await
-            .map(|pet| (StatusCode::CREATED, Json(pet)))
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
-    }
-
-    #[put("/:id")]
-    async fn replace_pet(
-        &self,
-        Path(id): Path<i64>,
-        ValidatedJson(replacement): ValidatedJson<NewPet>,
-    ) -> Result<Json<Pet>, StatusCode> {
-        match self
-            .service
-            .replace(id, replacement)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        {
-            Some(pet) => Ok(Json(pet)),
-            None => Err(StatusCode::NOT_FOUND),
-        }
-    }
-
-    #[patch("/:id")]
-    async fn patch_pet(
-        &self,
-        Path(id): Path<i64>,
-        ValidatedJson(changes): ValidatedJson<PetPatch>,
-    ) -> Result<Json<Pet>, StatusCode> {
-        match self
-            .service
-            .patch(id, changes)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        {
-            Some(pet) => Ok(Json(pet)),
-            None => Err(StatusCode::NOT_FOUND),
-        }
-    }
-
-    #[delete("/:id")]
-    async fn delete_pet(&self, Path(id): Path<i64>) -> Result<StatusCode, StatusCode> {
-        match self
-            .service
-            .delete(id)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        {
-            true => Ok(StatusCode::NO_CONTENT),
-            false => Err(StatusCode::NOT_FOUND),
-        }
-    }
-
-    #[get("/admin")]
-    #[pre_authorize("veterinarian,admin")]
-    async fn admin_dashboard(&self) -> &'static str {
-        "restricted"
-    }
-}
+use std::time::Duration;
 
 #[linda_application]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The startup timeline: each step times the work between two points in this
-    // function, so `/actuator/startup` answers where the startup went.
     let startup = linda::core::StartupRecorder::new(32);
     let started = std::time::Instant::now();
     let environment =
         linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["dev"])?;
     startup.record_step("environment", started.elapsed());
+
     let database_started = std::time::Instant::now();
     let database_url = environment.get_or("database.url", "sqlite://petclinic.db?mode=rwc");
     let database = SqliteDatabase::connect(&database_url, 5).await?;
@@ -520,24 +45,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     startup.record(
         linda::core::StartupStep::timed("database", database_started.elapsed())
             .with_detail("engine", "sqlite")
-            .with_detail("url", database_url.clone()),
+            .with_detail("url", linda::core::redact_connection_url(&database_url)),
     );
 
-    // `logging.level.*` reaches the shared registry here first, so the lines the
-    // startup itself writes already respect the configured levels; the standard
-    // auto-configuration applies the same properties again — idempotent — and
-    // registers the registry as a bean for `/actuator/loggers` and for injection.
     linda::core::LogRegistry::global().apply_environment(&environment)?;
     let context_started = std::time::Instant::now();
     let context = linda::core::ApplicationContext::new(environment);
     let sqlite_repository = SqliteRepository::<Pet, i64>::new(database.clone())?;
     let repository = Arc::new(PetRepository::new(sqlite_repository));
-    NEXT_PET_ID.store(seed_pets(&repository).await?, Ordering::Relaxed);
+    NEXT_PET_ID.store(seed_pets(&repository).await?, Ordering::Release);
     context.register_named_arc("pet_repository", repository.clone(), Vec::new())?;
-    // The bus is also a bean, so `#[inject]` fields can publish domain events.
     context.register(context.event_bus().clone())?;
-    // Auto-configuration: `apply` evaluates the declared conditions, records them
-    // for `/actuator/conditions`, and only registers the bean when all of them hold.
+
     let audit_trail_configured =
         linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)?;
     if audit_trail_configured {
@@ -549,27 +68,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     }
-    // Listeners registered before `start()` also observe `ApplicationStarted`.
+
     let _domain_listeners = [
         register_log_application_started(&context),
         register_log_pet_saved(&context),
         register_log_pet_deleted(&context),
     ];
-    // The standard auto-configurations, in one call: the caches from `[cache]` —
-    // binding the table for `/actuator/configprops` and `/actuator/refresh`,
-    // registering the manager unless the application brought one of its own, and
-    // scheduling the sweep when the table asks for an interval — and the logging
-    // registry from `logging.level.*`. Each decision lands in
-    // `/actuator/conditions` under `linda.cache` and `linda.logging`, and
-    // `enabled = false` turns every cache into one that stores nothing without
-    // touching this wiring — the name and type keep showing in `/actuator/caches`.
-    linda::autoconfigure::apply_all(&linda::autoconfigure::standard(), &context)?;
-    // Two counters of the application's own, recorded through the registry bean the
-    // standard set has just registered: every `PetSaved` and `PetDeleted` the bus
-    // publishes bumps one, so `/actuator/metrics` reports what this service does and
-    // not only what the framework does — and the series carries the common tags of
-    // `[management.metrics.tags]`, because the bean was built from that table.
-    // Dropping a subscription unsubscribes, so the pair is kept as a bean.
+
+    linda::autoconfigure::apply_all(&linda::autoconfigure::enterprise(), &context)?;
+    let tracer = context.get::<linda::core::Tracer>()?;
+
     let metrics = context.get::<linda::core::MetricsRegistry>()?;
     let saved_metrics = metrics.clone();
     let saved_counter = context.on_event::<PetSaved>(move |_| {
@@ -585,8 +93,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Vec::new(),
     )?;
     startup.record_step("context", context_started.elapsed());
-    // The manager is resolved by type; the bean name belongs to the
-    // auto-configuration, which is why the dependency below names it from there.
+
     let caches = context.get::<linda::core::CacheManager>()?;
     let pet_cache = caches.cache::<Vec<Pet>>("pets")?;
     context.register_named_arc(
@@ -602,15 +109,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         controller.clone(),
         vec!["pet_service".to_owned()],
     )?;
-    // A macro-generated job plus a closure job: the closure captures the
-    // repository, which is the escape hatch for jobs that need dependencies.
+
     register_heartbeat(context.scheduler())?;
-    // The calendar jobs above: same registrar shape, a cron timing inside; the
-    // second one reads its fields on the clinic's clock.
     register_morning_round(context.scheduler())?;
     register_local_morning(context.scheduler())?;
     let inventory_repository = repository.clone();
-    // `None` in production, where the auto-configuration skipped the bean.
     let audit_trail = context.get_optional_named::<AuditTrail>("audit_trail");
     context.scheduler().schedule_with_initial_delay(
         "pet_inventory",
@@ -621,10 +124,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let audit_trail = audit_trail.clone();
             async move {
                 let count = repository
-                    .find_all()
+                    .count()
                     .await
-                    .map_err(|error| error.to_string())?
-                    .len();
+                    .map_err(|error| error.to_string())?;
                 let audit = audit_trail
                     .as_ref()
                     .map(|audit_trail| format!(", audit {}", audit_trail.summary()))
@@ -637,7 +139,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
     )?;
-    // Profile-gated bean: registered on `dev`/`!prod`, skipped anywhere else.
+
     let demo_dataset = context.register_named_if_profile(
         DemoDataset::BEAN_NAME,
         DemoDataset::PROFILES,
@@ -653,15 +155,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         context.environment().active_profiles().join(", ")
     );
     let cors_properties = context.register_configuration_properties::<CorsProperties>()?;
-    // `start()` spawns the registered jobs on the Tokio runtime.
     context.start()?;
 
-    // `/actuator/refresh` re-reads exactly what startup read: the same directory
-    // and the same profile list, so an edited file can be applied in place.
     let configuration_sources =
         linda::core::ConfigurationSources::new(env!("CARGO_MANIFEST_DIR")).with_profiles(["dev"]);
-    // `configuration.refresh-interval` in `application-dev.toml` reviews the same
-    // files on its own, so an edited file applies without pressing the endpoint.
     if let Some(timing) = context.watch_configuration(configuration_sources.clone())? {
         linda::log_info!(
             target: "petclinic_rust",
@@ -669,8 +166,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             timing.period().unwrap_or_default()
         );
     }
-    // Listeners observe the reload: logging levels edited in a file take effect
-    // without a restart, and the terminal shows what the refresh changed.
     let event_context = context.clone();
     context.on_event::<linda::core::EnvironmentChangeEvent>(move |event| {
         if event.is_empty() {
@@ -691,18 +186,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let actuator = linda::Actuator::new()
         .with_application_context(context.clone())
-        // `management.endpoints.web.*` moves the endpoints and narrows the set;
-        // a base path that cannot prefix a route fails the startup here.
         .with_management_environment(&context.environment())?
-        // `management.endpoint.health.*`: the two probes plus the `database` group
-        // the table configures, which is served as `/actuator/health/database`. A
-        // malformed group — a bad name, an unknown field, a wildcard in the middle of
-        // a pattern — fails this startup instead of leaving a probe that answers a
-        // different question than it names.
         .with_health_environment(&context.environment())?
-        // `management.metrics.*`: the common tags every measurement carries and the
-        // number of route templates the HTTP metrics label with. Malformed settings
-        // fail the startup here, with the property and the value that carried them.
         .with_metric_environment(&context.environment())?
         .with_configuration_sources(configuration_sources)
         .with_health_check(linda::SqliteHealthCheck::new(database))?
@@ -710,25 +195,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_info("app.name", env!("CARGO_PKG_NAME"))?
         .with_info("app.version", env!("CARGO_PKG_VERSION"))?
         .with_active_profiles(context.environment().active_profiles().to_vec())
-        // `GET /actuator/httpexchanges` reads what this recorder holds, and the
-        // dashboard panel shows the last requests with their status and duration.
         .with_exchange_recording(50)
-        // `/actuator/startup` serves the timeline the steps above fill.
         .with_startup_recorder(startup.clone())
-        // `/actuator/mappings` publishes these routes next to the actuator's own,
-        // so one request answers "what does this service actually answer?".
         .with_routes(
             PetController::linda_route_descriptions()
                 .into_iter()
                 .map(|route| linda::core::RouteMapping::new(route.path, route.method)),
         );
-    // Recorder first, then metrics: the exchange layer must see the request before
-    // it is routed, and the metric layer counts every response either way.
+
     let router_started = std::time::Instant::now();
     let pets_router = PetController::linda_register_routes(Router::new(), controller);
     let router = actuator.record_exchanges(pets_router);
     let router = router.merge(actuator.router());
     let router = actuator.instrument_router(router)?;
+    let router = linda::web::trace_requests(router, (*tracer).clone());
+    let router = linda::security::with_security_headers(
+        router,
+        linda::core::SecurityHeadersPolicy::interactive_docs().without_hsts(),
+    );
     startup.record(
         linda::core::StartupStep::timed("http", router_started.elapsed())
             .with_detail("exchanges", "50")
@@ -747,7 +231,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cors_origins = cors_properties.origins.clone();
     let mut application = linda::WebApplication::from_router(router)
         .with_route_descriptions(PetController::linda_route_descriptions())
-        .with_openapi();
+        .with_openapi_info(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+        .with_openapi_ui("/docs");
     if !cors_origins.is_empty() {
         let mut cors = CorsPolicy::new();
         for origin in cors_origins {
@@ -755,8 +240,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         application = application.map_router(|router| router.layer(cors.layer()));
     }
-    // Ctrl-C (or SIGTERM) drains HTTP requests first, then the scheduled jobs get
-    // their grace period before the context closes.
     application.serve(address).await?;
     let report = context.shutdown().await;
     linda::log_info!(
@@ -771,7 +254,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use linda::{configuration, linda_data_test, transactional};
+    use crate::application::reserve_next_pet_id;
+    use crate::presentation::{NewPet, PetPatch};
+    use linda::data::RepositoryError;
+    use linda::web::StatusCode;
+    use linda::{configuration, configuration_properties, linda_data_test, transactional};
+    use std::sync::atomic::AtomicI64;
+
+    #[test]
+    fn domain_pet_enforces_business_invariants_independently_of_http() {
+        assert!(Pet::try_new(1, "Milo".to_owned(), "cat".to_owned()).is_ok());
+        let invalid = Pet::try_new(0, "   ".to_owned(), String::new()).unwrap_err();
+        assert_eq!(invalid.http_status(), 422);
+        assert_eq!(invalid.fields().len(), 3);
+    }
+
+    #[test]
+    fn startup_database_url_redacts_embedded_credentials() {
+        let raw = "postgres://vet_admin:s3cr3t@10.0.0.15:5432/petclinic?password=extra";
+        let redacted = linda::core::redact_connection_url(raw);
+        assert_eq!(
+            redacted,
+            "postgres://vet_admin:****@10.0.0.15:5432/petclinic?password=****"
+        );
+        assert!(!redacted.contains("s3cr3t"));
+        assert!(!redacted.contains("extra"));
+    }
 
     #[test]
     fn applies_logging_levels_from_the_environment() {
@@ -784,8 +292,6 @@ mod tests {
             .apply_environment(&environment)
             .expect("valid logging levels");
 
-        // `application-dev.toml` sets `[logging] level = "debug"`, which the bare
-        // key spelling maps to the default level.
         assert!(applied
             .iter()
             .any(|(target, level)| target == "ROOT" && *level == linda::core::LogLevel::Debug));
@@ -803,8 +309,6 @@ mod tests {
 
     #[test]
     fn registers_the_demo_dataset_only_under_matching_profiles() {
-        // The declaration itself is checked at compile time: the macro exposes
-        // both the expressions and the registrable bean name.
         assert_eq!(DemoDataset::PROFILES, &["dev", "!prod"]);
         assert_eq!(DemoDataset::BEAN_NAME, "demo_dataset");
 
@@ -868,8 +372,6 @@ mod tests {
                 || async { Ok(()) },
             )
             .expect("register fast job");
-        // The closure job `main` registers, so the configuration table has the same
-        // job to retune here: the retries below come from `application.toml`.
         context
             .scheduler()
             .schedule_with_initial_delay(
@@ -880,7 +382,6 @@ mod tests {
             )
             .expect("register inventory job");
 
-        // Starting the context spawns the jobs; closing it aborts them.
         context.start().expect("start");
         linda::tokio::time::sleep(Duration::from_millis(35)).await;
 
@@ -891,20 +392,15 @@ mod tests {
             .find(|job| job.name == "morning_round")
             .expect("the calendar job is registered");
         assert_eq!(morning.timing.kind(), "cron");
-        // The expression is echoed as it was written, and the next occurrence is
-        // on a weekday at 08:30 — which is what a period could not promise.
         let expression = morning
             .timing
             .cron_expression()
             .expect("a cron timing carries its expression");
         assert_eq!(expression.expression(), "0 30 8 * * MON-FRI");
-        // The macro wrote the policy: three attempts, one minute before the second
-        // and three before the third. Configuration did not touch this one.
         assert_eq!(morning.retry.max_attempts, 3);
         assert_eq!(morning.retry.backoff, Duration::from_secs(60));
         assert_eq!(morning.retry.multiplier, 3);
         assert!(!morning.overridden);
-        // The limit came from the macro too, and it is the per-attempt one.
         assert_eq!(morning.timeout, Some(Duration::from_secs(30)));
         let next = morning
             .timing
@@ -914,12 +410,9 @@ mod tests {
         let next_millis = linda::core::millis_of_system_time(next) / 1_000;
         let second_of_day = next_millis % 86_400;
         assert_eq!(second_of_day, 8 * 3_600 + 30 * 60, "08:30:00 UTC");
-        // Monday..Friday: 1970-01-01 was a Thursday, so day 0 is 4.
         let weekday = (next_millis / 86_400 + 4) % 7;
         assert!((1..=5).contains(&weekday), "a weekday, not the weekend");
-        // The same fields on the clinic's clock: `local_morning` reads `+02:00`, so
-        // its next run is 08:30 there — 06:30 UTC — and it says which clock it
-        // follows instead of leaving the payload ambiguous.
+
         let local = descriptions
             .iter()
             .find(|job| job.name == "local_morning")
@@ -936,30 +429,23 @@ mod tests {
             .expect("a weekday morning");
         let local_millis = linda::core::millis_of_system_time(local_next) / 1_000;
         assert_eq!(local_millis % 86_400, 6 * 3_600 + 30 * 60, "06:30:00 UTC");
-        // Monday..Friday, like the UTC job: the offset moves the hour, not the day.
         let local_weekday = (local_millis / 86_400 + 4) % 7;
         assert!((1..=5).contains(&local_weekday));
-        // The macro can park a job too: the local round is registered and counted,
-        // and it will not fire until somebody asks for it.
         assert_eq!(local.state, linda::core::JobState::Paused);
         assert!(!local.in_flight);
         assert!(local.history.is_empty());
-        // The table does not name it, so the parking is the macro's doing and not
-        // a property read at boot.
         assert!(!local.overridden);
+
         let heartbeat = descriptions
             .iter()
             .find(|job| job.name == "heartbeat")
             .expect("heartbeat is registered");
         assert_eq!(heartbeat.timing.kind(), "fixedRate");
-        // `application.toml` retunes the cadence without a recompilation, and the
-        // description admits it: 30s, not the 60s the macro wrote.
         assert_eq!(heartbeat.timing.period(), Some(Duration::from_secs(30)));
         assert!(heartbeat.overridden, "the rate came from configuration");
         assert_eq!(heartbeat.initial_delay, Duration::from_secs(10));
         assert_eq!(heartbeat.state, linda::core::JobState::Running);
-        // `pet_inventory` was registered without a policy: the retries come from
-        // `[scheduling.jobs.pet_inventory]` in `application.toml`.
+
         let inventory = descriptions
             .iter()
             .find(|job| job.name == "pet_inventory")
@@ -967,12 +453,11 @@ mod tests {
         assert_eq!(inventory.retry.max_attempts, 3);
         assert_eq!(inventory.retry.backoff, Duration::from_secs(2));
         assert_eq!(inventory.timeout, Some(Duration::from_secs(15)));
-        // `application.toml` registers it parked, so the deployment starts with the
-        // job visible and quiet instead of needing a pause right after boot.
         assert_eq!(inventory.state, linda::core::JobState::Paused);
         assert!(!inventory.in_flight);
         assert!(inventory.history.is_empty());
         assert!(inventory.overridden, "the table retuned it");
+
         let fast = descriptions
             .iter()
             .find(|job| job.name == "fast")
@@ -980,9 +465,6 @@ mod tests {
         assert!(fast.executions >= 1, "the fast job ran");
         assert_eq!(fast.failures, 0);
 
-        // The operational half of the scheduler, on a context that is up: the job
-        // the table parked at boot has not cycled, `run_now` runs it once without
-        // unparking it, and resuming hands it back to the schedule.
         let inventory_runs = inventory.executions;
         assert_eq!(
             inventory_runs, 0,
@@ -1003,8 +485,6 @@ mod tests {
             inventory_runs + 1,
             "the trigger ran through the counters"
         );
-        // The history keeps the run, with no error and a duration of its own, which
-        // is what a reader of «what happened to this job?» asks for.
         assert_eq!(parked.history.len(), 1);
         assert_eq!(parked.history[0].error, None);
         assert!(!parked.in_flight);
@@ -1012,11 +492,8 @@ mod tests {
             context.scheduler().resume("pet_inventory").expect("resume"),
             linda::core::JobState::Running
         );
-        // An unknown name is refused, not invented.
         assert!(context.scheduler().pause("ghost").is_err());
 
-        // `application.toml` configures a grace period, so shutting the context
-        // down waits for the in-flight run instead of aborting it.
         let report = context.shutdown().await;
         assert!(report.is_clean(), "no run was aborted");
         assert!(!context.scheduler().is_running());
@@ -1034,8 +511,6 @@ mod tests {
         let settings =
             linda::core::HealthSettings::from_environment(&environment).expect("health settings");
 
-        // The two probes are still there — a group written in the table extends the
-        // default of its name instead of replacing the set — and the table added one.
         assert_eq!(
             settings.group_names(),
             vec!["database", "liveness", "readiness"]
@@ -1053,8 +528,6 @@ mod tests {
             "liveness never consults a dependency"
         );
 
-        // What the group is for: the same registry, a different answer. The
-        // aggregate is down while the probe the deployment watches stays up.
         let report = linda::HealthReport {
             status: linda::HealthStatus::Down,
             components: [
@@ -1081,8 +554,6 @@ mod tests {
         assert_eq!(narrowed.status, linda::HealthStatus::Up);
         assert_eq!(narrowed.components.len(), 1);
         assert!(narrowed.components.contains_key("sqlite"));
-        // Readiness reports everything but the indicator the table excluded, so the
-        // failing cache decides it.
         let readiness_report = linda::group_report(readiness, &report);
         assert_eq!(readiness_report.status, linda::HealthStatus::Down);
         assert_eq!(
@@ -1140,7 +611,6 @@ mod tests {
         assert_eq!(entry.condition, "profile any([\"dev\", \"!prod\"])");
         assert_eq!(entry.message, "active profiles are [dev]");
 
-        // Under `prod` the same registration is skipped and explained.
         let production = linda::core::ApplicationContext::new(
             linda::core::EnvironmentBuilder::new()
                 .profile("prod")
@@ -1195,8 +665,6 @@ mod tests {
         let environment =
             linda::core::Environment::from_directory(env!("CARGO_MANIFEST_DIR"), ["prod"])
                 .expect("environment");
-        // `application-dev.toml` is not loaded under `prod`, so the profile gate
-        // is the only thing standing in the way.
         let context = linda::core::ApplicationContext::new(environment);
 
         let applied = linda::autoconfigure::apply(&AuditTrailAutoConfiguration, &context)
@@ -1211,8 +679,6 @@ mod tests {
         assert_eq!(negative.len(), 1);
         assert_eq!(negative[0].condition, "profile any([\"dev\"])");
         assert_eq!(negative[0].message, "active profiles are [prod]");
-        // The second condition still matched: the report is per condition, not per
-        // configuration, so it shows exactly what blocked the registration.
         assert_eq!(context.conditions().positive_matches().len(), 1);
     }
 
@@ -1729,7 +1195,7 @@ mod tests {
             reserve_next_pet_id(&exhausted),
             Err(linda::data::RepositoryError::Storage(_))
         ));
-        assert_eq!(exhausted.load(Ordering::Relaxed), i64::MAX);
+        assert_eq!(exhausted.load(Ordering::Acquire), i64::MAX);
     }
 
     #[test]

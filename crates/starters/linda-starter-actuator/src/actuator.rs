@@ -978,6 +978,15 @@ fn uri_tag(metrics: &HttpMetrics, request: &Request) -> Option<String> {
     else {
         return Some(HTTP_OTHER_URI.to_owned());
     };
+    {
+        let known = metrics.uris.read();
+        if known.contains(&matched) {
+            return Some(matched);
+        }
+        if known.len() >= metrics.uri_limit {
+            return Some(HTTP_OTHER_URI.to_owned());
+        }
+    }
     let mut known = metrics.uris.write();
     if known.contains(&matched) {
         return Some(matched);
@@ -1589,6 +1598,50 @@ const LOGFILE_LIMIT_BYTES: usize = 1024 * 1024;
 /// size, and whether anything was left out. Without a file — no
 /// `logging.file.name` and no `install_file_sink` — it answers `404`, like
 /// `/actuator/qr` without a URL.
+/// Reads the tail of a log file without loading the whole file into memory.
+fn read_log_tail(path: &std::path::Path) -> std::io::Result<(u64, String, usize)> {
+    use std::collections::VecDeque;
+    use std::fs::File;
+    use std::io::Read;
+
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    const WINDOW: usize = LOGFILE_LIMIT_BYTES + 64 * 1024;
+    let mut tail: VecDeque<u8> = VecDeque::with_capacity(WINDOW);
+    let mut buffer = [0u8; 64 * 1024];
+    let mut newlines: u64 = 0;
+    let mut last_byte: Option<u8> = None;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        for &byte in &buffer[..read] {
+            if byte == b'\n' {
+                newlines += 1;
+            }
+            last_byte = Some(byte);
+            tail.push_back(byte);
+            if tail.len() > WINDOW {
+                tail.pop_front();
+            }
+        }
+    }
+    let total_lines = if size == 0 {
+        0
+    } else if last_byte == Some(b'\n') {
+        newlines as usize
+    } else {
+        newlines as usize + 1
+    };
+    let bytes: Vec<u8> = tail.into_iter().collect();
+    Ok((
+        size,
+        String::from_utf8_lossy(&bytes).into_owned(),
+        total_lines,
+    ))
+}
+
 async fn logfile_endpoint(
     State(actuator): State<Actuator>,
     Query(query): Query<LogfileQuery>,
@@ -1616,11 +1669,8 @@ async fn logfile_endpoint(
         )
             .into_response();
     };
-    let (size, contents) = match std::fs::read(&path) {
-        Ok(bytes) => (
-            bytes.len() as u64,
-            String::from_utf8_lossy(&bytes).into_owned(),
-        ),
+    let (size, contents, total_lines) = match read_log_tail(&path) {
+        Ok(value) => value,
         Err(error) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -1632,7 +1682,7 @@ async fn logfile_endpoint(
                 .into_response()
         }
     };
-    let (content, returned, total, truncated) = tail_lines(&contents, query.lines);
+    let (content, returned, _total, truncated) = tail_lines(&contents, query.lines);
     if wants_json {
         return (
             StatusCode::OK,
@@ -1640,7 +1690,7 @@ async fn logfile_endpoint(
             Json(LogfileResponse {
                 path: path.display().to_string(),
                 size,
-                lines: total,
+                lines: total_lines,
                 returned,
                 truncated,
                 content,
@@ -1891,7 +1941,10 @@ fn job_action(
     match scheduler.description_of(name) {
         Some(description) => (
             StatusCode::OK,
-            Json(serde_json::to_value(job_description(description)).expect("a serializable job")),
+            Json(
+                serde_json::to_value(job_description(description))
+                    .unwrap_or_else(|_| serde_json::json!({ "name": name })),
+            ),
         ),
         // The job was cancelled between the action and the read; `202` is the
         // honest answer, because the action did happen.
@@ -1918,7 +1971,10 @@ async fn job_endpoint(State(actuator): State<Actuator>, Path(name): Path<String>
     match context.scheduler().description_of(&name) {
         Some(description) => (
             StatusCode::OK,
-            Json(serde_json::to_value(job_description(description)).expect("a serializable job")),
+            Json(
+                serde_json::to_value(job_description(description))
+                    .unwrap_or_else(|_| serde_json::json!({ "name": name })),
+            ),
         ),
         None => job_action_error(
             StatusCode::NOT_FOUND,

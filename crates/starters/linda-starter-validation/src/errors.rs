@@ -61,6 +61,20 @@ impl ValidationErrors {
             .detail("La solicitud contiene errores de validación")
             .with_errors(self.errors)
     }
+
+    /// Converts these field violations into a Clean Architecture [`linda_core::DomainError`].
+    pub fn into_domain_error(self) -> linda_core::DomainError {
+        let issues = self
+            .errors
+            .into_iter()
+            .map(|error| linda_core::FieldIssue::new(error.field, error.code, error.message))
+            .collect();
+        linda_core::DomainError::validation_with_fields(
+            "validation.failed",
+            "La solicitud contiene errores de validación",
+            issues,
+        )
+    }
 }
 
 impl IntoIterator for ValidationErrors {
@@ -134,9 +148,44 @@ impl ProblemDetails {
         &self.title
     }
 
+    /// Converts a [`linda_core::DomainError`] into an RFC 9457 Problem Details payload.
+    ///
+    /// Infrastructure failures intentionally emit their sanitized public message
+    /// so internal SQL/network diagnostics never cross the HTTP boundary.
+    pub fn from_domain_error(error: &linda_core::DomainError) -> Self {
+        let status =
+            StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let mut problem = Self::new(status, error.problem_title()).detail(error.public_message());
+        if !error.fields().is_empty() {
+            let violations = error
+                .fields()
+                .iter()
+                .map(|issue| ValidationViolation {
+                    field: issue.field.clone(),
+                    code: issue.code.clone(),
+                    message: issue.message.clone(),
+                })
+                .collect();
+            problem = problem.with_errors(violations);
+        }
+        problem
+    }
+
     fn with_errors(mut self, errors: Vec<ValidationViolation>) -> Self {
         self.errors = Some(errors);
         self
+    }
+}
+
+impl From<&linda_core::DomainError> for ProblemDetails {
+    fn from(error: &linda_core::DomainError) -> Self {
+        Self::from_domain_error(error)
+    }
+}
+
+impl From<linda_core::DomainError> for ProblemDetails {
+    fn from(error: linda_core::DomainError) -> Self {
+        Self::from_domain_error(&error)
     }
 }
 

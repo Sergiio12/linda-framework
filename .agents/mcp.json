@@ -1,0 +1,43 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schema/mcp.json",
+  "mcpServers": {
+    "linda-context-mcp": {
+      "command": "python3",
+      "args": [".agents/mcp/linda_mcp_server.py"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          ".agents/mcp/start-mcp.ps1"
+        ]
+      },
+      "description": "Servidor MCP open-source local de Linda Framework: grafo contextual SQLite, auditoría Clean Architecture, dialectos SQL (PostgreSQL, MySQL, MariaDB, MSSQL, Oracle, SQLite) y manuales técnicos."
+    },
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "windows": {
+        "command": "cmd.exe",
+        "args": ["/c", "npx", "-y", "@modelcontextprotocol/server-filesystem", "."]
+      },
+      "description": "Servidor MCP open-source oficial para navegación segura del árbol de archivos."
+    },
+    "git": {
+      "command": "uvx",
+      "args": ["mcp-server-git", "--repository", "."],
+      "description": "Servidor MCP open-source oficial para historial Git, ramas y diffs."
+    },
+    "sqlite-knowledge-graph": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-sqlite",
+        "--db-path",
+        ".agents/graph/knowledge_graph.sqlite"
+      ],
+      "description": "Servidor MCP open-source SQLite apuntando directamente al grafo de conocimiento de Linda."
+    }
+  }
+}

@@ -140,9 +140,9 @@ fn insert_entry(
     value: String,
     key: &str,
 ) -> Result<(), InfoError> {
-    let (head, tail) = segments
-        .split_first()
-        .expect("info keys always contain at least one segment");
+    let Some((head, tail)) = segments.split_first() else {
+        return Err(InfoError::InvalidKey(key.to_owned()));
+    };
     if tail.is_empty() {
         if matches!(entries.get(*head), Some(InfoEntry::Object(_))) {
             return Err(InfoError::ConflictingKey(key.to_owned()));

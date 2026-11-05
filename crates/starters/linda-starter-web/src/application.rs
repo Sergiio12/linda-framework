@@ -124,6 +124,8 @@ pub struct WebApplication {
     router: Router,
     routes: Vec<RouteDescription>,
     openapi_operations: Vec<OpenApiOperation>,
+    openapi_title: String,
+    openapi_version: String,
 }
 
 impl Default for WebApplication {
@@ -139,6 +141,8 @@ impl WebApplication {
             router: Router::new(),
             routes: Vec::new(),
             openapi_operations: Vec::new(),
+            openapi_title: "Linda API".to_owned(),
+            openapi_version: "0.1.0".to_owned(),
         }
     }
 
@@ -148,7 +152,20 @@ impl WebApplication {
             router,
             routes: Vec::new(),
             openapi_operations: Vec::new(),
+            openapi_title: "Linda API".to_owned(),
+            openapi_version: "0.1.0".to_owned(),
         }
+    }
+
+    /// Customizes the API `title` and `version` emitted in OpenAPI documents and UI.
+    pub fn with_openapi_info(
+        mut self,
+        title: impl Into<String>,
+        version: impl Into<String>,
+    ) -> Self {
+        self.openapi_title = title.into();
+        self.openapi_version = version.into();
+        self
     }
 
     /// Registers a GET handler.
@@ -255,6 +272,77 @@ impl WebApplication {
             }),
         );
         self
+    }
+
+    /// Installs `/openapi.json` (OpenAPI 3.1.0 with RFC 9457 `ProblemDetails`) and
+    /// a zero-CDN interactive Explorer HTML page at `docs_path` (e.g. `"/docs"`).
+    pub fn with_openapi_ui(mut self, docs_path: &str) -> Self {
+        let document = self.openapi_31_document();
+        let html =
+            linda_core::openapi::render_openapi_explorer_html(&self.openapi_title, "/openapi.json");
+        self.router = self
+            .router
+            .route(
+                "/openapi.json",
+                get(move || {
+                    let document = document.clone();
+                    async move { Json(document) }
+                }),
+            )
+            .route(
+                docs_path,
+                get(move || {
+                    let html = html.clone();
+                    async move { axum::response::Html(html) }
+                }),
+            );
+        self
+    }
+
+    /// Produces an **OpenAPI 3.1.0** document including the canonical RFC 9457
+    /// `ProblemDetails` component schema.
+    pub fn openapi_31_document(&self) -> Value {
+        let mut doc = self.openapi_document();
+        if let Value::Object(map) = &mut doc {
+            map.insert("openapi".to_owned(), json!("3.1.0"));
+            map.insert(
+                "jsonSchemaDialect".to_owned(),
+                json!(linda_core::openapi::OPENAPI_31_DIALECT),
+            );
+            map.insert(
+                "info".to_owned(),
+                json!({
+                    "title": self.openapi_title,
+                    "version": self.openapi_version,
+                }),
+            );
+            let components = map
+                .entry("components".to_owned())
+                .or_insert_with(|| json!({}));
+            if let Value::Object(comp_obj) = components {
+                let schemas = comp_obj
+                    .entry("schemas".to_owned())
+                    .or_insert_with(|| json!({}));
+                if let Value::Object(schema_obj) = schemas {
+                    schema_obj
+                        .entry("ProblemDetails".to_owned())
+                        .or_insert_with(|| {
+                            json!({
+                                "type": "object",
+                                "required": ["type", "title", "status"],
+                                "properties": {
+                                    "type": { "type": "string", "format": "uri-reference" },
+                                    "title": { "type": "string" },
+                                    "status": { "type": "integer" },
+                                    "detail": { "type": ["string", "null"] },
+                                    "instance": { "type": ["string", "null"] }
+                                }
+                            })
+                        });
+                }
+            }
+        }
+        doc
     }
 
     /// Adds route metadata for routes registered outside this builder.
@@ -447,7 +535,44 @@ async fn shutdown_signal() {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+async fn shutdown_signal() {
+    use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close, ctrl_shutdown};
+
+    let mut sig_c = ctrl_c().ok();
+    let mut sig_break = ctrl_break().ok();
+    let mut sig_close = ctrl_close().ok();
+    let mut sig_shutdown = ctrl_shutdown().ok();
+
+    tokio::select! {
+        _ = async {
+            match &mut sig_c {
+                Some(s) => { let _ = s.recv().await; }
+                None => { let _ = tokio::signal::ctrl_c().await; }
+            }
+        } => {}
+        _ = async {
+            match &mut sig_break {
+                Some(s) => { let _ = s.recv().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
+        _ = async {
+            match &mut sig_close {
+                Some(s) => { let _ = s.recv().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
+        _ = async {
+            match &mut sig_shutdown {
+                Some(s) => { let _ = s.recv().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }

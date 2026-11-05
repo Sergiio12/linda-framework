@@ -15,9 +15,17 @@ struct TransactionalOptions {
 ///
 /// Every supported database exposes the same `begin()` contract, so the
 /// generated wrapper is engine-independent.
-const DATABASE_TYPES: [&str; 3] = ["SqliteDatabase", "PostgresDatabase", "MySqlDatabase"];
+const DATABASE_TYPES: [&str; 6] = [
+    "SqliteDatabase",
+    "PostgresDatabase",
+    "MySqlDatabase",
+    "MariaDbDatabase",
+    "MssqlDatabase",
+    "OracleDatabase",
+];
 
-const DATABASE_PARAMETER_HELP: &str = "`&SqliteDatabase`, `&PostgresDatabase`, or `&MySqlDatabase`";
+const DATABASE_PARAMETER_HELP: &str =
+    "`&SqliteDatabase`, `&PostgresDatabase`, `&MySqlDatabase`, `&MariaDbDatabase`, `&MssqlDatabase`, or `&OracleDatabase`";
 
 pub(super) fn expand(attributes: TokenStream, item: TokenStream) -> TokenStream {
     let options = match parse_options(attributes) {

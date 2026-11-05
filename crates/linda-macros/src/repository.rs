@@ -42,7 +42,14 @@ pub(super) fn expand(input: TokenStream) -> TokenStream {
                     .to_compile_error()
                     .into();
                 };
-                let ident = field.ident.as_ref().expect("named field has an identifier");
+                let Some(ident) = field.ident.as_ref() else {
+                    return syn::Error::new_spanned(
+                        &field.ty,
+                        "expected named struct field identifier",
+                    )
+                    .to_compile_error()
+                    .into();
+                };
                 (field.ty.clone(), Member::Named(ident.clone()))
             }
             Fields::Unnamed(fields) => {

@@ -70,6 +70,9 @@ def render(literal, mapping):
 VARIANTS = {
     'postgres': ('Postgres', True, True, False),
     'mysql': ('MySql', True, True, False),
+    'mariadb': ('MariaDb', True, True, False),
+    'mssql': ('Mssql', True, True, False),
+    'oracle': ('Oracle', True, True, False),
     'sqlite': ('Sqlite', True, True, False),
     'data': (None, False, True, True),
     'data-sqlx': ('Sqlite', False, False, False),
@@ -104,7 +107,7 @@ def build(variant, port=8080):
         # The `actuator-<engine>` starter builds the health check from the pool
         # the generated main already holds.
         mapping['health_check'] = f'linda::{backend}HealthCheck::new(database.clone())'
-    if backend in ('Postgres', 'MySql'):
+    if backend in ('Postgres', 'MySql', 'MariaDb', 'Mssql', 'Oracle'):
         mapping.update({
             'database_type': f'{backend}Database',
             'repository_type': f'{backend}JsonRepository',
@@ -133,7 +136,7 @@ def build(variant, port=8080):
         pieces.append(find('InMemoryRepository::<GeneratedRecord'))
     if backend == 'Sqlite':
         pieces.append(find('sqlite::memory:'))
-    elif backend in ('Postgres', 'MySql'):
+    elif backend in ('Postgres', 'MySql', 'MariaDb', 'Mssql', 'Oracle'):
         pieces.append(render(find(f'{backend}Database::connect'), mapping))
     if web:
         pieces.append(find('linda::web::Router::new()'))

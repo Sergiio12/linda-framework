@@ -122,6 +122,106 @@ El contrato `Repository` contiene operaciones genéricas. Los métodos por defec
 
 Las operaciones que necesitan atomicidad crean una transacción interna; las variantes `*_in_transaction` de los cuatro adapters SQLx usan una transacción proporcionada por el llamador, que también controla el commit o el rollback. El macro `#[transactional]` reconoce `&SqliteDatabase`, `&PostgresDatabase` y `&MySqlDatabase` y genera el mismo envoltorio begin/commit/rollback para los tres; no propaga transacciones entre llamadas ni admite anidamiento.
 
+## Clean Architecture y SOLID en Linda (`linda_core::architecture`)
+
+Para proyectos empresariales que requieren separación estricta de responsabilidades e inversión de dependencias, `linda-core` expone el módulo `architecture` (reexportado en la raíz de `linda` y `linda::core`) sin arrastrar dependencias de HTTP ni motores SQL al núcleo de negocio:
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Presentación (`presentation/`)                                          │
+│   DTOs con `#[derive(Validate)]`, `PetController` (`#[rest_controller]`),│
+│   conversión `DomainError` ──▶ `ApiError` / `ProblemDetails` (RFC 9457) │
+└───────────────────────────────────┬─────────────────────────────────────┘
+                                    │ depende hacia adentro
+                                    ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Aplicación / Casos de Uso (`application/`)                              │
+│   `UseCase` / `AsyncUseCase`, `ExecutionContext`, `SequenceGenerator`,  │
+│   servicios (`PetService`) orquestando puertos abstractos               │
+└───────────────┬───────────────────────────────────────┬─────────────────┘
+                │ usa contratos                         │ implementa puertos
+                ▼                                       ▼
+┌───────────────────────────────────┐   ┌─────────────────────────────────┐
+│ Dominio (`domain/`)               │   │ Infraestructura (`infrastructure/`)│
+│   `EntityId<Tag>`, `ValueObject`, │   │   `SqliteRecord` / SQLx / pools,│
+│   `AggregateEnvelope`, invariantes│   │   `EventBusPortAdapter`, jobs   │
+│   y `DomainError` agnóstico       │   │   `#[scheduled]`, autoconfig    │
+└───────────────────────────────────┘   └─────────────────────────────────┘
+```
+
+Primitivas principales:
+
+- **`DomainError` y `DomainErrorKind`**: taxonomía agnóstica de fallos (`Validation`, `InvariantViolation`, `NotFound`, `Conflict`, `Unauthorized`, `Forbidden`, `PreconditionFailed`, `RateLimited`, `Unavailable`, `Infrastructure`). Distingue entre diagnóstico interno (`message()`) y mensaje público saneado (`public_message()`), evitando filtrar trazas SQL o de red en respuestas 500.
+- **Puentes hacia Presentación y Persistencia**:
+  - `linda_starter_web::ApiError` envuelve `DomainError` e implementa `IntoResponse` emitiendo `application/problem+json` (RFC 9457).
+  - `linda_starter_validation::ProblemDetails::from_domain_error` y `ValidationErrors::into_domain_error` unifican errores sintácticos de DTOs y violaciones semánticas del dominio.
+  - `From<RepositoryError> for DomainError` traduce `NotFound` a 404 y encapsula `Storage` como fallo de infraestructura saneado.
+- **Tipado fuerte e invariantes**: `EntityId<Tag>` (newtype `PhantomData` que impide mezclar IDs de agregados distintos), `ValueObject`, `AggregateVersion` (control optimista) y `AggregateEnvelope<T, E>` (acumulación pura de eventos de dominio antes de persistir).
+- **Puertos deterministas y concurrencia**: `UseCase` / `AsyncUseCase`, `ExecutionContext`, `Clock` (`SystemClock` y `FixedClock` para tests deterministas), `DomainEventPort<E>` (`EventBusPortAdapter` sobre `EventBus`) y `SequenceGenerator` con ordenación de memoria `AcqRel`/`Acquire`.
+- **Higiene de diagnósticos**: `redact_connection_url` enmascara contraseñas embebidas en URIs (`postgres://`, `mysql://`, `mariadb://`, `mssql://`, `oracle://`, `jdbc:oracle:thin:`), parámetros de query sensibles y cadenas `Key=Value;` de SQL Server/ODBC antes de registrar pasos en `StartupRecorder` (`/actuator/startup`).
+
+La aplicación de referencia `examples/petclinic-rust` aplica esta división en cuatro módulos (`src/domain/`, `src/application/`, `src/infrastructure/`, `src/presentation/`) coordinados desde un *Composition Root* explícito en `src/main.rs`.
+
+## Simbiosis Software-Hardware y Resiliencia (`linda_core::hardware` y `linda_core::resilience`)
+
+`linda-core` incluye además primitivas sin dependencias externas para optimizar contención en hardware multinúcleo (especialmente estaciones y servidores **Windows 10** x86_64/ARM64) y aislar fallos en sistemas distribuidos:
+
+- **`linda_core::hardware`**:
+  - `CachePadded<T>`: alineación garantizada a línea de caché (`64` bytes en `x86_64` Windows 10/Linux y `128` bytes en `aarch64`/`powerpc64`/`s390x`) para eliminar *false sharing* entre contadores atómicos y telemetría de pools.
+  - `HardwareProfile::detect()` y `RuntimeTuningPlan`: inspecciona núcleos lógicos/físicos, topología de caché y entorno de ejecución (Windows 10 IOCP, procfs/sysfs Linux o contenedores) para dimensionar workers Tokio y pools SQL (`WorkloadKind::CpuBound`, `MixedWebSql`, `IoHeavy`, `EmbeddedEdge`).
+- **`linda_core::resilience`**:
+  - `CircuitBreaker` (`Closed` / `Open` / `HalfOpen`) con sondas acotadas y conversión directa de `CircuitBreakerError` a `DomainError` (`503 Unavailable`).
+  - `TokenBucketRateLimiter` y `KeyedRateLimiter<K>` (capacidad LRU aproximada acotada frente a ataques de cardinalidad de claves, mapeando rechazos a `429 RateLimited`).
+  - `Bulkhead` con permisos RAII (`BulkheadPermit`) que liberan su slot incluso ante `panic` o cancelación de tarea asíncrona, y `BackoffPolicy` determinista sin punto flotante.
+
+## Trazabilidad W3C / OpenTelemetry, OpenAPI 3.1 y Coordinación Distribuida
+
+Para despliegues de microservicios multi-réplica, `linda-core` y `linda-starter-web` integran tres módulos adicionales sin dependencias C externas:
+
+- **Trazabilidad distribuida (`linda_core::telemetry` y `linda_starter_web::telemetry`)**:
+  - Parser y propagador estricto de **W3C Trace Context** (`traceparent` `00-<trace_id>-<span_id>-<flags>` y `tracestate`).
+  - `Tracer` con *ring buffer* acotado y exportación nativa **OTLP/HTTP JSON** (`Tracer::render_otlp_traces_json`) compatible con `/v1/traces` de OpenTelemetry Collector, Jaeger, Grafana Tempo y .NET Aspire Dashboard en Windows 10.
+  - Middleware Axum `trace_requests(router, tracer)` y ruta diagnóstica `with_otlp_traces_route`.
+- **OpenAPI 3.1.0 e interfaz interactiva autocontenida (`linda_core::openapi` y `WebApplication::with_openapi_ui`)**:
+  - Generación de documentos **OpenAPI 3.1.0** (`https://spec.openapis.org/oas/3.1/dialect/base`) normalizando parámetros `:id`/`{id}`, esquema compartido **RFC 9457 `ProblemDetails`** y esquema JWT `bearerAuth`.
+  - Explorador interactivo HTML sin CDNs externos (`WebApplication::with_openapi_ui("/docs")`) con ejecución en vivo, token Bearer y generador de comandos tanto para **`curl`** como para **Windows 10 PowerShell (`Invoke-RestMethod`)**.
+- **Coordinación distribuida (`linda_core::distributed`)**:
+  - Codec de protocolo **RESP2/RESP3** (`RespFrame`, `RespCommand`) para **Redis / Valkey** (`GET`, `SET PX`, bloqueo atómico `SET NX PX` y desbloqueo Lua con verificación de propietario).
+  - Puertos `DistributedCachePort`, `DistributedLockPort` con *fencing tokens* monotónicos (`InMemoryDistributedLock`), `DistributedRateLimiter` (`429 Too Many Requests`) y catálogo **`SqlAdvisoryLockCatalog`** (`pg_try_advisory_lock` en PostgreSQL, `GET_LOCK` en MySQL/MariaDB y `sp_getapplock` en Microsoft SQL Server).
+- **Bus CQRS (`linda_core::cqrs`) y Server-Sent Events (`linda_starter_web::sse_batch_response`)**:
+  - `Mediator` en proceso desacoplando controladores de `CommandHandler<C>` y `QueryHandler<Q>` con verificación automática de *deadlines* de `ExecutionContext` y métricas atómicas (`MediatorMetrics`).
+  - `SseEvent` y `SseRingBuffer` conformes con WHATWG Server-Sent Events (protegidos contra inyección CR/LF y con *replay* por `Last-Event-ID`), más apagado elegante nativo en **Windows 10** escuchando `CTRL_C`, `CTRL_BREAK`, `CTRL_CLOSE` y `CTRL_SHUTDOWN`.
+- **Feature Flags deterministas y Sagas con compensación LIFO (`linda_core::feature_flags` y `linda_core::saga`)**:
+  - `FeatureFlagRegistry` y `FeatureFlag` con reglas `Disabled` (kill-switch prioritario), `Enabled` y `Percentage { basis_points }` (`0..=10_000`) mediante *bucketing* pegajoso **FNV-1a + avalancha Murmur3** de 64 bits sobre `(flag_key, subject)`, listas blancas de `tenant`, `actor` y `roles`, ventanas temporales (`not_before_millis`/`not_after_millis`) y recarga en caliente desde `linda.features.<clave>.*`.
+  - `SagaOrchestrator<S>` y `SagaStep<S>` / `FnSagaStep`: ejecuta pasos distribuidos secuencialmente verificando *deadlines* de `ExecutionContext` y, ante cualquier fallo, ejecuta las compensaciones en estricto orden inverso (`LIFO`) devolviendo un `SagaExecutionReport` auditable.
+- **Event Sourcing, Middleware `ExecutionContext` e IPC Local Windows 10 (`linda_core::event_sourcing`, `linda_starter_web::execution_context_middleware` y `linda_core::windows_ipc`)**:
+  - `EventSourcedAggregate`, `InMemoryEventStore<E, S>` con control optimista de concurrencia (`ExpectedVersion::{Any, NoStream, Exact}`) y rehidratación acelerada en $O(\Delta)$ mediante `AggregateSnapshot<S>`.
+  - `execution_context_middleware` (`ExecutionContextPolicy`): construye e inyecta automáticamente un `ExecutionContext` por petición HTTP propagando `x-request-id`, `x-tenant-id` y *deadline* por defecto.
+  - `LocalIpcEndpoint`: valida y construye rutas **Named Pipes de Windows 10** (`\\.\pipe\<nombre>`, rechazando dispositivos reservados `CON`, `NUL`, `COM1..9`, `LPT1..9`) con paridad Unix Domain Socket y generadores de clientes C#/.NET y PowerShell 5.1, junto con `Windows10WerLocalDumpConfig` para captura automática post-mortem en `HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`.
+- **Cola prioritaria de trabajos en segundo plano + DLQ (`linda_core::job_queue` y `JobQueueAutoConfiguration`)**:
+  - Puerto Clean Architecture `JobQueuePort` e implementación `InMemoryJobQueue` con niveles `JobPriority::{Low, Normal, High, Critical}`, arrendamientos temporales tolerantes a caídas de *workers* (`lease_expires_at_millis`), *backoff* exponencial con *jitter* FNV-1a acotado (`JobRetryPolicy`) y cuarentena automática en `DeadLettered` (`requeue_dead_letter`).
+- **Libro mayor de auditoría encadenado SHA-256 y caché condicional HTTP RFC 9110 (`linda_core::{audit_chain, http_cache}` y `linda_starter_web::{json_with_etag, require_if_match}`)**:
+  - `AuditLogPort`, `InMemoryAuditLedger` y `verify_audit_chain`: enlazan cada evento con el hash `SHA-256` del registro anterior desde `GENESIS_AUDIT_HASH` redactando credenciales embebidas y detectando cualquier alteración o borrado fuera de banda.
+  - `EntityTag`, `CacheControlPolicy`, `json_with_etag` (`304 Not Modified` por `If-None-Match`) y `require_if_match` (concurrencia optimista por `If-Match`).
+- **Almacenamiento de objetos/blobs NTFS-safe y enlaces prefirmados (`linda_core::blob_storage`, `linda_autoconfigure::BlobStorageAutoConfiguration` y `linda_starter_web::{attachment_download_response, verify_presigned_blob_request}`)**:
+  - `BlobObjectKey` bloquea *path traversal* (`..`), flujos ADS de NTFS (`:`), puntos/espacios finales y dispositivos reservados DOS de Windows 10 (`CON`, `NUL`, `COM1..9`, `LPT1..9`).
+  - `BlobStoragePort` e `InMemoryBlobStore` verifican presupuestos de tamaño y sumas `SHA-256`, mientras `PresignedBlobSigner` firma y verifica en tiempo constante URLs expirables `HMAC-SHA256` con rotación de claves.
+- **WebSockets RFC 6455 sin dependencias externas y presupuestos SRE/SLO (`linda_core::{websocket_frame, slo_budget}`, `linda_autoconfigure::SloAutoConfiguration` y `linda_starter_web::{verify_websocket_upgrade_headers, slo_json_response}`)**:
+  - `compute_websocket_accept` (SHA-1 FIPS 180-4 + Base64 puro), protección anti-CSWSH `validate_websocket_origin`, codec de tramas `WsFrame` con enmascaramiento de cliente y puerto Clean Architecture `WebSocketHubPort` / `InMemoryWebSocketHub` aislado por `tenant_id`.
+  - `SloSpec`, `SloTracker` y `SloAlertState` (`HEALTHY`, `WARNING_SLOW_BURN` `>= 6.0x`, `CRITICAL_FAST_BURN` `>= 14.4x`, `BUDGET_EXHAUSTED`) miden disponibilidad en puntos básicos, presupuesto de errores restante y satisfacción de latencia Apdex sin bloqueos (`AtomicU64`).
+- **Autenticación Multifactor RFC 6238 TOTP/HOTP y Motor de Políticas Zero-Trust ABAC (`linda_core::{totp_mfa, abac_policy}`, `linda_autoconfigure::AbacAutoConfiguration` y `linda_starter_web::{verify_totp_header, enforce_abac_policy}`)**:
+  - `TotpAuthenticator`, `MfaReplayGuard` / `InMemoryMfaReplayGuard` y `RecoveryCodeSet`: generación y verificación en tiempo constante de códigos `HMAC-SHA1`/`HMAC-SHA256`, URIs `otpauth://` listas para dibujar en QR (`linda_core::qr`) en Microsoft/Google Authenticator, bloqueo anti-replay por ventana temporal y códigos de recuperación de un solo uso.
+  - `PolicyEnginePort` y `AbacPolicyEngine`: punto de decisión Zero-Trust con algoritmo **Deny-Overrides**, aislamiento automático entre inquilinos, subredes `Ipv4Cidr`, sensibilidad del recurso, exigencia *step-up* MFA y horarios UTC.
+- **OAuth 2.1 PKCE `S256` (`linda_core::oauth_pkce`) y Gobernanza de Cuotas Multi-Inquilino (`linda_core::tenant_quota`, `TenantQuotaAutoConfiguration`)**:
+  - `PkceCodeVerifier`, `verify_pkce_s256`, `OAuthScopeSet` e `InMemoryOAuthPendingStore`: exige `code_challenge_method=S256` (rechazando *downgrades* a `plain`), valida vectores RFC 7636 y consume estados CSRF de un solo uso vinculando `client_id` y `redirect_uri` exacto.
+  - `QuotaGovernancePort` e `InMemoryTenantQuotaEngine`: contabilidad por niveles comerciales (`starter`, `business`, `enterprise`) sobre peticiones API, bytes de almacenamiento, asientos activos y unidades de cómputo, con alertas tempranas en puntos básicos (`SoftWarning`) y corte estricto (`HardExceeded` -> `429 Too Many Requests`).
+- **Gobernanza de Privacidad GDPR / ISO 27701 (`linda_core::gdpr_privacy`, `PrivacyGovernanceAutoConfiguration`) y Firmas de Mensajes HTTP RFC 9421 + RFC 9530 (`linda_core::http_signature`)**:
+  - `PrivacyGovernancePort` e `InMemoryPrivacyRegistry`: modelan las 6 bases jurídicas del Art. 6 del RGPD (`LegalBasis`), revocación instantánea del consentimiento (Art. 7.3) y flujos de Derecho de Supresión / Olvido del Art. 17 (`ErasureState::{Requested, CryptoShredded, Purged}`) que bloquean en caliente cualquier procesamiento posterior (`enforce_privacy_purpose`).
+  - `HttpMessageSigner`, `compute_content_digest_sha256` y `verify_rfc9421_request_signature`: firman y verifican peticiones B2B/Open-Banking mediante `Content-Digest: sha-256=:...:` (RFC 9530) y `Signature-Input` / `Signature` (`hmac-sha256`, RFC 9421) con rotación de claves `keyid` y ventana anti-replay en tiempo constante.
+- **CNCF CloudEvents v1.0.2 + Registro de Esquemas (`linda_core::cloud_events`) e Identidad mTLS SPIFFE SVID + RFC 8705 (`linda_core::mtls_spiffe`, `MtlsTrustAutoConfiguration`)**:
+  - `CloudEventEnvelope`, `CloudEventType` e `InMemoryEventSchemaRegistry`: serialización bidireccional en modo estructurado (`application/cloudevents+json`, `cloudevent_structured_response`) y modo binario HTTP (`ce-specversion`, `ce-id`, `ce-source`, `ce-type`, `ce-traceparent`, `ce-tenantid`) junto con control de evolución compatible de contratos (`Backward`, `Forward`, `Full`).
+  - `SpiffeId`, `MtlsTrustVerifier` y `verify_mtls_spiffe_headers`: validan identidades Zero-Trust `spiffe://<trust-domain>/<workload>` en cabeceras `X-Forwarded-Client-Cert` (`XFCC`) y enlazan en tiempo constante huellas `x5t#S256` (RFC 8705) para impedir la reutilización de JWT robados.
+
 ## Configuración y condiciones
 
 `Environment::from_directory` superpone archivos TOML y variables del proceso. Las condiciones de `linda-autoconfigure` evalúan el entorno activo en runtime. Las macros `conditional_on_*` consultan variables durante la compilación del crate consumidor: no leen TOML de la aplicación ni cambian según una petición.

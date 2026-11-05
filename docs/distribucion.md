@@ -112,7 +112,8 @@ hace el resto:
    `tools/package-release.sh`, que compila, arma el archivo **y comprueba que
    arranca** antes de subirlo como artefacto del workflow.
 3. **`release`** reconstruye un `SHA256SUMS` con todos los archivos, lo verifica
-   y publica la GitHub Release con las notas generadas.
+   y publica la GitHub Release: si `CHANGELOG.md` tiene una sección para la
+   versión del tag, esas son las notas; si no, se generan solas.
 
 Los crates van **antes** que la release a propósito: un binario publicado genera
 proyectos que dependen de `linda = "<versión>"` de crates.io, así que anunciar la
@@ -122,6 +123,15 @@ no compila.
 `workflow_dispatch` permite lanzarlo a mano: sin tag solo empaqueta los
 artefactos del workflow (no crea release) y el input `publish_crates` decide si
 se publica en crates.io. El token vive en el secreto `CARGO_REGISTRY_TOKEN`.
+
+Si el run encolado al pushear el tag muere sin ejecutar nada (por ejemplo, por
+un problema de facturación de GitHub Actions), no hace falta borrar y re-crear
+el tag: el workflow se puede relanzar **sobre el propio tag** y hace la release
+completa (crates, binarios y GitHub Release con sus notas del CHANGELOG):
+
+```bash
+gh workflow run release.yml --ref v0.1.0
+```
 
 ## Qué lleva cada archivo
 
@@ -262,3 +272,27 @@ las dependencias, la exclusión de crates no publicables, la reanudación por
 nombre exacto, el modo dry-run y la detención al primer fallo. No requieren
 token ni acceden al registro. No sustituyen la compilación y verificación
 real del paquete que realiza `cargo publish`.
+
+## Consumo en proyectos externos con `--source` (`git`, `crates-io`, `path`)
+
+Cuando creas un servicio nuevo con `cargo linda new` o `cargo linda init`, puedes elegir explícitamente cómo debe resolver `Cargo.toml` la dependencia `linda`, evitando editar manifiestos a mano al compartir repositorios con tu equipo:
+
+```powershell
+# 1. Consumir desde GitHub (sin publicar aún en crates.io) — ideal para equipos
+cargo linda new ventas-api `
+  --architecture clean `
+  --db postgres `
+  --source git `
+  --git-branch main `
+  --with-env --dbeaver --agents
+
+# 2. Consumir fijando un tag inmutable de release
+cargo linda new cobros-api --architecture clean --db mssql --source git --git-tag v0.1.0
+
+# 3. Consumir desde crates.io (una vez ejecutado tools/publish-crates.sh --execute)
+cargo linda new catalogo-api --architecture clean --db sqlite --source crates-io
+
+# 4. Desarrollo local monorepo apuntando a un checkout específico en Windows 10
+cargo linda new lab-api --source path --linda-path C:\dev\linda-framework\crates\linda
+```
+

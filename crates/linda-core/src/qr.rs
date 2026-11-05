@@ -1003,10 +1003,10 @@ impl Matrix {
     fn draw_timing(&mut self) {
         for index in 8..self.size - 8 {
             if !self.is_reserved(index, 6) {
-                self.set(index, 6, index % 2 == 0);
+                self.set(index, 6, index.is_multiple_of(2));
             }
             if !self.is_reserved(6, index) {
-                self.set(6, index, index % 2 == 0);
+                self.set(6, index, index.is_multiple_of(2));
             }
         }
     }
@@ -1111,14 +1111,14 @@ impl Matrix {
 fn mask_applies(mask: u8, row: usize, column: usize) -> bool {
     let (row, column) = (row as u32, column as u32);
     match mask {
-        0 => (row + column) % 2 == 0,
-        1 => row % 2 == 0,
-        2 => column % 3 == 0,
-        3 => (row + column) % 3 == 0,
-        4 => (row / 2 + column / 3) % 2 == 0,
+        0 => (row + column).is_multiple_of(2),
+        1 => row.is_multiple_of(2),
+        2 => column.is_multiple_of(3),
+        3 => (row + column).is_multiple_of(3),
+        4 => (row / 2 + column / 3).is_multiple_of(2),
         5 => (row * column) % 2 + (row * column) % 3 == 0,
-        6 => ((row * column) % 2 + (row * column) % 3) % 2 == 0,
-        _ => ((row * column) % 3 + (row + column) % 2) % 2 == 0,
+        6 => ((row * column) % 2 + (row * column) % 3).is_multiple_of(2),
+        _ => ((row * column) % 3 + (row + column) % 2).is_multiple_of(2),
     }
 }
 
@@ -1155,14 +1155,17 @@ fn bit_length(value: u32) -> u32 {
 
 /// Mask chosen by the penalty heuristic; lower is better.
 fn best_mask(version: u8, level: ErrorCorrection, codewords: &[u8]) -> u8 {
-    (0..8)
-        .map(|mask| {
-            let code = build_matrix(version, level, mask, codewords);
-            (mask, mask_penalty(&code))
-        })
-        .min_by_key(|(_, penalty)| *penalty)
-        .expect("eight masks")
-        .0
+    let mut chosen = 0u8;
+    let mut best_penalty = u32::MAX;
+    for mask in 0..8 {
+        let code = build_matrix(version, level, mask, codewords);
+        let penalty = mask_penalty(&code);
+        if penalty < best_penalty {
+            best_penalty = penalty;
+            chosen = mask;
+        }
+    }
+    chosen
 }
 
 /// Penalty score of a finished matrix.

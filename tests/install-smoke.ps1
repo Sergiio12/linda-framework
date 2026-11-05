@@ -95,3 +95,7 @@ try {
 } finally {
     Pop-Location
 }
+# An explicit success exit: the cases above deliberately exercise installer
+# failure paths whose child processes leave a non-zero $LASTEXITCODE behind --
+# callers must not inherit it.
+exit 0

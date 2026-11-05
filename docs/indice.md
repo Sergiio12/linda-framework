@@ -19,9 +19,11 @@ Linda es un backend framework Rust modular en versión `0.1.0`. El [README](../R
 
 ## Referencia técnica
 
-- [Arquitectura interna](arquitectura.md)
+- [Auditoría arquitectónica profunda (Fase 1)](auditoria-fase1.md)
+- [Arquitectura interna y Clean Architecture (Fase 2)](arquitectura.md)
 - [Macros de componentes, controllers, beans y tests](macros.md)
-- [Datos, repositorios SQLite y transacciones](datos.md)
+- [Datos multi-motor (PostgreSQL, MySQL, MariaDB, MSSQL, Oracle, SQLite) y DBeaver (Fase 3)](datos.md)
+- [Entorno de Agentes IA, MCP y Grafo de Conocimiento `.agents` (Fase 5)](agentes-y-mcp.md)
 - [Seguridad: JWT, RBAC, CORS, contraseñas y OAuth2](seguridad.md)
 - [Validación de solicitudes y Problem Details](validacion.md)
 - [Health checks, métricas, tracing y operación](operacion.md)

@@ -10,6 +10,7 @@ mod configuration_properties;
 mod controller;
 mod event_listener;
 mod profile;
+mod relational_record;
 mod repository;
 mod scheduled;
 mod shared;
@@ -35,6 +36,16 @@ pub fn linda_application(_attributes: TokenStream, item: TokenStream) -> TokenSt
 #[proc_macro_derive(Repository, attributes(id))]
 pub fn repository_derive(input: TokenStream) -> TokenStream {
     repository::expand(input)
+}
+
+/// Derives `linda::data::RelationalRecordContract` for column-mapped SQL persistence
+/// across PostgreSQL, MySQL, MariaDB, Microsoft SQL Server, Oracle, and SQLite.
+///
+/// Supports `#[relational(table = "...")]` on the struct, `#[id]` on the primary-key
+/// field, and `#[column(name = "...")]` on individual fields.
+#[proc_macro_derive(RelationalRecord, attributes(relational, id, column))]
+pub fn relational_record_derive(input: TokenStream) -> TokenStream {
+    relational_record::expand(input)
 }
 
 /// Derives field-level validation from `#[validate(...)]` constraints.
@@ -152,15 +163,16 @@ pub fn configuration_properties(attributes: TokenStream, item: TokenStream) -> T
 
 /// Wraps an async method in an explicit database transaction.
 ///
-/// The method must accept exactly one `&SqliteDatabase`, `&PostgresDatabase`, or
-/// `&MySqlDatabase` and return `Result<T, E>`, where `E: From<sqlx::Error>`.
+/// The method must accept exactly one `&SqliteDatabase`, `&PostgresDatabase`,
+/// `&MySqlDatabase`, `&MariaDbDatabase`, `&MssqlDatabase`, or `&OracleDatabase`
+/// and return `Result<T, E>`, where `E: From<sqlx::Error>`.
 /// Linda's `RepositoryError` converts raw `sqlx::Error` values as well as the
 /// adapters' `SqlxError` wrapper, so it can be used directly.
 ///
 /// The body can use the generated `transaction` binding with repository
 /// `*_in_transaction` methods; the transaction commits on success and rolls
 /// back on error. The expansion only calls `begin`, `commit`, and `rollback` on
-/// the annotated parameter, so the same macro serves all three engines and
+/// the annotated parameter, so the same macro serves all six engines and
 /// works in any crate that exposes the adapter types.
 ///
 /// Use `#[transactional(transaction = "tx")]` to choose a different binding.

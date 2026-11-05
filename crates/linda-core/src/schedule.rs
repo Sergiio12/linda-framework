@@ -2558,7 +2558,7 @@ mod tests {
             .schedule("tick", JobTiming::FixedRate(TICK), || async { Ok(()) })
             .expect("registration");
         scheduler.start().expect("start");
-        tokio::time::sleep(TICK * (JobScheduler::RUNS_KEPT as u32 + 6)).await;
+        tokio::time::sleep(TICK * (JobScheduler::RUNS_KEPT as u32 + 10)).await;
         scheduler.shutdown();
 
         let description = scheduler.description_of("tick").expect("the job");

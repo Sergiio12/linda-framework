@@ -1,0 +1,438 @@
+{
+  "project": "linda-framework",
+  "schema_version": "1.0.0",
+  "summary": {
+    "total_nodes": 10598,
+    "total_edges": 10935,
+    "layer_violations": 0,
+    "nodes_by_kind": {
+      "angular_service": 14,
+      "crate": 13,
+      "endpoint": 13,
+      "enum": 353,
+      "function": 8108,
+      "macro": 20,
+      "migration": 1,
+      "module": 425,
+      "struct": 1513,
+      "trait": 78,
+      "type_alias": 60
+    },
+    "nodes_by_layer": {
+      "application": 13,
+      "cli": 1231,
+      "composition-root": 43,
+      "domain": 6,
+      "framework-core": 6566,
+      "framework-starter": 2504,
+      "frontend": 14,
+      "infrastructure": 21,
+      "presentation": 26,
+      "proc-macro": 174
+    },
+    "edges_by_relation": {
+      "CALLS_ENDPOINT": 6,
+      "CONTAINS": 425,
+      "DEFINES": 10132,
+      "DEPENDS_ON": 27,
+      "EXPOSES_ENDPOINT": 16,
+      "IMPLEMENTS_TRAIT": 189,
+      "IMPORTS": 131,
+      "INJECTS": 8,
+      "MIGRATES_TABLE": 1
+    }
+  },
+  "crates": [
+    {
+      "id": "crate:cargo-linda",
+      "name": "cargo-linda",
+      "layer": "cli",
+      "manifest": "crates/linda-cli/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/linda-cli/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda",
+      "name": "linda",
+      "layer": "framework-core",
+      "manifest": "crates/linda/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/linda/Cargo.toml",
+        "features": "actuator,actuator-mariadb,actuator-mssql,actuator-mysql,actuator-oracle,actuator-postgres,actuator-sqlx,all,data,data-mariadb,data-mssql,data-mysql,data-oracle,data-postgres,data-sqlx,default,security,test,validation,web"
+      }
+    },
+    {
+      "id": "crate:linda-autoconfigure",
+      "name": "linda-autoconfigure",
+      "layer": "framework-core",
+      "manifest": "crates/linda-autoconfigure/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/linda-autoconfigure/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda-autoconfigure-macros",
+      "name": "linda-autoconfigure-macros",
+      "layer": "proc-macro",
+      "manifest": "crates/linda-autoconfigure-macros/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/linda-autoconfigure-macros/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda-core",
+      "name": "linda-core",
+      "layer": "framework-core",
+      "manifest": "crates/linda-core/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/linda-core/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda-macros",
+      "name": "linda-macros",
+      "layer": "proc-macro",
+      "manifest": "crates/linda-macros/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/linda-macros/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda-starter-actuator",
+      "name": "linda-starter-actuator",
+      "layer": "framework-starter",
+      "manifest": "crates/starters/linda-starter-actuator/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/starters/linda-starter-actuator/Cargo.toml",
+        "features": "default,mariadb,mssql,mysql,oracle,postgres,sqlx"
+      }
+    },
+    {
+      "id": "crate:linda-starter-data",
+      "name": "linda-starter-data",
+      "layer": "framework-starter",
+      "manifest": "crates/starters/linda-starter-data/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/starters/linda-starter-data/Cargo.toml",
+        "features": "default,mariadb,mssql,mysql,oracle,postgres,sqlite,sqlx"
+      }
+    },
+    {
+      "id": "crate:linda-starter-security",
+      "name": "linda-starter-security",
+      "layer": "framework-starter",
+      "manifest": "crates/starters/linda-starter-security/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/starters/linda-starter-security/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda-starter-test",
+      "name": "linda-starter-test",
+      "layer": "framework-starter",
+      "manifest": "crates/starters/linda-starter-test/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/starters/linda-starter-test/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda-starter-validation",
+      "name": "linda-starter-validation",
+      "layer": "framework-starter",
+      "manifest": "crates/starters/linda-starter-validation/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/starters/linda-starter-validation/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:linda-starter-web",
+      "name": "linda-starter-web",
+      "layer": "framework-starter",
+      "manifest": "crates/starters/linda-starter-web/Cargo.toml",
+      "properties": {
+        "version": "{'workspace': True}",
+        "manifest": "crates/starters/linda-starter-web/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:petclinic-rust",
+      "name": "petclinic-rust",
+      "layer": "composition-root",
+      "manifest": "examples/petclinic-rust/Cargo.toml",
+      "properties": {
+        "version": "0.1.0",
+        "manifest": "examples/petclinic-rust/Cargo.toml"
+      }
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "endpoint:petclinic-rust:DELETE:/api/v1/pets/:id",
+      "name": "DELETE /api/v1/pets/:id",
+      "crate": "petclinic-rust",
+      "file": "examples/petclinic-rust/src/presentation/mod.rs:126",
+      "handler": "DELETE /api/v1/pets/:id -> delete_pet"
+    },
+    {
+      "id": "endpoint:cargo-linda:GET:/api/v1/items",
+      "name": "GET /api/v1/items",
+      "crate": "cargo-linda",
+      "file": "crates/linda-cli/src/clean_scaffold.rs:1124",
+      "handler": "GET /api/v1/items -> list"
+    },
+    {
+      "id": "endpoint:cargo-linda:GET:/api/v1/items/:id",
+      "name": "GET /api/v1/items/:id",
+      "crate": "cargo-linda",
+      "file": "crates/linda-cli/src/clean_scaffold.rs:1129",
+      "handler": "GET /api/v1/items/:id -> get"
+    },
+    {
+      "id": "endpoint:petclinic-rust:GET:/api/v1/pets",
+      "name": "GET /api/v1/pets",
+      "crate": "petclinic-rust",
+      "file": "examples/petclinic-rust/src/presentation/mod.rs:58",
+      "handler": "GET /api/v1/pets -> list_pets"
+    },
+    {
+      "id": "endpoint:petclinic-rust:GET:/api/v1/pets/:id",
+      "name": "GET /api/v1/pets/:id",
+      "crate": "petclinic-rust",
+      "file": "examples/petclinic-rust/src/presentation/mod.rs:67",
+      "handler": "GET /api/v1/pets/:id -> get_pet"
+    },
+    {
+      "id": "endpoint:petclinic-rust:GET:/api/v1/pets/admin",
+      "name": "GET /api/v1/pets/admin",
+      "crate": "petclinic-rust",
+      "file": "examples/petclinic-rust/src/presentation/mod.rs:139",
+      "handler": "GET /api/v1/pets/admin -> admin_dashboard"
+    },
+    {
+      "id": "endpoint:cargo-linda:GET:/api/v1/{plural}",
+      "name": "GET /api/v1/{plural}",
+      "crate": "cargo-linda",
+      "file": "crates/linda-cli/src/codegen.rs:727",
+      "handler": "GET /api/v1/{plural} -> list"
+    },
+    {
+      "id": "endpoint:cargo-linda:GET:/api/v1/{plural}/:id",
+      "name": "GET /api/v1/{plural}/:id",
+      "crate": "cargo-linda",
+      "file": "crates/linda-cli/src/codegen.rs:732",
+      "handler": "GET /api/v1/{plural}/:id -> get"
+    },
+    {
+      "id": "endpoint:petclinic-rust:PATCH:/api/v1/pets/:id",
+      "name": "PATCH /api/v1/pets/:id",
+      "crate": "petclinic-rust",
+      "file": "examples/petclinic-rust/src/presentation/mod.rs:109",
+      "handler": "PATCH /api/v1/pets/:id -> patch_pet"
+    },
+    {
+      "id": "endpoint:cargo-linda:POST:/api/v1/items",
+      "name": "POST /api/v1/items",
+      "crate": "cargo-linda",
+      "file": "crates/linda-cli/src/clean_scaffold.rs:1134",
+      "handler": "POST /api/v1/items -> create"
+    },
+    {
+      "id": "endpoint:petclinic-rust:POST:/api/v1/pets",
+      "name": "POST /api/v1/pets",
+      "crate": "petclinic-rust",
+      "file": "examples/petclinic-rust/src/presentation/mod.rs:80",
+      "handler": "POST /api/v1/pets -> create_pet"
+    },
+    {
+      "id": "endpoint:cargo-linda:POST:/api/v1/{plural}",
+      "name": "POST /api/v1/{plural}",
+      "crate": "cargo-linda",
+      "file": "crates/linda-cli/src/codegen.rs:737",
+      "handler": "POST /api/v1/{plural} -> create"
+    },
+    {
+      "id": "endpoint:petclinic-rust:PUT:/api/v1/pets/:id",
+      "name": "PUT /api/v1/pets/:id",
+      "crate": "petclinic-rust",
+      "file": "examples/petclinic-rust/src/presentation/mod.rs:92",
+      "handler": "PUT /api/v1/pets/:id -> replace_pet"
+    }
+  ],
+  "crate_edges": [
+    {
+      "from": "crate:cargo-linda",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-autoconfigure",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-autoconfigure-macros",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-macros",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-starter-actuator",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-starter-data",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-starter-security",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-starter-test",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-starter-validation",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda",
+      "to": "crate:linda-starter-web",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-autoconfigure",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-actuator",
+      "to": "crate:linda-autoconfigure",
+      "relation": "DEPENDS_ON",
+      "evidence": "dev-dependencies"
+    },
+    {
+      "from": "crate:linda-starter-actuator",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-actuator",
+      "to": "crate:linda-starter-data",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-data",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-data",
+      "to": "crate:linda-macros",
+      "relation": "DEPENDS_ON",
+      "evidence": "dev-dependencies"
+    },
+    {
+      "from": "crate:linda-starter-security",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-test",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-test",
+      "to": "crate:linda-macros",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-test",
+      "to": "crate:linda-starter-data",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-test",
+      "to": "crate:linda-starter-web",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-validation",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-validation",
+      "to": "crate:linda-macros",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:linda-starter-web",
+      "to": "crate:linda-core",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:petclinic-rust",
+      "to": "crate:linda",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:petclinic-rust",
+      "to": "crate:linda-starter-test",
+      "relation": "DEPENDS_ON",
+      "evidence": "dev-dependencies"
+    }
+  ],
+  "violations": []
+}

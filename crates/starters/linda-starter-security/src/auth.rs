@@ -55,6 +55,76 @@ pub async fn jwt_rbac_auth(
     Ok(next.run(request).await)
 }
 
+/// Validates a `Bearer` JWT and returns RFC 6750 `WWW-Authenticate` + RFC 9457 `ProblemDetails` on `401`.
+pub async fn jwt_problem_auth(
+    State(service): State<Arc<TokenService>>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    match extract_claims(&request, &service) {
+        Ok(claims) => {
+            request.extensions_mut().insert(claims);
+            next.run(request).await
+        }
+        Err(_) => bearer_problem_response(
+            StatusCode::UNAUTHORIZED,
+            "Unauthorized",
+            "Missing, malformed, or expired Bearer token",
+            request.uri().path(),
+            Some("invalid_token"),
+        ),
+    }
+}
+
+/// Validates a `Bearer` JWT + RBAC policy and returns RFC 6750 + RFC 9457 `ProblemDetails` on `401`/`403`.
+pub async fn jwt_rbac_problem_auth(
+    State(policy): State<JwtRbacPolicy>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let Ok(claims) = extract_claims(&request, &policy.token_service) else {
+        return bearer_problem_response(
+            StatusCode::UNAUTHORIZED,
+            "Unauthorized",
+            "Missing, malformed, or expired Bearer token",
+            request.uri().path(),
+            Some("invalid_token"),
+        );
+    };
+    if policy
+        .authorization
+        .authorize(claims.roles.iter().map(String::as_str))
+        .is_err()
+    {
+        return bearer_problem_response(
+            StatusCode::FORBIDDEN,
+            "Forbidden",
+            "Authenticated principal lacks required role permissions",
+            request.uri().path(),
+            Some("insufficient_scope"),
+        );
+    }
+    request.extensions_mut().insert(claims);
+    next.run(request).await
+}
+
+fn bearer_problem_response(
+    status: StatusCode,
+    title: &str,
+    detail: &str,
+    instance: &str,
+    oauth_error: Option<&str>,
+) -> Response {
+    let mut response = crate::api_key::problem_response(status, title, detail, instance);
+    let challenge = linda_core::format_bearer_challenge("linda", oauth_error, Some(detail));
+    if let Ok(header_val) = axum::http::HeaderValue::from_str(&challenge) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::WWW_AUTHENTICATE, header_val);
+    }
+    response
+}
+
 fn extract_claims(request: &Request<Body>, service: &TokenService) -> Result<Claims, StatusCode> {
     let mut authorization_headers = request.headers().get_all(AUTHORIZATION).iter();
     let authorization_header = authorization_headers

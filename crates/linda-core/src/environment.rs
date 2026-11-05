@@ -218,7 +218,7 @@ impl Environment {
     ///
     /// Every source reports its own values, so an overridden key appears once
     /// per source that set it, exactly like Spring Boot's `propertySources`;
-    /// [`PropertySources::get`] returns the winning value for a key.
+    /// [`crate::PropertySources::get`] returns the winning value for a key.
     pub fn property_sources(&self) -> crate::PropertySources {
         self.layers.property_sources()
     }
@@ -322,7 +322,7 @@ impl EnvironmentBuilder {
     }
 
     /// Adds or replaces a property, attributed to
-    /// [`PROGRAMMATIC_SOURCE`](crate::property_sources::PROGRAMMATIC_SOURCE).
+    /// [`PROGRAMMATIC_SOURCE`](crate::PROGRAMMATIC_SOURCE).
     pub fn property(mut self, key: impl Into<String>, value: impl ToString) -> Self {
         self.layers.record(
             crate::property_sources::PROGRAMMATIC_SOURCE,
@@ -333,6 +333,10 @@ impl EnvironmentBuilder {
     }
 
     /// Appends a profile unless it is already active.
+    ///
+    /// Profile names are validated when an environment is loaded from a directory;
+    /// this builder method does not reject invalid names, so pass only trusted
+    /// values when building an environment by hand.
     pub fn profile(mut self, profile: impl Into<String>) -> Self {
         let profile = profile.into();
         if !self.active_profiles.contains(&profile) {

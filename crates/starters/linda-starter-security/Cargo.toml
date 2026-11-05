@@ -13,6 +13,7 @@ argon2.workspace = true
 axum.workspace = true
 http.workspace = true
 jsonwebtoken.workspace = true
+linda-core.workspace = true
 oauth2.workspace = true
 password-hash = { version = "0.5", features = ["rand_core", "std"] }
 subtle = "2"

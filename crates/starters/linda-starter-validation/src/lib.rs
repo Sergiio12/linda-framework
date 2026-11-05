@@ -7,7 +7,7 @@ mod rules;
 pub use errors::{ProblemDetails, ValidationErrors, ValidationViolation};
 pub use extractor::ValidatedJson;
 pub use linda_macros::Validate;
-pub use rules::{EmailValue, LengthValue, RequiredValue, Validate};
+pub use rules::{EmailValue, LengthValue, RequiredValue, SlugValue, UrlValue, UuidValue, Validate};
 
 #[cfg(test)]
 extern crate self as linda;
@@ -17,8 +17,8 @@ extern crate self as linda;
 #[cfg(test)]
 pub mod validation {
     pub use crate::{
-        EmailValue, LengthValue, ProblemDetails, RequiredValue, Validate, ValidationErrors,
-        ValidationViolation,
+        EmailValue, LengthValue, ProblemDetails, RequiredValue, SlugValue, UrlValue, UuidValue,
+        Validate, ValidationErrors, ValidationViolation,
     };
 }
 

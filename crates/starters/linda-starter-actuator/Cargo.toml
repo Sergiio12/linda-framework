@@ -13,6 +13,9 @@ default = []
 sqlx = ["dep:linda-starter-data", "linda-starter-data/sqlx"]
 postgres = ["dep:linda-starter-data", "linda-starter-data/postgres"]
 mysql = ["dep:linda-starter-data", "linda-starter-data/mysql"]
+mariadb = ["dep:linda-starter-data", "linda-starter-data/mariadb"]
+mssql = ["dep:linda-starter-data", "linda-starter-data/mssql"]
+oracle = ["dep:linda-starter-data", "linda-starter-data/oracle"]
 
 [dependencies]
 async-trait.workspace = true

@@ -423,6 +423,23 @@ where
         Ok(self.entries.read().len())
     }
 
+    async fn find_page(&self, request: PageRequest) -> Result<Page<T>, RepositoryError> {
+        let entries = self.entries.read();
+        let total = entries.len();
+        let items = entries
+            .values()
+            .skip(request.offset())
+            .take(request.limit())
+            .cloned()
+            .collect();
+        Ok(Page {
+            items,
+            total,
+            offset: request.offset(),
+            limit: request.limit(),
+        })
+    }
+
     async fn save(&self, entity: T) -> Result<T, RepositoryError> {
         self.entries.write().insert(entity.id(), entity.clone());
         Ok(entity)
@@ -470,6 +487,20 @@ pub enum RepositoryError {
     Storage(String),
     #[error("entity with key `{0}` was not found")]
     NotFound(String),
+}
+
+impl From<RepositoryError> for linda_core::DomainError {
+    fn from(error: RepositoryError) -> Self {
+        match error {
+            RepositoryError::NotFound(key) => linda_core::DomainError::not_found(
+                "entity",
+                format!("entity `{key}` was not found"),
+            ),
+            RepositoryError::Storage(cause) => {
+                linda_core::DomainError::infrastructure("repository.storage", cause)
+            }
+        }
+    }
 }
 
 #[cfg(test)]

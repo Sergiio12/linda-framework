@@ -13,7 +13,13 @@ pub(super) fn expand(path: LitStr, mut item: ItemStruct) -> TokenStream {
     match &mut item.fields {
         Fields::Named(fields) => {
             for field in &mut fields.named {
-                let field_name = field.ident.clone().expect("named field has an identifier");
+                let Some(field_name) = field.ident.clone() else {
+                    errors.push(syn::Error::new_spanned(
+                        &field.ty,
+                        "expected named struct field identifier",
+                    ));
+                    continue;
+                };
                 match take_inject_attribute(&mut field.attrs) {
                     Ok(Some(options)) => match injected_arc_type(&field.ty) {
                         Some((inner, kind)) => match inject_value(inner, &options, kind) {

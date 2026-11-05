@@ -3,7 +3,7 @@
 //! Spring Boot moves its management endpoints with
 //! `management.endpoints.web.base-path` and serves only a subset of them with
 //! `management.endpoints.web.exposure.include` / `exclude`. This module owns both
-//! rules — as data read from an [`Environment`](crate::Environment) and as a
+//! rules — as data read from an [`Environment`] and as a
 //! decision — so the actuator and anything else that has to answer "is this
 //! endpoint exposed, and where?" agree instead of each parsing its own copy.
 //!

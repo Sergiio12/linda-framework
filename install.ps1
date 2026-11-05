@@ -96,3 +96,6 @@ Write-Host 'Building Petclinic demo...'
 Invoke-Cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
 Write-Host 'Linda is installed. Start the demo with:'
 Write-Host '  cargo run --release --manifest-path examples/petclinic-rust/Cargo.toml'
+Write-Host 'Or scaffold a Clean Architecture project with:'
+Write-Host '  cargo linda new my-service --architecture clean --db postgres --with-env --dbeaver --agents'
+Write-Host '  cargo linda doctor'

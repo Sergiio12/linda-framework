@@ -15,6 +15,12 @@
 //! runtime is available; compiling this module as a test crate here would drag
 //! them in and fail, which is why the scheduler binary in `run.sh` is a plain
 //! runner and not a `--test` binary.
+//!
+//! The re-export below mirrors the real crate's `macros` feature: `tokio`
+//! re-exports `tokio_macros::main`, which is what `#[tokio::main]` (and the
+//! `#[::linda::tokio::main]` that `#[linda_application]` injects) resolves
+//! to. The double it points at is `shim_tokio_macros.rs` — a poll-once
+//! stand-in, see its documentation.
 
 use std::future::Future;
 use std::marker::PhantomData;
@@ -187,3 +193,9 @@ impl Future for YieldNow {
         panic!("the offline tokio shim has no executor: a yield would never resolve")
     }
 }
+
+/// The `macros` feature re-export: the real crate does `pub use
+/// tokio_macros::main` behind it, and generated mains reach the macro as
+/// `#[::linda::tokio::main]` because the facade re-exports this crate as
+/// `pub use tokio`. The double lives in `shim_tokio_macros.rs`.
+pub use tokio_macros::main;

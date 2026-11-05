@@ -1,0 +1,19 @@
+{
+  "servers": {
+    "linda-context-mcp": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["${workspaceFolder}/.agents/mcp/linda_mcp_server.py"],
+      "windows": {
+        "command": "powershell.exe",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "${workspaceFolder}/.agents/mcp/start-mcp.ps1"
+        ]
+      }
+    }
+  }
+}

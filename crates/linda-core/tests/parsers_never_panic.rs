@@ -198,7 +198,7 @@ fn dotenv_files_never_panic() {
     for index in 0..3000 {
         let length = LENGTHS[index % LENGTHS.len()];
         let mut content = corpus.string(&alphabet, length);
-        if index % 3 == 0 {
+        if index.is_multiple_of(3) {
             content = format!("# comentario\nKEY={content}\nOTRA=valor\n");
         }
         let outcome = catch_unwind(AssertUnwindSafe(|| {
