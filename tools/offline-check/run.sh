@@ -6,7 +6,7 @@
 #
 #   RUSTC=/path/to/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
 #
-# Twenty binaries come out of this, each replacing exactly what its crate would
+# Twenty-one binaries come out of this, each replacing exactly what its crate would
 # pull from the registry with a stand-in of the same name:
 #
 #   config_tests        `linda-cli`'s config module, on the core stand-in.
@@ -39,6 +39,10 @@
 #                       and data rlibs through the facade stand-in.
 #   macro_application_  the `#[linda_application]` main-path as a binary,
 #     runner            running behind the poll-once `tokio::main` double.
+#   facade_surface_tests the REAL facade crate (no default features, data
+#                       only) compiled on the rlib chain, its 292 top-level
+#                       data re-exports and the macros exercised the way
+#                       consuming code does.
 #
 # The real workspace (`cargo test --workspace`) stays the source of truth; this is
 # the fallback for sandboxes without network access.
@@ -301,12 +305,34 @@ CARGO_MANIFEST_DIR="$root" \
     --extern "linda=$out/liblinda_facade.rlib" -L "$out" \
     -o "$out/macro_application_runner"
 
+# The REAL facade crate, as `--no-default-features --features data`: the same
+# configuration a data-only project consumes. Its whole re-export surface —
+# the 292 top-level data names, `linda::core::*`, the auto-configuration
+# module, the macros — has to resolve against the real rlib chain above, and
+# `facade_surface_tests.rs` then exercises it the way consuming code does
+# (repository roundtrips, both branches of `#[transactional]`, the keyset
+# query, context + auto-configuration, a zoned calendar registrar).
+CARGO_MANIFEST_DIR="$root" \
+    "$RUSTC" --edition 2021 --crate-type lib --crate-name linda \
+    "$root/crates/linda/src/lib.rs" \
+    --cfg 'feature="data"' \
+    --extern "linda_core=$out/liblinda_core.rlib" \
+    --extern "linda_macros=$out/liblinda_macros.so" \
+    --extern "linda_autoconfigure=$out/liblinda_autoconfigure.rlib" \
+    --extern "linda_autoconfigure_macros=$out/liblinda_autoconfigure_macros.so" \
+    --extern "linda_starter_data=$out/liblinda_starter_data.rlib" \
+    --extern "tokio=$out/libtokio_shim.rlib" \
+    -L "$out" -o "$out/liblinda_real_facade.rlib"
+"$RUSTC" --edition 2021 --test "$here/facade_surface_tests.rs" \
+    --extern "linda=$out/liblinda_real_facade.rlib" -L "$out" \
+    -o "$out/facade_surface_tests"
+
 # Every binary runs through this wrapper so the suite can be counted: the two
 # totals below are the ones the documentation states, and a test that is added or
 # removed has to update them (and the documents) instead of quietly making the
 # documented numbers wrong.
-EXPECTED_BINARIES=20
-EXPECTED_TESTS=1871
+EXPECTED_BINARIES=21
+EXPECTED_TESTS=1877
 binaries_run=0
 tests_passed=0
 
@@ -344,6 +370,7 @@ run_binary "$out/parsers_never_panic_tests" "$@"
 run_binary "$out/wire_codecs_never_panic_tests" "$@"
 run_binary "$out/macro_contract_tests" "$@"
 run_binary "$out/macro_application_runner" "$@"
+run_binary "$out/facade_surface_tests" "$@"
 
 if [ "$#" -eq 0 ]; then
     if [ "$binaries_run" -ne "$EXPECTED_BINARIES" ] || [ "$tests_passed" -ne "$EXPECTED_TESTS" ]; then

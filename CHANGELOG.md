@@ -21,6 +21,13 @@ follows the workspace manifest, and every release tag is `v<version>`.
   from the macros' output no longer waits for CI to surface. The harness
   grows to 20 binaries and 1871 tests; the SQLx databases, serde derives and
   the web/actuator surface stay covered by the workspace build.
+- The offline harness also compiles the **real** facade crate
+  (`--no-default-features --features data`) against its real rlib chain, and
+  `facade_surface_tests` exercises it the way consuming code does: the 292
+  top-level data re-exports, `linda::core::*`, the auto-configuration module
+  and the macros, with the repository roundtrip and **both branches** of the
+  `#[transactional]` wrapper (commit and rollback) actually executed through
+  a single poll. The harness totals move to 21 binaries and 1877 tests.
 
 ### Changed
 

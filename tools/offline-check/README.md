@@ -3,7 +3,7 @@
 `run.sh` compila y ejecuta tests reales de los crates de Linda con un `rustc`
 suelto: sin cargo, sin crates.io y sin red. Es la red de seguridad para entornos
 sin registro, no la comprobación de verdad —`cargo test --workspace` sigue
-siéndolo—, y sale con **20 binarios** y **1871 tests** cuando todo está en orden
+siéndolo—, y sale con **21 binarios** y **1877 tests** cuando todo está en orden
 (el recuento por binario está en `docs/testing-y-desarrollo.md`). Los dos totales
 están en el propio script y se comprueban al terminar: añadir o quitar un test
 obliga a actualizarlos a mano (y con ellos la documentación) en vez de dejar las
@@ -33,7 +33,7 @@ ejemplo), exporta antes su directorio `lib` en `LD_LIBRARY_PATH`.
 `cargo clippy` del workspace necesita resolver las dependencias del registry
 (sqlx, axum, …), que el sandbox offline no alcanza; el equivalente local es
 compilar el harness con `clippy-driver` de rustc: compila, linta **y** ejecuta
-los 1.871 tests en la misma pasada, así que los shims y los módulos reales se
+los 1.877 tests en la misma pasada, así que los shims y los módulos reales se
 auditan juntos:
 
 ```sh
@@ -77,6 +77,14 @@ shim roto no debe hacer pasar el test que lo usa:
   través del doble de fachada `linda_facade_shim.rs`. El runner además
   ejecuta el camino de `#[linda_application]` sobre un `async fn main`
   detrás del `tokio::main` de un solo poll.
+- `facade_surface_tests`: el crate fachada **real** (`crates/linda/src/lib.rs`,
+  en su configuración `--no-default-features --features data`) compilado sobre
+  la cadena de rlibs reales del arnés — sus 292 nombres de datos de nivel
+  superior, `linda::core::*`, el módulo de autoconfiguración y los macros
+  tienen que resolver — y ejercitado como lo haría código consumidor: ida y
+  vuelta de repositorio, las dos ramas de `#[transactional]` (commit y
+  rollback, ejecutadas de verdad con un solo poll), la consulta keyset, el
+  contexto con sus autoconfiguraciones y un registro de calendario con huso.
 - `scheduler_tests` y `context_tests`: **runners**, no binarios `--test`. El
   planificador y el contexto tienen tests `#[tokio::test]` que lanzan tareas
   reales, así que compilarlos como crate de test arrastraría tests que aquí no
