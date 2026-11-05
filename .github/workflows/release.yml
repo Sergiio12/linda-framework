@@ -141,6 +141,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
+      - name: Check out the changelog
+        uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -164,7 +166,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
-          || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          # The curated notes for this version are its CHANGELOG section when
+          # one exists; GitHub's generated notes stay as the fallback.
+          notes="$(mktemp)"
+          header="## [${GITHUB_REF_NAME#v}]"
+          # -F: the version in brackets is a fixed string, not a character class.
+          if grep -qF "$header" CHANGELOG.md 2>/dev/null; then
+            awk -v want="$header" '
+              index($0, want) == 1 { found = 1; next }
+              found && (/^## \[/ || /^\[[^]]+\]:/) { exit }
+              found { print }
+            ' CHANGELOG.md | sed -e '/./,$!d' >"$notes"
+          fi
+          if [ -s "$notes" ]; then
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "$GITHUB_REF_NAME" \
+              --notes-file "$notes" \
+            || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes \
+            || gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          fi

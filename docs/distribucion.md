@@ -112,7 +112,8 @@ hace el resto:
    `tools/package-release.sh`, que compila, arma el archivo **y comprueba que
    arranca** antes de subirlo como artefacto del workflow.
 3. **`release`** reconstruye un `SHA256SUMS` con todos los archivos, lo verifica
-   y publica la GitHub Release con las notas generadas.
+   y publica la GitHub Release: si `CHANGELOG.md` tiene una sección para la
+   versión del tag, esas son las notas; si no, se generan solas.
 
 Los crates van **antes** que la release a propósito: un binario publicado genera
 proyectos que dependen de `linda = "<versión>"` de crates.io, así que anunciar la
