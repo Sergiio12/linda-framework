@@ -79,7 +79,8 @@ pub mod fts_catalog;
 #[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
 pub mod fuzz_metamorphic_torture_sql;
 #[path = "../../crates/starters/linda-starter-data/src/geo_spatial_sql.rs"]
-pub mod geo_spatial_sql;#[path = "../../crates/starters/linda-starter-data/src/graph_cte.rs"]
+pub mod geo_spatial_sql;
+#[path = "../../crates/starters/linda-starter-data/src/graph_cte.rs"]
 pub mod graph_cte;
 #[path = "../../crates/starters/linda-starter-data/src/identity_amqp_hal_sql.rs"]
 pub mod identity_amqp_hal_sql;

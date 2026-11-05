@@ -59,12 +59,10 @@ pub mod aviation_medical_uds_sql;
 pub mod avionics_supplychain_oran_sql;
 #[path = "../../crates/starters/linda-starter-data/src/bft_sandbox_chaos_sql.rs"]
 pub mod bft_sandbox_chaos_sql;
-#[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
-pub mod fuzz_metamorphic_torture_sql;
-#[path = "../../crates/starters/linda-starter-data/src/resilience_fault_injection_sql.rs"]
-pub mod resilience_fault_injection_sql;
 #[path = "../../crates/starters/linda-starter-data/src/dicom_building_experiment_sql.rs"]
 pub mod dicom_building_experiment_sql;
+#[path = "../../crates/starters/linda-starter-data/src/fuzz_metamorphic_torture_sql.rs"]
+pub mod fuzz_metamorphic_torture_sql;
 #[path = "../../crates/starters/linda-starter-data/src/industrial_wallet_aviation_sql.rs"]
 pub mod industrial_wallet_aviation_sql;
 #[path = "../../crates/starters/linda-starter-data/src/lakehouse_regtech_mls_sql.rs"]
@@ -81,6 +79,8 @@ pub mod payments_attestation_grid_sql;
 pub mod quic_lineage_gnss_sql;
 #[path = "../../crates/starters/linda-starter-data/src/rail_quantum_otn_sql.rs"]
 pub mod rail_quantum_otn_sql;
+#[path = "../../crates/starters/linda-starter-data/src/resilience_fault_injection_sql.rs"]
+pub mod resilience_fault_injection_sql;
 #[path = "../../crates/starters/linda-starter-data/src/robotics_hft_mpc_sql.rs"]
 pub mod robotics_hft_mpc_sql;
 #[path = "../../crates/starters/linda-starter-data/src/scada_genomics_dnssec_sql.rs"]
@@ -111,10 +111,6 @@ mod avionics_supplychain_oran_gen;
 mod bench_gen;
 #[path = "../../crates/linda-cli/src/bft_sandbox_chaos_gen.rs"]
 mod bft_sandbox_chaos_gen;
-#[path = "../../crates/linda-cli/src/fuzz_metamorphic_torture_gen.rs"]
-mod fuzz_metamorphic_torture_gen;
-#[path = "../../crates/linda-cli/src/resilience_gen.rs"]
-mod resilience_gen;
 #[path = "../../crates/linda-cli/src/bitemporal_audit_gen.rs"]
 mod bitemporal_audit_gen;
 #[path = "../../crates/linda-cli/src/cell_shuffle_shard_gen.rs"]
@@ -151,6 +147,8 @@ mod error;
 mod falco_tetragon_gen;
 #[path = "../../crates/linda-cli/src/ffi_gen.rs"]
 mod ffi_gen;
+#[path = "../../crates/linda-cli/src/fuzz_metamorphic_torture_gen.rs"]
+mod fuzz_metamorphic_torture_gen;
 #[path = "../../crates/linda-cli/src/gateway_gen.rs"]
 mod gateway_gen;
 #[path = "../../crates/linda-cli/src/graphql_gen.rs"]
@@ -205,6 +203,8 @@ mod qr;
 mod quic_lineage_gnss_gen;
 #[path = "../../crates/linda-cli/src/rail_quantum_otn_gen.rs"]
 mod rail_quantum_otn_gen;
+#[path = "../../crates/linda-cli/src/resilience_gen.rs"]
+mod resilience_gen;
 #[path = "../../crates/linda-cli/src/robotics_hft_mpc_gen.rs"]
 mod robotics_hft_mpc_gen;
 #[path = "../../crates/linda-cli/src/rollout_gen.rs"]
@@ -6601,8 +6601,7 @@ fn handle_bft_sandbox_chaos(params: &HashMap<String, String>) -> String {
 fn handle_fuzz_metamorphic_torture(params: &HashMap<String, String>) -> String {
     use dialect::SqlDialect;
     use fuzz_metamorphic_torture_sql::{
-        DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog,
-        DEFAULT_WAF_EVASION_REGRESSIONS_TABLE,
+        DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog, DEFAULT_WAF_EVASION_REGRESSIONS_TABLE,
     };
     use linda_core::differential_fuzz_metamorphic_torture::UnifiedDeepTortureCampaignRunner;
     use linda_core::windows_ipc::Windows10PageHeapAppVerifierAndWerLocalDumpPlan;
@@ -6700,11 +6699,11 @@ fn handle_fuzz_metamorphic_torture(params: &HashMap<String, String>) -> String {
 
 fn handle_resilience_chaos_torture(params: &HashMap<String, String>) -> String {
     use dialect::SqlDialect;
+    use linda_core::resilience_fault_injection_torture::UnifiedChaosResilienceCampaignRunner;
+    use linda_core::windows_ipc::Windows10TimeTravelDebuggingChaosReplayPlan;
     use resilience_fault_injection_sql::{
         ChaosResilienceAndXaRecoverySqlCatalog, XaRecoveryAction, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
     };
-    use linda_core::resilience_fault_injection_torture::UnifiedChaosResilienceCampaignRunner;
-    use linda_core::windows_ipc::Windows10TimeTravelDebuggingChaosReplayPlan;
 
     let seed: u64 = params
         .get("seed")
@@ -6758,33 +6757,34 @@ fn handle_resilience_chaos_torture(params: &HashMap<String, String>) -> String {
         "oracle" => SqlDialect::Oracle,
         _ => SqlDialect::Postgres,
     };
-    let dialect_chaos_sql = ChaosResilienceAndXaRecoverySqlCatalog::select_fault_events_by_kind_query(
-        dialect,
-        DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
-        "bit_flip_corruption",
-    )
-    .map(|q| q.sql)
-    .unwrap_or_default();
-    let xa_recovery_sql = ChaosResilienceAndXaRecoverySqlCatalog::render_inflight_xa_recovery_statement(
-        dialect,
-        XaRecoveryAction::CommitPrepared,
-        "linda-chaos-xa-01",
-    )
-    .unwrap_or_default();
+    let dialect_chaos_sql =
+        ChaosResilienceAndXaRecoverySqlCatalog::select_fault_events_by_kind_query(
+            dialect,
+            DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
+            "bit_flip_corruption",
+        )
+        .map(|q| q.sql)
+        .unwrap_or_default();
+    let xa_recovery_sql =
+        ChaosResilienceAndXaRecoverySqlCatalog::render_inflight_xa_recovery_statement(
+            dialect,
+            XaRecoveryAction::CommitPrepared,
+            "linda-chaos-xa-01",
+        )
+        .unwrap_or_default();
     let six_dialects_verified =
         ChaosResilienceAndXaRecoverySqlCatalog::verify_six_dialect_chaos_recovery_invariants()
             .unwrap_or(0);
 
-    let (win10_ttd_valid, win10_ttd_ps1) =
-        match Windows10TimeTravelDebuggingChaosReplayPlan::new(
-            "linda-chaos-harness.exe",
-            8,
-            true,
-            true,
-        ) {
-            Ok(p) => (true, p.render_windows10_powershell_ttd_script()),
-            Err(_) => (false, String::new()),
-        };
+    let (win10_ttd_valid, win10_ttd_ps1) = match Windows10TimeTravelDebuggingChaosReplayPlan::new(
+        "linda-chaos-harness.exe",
+        8,
+        true,
+        true,
+    ) {
+        Ok(p) => (true, p.render_windows10_powershell_ttd_script()),
+        Err(_) => (false, String::new()),
+    };
 
     format!(
         "{{\"ok\":true,\"seed\":{seed},\"campaigns\":{campaigns},\"node_count\":{node_count},\"write_quorum\":{write_quorum},\"read_quorum\":{read_quorum},\"operations\":{},\"fault_rate_permille\":{fault_rate_permille},\"writes_committed\":{},\"total_faults_applied\":{},\"bit_flips_injected\":{},\"corruptions_detected\":{},\"corruptions_self_healed\":{},\"overwritten_corruptions\":{},\"silent_corruptions\":{},\"recovery_catchups\":{},\"anti_entropy_ticks\":{},\"availability_permille\":{},\"invariant_checks_executed\":{},\"all_invariants_held\":{},\"converged_replicas\":{node_count},\"throughput_ops_per_sec\":{},\"six_dialects_verified\":{six_dialects_verified},\"dialect_chaos_sql\":{},\"xa_recovery_sql\":{},\"win10_ttd_valid\":{win10_ttd_valid},\"win10_ttd_launch_flag\":\"-tt\",\"win10_wer_dump_type\":2,\"win10_ttd_ps1\":{}}}",

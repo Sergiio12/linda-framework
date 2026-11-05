@@ -36,9 +36,6 @@ use dialect::SqlDialect;
 use fuzz_metamorphic_torture_sql::{
     DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog, DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
 };
-use resilience_fault_injection_sql::{
-    ChaosResilienceAndXaRecoverySqlCatalog, XaRecoveryAction, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
-};
 use linda_core::aead_envelope_kms::EnvelopeKmsVault;
 use linda_core::agentic_rag_pipeline::{PromptInjectionFirewall, PromptThreatVerdict};
 use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
@@ -48,12 +45,11 @@ use linda_core::bft_hotstuff_ebpf_lsm_zipf_chaos_scale::{
 };
 use linda_core::cedar_rebac::{ObjectRef, RelationTuple, SubjectSpec, ZanzibarRebacEngine};
 use linda_core::differential_fuzz_metamorphic_torture::UnifiedDeepTortureCampaignRunner;
-use linda_core::resilience_fault_injection_torture::UnifiedChaosResilienceCampaignRunner;
-use linda_core::windows_ipc::Windows10TimeTravelDebuggingChaosReplayPlan;
 use linda_core::distributed_session_vault::{BoundedSessionVault, SessionConcurrencyPolicy};
 use linda_core::graphql_federation_dataloader::QueryComplexityFirewall;
 use linda_core::hardware::HardwareProfile;
 use linda_core::jwt_compact::{base64url_encode, CompactJwtClaims, Hs256JwtCodec};
+use linda_core::resilience_fault_injection_torture::UnifiedChaosResilienceCampaignRunner;
 use linda_core::security_pentest_and_scalability_bench::{
     EdgeHttpInspectionInput, EdgeWafVerdict, HttpEdgeWafAndRequestSmugglingGuard,
     MultiCoreScalabilityStressEngine, SecurityRedTeamAuditSuite,
@@ -65,10 +61,13 @@ use linda_core::token_dpop::{
     DpopProofClaims, DpopRequestExpectation, DpopValidationPolicy, DpopVerifier,
 };
 use linda_core::webhook::hmac_sha256;
+use linda_core::windows_ipc::Windows10TimeTravelDebuggingChaosReplayPlan;
 use linda_core::windows_ipc::{
     LocalIpcEndpoint, Windows10DefenderNetworkProtectionAndSynAttackPlan,
-    Windows10PageHeapAppVerifierAndWerLocalDumpPlan,
-    Windows10RestrictedTokenAndWdacSandboxPlan,
+    Windows10PageHeapAppVerifierAndWerLocalDumpPlan, Windows10RestrictedTokenAndWdacSandboxPlan,
+};
+use resilience_fault_injection_sql::{
+    ChaosResilienceAndXaRecoverySqlCatalog, XaRecoveryAction, DEFAULT_CHAOS_FAULT_EVENTS_TABLE,
 };
 use security_scale_audit_sql::{
     PersistedSecurityWafPentestRow, SecurityPentestWafAndScalabilityTelemetrySqlCatalog,
@@ -1762,32 +1761,32 @@ fn build_differential_fuzz_json(
     let sql_dialects_verified =
         DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::verify_six_dialect_metamorphic_invariants()
             .unwrap_or(0);
-    let sample_sql = DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::create_fuzz_campaign_runs_ddl(
-        SqlDialect::Postgres,
-        DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
-    )
-    .unwrap_or_default();
+    let sample_sql =
+        DifferentialFuzzMetamorphicAndEvasionAuditSqlCatalog::create_fuzz_campaign_runs_ddl(
+            SqlDialect::Postgres,
+            DEFAULT_FUZZ_CAMPAIGN_RUNS_TABLE,
+        )
+        .unwrap_or_default();
 
-    let (win10_pageheap_ok, win10_gflags_hex, win10_wer_dump_hex) =
-        if let Ok(plan) = Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
+    let (win10_pageheap_ok, win10_gflags_hex, win10_wer_dump_hex) = if let Ok(plan) =
+        Windows10PageHeapAppVerifierAndWerLocalDumpPlan::new(
             "linda-fuzz-harness.exe",
             16,
             true,
             true,
         ) {
-            let ps1 = plan.render_windows10_powershell_pageheap_script();
-            (
-                ps1.contains("0x02000000") && ps1.contains("0x00001006"),
-                "0x02000000",
-                "0x00001006",
-            )
-        } else {
-            (false, "0x0", "0x0")
-        };
+        let ps1 = plan.render_windows10_powershell_pageheap_script();
+        (
+            ps1.contains("0x02000000") && ps1.contains("0x00001006"),
+            "0x02000000",
+            "0x00001006",
+        )
+    } else {
+        (false, "0x0", "0x0")
+    };
 
-    let ok = report.zero_divergences_and_zero_panics
-        && sql_dialects_verified == 6
-        && win10_pageheap_ok;
+    let ok =
+        report.zero_divergences_and_zero_panics && sql_dialects_verified == 6 && win10_pageheap_ok;
 
     format!(
         "{{\"ok\":{ok},\"elapsed_micros\":{},\
@@ -1921,21 +1920,17 @@ fn build_chaos_resilience_json(
         )
         .unwrap_or_default();
 
-    let (win10_ttd_ok, win10_ttd_ps1) =
-        if let Ok(plan) = Windows10TimeTravelDebuggingChaosReplayPlan::new(
-            "linda-chaos-harness.exe",
-            8,
-            true,
-            true,
-        ) {
-            let ps1 = plan.render_windows10_powershell_ttd_script();
-            (
-                ps1.contains("windbgx.exe -tt -accepteula -o") && ps1.contains("DumpType"),
-                ps1,
-            )
-        } else {
-            (false, String::new())
-        };
+    let (win10_ttd_ok, win10_ttd_ps1) = if let Ok(plan) =
+        Windows10TimeTravelDebuggingChaosReplayPlan::new("linda-chaos-harness.exe", 8, true, true)
+    {
+        let ps1 = plan.render_windows10_powershell_ttd_script();
+        (
+            ps1.contains("windbgx.exe -tt -accepteula -o") && ps1.contains("DumpType"),
+            ps1,
+        )
+    } else {
+        (false, String::new())
+    };
 
     let ok = report.all_invariants_held
         && report.silent_corruptions == 0

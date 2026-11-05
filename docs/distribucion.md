@@ -124,6 +124,15 @@ no compila.
 artefactos del workflow (no crea release) y el input `publish_crates` decide si
 se publica en crates.io. El token vive en el secreto `CARGO_REGISTRY_TOKEN`.
 
+Si el run encolado al pushear el tag muere sin ejecutar nada (por ejemplo, por
+un problema de facturación de GitHub Actions), no hace falta borrar y re-crear
+el tag: el workflow se puede relanzar **sobre el propio tag** y hace la release
+completa (crates, binarios y GitHub Release con sus notas del CHANGELOG):
+
+```bash
+gh workflow run release.yml --ref v0.1.0
+```
+
 ## Qué lleva cada archivo
 
 `linda-<versión>-<triple>.tar.gz` (y su `.sha256`) contiene:
