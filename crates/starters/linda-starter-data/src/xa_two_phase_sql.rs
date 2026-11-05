@@ -164,6 +164,28 @@ impl XaTwoPhaseSqlCatalog {
         Ok(stmt)
     }
 
+    /// Renders the engine-native Phase-2 abort statement for a validated `global_xid`.
+    ///
+    /// A coordinator that decides to roll back needs the same engine-native
+    /// path `COMMIT PREPARED` has: an indoubt `PREPARE TRANSACTION` on
+    /// PostgreSQL can only be discarded with `ROLLBACK PREPARED`, and an
+    /// indoubt MySQL `XA PREPARE` with `XA ROLLBACK`.
+    pub fn native_rollback_prepared_statement(
+        dialect: SqlDialect,
+        global_xid: &str,
+    ) -> Result<String, DialectError> {
+        let xid = validate_safe_xid(dialect, global_xid)?;
+        let safe_ident = xid.replace(['-', ':'], "_");
+        let stmt = match dialect {
+            SqlDialect::Postgres => format!("ROLLBACK PREPARED '{xid}'"),
+            SqlDialect::MySql | SqlDialect::MariaDb => format!("XA ROLLBACK '{xid}'"),
+            SqlDialect::Mssql => format!("ROLLBACK TRANSACTION [xa_{safe_ident}]"),
+            SqlDialect::Oracle => format!("ROLLBACK TO SAVEPOINT \"xa_{safe_ident}\""),
+            SqlDialect::Sqlite => format!("ROLLBACK TO SAVEPOINT \"xa_{safe_ident}\""),
+        };
+        Ok(stmt)
+    }
+
     /// Dialect-native `UPSERT` persisting a 2PC coordinator record (`PREPARING -> PREPARED -> COMMITTED|ABORTED`).
     pub fn upsert_global_tx_sql(
         dialect: SqlDialect,
@@ -260,6 +282,17 @@ mod tests {
                 .unwrap();
         assert!(mysql_prep.contains("XA PREPARE 'tx_9001'"));
 
+        let pg_rollback = XaTwoPhaseSqlCatalog::native_rollback_prepared_statement(
+            SqlDialect::Postgres,
+            "tx_9001",
+        )
+        .unwrap();
+        assert_eq!(pg_rollback, "ROLLBACK PREPARED 'tx_9001'");
+        let mysql_rollback =
+            XaTwoPhaseSqlCatalog::native_rollback_prepared_statement(SqlDialect::MySql, "tx_9001")
+                .unwrap();
+        assert!(mysql_rollback.contains("XA ROLLBACK 'tx_9001'"));
+
         for dialect in ALL_DIALECTS {
             assert!(
                 !XaTwoPhaseSqlCatalog::native_prepare_branch_statement(dialect, "tx_9001")
@@ -271,8 +304,18 @@ mod tests {
                     .unwrap()
                     .is_empty()
             );
+            assert!(
+                !XaTwoPhaseSqlCatalog::native_rollback_prepared_statement(dialect, "tx_9001")
+                    .unwrap()
+                    .is_empty()
+            );
         }
         assert!(XaTwoPhaseSqlCatalog::native_prepare_branch_statement(
+            SqlDialect::Postgres,
+            "tx'; DROP DATABASE--"
+        )
+        .is_err());
+        assert!(XaTwoPhaseSqlCatalog::native_rollback_prepared_statement(
             SqlDialect::Postgres,
             "tx'; DROP DATABASE--"
         )

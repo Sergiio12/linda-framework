@@ -15,6 +15,15 @@ ejecuta en cada push, así que no puede pudrirse sin que el CI lo diga.
 RUSTC=/ruta/a/rustc OUT=/tmp/linda-offline-check tools/offline-check/run.sh
 ```
 
+Si el sandbox ni siquiera tiene `rustc` (y su red alcanza npm pero no
+static.rust-lang.org), `bootstrap-rust.sh` monta un sysroot 1.88 completo a
+partir de los paquetes `@rustbin` de npm:
+
+```sh
+tools/offline-check/bootstrap-rust.sh
+export PATH=/tmp/rs/bin:$PATH LD_LIBRARY_PATH=/tmp/rs/lib
+```
+
 Si el `rustc` trae bibliotecas compartidas (los paquetes `@rustbin` de npm, por
 ejemplo), exporta antes su directorio `lib` en `LD_LIBRARY_PATH`.
 

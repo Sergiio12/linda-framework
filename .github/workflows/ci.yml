@@ -24,6 +24,11 @@ jobs:
           POSTGRES_DB: linda
           POSTGRES_USER: linda
           POSTGRES_PASSWORD: linda
+          # PREPARE TRANSACTION (the engine-native half of the XA two-phase
+          # commit tests) is disabled unless max_prepared_transactions is
+          # nonzero, and the GUC only takes effect at server start; initdb
+          # writes it into the cluster's postgresql.conf.
+          POSTGRES_INITDB_ARGS: "--c max_prepared_transactions=16"
         ports:
           - 5432:5432
         options: >-
