@@ -18,9 +18,9 @@ follows the workspace manifest, and every release tag is `v<version>`.
   proc-macro toolchain crates those macros need (`unicode-ident`,
   `proc-macro2`, `quote`, `syn`, `async-trait`) are vendored under
   `tools/offline-check/vendor/` with their licences, so a template drifting
-  from the macros' output no longer waits for CI to surface. The harness
-  grows to 20 binaries and 1871 tests; the SQLx databases, serde derives and
-  the web/actuator surface stay covered by the workspace build.
+  from the macros' output no longer waits for CI to surface. The SQLx
+  databases, serde derives and the web/actuator surface stay covered by the
+  workspace build.
 - The offline harness also compiles the **real** facade crate
   (`--no-default-features --features data`) against its real rlib chain, and
   `facade_surface_tests` exercises it the way consuming code does: the 292
@@ -41,7 +41,7 @@ follows the workspace manifest, and every release tag is `v<version>`.
   (`clippy-driver`/`cargo-clippy`) into the offline sysroot too, and
   completes sysroots that predate the change; the offline-check README
   documents the registry-free Clippy pass (`RUSTC=clippy-driver run.sh`),
-  which compiles, lints and runs the 1863 harness tests in one sweep.
+  which compiles, lints and runs the whole harness in one sweep.
 
 ## [0.1.0] — 2026-11-05
 
