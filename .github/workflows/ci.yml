@@ -16,7 +16,10 @@ permissions:
 jobs:
   quality:
     name: Format, build, test, lint, and inspect macros
-    runs-on: ubuntu-latest
+    # ubuntu-latest migra a Ubuntu 26.04 entre el 19-10-2026 y el 19-11-2026
+    # (actions/runner-images#14748); fijamos la imagen validada hasta que la
+    # compatibilidad con 26.04 se compruebe a propósito.
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -468,7 +471,7 @@ jobs:
 
   coverage:
     name: Coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -528,7 +531,7 @@ jobs:
 
   angular-petclinic:
     name: Angular Petclinic
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: examples/petclinic-angular
@@ -883,7 +886,7 @@ jobs:
 
   msrv:
     name: Minimum supported Rust 1.88
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out source
         uses: actions/checkout@v4

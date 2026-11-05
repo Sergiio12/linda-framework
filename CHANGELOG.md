@@ -4,6 +4,17 @@ All notable changes to the Linda framework are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the versioning
 follows the workspace manifest, and every release tag is `v<version>`.
 
+## [Unreleased]
+
+### Changed
+
+- CI and release workflows pin `ubuntu-24.04` instead of the floating
+  `ubuntu-latest` label. GitHub repoints that label to Ubuntu 26.04 over
+  2026-10-19 → 2026-11-19 (actions/runner-images#14748), and during the
+  window reruns land on different images; the pinned one is the image the
+  last green runs were validated on. Moving to Ubuntu 26.04 will be a
+  deliberate, tested change once the runner image is exercised on purpose.
+
 ## [0.1.0] — 2026-11-05
 
 First public release: twelve crates, a project generator and a fullstack
