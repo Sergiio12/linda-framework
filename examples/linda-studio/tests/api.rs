@@ -69,3 +69,34 @@ async fn rejects_large_bodies_and_keeps_instances_isolated() {
     let projects: Vec<Value> = response_json(second.get("/api/projects").await.unwrap()).await.unwrap();
     assert_eq!(projects.len(), 2);
 }
+
+#[linda::linda_web_test]
+async fn updates_existing_projects_and_never_upserts_missing_rows() {
+    let client = client().await;
+    let response = client.put_json("/api/projects/1", &json!({"name":"  New name  "})).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let project: Value = response_json(response).await.unwrap();
+    assert_eq!(project, json!({"id":1,"name":"New name"}));
+    for name in ["", "   "] {
+        assert_eq!(client.put_json("/api/projects/1", &json!({"name":name})).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(client.put_json("/api/projects/1", &json!({"name":"x".repeat(81)})).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+    client.delete("/api/projects/1").await.unwrap();
+    assert_eq!(client.put_json("/api/projects/1", &json!({"name":"Never recreate"})).await.unwrap().status(), StatusCode::NOT_FOUND);
+    let doc: Value = response_json(client.get("/openapi.json").await.unwrap()).await.unwrap();
+    assert!(doc["paths"]["/api/projects/{id}"]["put"].is_object());
+}
+
+#[linda::linda_web_test]
+async fn concurrent_update_and_delete_cannot_resurrect_a_project() {
+    let client = client().await;
+    let body = json!({"name":"Concurrent update"});
+    let (updated, deleted) = linda::tokio::join!(
+        client.put_json("/api/projects/1", &body),
+        client.delete("/api/projects/1")
+    );
+    assert!(matches!(updated.unwrap().status(), StatusCode::OK | StatusCode::NOT_FOUND));
+    assert_eq!(deleted.unwrap().status(), StatusCode::NO_CONTENT);
+    let projects: Vec<Value> = response_json(client.get("/api/projects").await.unwrap()).await.unwrap();
+    assert!(!projects.iter().any(|project| project["id"] == 1));
+}

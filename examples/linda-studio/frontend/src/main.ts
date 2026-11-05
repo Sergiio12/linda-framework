@@ -39,6 +39,7 @@ import {
   Heart,
   Plus,
   Trash2,
+  Pencil,
   RefreshCw,
   CircleHelp,
   Clock,
@@ -85,6 +86,7 @@ const icons = {
   Heart,
   Plus,
   Trash2,
+  Pencil,
   RefreshCw,
   CircleHelp,
   Clock,
@@ -304,7 +306,7 @@ function playground() {
     )
     .join(
       "",
-    )}</div><form id="request-form"><div class="request-url"><select id="request-method" aria-label="Método HTTP">${["GET", "POST", "DELETE"].map((m) => `<option ${m === playgroundMethod ? "selected" : ""}>${m}</option>`).join("")}</select><input id="request-path" aria-label="Ruta del endpoint" value="${esc(playgroundPath)}" required><button class="button primary" id="send-request" type="submit">Enviar ${i("arrow-right")}</button></div><label class="field-label" for="request-body">BODY <span>application/json</span></label><textarea id="request-body" spellcheck="false" rows="7">{\n  "name": "Mi próxima gran idea"\n}</textarea><div class="request-hint">${i("circle-help")} El body solo se envía en peticiones POST. Usa DELETE /api/projects/:id para eliminar.</div></form></section><section class="response-panel"><div class="panel-heading"><h2>${i("braces")} Respuesta</h2><span id="response-status">${esc(responseStatus)}</span></div><div class="response-meta"><span>JSON</span><span id="response-time">${responseTime}</span><button class="icon-button copy-btn" id="copy-response" data-copy="${esc(responseText)}" aria-label="Copiar respuesta">${i("copy")}</button></div><pre id="response-output" aria-live="polite">${esc(responseText)}</pre></section></div><section class="projects-panel"><div class="section-heading"><div><span class="section-kicker">REPOSITORY EN ACCIÓN</span><h2>Tu pequeño laboratorio.</h2><p class="muted">Proyectos en memoria, compartidos por esta instancia. Se reinician al detener la API.</p></div><button class="button secondary" id="refresh-projects">${i("refresh-cw")} Actualizar</button></div><div id="project-list" class="project-list"><p class="muted">Cargando proyectos…</p></div><form id="project-form" class="project-form"><label for="project-name" class="sr-only">Nombre del proyecto</label><input id="project-name" required maxlength="80" placeholder="Dale un nombre a tu próxima idea…"><button class="button primary" type="submit">${i("plus")} Crear proyecto</button></form><p id="project-error" role="alert" class="form-error"></p></section><div class="info-callout">${i("shield-check")}<div><strong>Un laboratorio, no un entorno de producción.</strong><p>Esta API de ejemplo no requiere autenticación y limita el tamaño de entrada. No introduzcas datos personales ni secretos. El modo de demostración Node se identifica arriba; no ejecuta Rust.</p></div></div>`;
+    )}</div><form id="request-form"><div class="request-url"><select id="request-method" aria-label="Método HTTP">${["GET", "POST", "PUT", "DELETE"].map((m) => `<option ${m === playgroundMethod ? "selected" : ""}>${m}</option>`).join("")}</select><input id="request-path" aria-label="Ruta del endpoint" value="${esc(playgroundPath)}" required><button class="button primary" id="send-request" type="submit">Enviar ${i("arrow-right")}</button></div><label class="field-label" for="request-body">BODY <span>application/json</span></label><textarea id="request-body" spellcheck="false" rows="7">{\n  "name": "Mi próxima gran idea"\n}</textarea><div class="request-hint">${i("circle-help")} El body se envía en peticiones POST y PUT. Usa DELETE /api/projects/:id para eliminar.</div></form></section><section class="response-panel"><div class="panel-heading"><h2>${i("braces")} Respuesta</h2><span id="response-status">${esc(responseStatus)}</span></div><div class="response-meta"><span>JSON</span><span id="response-time">${responseTime}</span><button class="icon-button copy-btn" id="copy-response" data-copy="${esc(responseText)}" aria-label="Copiar respuesta">${i("copy")}</button></div><pre id="response-output" aria-live="polite">${esc(responseText)}</pre></section></div><section class="projects-panel"><div class="section-heading"><div><span class="section-kicker">REPOSITORY EN ACCIÓN</span><h2>Tu pequeño laboratorio.</h2><p class="muted">Proyectos en memoria, compartidos por esta instancia. Se reinician al detener la API.</p></div><button class="button secondary" id="refresh-projects">${i("refresh-cw")} Actualizar</button></div><div id="project-list" class="project-list"><p class="muted">Cargando proyectos…</p></div><form id="project-form" class="project-form"><label for="project-name" class="sr-only">Nombre del proyecto</label><input id="project-name" required maxlength="80" placeholder="Dale un nombre a tu próxima idea…"><button class="button primary" type="submit">${i("plus")} Crear proyecto</button></form><p id="project-error" role="alert" class="form-error"></p></section><div class="info-callout">${i("shield-check")}<div><strong>Un laboratorio, no un entorno de producción.</strong><p>Esta API de ejemplo no requiere autenticación y limita el tamaño de entrada. No introduzcas datos personales ni secretos. El modo de demostración Node se identifica arriba; no ejecuta Rust.</p></div></div>`;
 }
 function examples() {
   return `${heading("DEL CONCEPTO AL CÓDIGO", "No empieces de una hoja en blanco.", "Aplicaciones del repositorio que muestran cómo conectar el framework con una interfaz real.")}<div class="example-grid"><div class="example-card"><div class="example-art studio-art"><span class="logo-mark">l<span>.</span></span><div><strong>Linda Studio</strong><small>Estás aquí.</small></div><span class="example-pill">NUEVO</span></div><div class="example-content"><span class="section-kicker">RUST + TYPESCRIPT + VITE</span><h2>El framework, en primera persona.</h2><p>Documentación navegable, catálogo de módulos y un playground con API Linda: IoC, macros, validación, repositorios en memoria y Actuator.</p><div class="tag-row"><span>REST</span><span>IoC</span><span>Validation</span><span>Actuator</span></div><a href="#/playground" class="button primary">Explorar la API ${i("arrow-right")}</a><a class="text-link" target="_blank" rel="noreferrer" href="${repo}/tree/arena/4c732454-linda-framework/examples/linda-studio">Ver código fuente ${i("arrow-up-right")}</a></div></div><div class="example-card"><div class="example-art pet-art">${i("heart")}<div><strong>Petclinic</strong><small>Cuidado con cariño.</small></div></div><div class="example-content"><span class="section-kicker">RUST + ANGULAR + SQLITE</span><h2>Un clásico. Un nuevo lenguaje.</h2><p>Gestión de mascotas con capas de dominio, aplicación, infraestructura y presentación. Incluye persistencia SQLite, eventos y tareas programadas.</p><div class="tag-row"><span>Clean Architecture</span><span>SQLx</span><span>Angular</span></div><a class="button secondary" href="${repo}/tree/main/examples/petclinic-rust" target="_blank" rel="noreferrer">Explorar backend ${i("arrow-up-right")}</a><a class="text-link" href="${repo}/tree/main/examples/petclinic-angular" target="_blank" rel="noreferrer">Explorar frontend ${i("arrow-up-right")}</a></div></div></div>`;
@@ -589,7 +591,7 @@ async function loadProjects(token: number) {
       ? projects
           .map(
             (p) =>
-              `<div class="project-row"><span class="project-avatar">${i("file-code-2")}</span><div><strong>${esc(p.name)}</strong><small>project-${p.id} · Repository en memoria</small></div><span class="project-id">#${p.id}</span><button class="icon-button delete-project" data-id="${p.id}" aria-label="Eliminar ${esc(p.name)}">${i("trash-2")}</button></div>`,
+              `<div class="project-row"><span class="project-avatar">${i("file-code-2")}</span><div><strong>${esc(p.name)}</strong><small>project-${p.id} · Repository en memoria</small></div><span class="project-id">#${p.id}</span><button class="icon-button edit-project" data-id="${p.id}" aria-label="Editar ${esc(p.name)}">${i("pencil")}</button><button class="icon-button delete-project" data-id="${p.id}" aria-label="Eliminar ${esc(p.name)}">${i("trash-2")}</button></div>`,
           )
           .join("")
       : '<div class="empty-projects">Aún no hay proyectos. Tu próxima idea puede ser la primera.</div>';
@@ -612,6 +614,14 @@ async function loadProjects(token: number) {
         }
       }),
     );
+    list.querySelectorAll<HTMLButtonElement>(".edit-project").forEach((b) =>
+      b.addEventListener("click", () => {
+        const project = projects.find(
+          (project) => project.id === Number(b.dataset.id),
+        );
+        if (project) editProject(project, token);
+      }),
+    );
     iconRefresh();
   } catch {
     if (token !== pageToken) return;
@@ -620,6 +630,60 @@ async function loadProjects(token: number) {
       list.innerHTML =
         '<p class="form-error">No se pudieron cargar los proyectos. Comprueba la conexión y pulsa Actualizar.</p>';
   }
+}
+function editProject(project: { id: number; name: string }, token: number) {
+  showModal(
+    `<div class="modal-title-row"><span class="module-icon orange">${i("pencil")}</span><button class="icon-button" data-close aria-label="Cerrar la ventana">${i("x")}</button></div><span class="section-kicker">PROJECT-${project.id} · PUT</span><h2 id="modal-title">Una idea, un nuevo nombre.</h2><p>El identificador no cambia. El nombre se valida en el servidor antes de guardarlo.</p><form id="edit-project-form"><label for="edit-project-name" class="field-label">NOMBRE DEL PROYECTO</label><input id="edit-project-name" class="edit-name-input" required value="${esc(project.name)}" aria-describedby="edit-project-error"><p id="edit-project-error" role="alert" class="form-error"></p><div class="edit-actions"><button type="button" id="cancel-edit" class="button secondary">Cancelar</button><button type="submit" class="button primary">Guardar cambios ${i("check")}</button></div></form>`,
+  );
+  const input = document.querySelector<HTMLInputElement>("#edit-project-name")!;
+  input.focus();
+  input.select();
+  document.querySelector("#cancel-edit")!.addEventListener("click", closeModal);
+  const form = document.querySelector<HTMLFormElement>("#edit-project-form")!;
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const button = form.querySelector<HTMLButtonElement>("[type=submit]")!;
+    const error = form.querySelector("#edit-project-error")!;
+    button.disabled = true;
+    error.textContent = "";
+    try {
+      const response = await fetch(`/api/projects/${project.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: input.value }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) {
+        let detail = "No se pudo guardar el proyecto. Inténtalo de nuevo.";
+        if (response.status === 404)
+          detail =
+            "Este proyecto ya no existe. Cierra la ventana y actualiza la lista.";
+        else {
+          try {
+            const problem = await response.json();
+            detail = problem.detail || detail;
+          } catch {}
+        }
+        throw Error(detail);
+      }
+      // The user may have closed the dialog or navigated while saving.
+      if (token !== pageToken || !form.isConnected) return;
+      closeModal();
+      toast("Proyecto actualizado");
+      await loadProjects(token);
+      document
+        .querySelector<HTMLButtonElement>(
+          `.edit-project[data-id="${project.id}"]`,
+        )
+        ?.focus();
+    } catch (err) {
+      if (form.isConnected)
+        error.textContent =
+          err instanceof Error ? err.message : "API no disponible";
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 async function sendRequest() {
   const token = pageToken;
@@ -639,7 +703,7 @@ async function sendRequest() {
     toast("Utiliza una ruta local /api, /actuator o /openapi.json.");
     return;
   }
-  if (method === "POST") {
+  if (method === "POST" || method === "PUT") {
     try {
       JSON.parse(body);
     } catch {
@@ -653,7 +717,7 @@ async function sendRequest() {
   try {
     const r = await fetch(path, {
       method,
-      ...(method === "POST"
+      ...(method === "POST" || method === "PUT"
         ? { headers: { "Content-Type": "application/json" }, body }
         : {}),
       signal: AbortSignal.timeout(10000),

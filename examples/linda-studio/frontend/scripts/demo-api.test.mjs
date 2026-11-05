@@ -117,3 +117,65 @@ test("OpenAPI advertises only implemented application methods", () =>
     assert.ok(doc.paths["/api/projects/{id}"].delete);
     assert.equal((await request("/unknown")).status, 404);
   }));
+
+test("PUT validates and replaces existing projects without changing identity", () =>
+  withServer(async (request) => {
+    const created = await (
+      await request("/api/projects", post("Original"))
+    ).json();
+    const path = `/api/projects/${created.id}`;
+    const update = (name) => ({ ...post(name), method: "PUT" });
+    for (const name of ["", "   ", "x".repeat(81), 12])
+      assert.equal((await request(path, update(name))).status, 422);
+    assert.equal(
+      (await (await request("/api/projects")).json()).find(
+        (p) => p.id === created.id,
+      ).name,
+      "Original",
+    );
+    const response = await request(path, update("  Nuevo nombre  "));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      id: created.id,
+      name: "Nuevo nombre",
+    });
+    assert.equal(
+      (await request("/api/projects/missing", update("Valid"))).status,
+      400,
+    );
+    await request(path, { method: "DELETE" });
+    assert.equal((await request(path, update("Never resurrect"))).status, 404);
+    assert.equal(
+      (await (await request("/api/projects")).json()).some(
+        (p) => p.id === created.id,
+      ),
+      false,
+    );
+  }));
+
+test("PUT enforces JSON and body limits and is described in OpenAPI", () =>
+  withServer(async (request) => {
+    const path = "/api/projects/1";
+    const options = { ...post("Name"), method: "PUT" };
+    assert.equal((await request(path, { ...options, body: "{" })).status, 400);
+    assert.equal(
+      (
+        await request(path, {
+          ...options,
+          headers: { "Content-Type": "text/plain" },
+        })
+      ).status,
+      415,
+    );
+    assert.equal(
+      (
+        await request(path, {
+          ...options,
+          body: JSON.stringify({ name: "x".repeat(17000) }),
+        })
+      ).status,
+      413,
+    );
+    const doc = await (await request("/openapi.json")).json();
+    assert.ok(doc.paths["/api/projects/{id}"].put);
+  }));

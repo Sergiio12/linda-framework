@@ -81,6 +81,11 @@ test("playground sends requests, shows validation and rejects external URLs", as
   await page.locator("#request-body").fill('{"name":""}');
   await page.getByRole("button", { name: "Enviar", exact: true }).click();
   await expect(page.locator("#response-status")).toContainText("422");
+  await page.locator("#request-method").selectOption("PUT");
+  await page.locator("#request-path").fill("/api/projects/99999999");
+  await page.locator("#request-body").fill('{"name":"Valid update"}');
+  await page.getByRole("button", { name: "Enviar", exact: true }).click();
+  await expect(page.locator("#response-status")).toContainText("404");
   await page.locator("#request-path").fill("https://example.com");
   await page.getByRole("button", { name: "Enviar", exact: true }).click();
   await expect(page.locator("#toast")).toContainText("ruta local");
@@ -264,4 +269,60 @@ test("diagnostics handles network failure and recovers", async ({ page }) => {
   await expect(page.locator("#diagnostic-health .reading-summary")).toHaveText(
     "UP",
   );
+});
+
+test("projects can be edited with validation and survive reload", async ({
+  page,
+}) => {
+  await page.goto("/#/playground");
+  const name = `Edit test ${Date.now()}`;
+  await page.locator("#project-name").fill(name);
+  await page.getByRole("button", { name: "Crear proyecto" }).click();
+  const row = page.locator(".project-row").filter({ hasText: name });
+  await row.getByRole("button", { name: "Editar" }).click();
+  await expect(page.locator("#edit-project-name")).toBeFocused();
+  await page.locator("#edit-project-name").fill("   ");
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.locator("#edit-project-error")).not.toBeEmpty();
+  const renamed = `Renamed <script> ${Date.now()}`;
+  await page.locator("#edit-project-name").fill(renamed);
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  const updatedRow = page.locator(".project-row").filter({ hasText: renamed });
+  await expect(updatedRow).toBeVisible();
+  await expect(page.locator("#project-list script")).toHaveCount(0);
+  await updatedRow.getByRole("button", { name: "Eliminar" }).click();
+  await expect(updatedRow).toHaveCount(0);
+});
+
+test("edit cancellation does not save and server failures keep the dialog open", async ({
+  page,
+}) => {
+  await page.goto("/#/playground");
+  const edit = page.locator(".edit-project").first();
+  await edit.click();
+  await page.locator("#edit-project-name").fill("Not saved");
+  await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await page.route("**/api/projects/*", (route) =>
+    route.request().method() === "PUT"
+      ? route.fulfill({
+          status: 404,
+          contentType: "application/problem+json",
+          body: '{"detail":"Missing"}',
+        })
+      : route.continue(),
+  );
+  await page.locator("#edit-project-name").fill("Valid name");
+  await page.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.locator("#edit-project-error")).toContainText(
+    "ya no existe",
+  );
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Guardar cambios" }),
+  ).toBeEnabled();
 });

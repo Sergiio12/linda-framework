@@ -85,6 +85,7 @@ export async function verifyServer({
   assert.ok(doc.paths["/api/projects"]?.get);
   assert.ok(doc.paths["/api/projects"]?.post);
   assert.ok(doc.paths["/api/projects/{id}"]?.delete);
+  assert.ok(doc.paths["/api/projects/{id}"]?.put);
 
   const post = (name) => ({
     method: "POST",
@@ -111,9 +112,22 @@ export async function verifyServer({
   assert.ok(Number.isSafeInteger(project.id));
   const path = `/api/projects/${project.id}`;
   try {
+    const invalidUpdate = await request(path, { ...post(""), method: "PUT" });
+    assert.equal(invalidUpdate.status, 422);
+    const updated = await request(path, {
+      ...post(`  ${name} edited  `),
+      method: "PUT",
+    });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(await updated.json(), {
+      id: project.id,
+      name: `${name} edited`,
+    });
     const list = await (await request("/api/projects")).json();
     assert.ok(
-      list.some((item) => item.id === project.id && item.name === name),
+      list.some(
+        (item) => item.id === project.id && item.name === `${name} edited`,
+      ),
     );
     assert.deepEqual(
       list.map((item) => item.id),
@@ -123,6 +137,11 @@ export async function verifyServer({
     assert.equal((await request(path, { method: "DELETE" })).status, 204);
   }
   assert.equal((await request(path, { method: "DELETE" })).status, 404);
+  assert.equal(
+    (await request(path, { ...post("Must stay deleted"), method: "PUT" }))
+      .status,
+    404,
+  );
   return {
     mode: identity.mode,
     assets: checkAssets,

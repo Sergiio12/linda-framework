@@ -14,6 +14,7 @@ export function createDemoServer() {
     { path: "/api/hello", method: "get" },
     { path: "/api/projects", method: "get" },
     { path: "/api/projects", method: "post" },
+    { path: "/api/projects/{id}", method: "put" },
     { path: "/api/projects/{id}", method: "delete" },
   ];
   const server = createServer(async (req, res) => {
@@ -57,7 +58,15 @@ export function createDemoServer() {
         200,
         [...projects.values()].sort((a, b) => a.id - b.id),
       );
-    if (req.method === "POST" && path === "/api/projects") {
+    const updating =
+      req.method === "PUT" && /^\/api\/projects\/[^/]+$/.test(path);
+    if ((req.method === "POST" && path === "/api/projects") || updating) {
+      const idText = path.split("/").at(-1);
+      if (
+        updating &&
+        (!/^\d+$/.test(idText) || !Number.isSafeInteger(Number(idText)))
+      )
+        return problem(400, "ID inválido");
       let bytes = 0;
       const chunks = [];
       try {
@@ -89,9 +98,16 @@ export function createDemoServer() {
             422,
             "El nombre debe tener entre 1 y 80 caracteres y no estar vacío",
           );
-        const project = { id: nextId++, name: body.name.trim() };
+        // Existence is checked immediately before saving, after the body has
+        // finished arriving: a concurrent DELETE must not be undone by a PUT.
+        if (updating && !projects.has(Number(idText)))
+          return problem(404, "El proyecto no existe");
+        const project = {
+          id: updating ? Number(idText) : nextId++,
+          name: body.name.trim(),
+        };
         projects.set(project.id, project);
-        return send(201, project);
+        return send(updating ? 200 : 201, project);
       } catch {
         if (!res.destroyed) return problem(400, "No se pudo leer la solicitud");
       }
@@ -164,6 +180,35 @@ export function createDemoServer() {
             },
           },
           "/api/projects/{id}": {
+            put: {
+              parameters: [
+                {
+                  name: "id",
+                  in: "path",
+                  required: true,
+                  schema: { type: "integer" },
+                },
+              ],
+              requestBody: {
+                required: true,
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      required: ["name"],
+                      properties: {
+                        name: { type: "string", minLength: 1, maxLength: 80 },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: {
+                200: { description: "Proyecto actualizado" },
+                404: { description: "No existe" },
+                422: { description: "Entrada inválida" },
+              },
+            },
             delete: {
               parameters: [
                 {

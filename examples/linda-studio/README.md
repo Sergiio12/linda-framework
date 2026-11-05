@@ -12,8 +12,8 @@ Una web completa en español para conocer y utilizar Linda Framework. Incluye do
 - Arquitectura, ejemplos Petclinic/Studio, resumen de versión y comunidad.
 - Búsqueda con `Ctrl/⌘ K`, navegación por teclado y modales con foco acotado.
 - Tema claro/oscuro persistente, diseño adaptable y fuentes servidas localmente.
-- Playground GET/POST/DELETE con estado, duración, cuerpo JSON, validación y errores.
-- Creación, listado y eliminación de proyectos compartidos en memoria por instancia.
+- Playground GET/POST/PUT/DELETE con estado, duración, cuerpo JSON, validación y errores.
+- Creación, listado, edición y eliminación de proyectos compartidos en memoria por instancia.
 - Panel de estado con salud, información, métricas y rutas leídas del servidor; manejo independiente de errores y sondas degradadas (`503`).
 - Backend Rust con `#[component]`, `#[rest_controller]`, `Repository`, `Validate`, `ValidatedJson`, `ApplicationContext`, `WebApplication` y Actuator.
 
@@ -83,12 +83,15 @@ La demo implementa el contrato de proyectos, saludo y un subconjunto diagnóstic
 | GET | `/api/hello` | Saludo, versión y `mode` (`rust`/`demo`). |
 | GET | `/api/projects` | Proyectos ordenados por ID. |
 | POST | `/api/projects` | `{ "name": "Una idea" }` → `201` y proyecto creado. |
+| PUT | `/api/projects/:id` | `{ "name": "Nuevo nombre" }` → `200`; solo actualiza proyectos existentes. |
 | DELETE | `/api/projects/:id` | `204` si existe, `404` si no existe, `400` si el ID no es válido. |
 | GET | `/openapi.json` | Documento generado por `WebApplication` en Rust. |
 | GET | `/actuator/health` | Estado de salud. |
 | GET | `/actuator/info` | Información de aplicación. |
 | GET | `/actuator/metrics` | Métricas; formato real de Linda en Rust, resumen demo en Node. |
 | GET | `/actuator/mappings` | Mapa de rutas; formato real de Linda en Rust, subconjunto demo en Node. |
+
+La edición conserva el ID. Un PUT a un ID inexistente devuelve `404` y no crea filas. Las mutaciones Rust se serializan con un mutex asíncrono para impedir que una actualización recree un proyecto eliminado concurrentemente. No hay control de versión: entre dos ediciones válidas gana la última.
 
 El nombre es una cadena de 1–80 caracteres, no puede contener solo espacios y se recorta al guardar. El body máximo es de 16 KiB. Los errores de validación son `422` con `application/problem+json`. No hay persistencia: al reiniciar vuelven los dos proyectos iniciales. Distintas personas usando la misma instancia comparten su repositorio.
 
@@ -101,7 +104,7 @@ linda-studio/
 ├── src/
 │   ├── lib.rs                  # Entidad, DTO, servicio, controlador y composition root
 │   └── main.rs                 # Assets, listener y cierre ordenado
-├── tests/api.rs                # Cinco pruebas HTTP reales con linda-starter-test
+├── tests/api.rs                # Siete pruebas HTTP reales con linda-starter-test
 └── frontend/
     ├── src/content.ts          # Guías, módulos y snippets
     ├── src/main.ts             # Vistas, navegación, búsqueda y cliente API
@@ -110,7 +113,7 @@ linda-studio/
     ├── scripts/demo-api.mjs    # Sustituto Node explícito, independiente de Rust
     ├── scripts/demo-api.test.mjs
     ├── scripts/verify-server.mjs # Verificación HTTP de una instancia real
-    ├── tests/studio.spec.ts    # Catorce pruebas E2E
+    ├── tests/studio.spec.ts    # Dieciséis pruebas E2E
     └── tests/production.spec.ts # Contrato HTTP y assets, solo con Rust
 ```
 
@@ -157,15 +160,19 @@ STUDIO_BASE_URL=http://127.0.0.1:8081 npm run verify:server
 
 Este verificador exige `mode: rust` por defecto y comprueba HTML de producción, JS, CSS, fuentes locales, CRUD, validación, límite de body, OpenAPI y exclusión de endpoints operativos. No confunde la demo con Rust. Para verificar expresamente solo el contrato de la demo: `STUDIO_EXPECT_MODE=demo npm run verify:server -- --api-only`.
 
-El workflow `.github/workflows/linda-studio.yml` ejecuta dos recorridos: frontend con demo, y consumidor Rust con sus pruebas HTTP, assets compilados y las quince pruebas de navegador/producción contra `cargo run`, sin Vite. No incluye esta aplicación en los paquetes publicados del framework.
+El workflow `.github/workflows/linda-studio.yml` ejecuta dos recorridos: frontend con demo, y consumidor Rust con sus pruebas HTTP, assets compilados y las diecisiete pruebas de navegador/producción contra `cargo run`, sin Vite. No incluye esta aplicación en los paquetes publicados del framework.
 
 ### Estado de la verificación en el entorno de creación
 
 - `npm run build`: correcto.
-- Once pruebas Node: correctas (ocho de la demo y tres del verificador HTTP).
-- Catorce pruebas E2E Chromium: correctas, incluyendo vista móvil, diagnósticos, errores parciales y recuperación. La prueba adicional de producción Rust se omite explícitamente en modo demo.
+- Trece pruebas Node: correctas (diez de la demo y tres del verificador HTTP).
+- Dieciséis pruebas E2E Chromium: correctas, incluyendo vista móvil, edición con validación, diagnósticos, errores parciales y recuperación. La prueba adicional de producción Rust se omite explícitamente en modo demo.
 - Inspección visual en escritorio y móvil: realizada.
 - Compilación/pruebas Rust: **no ejecutadas localmente**, porque el entorno no tiene Rust/Cargo y no permite acceder al registro Rust. Se han contrastado las llamadas con las firmas del checkout; quedan pendientes de ejecución en un entorno con toolchain o en CI. No se ha ejecutado la suite completa del framework.
+
+### Estado de CI tras subir la rama
+
+Los cambios se han subido a `arena/4c732454-linda-framework`. La ejecución [Linda Studio 42116002699](https://github.com/Sergiio12/linda-framework/actions/runs/42116002699) no llegó a iniciar los jobs: GitHub informa de pagos recientes fallidos o límite de gasto de Actions insuficiente. La compilación Rust y el recorrido de producción siguen **pendientes**, no fallidos por un error de código observado. Hay que revisar **Billing & plans** de la cuenta propietaria y volver a ejecutar el workflow. No se ha cambiado ninguna configuración de facturación.
 
 ## Límites y publicación
 

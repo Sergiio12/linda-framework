@@ -51,7 +51,7 @@ El router se construye una vez y los handlers comparten las instancias mediante 
 
 `#[rest_controller]` sobre un `impl` genera el registro de rutas y sus descripciones. `WebApplication` produce OpenAPI a partir de las rutas y los esquemas explícitos añadidos por la aplicación.
 
-Studio utiliza `InMemoryRepository<Project, u64>` y el derive `Repository`. La memoria es deliberada: no necesita credenciales ni base de datos para aprender. Los datos se pierden al reiniciar el proceso. Como el adapter usa un `HashMap`, el servicio ordena por ID antes de publicar la lista. Los identificadores se asignan con un contador atómico.
+Studio utiliza `InMemoryRepository<Project, u64>` y el derive `Repository`. La memoria es deliberada: no necesita credenciales ni base de datos para aprender. Los datos se pierden al reiniciar el proceso. Como el adapter usa un `HashMap`, el servicio ordena por ID antes de publicar la lista. Los identificadores se asignan con un contador atómico. La edición se realiza con PUT, conserva el identificador y exige que exista el registro. Un mutex asíncrono serializa las mutaciones Rust para que un PUT no recree una fila eliminada concurrentemente. Las ediciones no tienen control optimista de versión: entre dos ediciones válidas gana la última.
 
 `NewProject` requiere un nombre no vacío, de hasta 80 caracteres. `ValidatedJson` rechaza entradas inválidas con Problem Details. El servicio normaliza los espacios exteriores. Se limita el body a 16 KiB. Los nombres insertados se escapan antes de renderizarlos y se ha probado una entrada con apariencia de HTML para evitar una regresión XSS.
 
@@ -94,10 +94,15 @@ El panel **Estado del backend** lee `/actuator/health`, `/actuator/info`, `/actu
 En este entorno se han ejecutado correctamente:
 
 - comprobación TypeScript y build de producción con Vite;
-- once pruebas Node: ocho del contrato de la API de demostración y tres del verificador de instancias;
-- catorce pruebas E2E en Chromium: navegación, código, búsqueda, filtros, modales, tema, requests, validación, protección de URLs, CRUD, escape HTML, recuperación de errores, menú móvil, enlace de salto al contenido, diagnóstico operativo y ausencia de desbordamiento horizontal;
+- trece pruebas Node: diez del contrato de la API de demostración y tres del verificador de instancias;
+- dieciséis pruebas E2E en Chromium: navegación, código, búsqueda, filtros, modales, tema, requests, validación, protección de URLs, CRUD, escape HTML, recuperación de errores, menú móvil, enlace de salto al contenido, diagnóstico operativo y ausencia de desbordamiento horizontal;
 - inspección visual de la página en escritorio y móvil.
 
-Se incluyen cinco pruebas HTTP en Rust con `linda-starter-test`, además de un workflow específico que compila el consumidor y sus assets y ejecuta las mismas pruebas de navegador contra el binario real, sin Vite ni Node demo. Una prueba adicional de producción verifica HTML, JS, CSS y fuentes servidas por Rust, además del contrato HTTP completo; se omite explícitamente en modo demo. El verificador rechaza una identidad `demo` cuando se exige `rust`. **No se han ejecutado Cargo ni las pruebas Rust localmente** por ausencia de toolchain y acceso al registro Rust en este entorno. El workflow queda preparado, no se afirma que ya haya pasado. La suite existente completa del framework tampoco se ha ejecutado en esta sesión.
+Se incluyen siete pruebas HTTP en Rust con `linda-starter-test`, además de un workflow específico que compila el consumidor y sus assets y ejecuta las mismas pruebas de navegador contra el binario real, sin Vite ni Node demo. Una prueba adicional de producción verifica HTML, JS, CSS y fuentes servidas por Rust, además del contrato HTTP completo; se omite explícitamente en modo demo. El verificador rechaza una identidad `demo` cuando se exige `rust`. **No se han ejecutado Cargo ni las pruebas Rust localmente** por ausencia de toolchain y acceso al registro Rust en este entorno. El workflow queda preparado, no se afirma que ya haya pasado. La suite existente completa del framework tampoco se ha ejecutado en esta sesión.
 
 Consulta las instrucciones reproducibles en [`examples/linda-studio/README.md`](../examples/linda-studio/README.md).
+
+
+### Ejecución remota observada
+
+Tras subir los cambios se inspeccionaron los check runs de [Linda Studio 42116002699](https://github.com/Sergiio12/linda-framework/actions/runs/42116002699). Ambos jobs terminaron sin ejecutar pasos: GitHub anotó que los trabajos no se iniciaron por pagos recientes fallidos o por el límite de gasto de Actions. Esto bloquea la verificación remota de Rust; no constituye un resultado de compilación ni un fallo observado en las pruebas. La solución requiere revisar **Billing & plans** en la cuenta propietaria y volver a lanzar CI. No se han alterado los controles de facturación.
