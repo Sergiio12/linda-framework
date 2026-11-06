@@ -12,7 +12,9 @@ import {
 } from "./domain/shared.mjs";
 import { upgradeState } from "./domain/migration.mjs";
 import { catalogue } from "./domain/catalogue.mjs";
-import { purchasing, recordMovement } from "./domain/purchasing.mjs";
+import { purchasing } from "./domain/purchasing.mjs";
+import { recordMovement } from "./domain/stock.mjs";
+import { orderMaterials, ensureConsumed } from "./domain/order-materials.mjs";
 export { today, problem } from "./domain/shared.mjs";
 export { upgradeState } from "./domain/migration.mjs";
 import { randomUUID } from "node:crypto";
@@ -212,6 +214,10 @@ export function act(s, v, now = new Date()) {
     case "save_technician":
       result = catalogue(s, v);
       break;
+    case "save_order_breakdown":
+    case "consume_order_materials":
+      result = orderMaterials(s, v, now);
+      break;
     case "save_supplier":
     case "save_purchase_order":
     case "set_purchase_status":
@@ -266,11 +272,19 @@ export function act(s, v, now = new Date()) {
         technician_id = num(v, "technician_id");
       find(s, "vehicles", vehicle_id);
       activeTechnician(s, technician_id);
+      const estimate_cents = num(v, "estimate_cents", 0, 100000000);
+      if (o.pricing_mode === "detailed" && estimate_cents !== o.estimate_cents)
+        problem(409, "El importe se calcula desde el desglose de la orden");
+      if (o.materials_consumed && vehicle_id !== o.vehicle_id)
+        problem(
+          409,
+          "No se puede cambiar el vehículo después de consumir materiales",
+        );
       Object.assign(o, {
         vehicle_id,
         technician_id,
         title: text(v, "title", 2, 120),
-        estimate_cents: num(v, "estimate_cents", 0, 100000000),
+        estimate_cents,
         notes: notes(v),
       });
       result = o;
@@ -328,6 +342,10 @@ export function act(s, v, now = new Date()) {
       find(s, "vehicles", vid);
       activeTechnician(s, tech);
       result = add(s, "orders", {
+        pricing_mode: "manual",
+        labor_cents: 0,
+        parts: [],
+        materials_consumed: false,
         vehicle_id: vid,
         title: text(v, "title", 2, 120),
         technician_id: tech,
@@ -360,6 +378,7 @@ export function act(s, v, now = new Date()) {
       )
         problem(409, "Transición de estado no permitida");
       if (status === "en_curso") activeTechnician(s, o.technician_id);
+      if (status === "listo") ensureConsumed(o);
       o.status = status;
       result = o;
       break;
@@ -386,10 +405,15 @@ export function act(s, v, now = new Date()) {
         problem(409, "La orden aún no está lista");
       if (s.invoices.some((i) => i.order_id === oid))
         problem(409, "Esta orden ya tiene un documento de cobro");
+      ensureConsumed(o);
       const car = find(s, "vehicles", o.vehicle_id),
         sub = o.estimate_cents,
         tax = Math.floor((sub * 21 + 50) / 100);
       result = add(s, "invoices", {
+        pricing_mode: o.pricing_mode,
+        labor_cents: o.labor_cents,
+        parts: structuredClone(o.parts),
+        order_title: o.title,
         order_id: oid,
         customer_id: car.customer_id,
         number: `NX-${day.slice(0, 4)}-${s.next_id}`,

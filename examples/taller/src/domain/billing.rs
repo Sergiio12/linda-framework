@@ -12,6 +12,7 @@ pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
             if rows(s, "invoices").iter().any(|i| i["order_id"] == oid) {
                 return Err((409, "Esta orden ya tiene un documento de cobro".into()));
             }
+            super::order_materials::ensure_consumed(&o)?;
             let car = find(s, "vehicles", o["vehicle_id"].as_i64().unwrap())?;
             let subtotal = o["estimate_cents"].as_i64().unwrap();
             let tax = (subtotal * 21 + 50) / 100;
@@ -19,7 +20,7 @@ pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
             add(
                 s,
                 "invoices",
-                json!({"order_id":oid,"customer_id":car["customer_id"],"number":document_number,"subtotal_cents":subtotal,"tax_cents":tax,"total_cents":subtotal+tax,"paid":false,"date":today()}),
+                json!({"order_id":oid,"customer_id":car["customer_id"],"number":document_number,"subtotal_cents":subtotal,"tax_cents":tax,"total_cents":subtotal+tax,"paid":false,"date":today(),"pricing_mode":o["pricing_mode"],"labor_cents":o["labor_cents"],"parts":o["parts"],"order_title":o["title"]}),
             )
         }
         "pay_invoice" => {

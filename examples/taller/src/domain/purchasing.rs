@@ -1,5 +1,5 @@
 //! Supplier and purchase-order lifecycle. All receipt lines are checked before stock changes.
-use super::inventory::record_movement;
+use super::inventory::{record_movement, MovementOrigin};
 use super::shared::*;
 use super::Outcome;
 use serde::Deserialize;
@@ -146,9 +146,8 @@ fn set_status(s: &mut Value, v: &Value) -> Outcome {
                 s,
                 &item,
                 delta,
-                "purchase",
+                MovementOrigin::Purchase(id),
                 &format!("Recepción {}", order["number"].as_str().unwrap_or("")),
-                Some(id),
             );
         }
         order["received_date"] = json!(today());
@@ -252,7 +251,7 @@ pub(super) fn validate_state(s: &Value) -> Result<(), String> {
             || !movement["balance"]
                 .as_i64()
                 .is_some_and(|b| (0..=100000).contains(&b))
-            || !["initial", "manual", "correction", "purchase"]
+            || !["initial", "manual", "correction", "purchase", "work_order"]
                 .contains(&movement["source"].as_str().unwrap_or(""))
             || !movement["created_at"]
                 .as_str()

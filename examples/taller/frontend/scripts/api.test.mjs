@@ -214,7 +214,7 @@ test("all admin operations persist for this demo process but independent instanc
 test("catalogue actions require auth, update public metadata and roll back invalid mutations", async (t) => {
   const { request: r } = await fixture(t);
   const before = await (await r("/api/admin/state", { admin: true })).json();
-  assert.equal(before.schema_version, 3);
+  assert.equal(before.schema_version, 4);
   const service = {
     kind: "save_service",
     name: "Nuevo servicio HTTP",
@@ -319,7 +319,7 @@ test("purchasing is admin-only, validates suppliers and never leaks through publ
     200,
   );
   const state = await (await r("/api/admin/state", { admin: true })).json();
-  assert.equal(state.schema_version, 3);
+  assert.equal(state.schema_version, 4);
   assert.equal(state.suppliers.length, 1);
   const meta = await (await r("/api/public/meta")).json();
   for (const key of ["suppliers", "purchase_orders", "stock_movements"])
@@ -408,6 +408,123 @@ test("failed receipt rolls back the entire aggregate including stock, status and
         status: "recibido",
       })
     ).status,
+    409,
+  );
+  assert.deepEqual(
+    await (await r("/api/admin/state", { admin: true })).json(),
+    before,
+  );
+});
+
+test("material consumption requires admin and racing retries decrement stock exactly once", async (t) => {
+  const { request: r } = await fixture(t),
+    send = (body) => r("/api/admin/actions", { admin: true, body });
+  const before = await (await r("/api/admin/state", { admin: true })).json();
+  const o = await (
+    await send({
+      kind: "create_order",
+      vehicle_id: 11,
+      technician_id: 1,
+      title: "Materiales HTTP",
+      estimate_cents: 0,
+    })
+  ).json();
+  const breakdown = {
+    kind: "save_order_breakdown",
+    id: o.id,
+    labor_cents: 1000,
+    parts: [{ inventory_id: 81, quantity: 2, unit_price_cents: 1234 }],
+  };
+  assert.equal(
+    (await r("/api/admin/actions", { body: breakdown })).status,
+    401,
+  );
+  assert.equal((await send(breakdown)).status, 200);
+  await send({ kind: "set_order_status", id: o.id, status: "en_curso" });
+  const body = { kind: "consume_order_materials", id: o.id };
+  const results = await Promise.all([send(body), send(body)]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const state = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(state.inventory[0].quantity, before.inventory[0].quantity - 2);
+  assert.equal(state.stock_movements.length, 1);
+  assert.equal(state.stock_movements[0].work_order_id, o.id);
+  await send({ kind: "set_order_status", id: o.id, status: "listo" });
+  const invoice = await (
+    await send({ kind: "create_invoice", order_id: o.id })
+  ).json();
+  assert.equal(invoice.subtotal_cents, 3468);
+  assert.equal(invoice.parts[0].unit_price_cents, 1234);
+});
+test("different orders compete for the same physical stock without negative balance", async (t) => {
+  const { request: r } = await fixture(t),
+    send = (body) => r("/api/admin/actions", { admin: true, body });
+  const before = await (await r("/api/admin/state", { admin: true })).json(),
+    quantity = before.inventory[0].quantity;
+  assert.ok(quantity > 0);
+  const orders = [];
+  for (let n = 0; n < 2; n++) {
+    const o = await (
+      await send({
+        kind: "create_order",
+        vehicle_id: 11,
+        technician_id: 1,
+        title: "Orden competidora " + n,
+        estimate_cents: 0,
+      })
+    ).json();
+    await send({
+      kind: "save_order_breakdown",
+      id: o.id,
+      labor_cents: 0,
+      parts: [{ inventory_id: 81, quantity, unit_price_cents: 100 }],
+    });
+    await send({ kind: "set_order_status", id: o.id, status: "en_curso" });
+    orders.push(o);
+  }
+  const results = await Promise.all(
+    orders.map((o) => send({ kind: "consume_order_materials", id: o.id })),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const state = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(state.inventory[0].quantity, 0);
+  assert.equal(state.stock_movements.length, 1);
+  assert.equal(
+    state.orders.filter(
+      (o) => orders.some((x) => x.id === o.id) && o.materials_consumed,
+    ).length,
+    1,
+  );
+});
+test("failed multiline consumption preserves order, stock, ledger and IDs atomically", async (t) => {
+  const { request: r } = await fixture(t),
+    send = (body) => r("/api/admin/actions", { admin: true, body });
+  const o = await (
+    await send({
+      kind: "create_order",
+      vehicle_id: 11,
+      technician_id: 1,
+      title: "Orden rollback materiales",
+      estimate_cents: 0,
+    })
+  ).json();
+  await send({
+    kind: "save_order_breakdown",
+    id: o.id,
+    labor_cents: 1000,
+    parts: [
+      { inventory_id: 81, quantity: 1, unit_price_cents: 100 },
+      { inventory_id: 82, quantity: 100000, unit_price_cents: 0 },
+    ],
+  });
+  await send({ kind: "set_order_status", id: o.id, status: "en_curso" });
+  const before = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(
+    (await send({ kind: "consume_order_materials", id: o.id })).status,
+    409,
+  );
+  assert.equal(
+    (await send({ kind: "set_order_status", id: o.id, status: "listo" }))
+      .status,
     409,
   );
   assert.deepEqual(

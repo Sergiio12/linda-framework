@@ -1,3 +1,4 @@
+import { recordMovement } from "./stock.mjs";
 import {
   problem,
   today,
@@ -10,27 +11,6 @@ import {
   notes,
 } from "./shared.mjs";
 const MAX = 100000000;
-export function recordMovement(
-  s,
-  item,
-  delta,
-  source,
-  reason,
-  purchase_order_id,
-  now,
-) {
-  return add(s, "stock_movements", {
-    inventory_id: item.id,
-    sku: item.sku,
-    item_name: item.name,
-    delta,
-    balance: item.quantity,
-    source,
-    reason,
-    purchase_order_id,
-    created_at: now.toISOString(),
-  });
-}
 function lines(s, v) {
   if (!Array.isArray(v.lines) || !v.lines.length || v.lines.length > 25)
     problem(422, "El pedido debe tener entre 1 y 25 referencias");
@@ -243,7 +223,9 @@ export function validatePurchasingState(s) {
       !Number.isSafeInteger(m.balance) ||
       m.balance < 0 ||
       m.balance > 100000 ||
-      !["initial", "manual", "correction", "purchase"].includes(m.source) ||
+      !["initial", "manual", "correction", "purchase", "work_order"].includes(
+        m.source,
+      ) ||
       typeof m.created_at !== "string" ||
       !/^\d{4}-\d{2}-\d{2}T/.test(m.created_at) ||
       !Number.isFinite(Date.parse(m.created_at)) ||

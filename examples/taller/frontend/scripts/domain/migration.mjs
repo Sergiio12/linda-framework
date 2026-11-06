@@ -1,9 +1,10 @@
+import { validateOrderMaterials } from "./order-materials.mjs";
 import { problem } from "./shared.mjs";
 import { validatePurchasingState } from "./purchasing.mjs";
 export function upgradeState(state) {
   const s = structuredClone(state),
     version = s.schema_version === undefined ? 1 : s.schema_version;
-  if (![1, 2, 3].includes(version))
+  if (![1, 2, 3, 4].includes(version))
     problem(503, "Versión de datos no compatible; no se ha modificado la base");
   for (const collection of [
     "customers",
@@ -69,8 +70,21 @@ export function upgradeState(state) {
     )
       problem(503, `Colección de compras no válida: ${name}`);
   }
+  if (version < 4) {
+    for (const o of s.orders)
+      for (const [k, value] of Object.entries({
+        pricing_mode: "manual",
+        labor_cents: 0,
+        parts: [],
+        materials_consumed: false,
+      }))
+        if (o[k] === undefined) o[k] = structuredClone(value);
+    for (const m of s.stock_movements)
+      if (m.work_order_id === undefined) m.work_order_id = null;
+  }
+  validateOrderMaterials(s);
   validatePurchasingState(s);
-  s.schema_version = 3;
+  s.schema_version = 4;
   const changed = JSON.stringify(s) !== JSON.stringify(state);
   Object.assign(state, s);
   return changed;

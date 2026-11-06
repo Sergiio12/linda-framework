@@ -205,6 +205,19 @@ export function openRecordEditor(
         true;
   }
 
+  if (kind === "order" && record?.pricing_mode === "detailed") {
+    const amount = form.elements.namedItem("estimate") as HTMLInputElement;
+    amount.disabled = true;
+    const note = document.createElement("p");
+    note.className = "form-note full";
+    note.textContent =
+      "Importe calculado desde el desglose. Abre Ver orden para gestionar materiales y mano de obra.";
+    form.prepend(note);
+  }
+  if (kind === "order" && record?.materials_consumed) {
+    (form.elements.namedItem("vehicle_id") as HTMLSelectElement).disabled =
+      true;
+  }
   $("#cancel-form").addEventListener("click", closeModal);
   form
     .querySelectorAll<HTMLInputElement>(
@@ -261,6 +274,10 @@ export function openRecordEditor(
       values.price_cents = Math.round(Number(values.price) * 100);
       delete values.price;
     }
+    if (kind === "order" && record?.pricing_mode === "detailed")
+      values.estimate_cents = record.estimate_cents;
+    if (kind === "order" && record?.materials_consumed)
+      values.vehicle_id = record.vehicle_id;
     try {
       await action({
         kind: actionKind,

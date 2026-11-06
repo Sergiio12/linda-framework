@@ -13,6 +13,7 @@ export const sources = {
   manual: "Ajuste manual",
   correction: "Corrección",
   purchase: "Recepción",
+  work_order: "Consumo OT",
 };
 export const statusBadge = (s: PurchaseStatus) =>
   `<span class="badge ${s === "recibido" ? "completada" : s === "cancelado" ? "cancelada" : "pendiente"}"><b></b>${statuses[s]}</span>`;
@@ -94,10 +95,10 @@ export function renderPurchasing(route: string, c: PurchasingContext): string {
     pageHeading(
       "TRAZABILIDAD DE EXISTENCIAS",
       "Cada movimiento cuenta.",
-      "Entradas y ajustes registrados desde la actualización a v3. No se reconstruye el historial anterior.",
+      "Entradas y ajustes desde v3, consumos de órdenes desde v4. No se reconstruye el historial anterior.",
       exportButton,
     ) +
     filters(Object.entries(sources), c.filter) +
-    `<section class="panel">${c.searchBar("Buscar referencia, producto o motivo…")}${table(["FECHA · MADRID", "REFERENCIA", "MOTIVO", "VARIACIÓN", "SALDO", "ORIGEN"], rows.map((m) => `<tr><td>${esc(new Intl.DateTimeFormat("es-ES", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Madrid" }).format(new Date(m.created_at)))}</td><td><strong>${esc(m.sku)}</strong><small>${esc(m.item_name)}</small></td><td>${esc(m.reason)}</td><td class="amount ${m.delta > 0 ? "movement-in" : "movement-out"}">${m.delta > 0 ? "+" : ""}${m.delta}</td><td>${m.balance} uds.</td><td>${sources[m.source]}${m.purchase_order_id ? `<small><button class="text-link" data-purchase-view="${m.purchase_order_id}">Ver pedido</button></small>` : ""}</td></tr>`).join(""))}${rows.length ? "" : empty("Sin movimientos para este filtro. Los próximos ajustes y recepciones aparecerán aquí.")}</section>`
+    `<section class="panel">${c.searchBar("Buscar referencia, producto o motivo…")}${table(["FECHA · MADRID", "REFERENCIA", "MOTIVO", "VARIACIÓN", "SALDO", "ORIGEN"], rows.map((m) => `<tr><td>${esc(new Intl.DateTimeFormat("es-ES", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Madrid" }).format(new Date(m.created_at)))}</td><td><strong>${esc(m.sku)}</strong><small>${esc(m.item_name)}</small></td><td>${esc(m.reason)}</td><td class="amount ${m.delta > 0 ? "movement-in" : "movement-out"}">${m.delta > 0 ? "+" : ""}${m.delta}</td><td>${m.balance} uds.</td><td>${sources[m.source]}${m.work_order_id ? `<small><button class="text-link" data-order-detail="${m.work_order_id}">Ver orden</button></small>` : ""}${m.purchase_order_id ? `<small><button class="text-link" data-purchase-view="${m.purchase_order_id}">Ver pedido</button></small>` : ""}</td></tr>`).join(""))}${rows.length ? "" : empty("Sin movimientos para este filtro. Los próximos ajustes y recepciones aparecerán aquí.")}</section>`
   );
 }

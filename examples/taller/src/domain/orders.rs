@@ -18,10 +18,23 @@ pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
             find(s, "vehicles", vid)?;
             let tech = number(v, "technician_id", 1, i64::MAX)?;
             active_technician(s, tech)?;
+            let estimate = number(v, "estimate_cents", 0, 100000000)?;
+            if old["pricing_mode"] == "detailed" && old["estimate_cents"] != estimate {
+                return Err((
+                    409,
+                    "El importe se calcula desde el desglose de la orden".into(),
+                ));
+            }
+            if old["materials_consumed"] == true && old["vehicle_id"] != vid {
+                return Err((
+                    409,
+                    "No se puede cambiar el vehículo después de consumir materiales".into(),
+                ));
+            }
             old["vehicle_id"] = json!(vid);
             old["technician_id"] = json!(tech);
             old["title"] = json!(text(v, "title", 2, 120)?);
-            old["estimate_cents"] = json!(number(v, "estimate_cents", 0, 100000000)?);
+            old["estimate_cents"] = json!(estimate);
             old["notes"] = json!(notes(v)?);
             change(s, "orders", id, old.clone());
             old
@@ -34,7 +47,7 @@ pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
             add(
                 s,
                 "orders",
-                json!({"vehicle_id":vid,"title":text(v,"title",2,120)?,"technician_id":tech,"estimate_cents":number(v,"estimate_cents",0,100000000)?,"status":"pendiente","date":today(),"notes":notes(v)?}),
+                json!({"vehicle_id":vid,"title":text(v,"title",2,120)?,"technician_id":tech,"estimate_cents":number(v,"estimate_cents",0,100000000)?,"status":"pendiente","date":today(),"notes":notes(v)?,"pricing_mode":"manual","labor_cents":0,"parts":[],"materials_consumed":false}),
             )
         }
         "set_order_status" => {
@@ -50,6 +63,9 @@ pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
             }
             if status == "en_curso" {
                 active_technician(s, o["technician_id"].as_i64().unwrap())?;
+            }
+            if status == "listo" {
+                super::order_materials::ensure_consumed(&o)?;
             }
             o["status"] = json!(status);
             change(s, "orders", id, o.clone());

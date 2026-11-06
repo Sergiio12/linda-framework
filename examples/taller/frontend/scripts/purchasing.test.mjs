@@ -34,7 +34,7 @@ function fixture() {
 const status = (s, p, state) =>
   run(s, { kind: "set_purchase_status", id: p.id, status: state });
 
-test("v2 migrates to v3 without fabricated suppliers, orders or stock history; v3 is idempotent", () => {
+test("legacy migration adds no fabricated suppliers, orders or stock history; current schema is idempotent", () => {
   const s = seed(now);
   s.schema_version = 2;
   for (const k of ["suppliers", "purchase_orders", "stock_movements"])
@@ -42,7 +42,7 @@ test("v2 migrates to v3 without fabricated suppliers, orders or stock history; v
   const stock = structuredClone(s.inventory),
     appointments = structuredClone(s.appointments);
   assert.equal(upgradeState(s), true);
-  assert.equal(s.schema_version, 3);
+  assert.equal(s.schema_version, 4);
   assert.deepEqual(s.inventory, stock);
   assert.deepEqual(s.appointments, appointments);
   assert.deepEqual(s.suppliers, []);

@@ -43,7 +43,7 @@ test("v1 migration freezes conditions, activates legacy staff and is idempotent"
   assert.equal(s.schema_version, 1);
   const ids = s.appointments.map((x) => x.id);
   assert.equal(upgradeState(s), true);
-  assert.equal(s.schema_version, 3);
+  assert.equal(s.schema_version, 4);
   assert.ok(s.technicians.every((x) => x.active));
   assert.deepEqual(
     s.appointments.map((x) => x.id),

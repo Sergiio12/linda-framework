@@ -1,4 +1,4 @@
-use super::purchasing;
+use super::{order_materials, purchasing};
 use serde_json::{json, Value};
 pub fn upgrade_state(state: &mut Value) -> Result<bool, String> {
     let mut s = state.clone();
@@ -6,7 +6,7 @@ pub fn upgrade_state(state: &mut Value) -> Result<bool, String> {
         None => 1,
         Some(value) => value.as_u64().ok_or("Versión de datos no válida")?,
     };
-    if ![1, 2, 3].contains(&version) {
+    if ![1, 2, 3, 4].contains(&version) {
         return Err("Versión de datos no compatible; no se ha modificado la base".into());
     }
     for collection in [
@@ -94,8 +94,31 @@ pub fn upgrade_state(state: &mut Value) -> Result<bool, String> {
             return Err(format!("Colección de compras no válida: {collection}"));
         }
     }
+    if version < 4 {
+        for order in s["orders"].as_array_mut().ok_or("Órdenes no válidas")? {
+            for (key, default) in [
+                ("pricing_mode", json!("manual")),
+                ("labor_cents", json!(0)),
+                ("parts", json!([])),
+                ("materials_consumed", json!(false)),
+            ] {
+                if order.get(key).is_none() {
+                    order[key] = default;
+                }
+            }
+        }
+        for movement in s["stock_movements"]
+            .as_array_mut()
+            .ok_or("Movimientos no válidos")?
+        {
+            if movement.get("work_order_id").is_none() {
+                movement["work_order_id"] = Value::Null;
+            }
+        }
+    }
+    order_materials::validate_state(&s)?;
     purchasing::validate_state(&s)?;
-    s["schema_version"] = json!(3);
+    s["schema_version"] = json!(4);
     let changed = s != *state;
     *state = s;
     Ok(changed)

@@ -1,3 +1,5 @@
+import { bindWorkOrders } from "./features/work-orders/controller";
+import { invoiceBreakdown } from "./features/work-orders/views";
 import { openRecordEditor } from "./features/records/editor";
 import { renderBookingPage, type PublicMeta } from "./features/booking/page";
 import {
@@ -317,7 +319,7 @@ function orderTable(items: Row[]) {
               en_curso: "listo",
               listo: "entregado",
             };
-          return `<tr><td><a class="order-id" href="#/ordenes">OT-${String(o.id).padStart(4, "0")}</a><strong class="table-strong">${esc(car.make + " " + car.model)}</strong><span class="plate">${esc(car.plate)}</span></td><td><div class="person-cell">${avatar(c.name)}<span>${esc(c.name)}</span></div></td><td class="job-title">${esc(o.title)}</td><td><span class="tech-cell">${avatar(t.name, t.color)}${esc(t.name.split(" ")[0])}</span></td><td>${badge(o.status)}</td><td class="amount">${money(o.estimate_cents)}<small>sin IVA</small></td><td>${["pendiente", "en_curso"].includes(o.status) ? `<button class="small-button" data-edit="order" data-id="${o.id}" aria-label="Editar orden ${o.id}">Editar</button>` : ""} ${next[o.status] ? `<button class="icon-button" data-action='${esc(JSON.stringify({ kind: "set_order_status", id: o.id, status: next[o.status] }))}' aria-label="Avanzar orden ${o.id} a ${label[next[o.status]]}" title="${label[next[o.status]]}">${icon("arrow-right")}</button>` : icon("check-check")}</td></tr>`;
+          return `<tr><td><a class="order-id" href="#/ordenes">OT-${String(o.id).padStart(4, "0")}</a><strong class="table-strong">${esc(car.make + " " + car.model)}</strong><span class="plate">${esc(car.plate)}</span></td><td><div class="person-cell">${avatar(c.name)}<span>${esc(c.name)}</span></div></td><td class="job-title">${esc(o.title)}</td><td><span class="tech-cell">${avatar(t.name, t.color)}${esc(t.name.split(" ")[0])}</span></td><td>${badge(o.status)}</td><td class="amount">${money(o.estimate_cents)}<small>sin IVA</small></td><td><button class="small-button" data-order-detail="${o.id}" aria-label="Ver orden ${o.id}">Ver orden</button> ${["pendiente", "en_curso"].includes(o.status) ? `<button class="small-button" data-edit="order" data-id="${o.id}" aria-label="Editar orden ${o.id}">Editar</button>` : ""} ${next[o.status] ? `<button class="icon-button" data-action='${esc(JSON.stringify({ kind: "set_order_status", id: o.id, status: next[o.status] }))}' aria-label="Avanzar orden ${o.id} a ${label[next[o.status]]}" title="${label[next[o.status]]}">${icon("arrow-right")}</button>` : icon("check-check")}</td></tr>`;
         })
         .join(""),
     ) + (items.length ? "" : empty())
@@ -489,12 +491,15 @@ function showInvoice(id: number) {
   const i = state!.invoices.find((x) => x.id === id)!;
   modal(
     `Documento ${esc(i.number)}`,
-    `<div class="invoice-document"><div class="invoice-brand"><strong>${esc(state!.settings.name)}</strong><span>${esc(state!.settings.address)}</span></div><p>Cliente: ${esc(customer(i.customer_id).name)}<br>Fecha: ${esc(i.date)} · Orden OT-${i.order_id}</p><div class="invoice-line"><span>Base imponible</span><strong>${money(i.subtotal_cents)}</strong></div><div class="invoice-line"><span>IVA (21 %)</span><strong>${money(i.tax_cents)}</strong></div><div class="invoice-line total"><span>Total</span><strong>${money(i.total_cents)}</strong></div><p class="form-note">Documento de ejemplo sin validez fiscal. ${i.paid ? "Cobro registrado manualmente." : "Pendiente de cobro."}</p></div><button class="button secondary" id="print-invoice">${icon("printer")}Imprimir / guardar PDF</button>`,
+    `<div class="invoice-document"><div class="invoice-brand"><strong>${esc(state!.settings.name)}</strong><span>${esc(state!.settings.address)}</span></div><p>Cliente: ${esc(customer(i.customer_id).name)}<br>Fecha: ${esc(i.date)} · Orden OT-${i.order_id}</p>${invoiceBreakdown(i)}<div class="invoice-line"><span>Base imponible</span><strong>${money(i.subtotal_cents)}</strong></div><div class="invoice-line"><span>IVA (21 %)</span><strong>${money(i.tax_cents)}</strong></div><div class="invoice-line total"><span>Total</span><strong>${money(i.total_cents)}</strong></div><p class="form-note">Documento de ejemplo sin validez fiscal. ${i.paid ? "Cobro registrado manualmente." : "Pendiente de cobro."}</p></div><button class="button secondary" id="print-invoice">${icon("printer")}Imprimir / guardar PDF</button>`,
   );
   $("#print-invoice").addEventListener("click", () => window.print());
 }
 function bind() {
-  if (state) bindPurchasing(route, purchasingContext());
+  if (state) {
+    bindPurchasing(route, purchasingContext());
+    bindWorkOrders({ state, action, toast });
+  }
   document
     .querySelectorAll<HTMLButtonElement>("[data-edit]")
     .forEach((button) =>

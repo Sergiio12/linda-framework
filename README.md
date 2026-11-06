@@ -61,7 +61,7 @@ The generator supports `web`, `data`, `data-sqlx`, `data-postgres`, `data-mysql`
 
 ## Nexo Taller: real workshop application
 
-[`examples/taller`](examples/taller/README.md) is a new consumer of Linda, separate from the public library workspace. It provides workshop administration (appointments, customers, vehicles, work orders, stock, manual collection documents and reports) and a public booking portal. Petclinic Rust and Angular have been removed.
+[`examples/taller`](examples/taller/README.md) is a new consumer of Linda, separate from the public library workspace. It provides workshop administration (appointments, customers, vehicles, work orders with labor/parts breakdowns and explicit material consumption, stock and movement history, suppliers and purchase receipts, non-fiscal collection documents and reports) and a public booking portal. Petclinic Rust and Angular have been removed.
 
 The Rust server uses Linda components, controller macros, IoC, Actuator/OpenAPI and `SqliteJsonRepository`. It persists validated mutations to SQLite and requires an administrative bearer key. The TypeScript/Vite frontend uses same-origin API calls and is served by the Rust binary after building:
 

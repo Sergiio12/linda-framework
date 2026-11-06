@@ -1,6 +1,14 @@
 use super::shared::*;
 use super::Outcome;
 use serde_json::{json, Value};
+
+pub(super) enum MovementOrigin {
+    Initial,
+    Manual,
+    Correction,
+    Purchase(i64),
+    WorkOrder(i64),
+}
 pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
     let previous = if kind == "save_inventory" {
         0
@@ -10,9 +18,9 @@ pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
             .unwrap()
     };
     let (source, default_reason) = match kind {
-        "save_inventory" => ("initial", "Stock inicial"),
-        "update_inventory" => ("correction", "Corrección de existencias"),
-        _ => ("manual", "Ajuste manual"),
+        "save_inventory" => (MovementOrigin::Initial, "Stock inicial"),
+        "update_inventory" => (MovementOrigin::Correction, "Corrección de existencias"),
+        _ => (MovementOrigin::Manual, "Ajuste manual"),
     };
     let reason = if v.get("reason").is_some() {
         text(v, "reason", 2, 240)?
@@ -60,7 +68,7 @@ pub(super) fn execute(s: &mut Value, v: &Value, kind: &str) -> Outcome {
     };
     let delta = item["quantity"].as_i64().unwrap() - previous;
     if delta != 0 {
-        record_movement(s, &item, delta, source, &reason, None);
+        record_movement(s, &item, delta, source, &reason);
     }
     Ok(item)
 }
@@ -69,13 +77,19 @@ pub(super) fn record_movement(
     s: &mut Value,
     item: &Value,
     delta: i64,
-    source: &str,
+    origin: MovementOrigin,
     reason: &str,
-    purchase_order_id: Option<i64>,
 ) {
+    let (source, purchase_order_id, work_order_id) = match origin {
+        MovementOrigin::Initial => ("initial", None, None),
+        MovementOrigin::Manual => ("manual", None, None),
+        MovementOrigin::Correction => ("correction", None, None),
+        MovementOrigin::Purchase(id) => ("purchase", Some(id), None),
+        MovementOrigin::WorkOrder(id) => ("work_order", None, Some(id)),
+    };
     add(
         s,
         "stock_movements",
-        json!({"inventory_id":item["id"],"sku":item["sku"],"item_name":item["name"],"delta":delta,"balance":item["quantity"],"source":source,"reason":reason,"purchase_order_id":purchase_order_id,"created_at":chrono::Utc::now().to_rfc3339()}),
+        json!({"inventory_id":item["id"],"sku":item["sku"],"item_name":item["name"],"delta":delta,"balance":item["quantity"],"source":source,"reason":reason,"purchase_order_id":purchase_order_id,"work_order_id":work_order_id,"created_at":chrono::Utc::now().to_rfc3339()}),
     );
 }

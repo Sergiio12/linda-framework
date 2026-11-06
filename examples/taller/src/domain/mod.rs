@@ -4,6 +4,7 @@ mod catalogue;
 mod contacts;
 mod inventory;
 mod migration;
+mod order_materials;
 mod orders;
 mod purchasing;
 mod scheduling;
@@ -24,6 +25,9 @@ pub fn act(s: &mut Value, v: &Value) -> Outcome {
             contacts::execute(s, v, &kind)?
         }
         "update_order" | "create_order" | "set_order_status" => orders::execute(s, v, &kind)?,
+        "save_order_breakdown" | "consume_order_materials" => {
+            order_materials::execute(s, v, &kind)?
+        }
         "update_inventory" | "save_inventory" | "adjust_stock" => inventory::execute(s, v, &kind)?,
         "create_invoice" | "pay_invoice" => billing::execute(s, v, &kind)?,
         "create_appointment" | "set_appointment_status" => scheduling::execute(s, v, &kind)?,

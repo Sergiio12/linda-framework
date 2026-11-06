@@ -1,9 +1,9 @@
-import type { Supplier, PurchaseOrder, PurchaseLine } from "../../core/models";
+import type { Supplier, PurchaseOrder } from "../../core/models";
 import type { PurchasingContext } from "./types";
 import { $, esc, icon, money } from "../../shared/ui";
 import { table, input, select } from "../../shared/components";
 import { modal, closeModal } from "../../shared/dialog";
-import { renderIcons } from "../../shared/icons";
+import { mountMaterialLines } from "../../shared/material-lines";
 import { downloadCsv } from "../../shared/csv";
 import {
   statusBadge,
@@ -73,92 +73,38 @@ function editOrder(c: PurchasingContext, p?: PurchaseOrder) {
     ),
   );
   $(".modal").classList.add("modal-wide");
-  let counter = 0;
-  const total = () => {
-    const rows = [...document.querySelectorAll<HTMLElement>(".purchase-line")];
-    $("#purchase-total").textContent =
-      "Base sin IVA: " +
-      money(
-        rows.reduce(
-          (n, row) =>
-            n +
-            Number(
-              row.querySelector<HTMLInputElement>("[name=quantity]")!.value,
-            ) *
-              Math.round(
-                Number(
-                  row.querySelector<HTMLInputElement>("[name=cost]")!.value,
-                ) * 100,
-              ),
-          0,
-        ),
-      );
-    $<HTMLButtonElement>("#add-purchase-line").disabled = rows.length >= 25;
-    rows.forEach(
-      (row) =>
-        (row.querySelector<HTMLButtonElement>("[data-remove-line]")!.disabled =
-          rows.length === 1),
-    );
-  };
-  const addLine = (line?: PurchaseLine) => {
-    const row = document.createElement("div");
-    row.className = "purchase-line";
-    row.dataset.line = String(++counter);
-    row.innerHTML =
-      select(
-        "inventory_id",
-        "Referencia",
-        c.state.inventory,
-        (i) => `${i.sku} · ${i.name}`,
-      ) +
-      input("quantity", "Cantidad", "number", String(line?.quantity ?? 1)) +
-      input(
-        "cost",
-        "Coste unitario sin IVA (€)",
-        "number",
-        String((line?.unit_cost_cents ?? 0) / 100),
-      ) +
-      `<button type="button" class="icon-button" data-remove-line aria-label="Eliminar referencia">${icon("x")}</button>`;
-    row.querySelector<HTMLInputElement>("[name=quantity]")!.min = "1";
-    row.querySelector<HTMLInputElement>("[name=quantity]")!.max = "100000";
-    row.querySelector<HTMLInputElement>("[name=cost]")!.step = "0.01";
-    if (line)
-      row.querySelector<HTMLSelectElement>("[name=inventory_id]")!.value =
-        String(line.inventory_id);
-    row.querySelector("[data-remove-line]")!.addEventListener("click", () => {
-      row.remove();
-      total();
-    });
-    row.addEventListener("input", total);
-    $("#purchase-lines").append(row);
-    renderIcons();
-    total();
-  };
+  const editor = mountMaterialLines({
+    container: $("#purchase-lines"),
+    items: c.state.inventory,
+    minimum: 1,
+    unitLabel: "Coste unitario sin IVA (€)",
+    initial:
+      p?.lines.map((l) => ({
+        inventory_id: l.inventory_id,
+        quantity: l.quantity,
+        unit_cents: l.unit_cost_cents,
+      })) ?? [],
+    onChange: (base, count) => {
+      $("#purchase-total").textContent = "Base sin IVA: " + money(base);
+      $<HTMLButtonElement>("#add-purchase-line").disabled = count >= 25;
+    },
+  });
   const form = bindForm(c, () => ({
     kind: "save_purchase_order",
     ...(p ? { id: p.id } : {}),
     supplier_id: Number(new FormData(form).get("supplier_id")),
     notes: new FormData(form).get("notes") ?? "",
-    lines: [...form.querySelectorAll(".purchase-line")].map((row) => ({
-      inventory_id: Number(
-        row.querySelector<HTMLSelectElement>("[name=inventory_id]")!.value,
-      ),
-      quantity: Number(
-        row.querySelector<HTMLInputElement>("[name=quantity]")!.value,
-      ),
-      unit_cost_cents: Math.round(
-        Number(row.querySelector<HTMLInputElement>("[name=cost]")!.value) * 100,
-      ),
+    lines: editor.read().map((l) => ({
+      inventory_id: l.inventory_id,
+      quantity: l.quantity,
+      unit_cost_cents: l.unit_cents,
     })),
   }));
   if (p)
     form.querySelector<HTMLSelectElement>("[name=supplier_id]")!.value = String(
       p.supplier_id,
     );
-  (p?.lines ?? [undefined]).forEach(addLine);
-  $("#add-purchase-line").addEventListener("click", () => {
-    if (form.querySelectorAll(".purchase-line").length < 25) addLine();
-  });
+  $("#add-purchase-line").addEventListener("click", () => editor.add());
 }
 function showOrder(c: PurchasingContext, id: number) {
   const p = c.state.purchase_orders.find((p) => p.id === id);
@@ -285,6 +231,7 @@ export function bindPurchasing(route: string, c: PurchasingContext) {
             "Saldo",
             "Origen",
             "Pedido ID",
+            "Orden trabajo ID",
           ],
           movementRows(c).map((m) => [
             m.created_at,
@@ -295,6 +242,7 @@ export function bindPurchasing(route: string, c: PurchasingContext) {
             m.balance,
             sources[m.source],
             m.purchase_order_id,
+            m.work_order_id,
           ]),
         );
     });

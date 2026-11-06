@@ -36,7 +36,19 @@ export interface Technician extends Entity {
   color: string;
   active: boolean;
 }
+export interface OrderPart {
+  inventory_id: number;
+  sku: string;
+  name: string;
+  quantity: number;
+  unit_price_cents: number;
+}
 export interface WorkOrder extends Entity {
+  pricing_mode: "manual" | "detailed";
+  labor_cents: number;
+  parts: OrderPart[];
+  materials_consumed: boolean;
+  consumed_date?: string;
   vehicle_id: number;
   technician_id: number;
   title: string;
@@ -60,6 +72,10 @@ export interface Appointment extends Entity {
   quoted_price_cents: number;
 }
 export interface Invoice extends Entity {
+  pricing_mode?: "manual" | "detailed";
+  labor_cents?: number;
+  parts?: OrderPart[];
+  order_title?: string;
   order_id: number;
   customer_id: number;
   number: string;
@@ -110,7 +126,8 @@ export interface StockMovement extends Entity {
   item_name: string;
   delta: number;
   balance: number;
-  source: "initial" | "manual" | "correction" | "purchase";
+  source: "initial" | "manual" | "correction" | "purchase" | "work_order";
+  work_order_id: number | null;
   reason: string;
   purchase_order_id: number | null;
   created_at: string;
@@ -121,7 +138,7 @@ export interface Activity extends Entity {
   kind: string;
 }
 export interface State {
-  schema_version: 3;
+  schema_version: 4;
   next_id: number;
   settings: Settings;
   customers: Customer[];

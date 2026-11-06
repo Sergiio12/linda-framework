@@ -13,11 +13,12 @@ src/
   domain/
     mod.rs                 fachada pública y despacho de acciones
     shared.rs              validación y operaciones del agregado
-    migration.rs           v1/v2 -> v3, validación antes de guardar
+    migration.rs           v1/v2/v3 -> v4, validación antes de guardar
     contacts.rs            clientes y vehículos
     scheduling.rs          disponibilidad, citas y consulta pública
     catalogue.rs           servicios y equipo
     orders.rs              órdenes de trabajo y transiciones
+    order_materials.rs     desglose, consumo y validación de sus enlaces
     billing.rs             documentos y cobros de ejemplo
     inventory.rs           stock y creación de movimientos
     purchasing.rs          proveedores, pedidos, recepción y validación de compras
@@ -43,9 +44,11 @@ src/
     dialog.ts              apertura/cierre y restauración de foco
     icons.ts               registro de iconos
     csv.ts                 exportación con neutralización de fórmulas
+    material-lines.ts      editor de líneas reutilizado por compras y órdenes
   features/
     booking/page.ts        portal público y sus eventos
     records/editor.ts      formularios administrativos existentes
+    work-orders/           ficha/desglose/consumo e impresión de líneas
     purchasing/
       types.ts             dependencias explícitas de la vista/controlador
       views.ts             renderizado y selectores puros
@@ -58,13 +61,23 @@ Las colecciones de `State` tienen interfaces explícitas; los pedidos usan un co
 
 Compras recibe un contexto con el estado, selectores y callbacks de mutación. No importa el entry point ni modifica variables globales de negocio. Las peticiones siguen siendo relativas al origen, y solo el cliente HTTP adjunta automáticamente la clave a las rutas administrativas.
 
+### Desglose y consumo
+
+Las órdenes anteriores pasan a v4 en modo `manual`: no se redistribuye su precio ni se reconstruyen consumos. `save_order_breakdown` activa el modo `detailed` y calcula la base de servicios y hasta 25 piezas. La cantidad presupuestada no reserva existencias: la confirmación `consume_order_materials` comprueba todo el stock actual y aplica todas las salidas una sola vez, junto con la fecha de consumo y enlaces del historial. No se permite terminar una orden con piezas pendientes de consumo.
+
+El origen de movimientos en Rust es un enum (`MovementOrigin`), que genera el tipo y los enlaces de pedido/orden correspondientes. La demo usa un escritor de historial separado en `domain/stock.mjs`. La validación v4 comprueba coherencia de importes, estado de consumo y correspondencia uno a uno entre piezas consumidas y movimientos negativos; rechaza inconsistencias antes de guardar una migración.
+
+El consumo bloquea desglose y vehículo. Las facturas/documentos nuevos copian piezas, precios y servicios de la orden; los documentos antiguos no reciben un desglose inventado. Esto no es un presupuesto aprobado por el cliente ni una factura homologada. No hay reservas, consumo parcial ni devolución automática: las correcciones se registran con ajustes de inventario.
+
 ### Demo y pruebas
 
-`scripts/demo-api.mjs` es un adaptador HTTP Node **solo para vista previa**. `scripts/domain.mjs` conserva su fachada y delega migración, catálogo y compras a `scripts/domain/`. La implementación duplicada no se comparte con Rust: ambas requieren pruebas de contrato, no solo que el frontend funcione contra Node.
+`scripts/demo-api.mjs` es un adaptador HTTP Node **solo para vista previa**. `scripts/domain.mjs` conserva su fachada y delega migración, catálogo, compras y materiales a `scripts/domain/`. La implementación duplicada no se comparte con Rust: ambas requieren pruebas de contrato, no solo que el frontend funcione contra Node.
+
+Los tests de navegador se separan por área (taller, compras, materiales) y comparten helpers de navegación/autenticación.
 
 - Tests Node: reglas, validaciones, rollback, migraciones y carreras HTTP de la demo.
 - Playwright: recorridos, móvil, teclado, errores y descarga CSV; tests adicionales de helpers TypeScript y transporte HTTP.
-- Tests Rust escritos: rutas Linda, concurrencia, migración, recepción y reapertura de SQLite. Su ejecución requiere resolver las dependencias de Cargo; Node no demuestra que Rust compile.
+- Tests Rust escritos: rutas Linda, concurrencia, migración, recepción, consumo y reapertura de SQLite. Su ejecución requiere resolver las dependencias de Cargo; Node no demuestra que Rust compile.
 
 ## Circuito de compras
 
@@ -76,13 +89,13 @@ Compras recibe un contexto con el estado, selectores y callbacks de mutación. N
 6. Una segunda recepción o una transición posterior desde recibido devuelve 409. Las solicitudes concurrentes dentro de la instancia no duplican existencias.
 7. Un borrador o pedido se puede cancelar sin tocar stock. Un proveedor con pedidos abiertos no puede desactivarse.
 
-Los costes son previsiones, no facturas de proveedor, pagos, valoración FIFO ni contabilidad. La recepción no cambia el precio de venta. No hay recepciones parciales ni devoluciones; una corrección posterior exige un ajuste manual registrado. El historial no es un registro de auditoría inviolable.
+Los costes son previsiones, no facturas de proveedor, pagos, valoración FIFO ni contabilidad. La recepción no cambia el precio de venta. No hay recepciones parciales ni devoluciones; una corrección posterior exige un ajuste manual registrado. El historial no es un registro de auditoría inviolable. Las órdenes consumen material en una confirmación separada, nunca al guardar el presupuesto o avanzar de estado.
 
 ## Añadir una funcionalidad
 
 1. Definir invariantes, límites y transiciones antes de crear botones.
 2. Crear el módulo del dominio y despacharlo desde `domain/mod.rs`; evitar HTTP/SQL dentro del dominio.
-3. Si cambia el estado persistido, ampliar la migración en una copia y probar v1, v2, estado actual, idempotencia, rechazo de versiones futuras y rollback. No editar el fixture de forma que deje de probar la migración inicial.
+3. Si cambia el estado persistido, ampliar la migración en una copia y probar v1, v2, v3, estado actual, idempotencia, rechazo de versiones futuras y rollback. No editar el fixture de forma que deje de probar la migración inicial.
 4. Implementar la misma semántica en la demo, con tests negativos y de concurrencia cuando haya stock, capacidad o dinero.
 5. Definir contratos TypeScript y encapsular vistas/eventos en `features/<área>` usando las utilidades compartidas. Escapar cualquier contenido procedente de usuarios.
 6. Validar en servidor: los tipos TS y las restricciones HTML son ayuda al usuario, no una barrera de seguridad.

@@ -388,7 +388,7 @@ fn catalogue_migration_is_atomic_idempotent_and_preserves_legacy_snapshots() {
     s["appointments"][0]["service_name"] = json!("Nombre anterior");
     s["appointments"][0]["quoted_price_cents"] = json!(123);
     assert!(domain::upgrade_state(&mut s).unwrap());
-    assert_eq!(s["schema_version"], 3);
+    assert_eq!(s["schema_version"], 4);
     assert_eq!(s["technicians"][0]["active"], false);
     assert_eq!(s["appointments"][0]["service_name"], "Nombre anterior");
     assert_eq!(s["appointments"][0]["quoted_price_cents"], 123);
@@ -581,7 +581,7 @@ async fn sqlite_legacy_document_is_upgraded_saved_and_stable_on_reopen() {
         .unwrap();
     let c = client(&url).await;
     let migrated = state(&c).await;
-    assert_eq!(migrated["schema_version"], 3);
+    assert_eq!(migrated["schema_version"], 4);
     assert_eq!(
         repository.find_by_id(&1).await.unwrap().unwrap().payload,
         migrated
@@ -633,7 +633,7 @@ fn purchasing_v2_migration_and_receipt_validation_are_atomic() {
     let stock = s["inventory"].clone();
     let appointments = s["appointments"].clone();
     assert!(domain::upgrade_state(&mut s).unwrap());
-    assert_eq!(s["schema_version"], 3);
+    assert_eq!(s["schema_version"], 4);
     assert_eq!(s["inventory"], stock);
     assert_eq!(s["appointments"], appointments);
     assert!(!domain::upgrade_state(&mut s).unwrap());
@@ -835,6 +835,189 @@ async fn received_purchase_and_movement_ledger_survive_sqlite_reopen() {
             StatusCode::OK
         );
     }
+    let expected = state(&c).await;
+    drop(a);
+    drop(c);
+    let reopened = client(&url).await;
+    assert_eq!(state(&reopened).await, expected);
+}
+
+fn material_order_input() -> Value {
+    json!({"kind":"create_order","vehicle_id":11,"technician_id":1,"title":"Trabajo con materiales","estimate_cents":9000})
+}
+fn breakdown_input(id: &Value) -> Value {
+    json!({"kind":"save_order_breakdown","id":id,"labor_cents":5000,"parts":[{"inventory_id":81,"quantity":2,"unit_price_cents":1234}]})
+}
+#[test]
+fn material_migration_and_multiline_consumption_fail_without_partial_changes() {
+    let mut s = legacy_fixture();
+    domain::upgrade_state(&mut s).unwrap();
+    s["schema_version"] = json!(3);
+    let before_orders = s["orders"].clone();
+    for o in s["orders"].as_array_mut().unwrap() {
+        for key in ["pricing_mode", "labor_cents", "parts", "materials_consumed"] {
+            o.as_object_mut().unwrap().remove(key);
+        }
+    }
+    let stock = s["inventory"].clone();
+    let invoices = s["invoices"].clone();
+    assert!(domain::upgrade_state(&mut s).unwrap());
+    assert_eq!(s["orders"], before_orders);
+    assert_eq!(s["inventory"], stock);
+    assert_eq!(s["invoices"], invoices);
+    let o = domain::act(&mut s, &material_order_input()).unwrap();
+    let mut breakdown = breakdown_input(&o["id"]);
+    breakdown["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"inventory_id":82,"quantity":100000,"unit_price_cents":0}));
+    domain::act(&mut s, &breakdown).unwrap();
+    domain::act(
+        &mut s,
+        &json!({"kind":"set_order_status","id":o["id"],"status":"en_curso"}),
+    )
+    .unwrap();
+    let before = s.clone();
+    assert_eq!(
+        domain::act(
+            &mut s,
+            &json!({"kind":"consume_order_materials","id":o["id"]})
+        )
+        .unwrap_err()
+        .0,
+        409
+    );
+    assert_eq!(s, before);
+    assert_eq!(
+        domain::act(
+            &mut s,
+            &json!({"kind":"set_order_status","id":o["id"],"status":"listo"})
+        )
+        .unwrap_err()
+        .0,
+        409
+    );
+    assert_eq!(s, before);
+    let mut invalid = breakdown_input(&o["id"]);
+    invalid["parts"][0]["extra"] = json!(true);
+    assert_eq!(domain::act(&mut s, &invalid).unwrap_err().0, 422);
+    assert_eq!(s, before);
+}
+#[linda::linda_web_test]
+async fn concurrent_material_consumption_is_once_only_and_invoice_keeps_breakdown() {
+    let c = client("sqlite::memory:").await;
+    let a = admin(&c);
+    let before = state(&c).await;
+    let o: Value = response_json(
+        a.post_json("/api/admin/actions", &material_order_input())
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        c.post_json("/api/admin/actions", &breakdown_input(&o["id"]))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        a.post_json("/api/admin/actions", &breakdown_input(&o["id"]))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(state(&c).await["inventory"], before["inventory"]);
+    a.post_json(
+        "/api/admin/actions",
+        &json!({"kind":"set_order_status","id":o["id"],"status":"en_curso"}),
+    )
+    .await
+    .unwrap();
+    let consume = json!({"kind":"consume_order_materials","id":o["id"]});
+    let (x, y) = linda::tokio::join!(
+        a.post_json("/api/admin/actions", &consume),
+        a.post_json("/api/admin/actions", &consume)
+    );
+    let mut codes = vec![x.unwrap().status().as_u16(), y.unwrap().status().as_u16()];
+    codes.sort();
+    assert_eq!(codes, vec![200, 409]);
+    let current = state(&c).await;
+    assert_eq!(
+        current["inventory"][0]["quantity"].as_i64().unwrap(),
+        before["inventory"][0]["quantity"].as_i64().unwrap() - 2
+    );
+    assert_eq!(current["stock_movements"].as_array().unwrap().len(), 1);
+    assert_eq!(current["stock_movements"][0]["work_order_id"], o["id"]);
+    assert_eq!(current["stock_movements"][0]["delta"], -2);
+    assert_eq!(
+        a.post_json("/api/admin/actions", &breakdown_input(&o["id"]))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
+    a.post_json(
+        "/api/admin/actions",
+        &json!({"kind":"set_order_status","id":o["id"],"status":"listo"}),
+    )
+    .await
+    .unwrap();
+    let i: Value = response_json(
+        a.post_json(
+            "/api/admin/actions",
+            &json!({"kind":"create_invoice","order_id":o["id"]}),
+        )
+        .await
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(i["subtotal_cents"], 7468);
+    assert_eq!(i["tax_cents"], 1568);
+    assert_eq!(i["total_cents"], 9036);
+    assert_eq!(i["parts"][0]["unit_price_cents"], 1234);
+    assert_eq!(i["labor_cents"], 5000);
+    let mut document = state(&c).await;
+    assert!(!domain::upgrade_state(&mut document).unwrap());
+}
+#[linda::linda_web_test]
+async fn consumed_order_and_signed_movements_survive_sqlite_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!(
+        "sqlite://{}?mode=rwc",
+        dir.path().join("consumption.db").display()
+    );
+    let c = client(&url).await;
+    let a = admin(&c);
+    let o: Value = response_json(
+        a.post_json("/api/admin/actions", &material_order_input())
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    a.post_json("/api/admin/actions", &breakdown_input(&o["id"]))
+        .await
+        .unwrap();
+    a.post_json(
+        "/api/admin/actions",
+        &json!({"kind":"set_order_status","id":o["id"],"status":"en_curso"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        a.post_json(
+            "/api/admin/actions",
+            &json!({"kind":"consume_order_materials","id":o["id"]})
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
     let expected = state(&c).await;
     drop(a);
     drop(c);
