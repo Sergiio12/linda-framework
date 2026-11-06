@@ -3,6 +3,104 @@ use chrono::{Datelike, Duration, NaiveDate, Timelike, Utc};
 use serde_json::{json, Value};
 
 pub type Outcome = Result<Value, (u16, String)>;
+/// Upgrade v1 persisted documents before enabling editable catalogues.
+/// Work on a copy: a rejected/unsupported state is never partially upgraded.
+pub fn upgrade_state(state: &mut Value) -> Result<bool, String> {
+    let mut s = state.clone();
+    let version = match s.get("schema_version") {
+        None => 1,
+        Some(value) => value.as_u64().ok_or("Versión de datos no válida")?,
+    };
+    if ![1, 2].contains(&version) {
+        return Err("Versión de datos no compatible; no se ha modificado la base".into());
+    }
+    for collection in [
+        "customers",
+        "vehicles",
+        "services",
+        "technicians",
+        "orders",
+        "appointments",
+        "invoices",
+        "inventory",
+        "activity",
+    ] {
+        if !s[collection]
+            .as_array()
+            .is_some_and(|items| items.iter().all(Value::is_object))
+        {
+            return Err(format!("Colección no válida: {collection}"));
+        }
+    }
+    let services = s["services"]
+        .as_array()
+        .ok_or("Catálogo no válido")?
+        .clone();
+    for service in &services {
+        if !service["duration"]
+            .as_i64()
+            .is_some_and(|d| [30, 60, 90].contains(&d))
+            || !service["price_cents"].as_i64().is_some_and(|p| p >= 0)
+            || service["name"].as_str().is_none()
+            || service["active"].as_bool().is_none()
+        {
+            return Err("Servicio persistido no válido".into());
+        }
+    }
+    for technician in s["technicians"].as_array_mut().ok_or("Equipo no válido")? {
+        if version == 1 {
+            if technician.get("active").is_none() {
+                technician["active"] = json!(true);
+            }
+            technician
+                .as_object_mut()
+                .ok_or("Técnico no válido")?
+                .remove("initials");
+        }
+        if technician["active"].as_bool().is_none() {
+            return Err("Estado de técnico no válido".into());
+        }
+    }
+    for appointment in s["appointments"].as_array_mut().ok_or("Agenda no válida")? {
+        let service = services
+            .iter()
+            .find(|service| service["id"] == appointment["service_id"])
+            .ok_or("La cita referencia un servicio inexistente")?;
+        if version == 1 {
+            for (target, source) in [
+                ("duration", "duration"),
+                ("service_name", "name"),
+                ("quoted_price_cents", "price_cents"),
+            ] {
+                if appointment.get(target).is_none() {
+                    appointment[target] = service[source].clone();
+                }
+            }
+        }
+        if !appointment["duration"]
+            .as_i64()
+            .is_some_and(|d| [30, 60, 90].contains(&d))
+            || appointment["service_name"].as_str().is_none()
+            || !appointment["quoted_price_cents"]
+                .as_i64()
+                .is_some_and(|p| p >= 0)
+        {
+            return Err("Condiciones de cita persistidas no válidas".into());
+        }
+    }
+    s["schema_version"] = json!(2);
+    let changed = s != *state;
+    *state = s;
+    Ok(changed)
+}
+fn active_technician(s: &Value, id: i64) -> Result<(), (u16, String)> {
+    let technician = find(s, "technicians", id)?;
+    if technician["active"] != true {
+        return Err((409, "Selecciona un técnico activo".into()));
+    }
+    Ok(())
+}
+
 fn fail(message: &str) -> (u16, String) {
     (422, message.into())
 }
@@ -141,11 +239,7 @@ pub fn available(s: &Value, date: &str, service_id: i64) -> Outcome {
                         return false;
                     }
                     let a_start = minute(a["time"].as_str().unwrap_or("")).unwrap_or(0);
-                    let a_duration = rows(s, "services")
-                        .iter()
-                        .find(|x| x["id"] == a["service_id"])
-                        .and_then(|x| x["duration"].as_i64())
-                        .unwrap_or(60);
+                    let a_duration = a["duration"].as_i64().unwrap_or(60);
                     a_start <= m && m < a_start + a_duration
                 })
                 .count()
@@ -169,7 +263,12 @@ fn appointment(
     let time = text(v, "time", 5, 5)?;
     let memo = notes(v)?;
     let slots = available(s, &date, service_id)?;
-    if !slots.as_array().unwrap().iter().any(|x| x == &json!(time)) {
+    if !slots
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|x| x.as_str() == Some(time.as_str()))
+    {
         return Err((409, "Ese horario ya no está disponible. Elige otro.".into()));
     }
     let vehicle = find(s, "vehicles", vehicle_id)?;
@@ -182,11 +281,12 @@ fn appointment(
     {
         return Err((409, "El vehículo ya tiene una cita ese día".into()));
     }
+    let service = find(s, "services", service_id)?;
     let reference = format!("NX-{}", uuid::Uuid::new_v4().simple());
     Ok(add(
         s,
         "appointments",
-        json!({"customer_id":customer_id,"vehicle_id":vehicle_id,"service_id":service_id,"date":date,"time":time,"status":"confirmada","notes":memo,"reference":reference,"source":source}),
+        json!({"customer_id":customer_id,"vehicle_id":vehicle_id,"service_id":service_id,"date":date,"time":time,"status":"confirmada","notes":memo,"reference":reference,"source":source,"duration":service["duration"],"service_name":service["name"],"quoted_price_cents":service["price_cents"]}),
     ))
 }
 pub fn booking(s: &mut Value, v: &Value) -> Outcome {
@@ -246,14 +346,76 @@ pub fn lookup(s: &Value, v: &Value) -> Outcome {
                     .any(|c| c["id"] == a["customer_id"] && c["phone"] == p)
         })
         .ok_or_else(|| (404, "No encontramos una cita con esos datos".into()))?;
-    let service = find(s, "services", a["service_id"].as_i64().unwrap())?;
     Ok(
-        json!({"reference":a["reference"],"date":a["date"],"time":a["time"],"status":a["status"],"service":service["name"]}),
+        json!({"reference":a["reference"],"date":a["date"],"time":a["time"],"status":a["status"],"service":a["service_name"]}),
     )
 }
 pub fn act(s: &mut Value, v: &Value) -> Outcome {
     let kind = text(v, "kind", 1, 50)?;
     let result = match kind.as_str() {
+        "save_service" => {
+            let id = if v.get("id").is_some() {
+                let id = number(v, "id", 1, i64::MAX)?;
+                find(s, "services", id)?;
+                Some(id)
+            } else {
+                None
+            };
+            let duration = number(v, "duration", 30, 90)?;
+            if ![30, 60, 90].contains(&duration) {
+                return Err(fail("Duración no válida: elige 30, 60 o 90 minutos"));
+            }
+            let active = v["active"]
+                .as_bool()
+                .ok_or_else(|| fail("Estado de servicio no válido"))?;
+            let icon = text(v, "icon", 1, 30)?;
+            if !["wrench", "circle-dot", "scan-line", "shield-check"].contains(&icon.as_str()) {
+                return Err(fail("Icono de servicio no válido"));
+            }
+            let mut value = json!({"name":text(v,"name",2,100)?,"description":text(v,"description",5,240)?,"duration":duration,"price_cents":number(v,"price_cents",0,100000000)?,"icon":icon,"active":active});
+            if let Some(id) = id {
+                value["id"] = json!(id);
+                change(s, "services", id, value.clone());
+                value
+            } else {
+                add(s, "services", value)
+            }
+        }
+        "save_technician" => {
+            let id = if v.get("id").is_some() {
+                let id = number(v, "id", 1, i64::MAX)?;
+                find(s, "technicians", id)?;
+                Some(id)
+            } else {
+                None
+            };
+            let active = v["active"]
+                .as_bool()
+                .ok_or_else(|| fail("Estado de técnico no válido"))?;
+            if !active
+                && id.is_some_and(|id| {
+                    rows(s, "orders").iter().any(|o| {
+                        o["technician_id"] == id
+                            && ["pendiente", "en_curso"]
+                                .contains(&o["status"].as_str().unwrap_or(""))
+                    })
+                })
+            {
+                return Err((409,"Reasigna o termina las órdenes pendientes y en curso antes de desactivar al técnico".into()));
+            }
+            let color = text(v, "color", 1, 20)?;
+            if !["orange", "purple", "blue", "green"].contains(&color.as_str()) {
+                return Err(fail("Color de técnico no válido"));
+            }
+            let mut value = json!({"name":text(v,"name",2,100)?,"role":text(v,"role",2,80)?,"color":color,"active":active});
+            if let Some(id) = id {
+                value["id"] = json!(id);
+                change(s, "technicians", id, value.clone());
+                value
+            } else {
+                add(s, "technicians", value)
+            }
+        }
         "update_customer" => {
             let id = number(v, "id", 1, i64::MAX)?;
             find(s, "customers", id)?;
@@ -300,7 +462,7 @@ pub fn act(s: &mut Value, v: &Value) -> Outcome {
             let vid = number(v, "vehicle_id", 1, i64::MAX)?;
             find(s, "vehicles", vid)?;
             let tech = number(v, "technician_id", 1, i64::MAX)?;
-            find(s, "technicians", tech)?;
+            active_technician(s, tech)?;
             old["vehicle_id"] = json!(vid);
             old["technician_id"] = json!(tech);
             old["title"] = json!(text(v, "title", 2, 120)?);
@@ -356,7 +518,7 @@ pub fn act(s: &mut Value, v: &Value) -> Outcome {
             let vid = number(v, "vehicle_id", 1, i64::MAX)?;
             find(s, "vehicles", vid)?;
             let tech = number(v, "technician_id", 1, i64::MAX)?;
-            find(s, "technicians", tech)?;
+            active_technician(s, tech)?;
             add(
                 s,
                 "orders",
@@ -380,6 +542,9 @@ pub fn act(s: &mut Value, v: &Value) -> Outcome {
             );
             if !allowed {
                 return Err((409, "Transición de estado no permitida".into()));
+            }
+            if status == "en_curso" {
+                active_technician(s, o["technician_id"].as_i64().unwrap())?;
             }
             o["status"] = json!(status);
             change(s, "orders", id, o.clone());

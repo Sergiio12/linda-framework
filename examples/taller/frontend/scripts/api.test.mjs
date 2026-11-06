@@ -210,3 +210,86 @@ test("all admin operations persist for this demo process but independent instanc
     8,
   );
 });
+
+test("catalogue actions require auth, update public metadata and roll back invalid mutations", async (t) => {
+  const { request: r } = await fixture(t);
+  const before = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(before.schema_version, 2);
+  const service = {
+    kind: "save_service",
+    name: "Nuevo servicio HTTP",
+    description: "Servicio publicado desde administración.",
+    duration: 90,
+    price_cents: 12345,
+    icon: "wrench",
+    active: true,
+  };
+  assert.equal((await r("/api/admin/actions", { body: service })).status, 401);
+  const response = await r("/api/admin/actions", {
+    admin: true,
+    body: service,
+  });
+  assert.equal(response.status, 200);
+  const item = await response.json();
+  const meta = await (await r("/api/public/meta")).json();
+  assert.equal(meta.services.at(-1).id, item.id);
+  assert.equal(meta.technicians, undefined);
+  assert.equal(
+    (
+      await r("/api/admin/actions", {
+        admin: true,
+        body: { ...item, kind: "save_service", duration: 45 },
+      })
+    ).status,
+    422,
+  );
+  assert.equal(
+    (await (await r("/api/public/meta")).json()).services.at(-1).duration,
+    90,
+  );
+  assert.equal(
+    (
+      await r("/api/admin/actions", {
+        admin: true,
+        body: { ...item, kind: "save_service", active: false },
+      })
+    ).status,
+    200,
+  );
+  assert.ok(
+    !(await (await r("/api/public/meta")).json()).services.some(
+      (s) => s.id === item.id,
+    ),
+  );
+  const state = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(state.services.at(-1).id, item.id);
+  assert.equal(state.services.at(-1).active, false);
+});
+test("concurrent technician deactivation and work assignment cannot leave inactive open work", async (t) => {
+  const { request: r } = await fixture(t);
+  const send = (body) => r("/api/admin/actions", { admin: true, body });
+  const tech = await (
+    await send({
+      kind: "save_technician",
+      name: "Técnico concurrente",
+      role: "Diagnosis",
+      color: "green",
+      active: true,
+    })
+  ).json();
+  const results = await Promise.all([
+    send({ ...tech, kind: "save_technician", active: false }),
+    send({
+      kind: "create_order",
+      vehicle_id: 11,
+      technician_id: tech.id,
+      title: "Trabajo concurrente",
+      estimate_cents: 1000,
+    }),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const state = await (await r("/api/admin/state", { admin: true })).json();
+  const saved = state.technicians.find((t) => t.id === tech.id);
+  const orders = state.orders.filter((o) => o.technician_id === tech.id);
+  assert.ok(saved.active || orders.length === 0);
+});

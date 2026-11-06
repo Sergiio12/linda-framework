@@ -157,6 +157,8 @@ const nav = [
   ["/clientes", "Clientes", "users"],
   ["/vehiculos", "Vehículos", "car"],
   ["/inventario", "Inventario", "package"],
+  ["/servicios", "Servicios", "wrench"],
+  ["/equipo", "Equipo", "users"],
   ["/facturacion", "Facturación", "receipt"],
   ["/informes", "Informes", "bar-chart-3"],
 ];
@@ -198,14 +200,6 @@ function vehicle(id: number) {
       make: "",
       model: "Vehículo no disponible",
       plate: "—",
-    }
-  );
-}
-function service(id: number) {
-  return (
-    (state?.services || meta?.services || []).find((x: Row) => x.id === id) || {
-      name: "Servicio",
-      price_cents: 0,
     }
   );
 }
@@ -252,6 +246,14 @@ async function refresh() {
   render();
   try {
     state = await request("/api/admin/state");
+    if (meta && state) {
+      meta = {
+        ...meta,
+        settings: state.settings,
+        services: state.services.filter((item) => item.active),
+      };
+    }
+
     lastSync = new Date().toLocaleTimeString("es-ES", {
       hour: "2-digit",
       minute: "2-digit",
@@ -319,6 +321,10 @@ function content() {
       return vehicles();
     case "/inventario":
       return inventory();
+    case "/servicios":
+      return servicesPage();
+    case "/equipo":
+      return teamPage();
     case "/facturacion":
       return invoices();
     case "/informes":
@@ -389,7 +395,8 @@ function dashboard() {
       .map((a) => agendaRow(a))
       .join("") ||
     empty("No hay citas para hoy. Todo preparado para las próximas.")
-  }</div><a class="agenda-link" href="#/citas">Ver toda la agenda ${icon("arrow-right")}</a></section></div><section class="panel orders-panel"><div class="panel-head"><div><h2>Cada vehículo, en su punto</h2><p>Las últimas órdenes de trabajo de tu taller</p></div><a href="#/ordenes" class="text-link">Ver todas las órdenes ${icon("arrow-right")}</a></div>${orderTable(s.orders.filter((o) => o.status !== "entregado").slice(0, 5))}</section><div class="bottom-grid"><section class="panel team-panel"><div class="panel-head"><div><h2>Un equipo. Todo en marcha.</h2><p>Carga actual por técnico</p></div><span class="tiny-label">${s.technicians.length} TÉCNICOS</span></div><div class="team-grid">${s.technicians
+  }</div><a class="agenda-link" href="#/citas">Ver toda la agenda ${icon("arrow-right")}</a></section></div><section class="panel orders-panel"><div class="panel-head"><div><h2>Cada vehículo, en su punto</h2><p>Las últimas órdenes de trabajo de tu taller</p></div><a href="#/ordenes" class="text-link">Ver todas las órdenes ${icon("arrow-right")}</a></div>${orderTable(s.orders.filter((o) => o.status !== "entregado").slice(0, 5))}</section><div class="bottom-grid"><section class="panel team-panel"><div class="panel-head"><div><h2>Un equipo. Todo en marcha.</h2><p>Carga actual por técnico</p></div><span class="tiny-label">${s.technicians.filter((t) => t.active).length} TÉCNICOS</span></div><div class="team-grid">${s.technicians
+    .filter((t) => t.active)
     .map((t) => {
       const count = s.orders.filter(
         (o) => o.technician_id === t.id && o.status === "en_curso",
@@ -413,7 +420,7 @@ function chart() {
 function agendaRow(a: Row) {
   const car = vehicle(a.vehicle_id),
     c = customer(a.customer_id);
-  return `<div class="agenda-row"><div class="agenda-time">${a.time}<small>${service(a.service_id).duration} min</small></div><span class="agenda-line ${a.status}"></span><div><strong>${esc(c.name)}</strong><small>${esc(car.make + " " + car.model)} <b>·</b> ${esc(car.plate)}</small><span>${esc(service(a.service_id).name)}</span></div><span class="agenda-dot ${a.status}" title="${esc(label[a.status])}"></span></div>`;
+  return `<div class="agenda-row"><div class="agenda-time">${a.time}<small>${a.duration} min</small></div><span class="agenda-line ${a.status}"></span><div><strong>${esc(c.name)}</strong><small>${esc(car.make + " " + car.model)} <b>·</b> ${esc(car.plate)}</small><span>${esc(a.service_name)}</span></div><span class="agenda-dot ${a.status}" title="${esc(label[a.status])}"></span></div>`;
 }
 function empty(text = "No hay resultados para este filtro.") {
   return `<div class="empty-list">${icon("search")}<p>${text}</p></div>`;
@@ -470,7 +477,7 @@ function appointments() {
         matches(
           customer(a.customer_id).name,
           vehicle(a.vehicle_id).plate,
-          service(a.service_id).name,
+          a.service_name,
         ),
     )
     .sort((a, b) => a.time.localeCompare(b.time));
@@ -480,7 +487,7 @@ function appointments() {
       .map((a) => {
         const c = customer(a.customer_id),
           car = vehicle(a.vehicle_id);
-        return `<tr><td><strong class="time">${a.time}</strong><small>${service(a.service_id).duration} min</small></td><td><div class="person-cell">${avatar(c.name)}<span><strong>${esc(c.name)}</strong><small>${esc(car.make + " " + car.model)} · ${esc(car.plate)}</small></span></div></td><td>${esc(service(a.service_id).name)}</td><td><span class="source ${a.source}">${a.source === "online" ? "↗ Online" : "En taller"}</span></td><td>${badge(a.status)}</td><td><div class="row-actions">${a.status === "confirmada" ? `<button class="small-button" data-action='${esc(JSON.stringify({ kind: "set_appointment_status", id: a.id, status: "en_taller" }))}'>Recibir</button><button class="icon-button" data-action='${esc(JSON.stringify({ kind: "set_appointment_status", id: a.id, status: "cancelada" }))}' aria-label="Cancelar cita ${a.id}">${icon("x")}</button>` : a.status === "en_taller" ? `<button class="small-button" data-action='${esc(JSON.stringify({ kind: "set_appointment_status", id: a.id, status: "completada" }))}'>Completar</button>` : "—"}</div></td></tr>`;
+        return `<tr><td><strong class="time">${a.time}</strong><small>${a.duration} min</small></td><td><div class="person-cell">${avatar(c.name)}<span><strong>${esc(c.name)}</strong><small>${esc(car.make + " " + car.model)} · ${esc(car.plate)}</small></span></div></td><td>${esc(a.service_name)}<small>${money(a.quoted_price_cents)} orientativo · IVA incl.</small></td><td><span class="source ${a.source}">${a.source === "online" ? "↗ Online" : "En taller"}</span></td><td>${badge(a.status)}</td><td><div class="row-actions">${a.status === "confirmada" ? `<button class="small-button" data-action='${esc(JSON.stringify({ kind: "set_appointment_status", id: a.id, status: "en_taller" }))}'>Recibir</button><button class="icon-button" data-action='${esc(JSON.stringify({ kind: "set_appointment_status", id: a.id, status: "cancelada" }))}' aria-label="Cancelar cita ${a.id}">${icon("x")}</button>` : a.status === "en_taller" ? `<button class="small-button" data-action='${esc(JSON.stringify({ kind: "set_appointment_status", id: a.id, status: "completada" }))}'>Completar</button>` : "—"}</div></td></tr>`;
       })
       .join(""),
   )}${items.length ? "" : empty("No hay citas para este día o búsqueda.")}</section>`;
@@ -516,6 +523,29 @@ function invoices() {
 function reports() {
   return `${pageHeading("UNA VISIÓN PARA TOMAR DECISIONES", "Conoce el ritmo del taller.", "Resumen calculado a partir de las órdenes, los documentos y las citas registradas.")} ${stats()}<section class="panel revenue-panel"><div class="panel-head"><div><h2>Ingresos de los últimos 7 días</h2><p>Solo documentos con cobro registrado</p></div></div>${chart()}</section><div class="bottom-grid"><section class="panel"><div class="panel-head"><h2>Distribución de las órdenes</h2></div><div class="report-list">${["pendiente", "en_curso", "listo", "entregado"].map((st) => `<div>${badge(st)}<strong>${state!.orders.filter((o) => o.status === st).length}</strong></div>`).join("")}</div></section><section class="panel"><div class="panel-head"><h2>Reservas por canal</h2></div><div class="report-list"><div><span>Portal de clientes</span><strong>${state!.appointments.filter((a) => a.source === "online").length}</strong></div><div><span>Recepción del taller</span><strong>${state!.appointments.filter((a) => a.source === "admin").length}</strong></div><div><span>Canceladas</span><strong>${state!.appointments.filter((a) => a.status === "cancelada").length}</strong></div></div></section></div>`;
 }
+function activeBadge(active: boolean) {
+  return `<span class="badge ${active ? "completada" : "cancelada"}"><b></b>${active ? "Activo" : "Inactivo"}</span>`;
+}
+function catalogueFilters(items: Row[]) {
+  return `<div class="filter-tabs">${["todas", "activo", "inactivo"].map((value) => `<button data-filter="${value}" class="${filter === value ? "active" : ""}">${value === "todas" ? "Todos" : value === "activo" ? "Activos" : "Inactivos"}<span>${value === "todas" ? items.length : items.filter((item) => item.active === (value === "activo")).length}</span></button>`).join("")}</div>`;
+}
+function servicesPage() {
+  const items = state!.services.filter(
+    (item) =>
+      matches(item.name, item.description) &&
+      (filter === "todas" || item.active === (filter === "activo")),
+  );
+  return `${pageHeading("LO QUE TU TALLER SABE HACER", "Servicios que dan confianza.", "Define duración, precio orientativo y disponibilidad para nuevas reservas. Las citas existentes conservan sus condiciones.", newButton("Añadir servicio", "service"))}${catalogueFilters(state!.services)}<section class="panel">${searchBar("Buscar servicio o descripción…", `<span class="result-count">${items.length} servicios</span>`)}${table(["SERVICIO", "DURACIÓN", "PRECIO ORIENTATIVO", "DISPONIBILIDAD", "ACCIONES"], items.map((item) => `<tr><td><div class="person-cell"><span class="car-symbol">${icon(item.icon)}</span><span><strong>${esc(item.name)}</strong><small>${esc(item.description)}</small></span></div></td><td>${item.duration} min</td><td class="amount">${money(item.price_cents)}<small>IVA incluido</small></td><td>${activeBadge(item.active)}</td><td><button class="small-button" data-edit="service" data-id="${item.id}">Editar servicio</button></td></tr>`).join(""))}${items.length ? "" : empty("No hay servicios para este filtro. Puedes añadir uno nuevo.")}</section>`;
+}
+function teamPage() {
+  const items = state!.technicians.filter(
+    (item) =>
+      matches(item.name, item.role) &&
+      (filter === "todas" || item.active === (filter === "activo")),
+  );
+  return `${pageHeading("PERSONAS QUE LO HACEN POSIBLE", "Un equipo bien organizado.", "Gestiona técnicos y especialidades. No son cuentas de acceso ni roles de administración.", newButton("Añadir técnico", "technician"))}${catalogueFilters(state!.technicians)}<section class="panel">${searchBar("Buscar técnico o especialidad…", `<span class="result-count">${items.length} técnicos</span>`)}${table(["TÉCNICO", "ESPECIALIDAD", "ÓRDENES ABIERTAS", "ESTADO", "ACCIONES"], items.map((item) => `<tr><td><div class="person-cell">${avatar(item.name, item.color)}<strong>${esc(item.name)}</strong></div></td><td>${esc(item.role)}</td><td>${state!.orders.filter((order) => order.technician_id === item.id && ["pendiente", "en_curso"].includes(order.status)).length} órdenes</td><td>${activeBadge(item.active)}</td><td><button class="small-button" data-edit="technician" data-id="${item.id}">Editar técnico</button></td></tr>`).join(""))}${items.length ? "" : empty("No hay técnicos para este filtro. Puedes añadir uno nuevo.")}</section><div class="notice">${icon("shield-check")}<div><strong>El historial se conserva.</strong><p>Reasigna o termina las órdenes pendientes y en curso antes de desactivar un técnico. Los inactivos no se pueden asignar a nuevos trabajos.</p></div></div>`;
+}
+
 function settings() {
   const st = state!.settings;
   return `${pageHeading("DALE TU PROPIO NOMBRE", "El centro de tu taller.", "Estos datos se muestran en el portal de clientes y los documentos de cobro.")}<section class="panel settings-panel"><h2>Información del taller</h2><form id="settings-form" class="form-grid">${input("name", "Nombre del taller", "text", st.name)}${input("phone", "Teléfono", "tel", st.phone)}${input("email", "Correo electrónico", "email", st.email)}${input("address", "Dirección", "text", st.address)}<p class="form-error full" id="settings-error" role="alert"></p><button class="button primary" type="submit">Guardar cambios ${icon("check")}</button></form></section><div class="notice">${icon("shield-check")}<div><strong>Un acceso de administración, una instancia de taller.</strong><p>La clave se configura en el servidor. Esta versión no incluye roles, pagos online, envíos de SMS ni facturación electrónica. No uses datos reales en la demostración.</p></div></div>`;
@@ -562,6 +592,8 @@ function newRecord(kind: string, id?: number) {
     vehicle: s.vehicles,
     order: s.orders,
     inventory: s.inventory,
+    service: s.services,
+    technician: s.technicians,
   };
   const record = id ? collections[kind]?.find((row) => row.id === id) : null;
   let title = "",
@@ -601,7 +633,7 @@ function newRecord(kind: string, id?: number) {
         select(
           "technician_id",
           "Técnico responsable",
-          s.technicians,
+          s.technicians.filter((technician) => technician.active),
           (t) => t.name,
         ) +
         input("title", "Trabajo a realizar") +
@@ -617,6 +649,53 @@ function newRecord(kind: string, id?: number) {
         input("quantity", "Existencias", "number", "0") +
         input("min_stock", "Stock mínimo", "number", "0") +
         input("price", "Precio unitario (€)", "number", "0");
+      break;
+    case "service":
+      title = "Un nuevo servicio para tus clientes";
+      actionKind = "save_service";
+      fields =
+        input("name", "Nombre del servicio") +
+        input("description", "Descripción") +
+        select(
+          "duration",
+          "Duración",
+          [30, 60, 90].map((id) => ({ id })),
+          (item) => `${item.id} minutos`,
+        ) +
+        input("price", "Precio orientativo con IVA (€)", "number", "0") +
+        select(
+          "icon",
+          "Icono",
+          [
+            { id: "wrench", name: "Mantenimiento" },
+            { id: "circle-dot", name: "Neumáticos" },
+            { id: "scan-line", name: "Diagnosis" },
+            { id: "shield-check", name: "Seguridad" },
+          ],
+          (item) => item.name,
+        ) +
+        '<label class="checkbox-field full"><input type="checkbox" name="active" checked><span>Disponible para nuevas reservas</span></label>' +
+        '<p class="form-note full">Los cambios no modifican el nombre, duración ni precio orientativo guardados en citas existentes. Desactivar no cancela reservas.</p>';
+      break;
+    case "technician":
+      title = "Un nuevo integrante del equipo";
+      actionKind = "save_technician";
+      fields =
+        input("name", "Nombre y apellidos") +
+        input("role", "Especialidad") +
+        select(
+          "color",
+          "Color",
+          [
+            { id: "orange", name: "Naranja" },
+            { id: "purple", name: "Violeta" },
+            { id: "blue", name: "Azul" },
+            { id: "green", name: "Verde" },
+          ],
+          (item) => item.name,
+        ) +
+        '<label class="checkbox-field full"><input type="checkbox" name="active" checked><span>Activo para nuevas órdenes</span></label>' +
+        '<p class="form-note full">Antes de desactivar, reasigna o termina las órdenes pendientes y en curso. Esta ficha no crea una cuenta de acceso.</p>';
       break;
     case "invoice": {
       title = "Emitir documento de cobro";
@@ -643,7 +722,12 @@ function newRecord(kind: string, id?: number) {
       fields =
         select("customer_id", "Cliente", s.customers, (c) => c.name) +
         select("vehicle_id", "Vehículo", [], (v) => v.plate) +
-        select("service_id", "Servicio", s.services, (x) => x.name) +
+        select(
+          "service_id",
+          "Servicio",
+          s.services.filter((service) => service.active),
+          (x) => x.name,
+        ) +
         input("date", "Fecha", "date", selectedDay || today) +
         `<label>Hora<select name="time" aria-label="Hora" required><option value="">Selecciona servicio y fecha</option></select></label>` +
         input("notes", "Observaciones", "text", "", false);
@@ -656,9 +740,13 @@ function newRecord(kind: string, id?: number) {
         vehicle: "Editar vehículo",
         order: "Editar orden de trabajo",
         inventory: "Editar referencia",
+        service: "Editar servicio",
+        technician: "Editar técnico",
       } as Record<string, string>
     )[kind];
-    actionKind = "update_" + kind;
+    actionKind = ["service", "technician"].includes(kind)
+      ? "save_" + kind
+      : "update_" + kind;
   }
   modal(
     title,
@@ -668,7 +756,9 @@ function newRecord(kind: string, id?: number) {
   if (record) {
     for (const [key, value] of Object.entries(record)) {
       const field = form.elements.namedItem(key);
-      if (
+      if (field instanceof HTMLInputElement && field.type === "checkbox")
+        field.checked = value === true;
+      else if (
         field instanceof HTMLInputElement ||
         field instanceof HTMLSelectElement
       )
@@ -678,7 +768,7 @@ function newRecord(kind: string, id?: number) {
       (form.elements.namedItem("estimate") as HTMLInputElement).value = String(
         record.estimate_cents / 100,
       );
-    if (kind === "inventory")
+    if (["inventory", "service"].includes(kind))
       (form.elements.namedItem("price") as HTMLInputElement).value = String(
         record.price_cents / 100,
       );
@@ -730,8 +820,11 @@ function newRecord(kind: string, id?: number) {
       "quantity",
       "min_stock",
       "order_id",
+      "duration",
     ])
       if (key in values) values[key] = Number(values[key]);
+    if (["service", "technician"].includes(kind))
+      values.active = values.active === "on";
     if ("estimate" in values) {
       values.estimate_cents = Math.round(Number(values.estimate) * 100);
       delete values.estimate;
@@ -756,11 +849,18 @@ function newRecord(kind: string, id?: number) {
 }
 async function fillSlots(form: HTMLFormElement) {
   const generation = ++slotGeneration;
-  const serviceId = (form.elements.namedItem("service_id") as HTMLSelectElement)
-      .value,
+  const serviceId =
+      (
+        form.elements.namedItem("service_id") as
+          HTMLSelectElement | HTMLInputElement | RadioNodeList | null
+      )?.value || "",
     date = (form.elements.namedItem("date") as HTMLInputElement).value,
     time = form.elements.namedItem("time") as HTMLSelectElement;
-  if (!serviceId || !date) return;
+  if (!serviceId || !date) {
+    time.innerHTML =
+      '<option value="">Selecciona un servicio y una fecha</option>';
+    return;
+  }
   time.innerHTML = '<option value="">Buscando huecos…</option>';
   try {
     const slots = await request(
@@ -839,6 +939,12 @@ function bind() {
     document.body.classList.toggle("nav-open");
     syncMenu();
   });
+  document.querySelectorAll('.sidebar a[href^="#/"]').forEach((link) =>
+    link.addEventListener("click", () => {
+      document.body.classList.remove("nav-open");
+      syncMenu();
+    }),
+  );
   document
     .querySelector("#refresh")
     ?.addEventListener("click", () => void refresh());
@@ -965,7 +1071,7 @@ function syncMenu() {
 }
 matchMedia("(max-width:760px)").addEventListener("change", syncMenu);
 function renderBooking() {
-  app.innerHTML = `<div class="public-site"><header class="public-header"><a class="brand" href="#/reservar"><span class="brand-mark">N</span><span>nexo<span class="brand-point">.</span><small>${esc(meta?.settings.name || "TU TALLER, CONECTADO")}</small></span></a><div><a href="tel:${esc((meta?.settings.phone || "").replace(/ /g, ""))}" class="phone-link">${icon("phone")}${esc(meta?.settings.phone || "Tu taller de confianza")}</a><a class="button secondary" href="#/">Acceso al taller ${icon("arrow-up-right")}</a></div></header><main class="public-main"><section class="booking-hero"><div><span class="eyebrow">BUENAS MANOS. CERO COMPLICACIONES.</span><h1>Cuida de tu coche.<br>Nosotros, del resto<span class="orange-dot">.</span></h1><p>Elige el servicio, encuentra tu hueco y deja tu coche en manos de quienes lo conocen. Así de fácil.</p><div class="booking-proof"><span>${icon("check-circle-2")}Sin llamadas ni esperas</span><span>${icon("shield-check")}Atención de confianza</span></div></div><div class="public-illustration"><span class="illustration-ring"></span>${icon("car")}<span class="floating-label">${icon("check")}Tu próxima revisión, resuelta.</span><span class="floating-date">${icon("calendar-days")}Un hueco para ti.</span></div></section>${!meta ? `<div class="notice">No se pudo conectar con el taller. <button id="retry-public" class="text-link">Reintentar</button></div>` : `<div class="booking-layout"><section class="booking-form-panel"><div class="booking-step"><b>01</b><div><h2>¿Qué necesita tu coche?</h2><p>Selecciona el servicio que mejor encaja.</p></div></div><form id="booking-form"><div class="service-grid">${meta.services.map((s: Row, idx: number) => `<label class="service-choice"><input type="radio" name="service_id" value="${s.id}" ${idx === 0 ? "checked" : ""} required><span class="service-choice-body"><span class="service-icon">${icon(s.icon)}</span><strong>${esc(s.name)}</strong><small>${esc(s.description)}</small><span><b>Desde ${money(s.price_cents)}</b><small>${s.duration} min</small></span></span></label>`).join("")}</div><div class="booking-step"><b>02</b><div><h2>Encuentra tu momento.</h2><p>De lunes a viernes, de 09:00 a 18:00.</p></div></div><div class="form-grid">${input("date", "Fecha", "date", nextWorkingDay(today))}<label>Hora<select name="time" aria-label="Hora" required><option value="">Buscando disponibilidad…</option></select></label></div><div class="booking-step"><b>03</b><div><h2>Nos vemos muy pronto.</h2><p>Unos datos para preparar tu visita.</p></div></div><div class="form-grid">${input("name", "Nombre y apellidos")}${input("phone", "Teléfono", "tel")}${input("email", "Correo electrónico", "email")}${input("plate", "Matrícula")}${input("make", "Marca del vehículo")}${input("model", "Modelo")}${input("notes", "¿Algo que debamos saber?", "text", "", false)}</div><label class="consent"><input name="consent" type="checkbox" required><span>Acepto que el taller utilice estos datos únicamente para gestionar esta cita. No se enviarán comunicaciones comerciales.</span></label><p class="form-note">Precios orientativos, IVA incluido. La reserva no realiza ningún cobro ni envía SMS o correo automáticamente.</p><p id="booking-error" class="form-error" role="alert"></p><button type="submit" class="button primary booking-submit">Confirmar mi cita ${icon("arrow-right")}</button></form></section><aside class="booking-aside"><div class="trust-card"><span class="trust-icon">${icon("wrench")}</span><h2>Tu taller de siempre.<br>Más cerca que nunca.</h2><p>Una buena revisión empieza por escucharte. Cuéntanos lo que necesitas y prepararemos tu visita.</p><div>${icon("map-pin")}<span>${esc(meta.settings.address)}</span></div><div>${icon("phone")}<span>${esc(meta.settings.phone)}</span></div><div>${icon("clock")}<span>Lunes a viernes · 09:00–18:00<br>Hora local de Madrid</span></div></div><div class="lookup-card"><h3>¿Ya tienes una cita?</h3><p>Consulta tu reserva con la referencia y el teléfono que utilizaste.</p><form id="lookup-form">${input("reference", "Referencia de reserva")}${input("phone", "Teléfono", "tel")}<button class="text-link" type="submit">Consultar mi cita ${icon("arrow-right")}</button><p id="lookup-result" role="status"></p></form></div></aside></div>`}<div class="public-bottom"><span>${icon("shield-check")}Tus datos no se muestran a otros clientes.</span><span>${mode === "demo" ? "Demostración Node · no uses datos reales" : mode === "rust" ? "Reservas gestionadas con Linda / Rust" : "Conexión no disponible"}</span></div></main><footer class="public-footer"><span>© ${today.slice(0, 4) || "2026"} ${esc(meta?.settings.name || "Nexo Taller")}</span><span>Hecho para cuidar de lo que te mueve. <b class="footer-n">n.</b></span></footer></div><div id="toast" role="status"></div><div id="modal-root"></div>`;
+  app.innerHTML = `<div class="public-site"><header class="public-header"><a class="brand" href="#/reservar"><span class="brand-mark">N</span><span>nexo<span class="brand-point">.</span><small>${esc(meta?.settings.name || "TU TALLER, CONECTADO")}</small></span></a><div><a href="tel:${esc((meta?.settings.phone || "").replace(/ /g, ""))}" class="phone-link">${icon("phone")}${esc(meta?.settings.phone || "Tu taller de confianza")}</a><a class="button secondary" href="#/">Acceso al taller ${icon("arrow-up-right")}</a></div></header><main class="public-main"><section class="booking-hero"><div><span class="eyebrow">BUENAS MANOS. CERO COMPLICACIONES.</span><h1>Cuida de tu coche.<br>Nosotros, del resto<span class="orange-dot">.</span></h1><p>Elige el servicio, encuentra tu hueco y deja tu coche en manos de quienes lo conocen. Así de fácil.</p><div class="booking-proof"><span>${icon("check-circle-2")}Sin llamadas ni esperas</span><span>${icon("shield-check")}Atención de confianza</span></div></div><div class="public-illustration"><span class="illustration-ring"></span>${icon("car")}<span class="floating-label">${icon("check")}Tu próxima revisión, resuelta.</span><span class="floating-date">${icon("calendar-days")}Un hueco para ti.</span></div></section>${!meta ? `<div class="notice">No se pudo conectar con el taller. <button id="retry-public" class="text-link">Reintentar</button></div>` : `<div class="booking-layout"><section class="booking-form-panel"><div class="booking-step"><b>01</b><div><h2>¿Qué necesita tu coche?</h2><p>Selecciona el servicio que mejor encaja.</p></div></div><form id="booking-form"><div class="service-grid">${meta.services.length ? "" : '<p class="form-note full" role="status">No hay servicios disponibles para nuevas reservas. Contacta con el taller.</p>'}${meta.services.map((s: Row, idx: number) => `<label class="service-choice"><input type="radio" name="service_id" value="${s.id}" ${idx === 0 ? "checked" : ""} required><span class="service-choice-body"><span class="service-icon">${icon(s.icon)}</span><strong>${esc(s.name)}</strong><small>${esc(s.description)}</small><span><b>Desde ${money(s.price_cents)}</b><small>${s.duration} min</small></span></span></label>`).join("")}</div><div class="booking-step"><b>02</b><div><h2>Encuentra tu momento.</h2><p>De lunes a viernes, de 09:00 a 18:00.</p></div></div><div class="form-grid">${input("date", "Fecha", "date", nextWorkingDay(today))}<label>Hora<select name="time" aria-label="Hora" required><option value="">Buscando disponibilidad…</option></select></label></div><div class="booking-step"><b>03</b><div><h2>Nos vemos muy pronto.</h2><p>Unos datos para preparar tu visita.</p></div></div><div class="form-grid">${input("name", "Nombre y apellidos")}${input("phone", "Teléfono", "tel")}${input("email", "Correo electrónico", "email")}${input("plate", "Matrícula")}${input("make", "Marca del vehículo")}${input("model", "Modelo")}${input("notes", "¿Algo que debamos saber?", "text", "", false)}</div><label class="consent"><input name="consent" type="checkbox" required><span>Acepto que el taller utilice estos datos únicamente para gestionar esta cita. No se enviarán comunicaciones comerciales.</span></label><p class="form-note">Precios orientativos, IVA incluido. La reserva no realiza ningún cobro ni envía SMS o correo automáticamente.</p><p id="booking-error" class="form-error" role="alert"></p><button type="submit" class="button primary booking-submit" ${meta.services.length ? "" : "disabled"}>Confirmar mi cita ${icon("arrow-right")}</button></form></section><aside class="booking-aside"><div class="trust-card"><span class="trust-icon">${icon("wrench")}</span><h2>Tu taller de siempre.<br>Más cerca que nunca.</h2><p>Una buena revisión empieza por escucharte. Cuéntanos lo que necesitas y prepararemos tu visita.</p><div>${icon("map-pin")}<span>${esc(meta.settings.address)}</span></div><div>${icon("phone")}<span>${esc(meta.settings.phone)}</span></div><div>${icon("clock")}<span>Lunes a viernes · 09:00–18:00<br>Hora local de Madrid</span></div></div><div class="lookup-card"><h3>¿Ya tienes una cita?</h3><p>Consulta tu reserva con la referencia y el teléfono que utilizaste.</p><form id="lookup-form">${input("reference", "Referencia de reserva")}${input("phone", "Teléfono", "tel")}<button class="text-link" type="submit">Consultar mi cita ${icon("arrow-right")}</button><p id="lookup-result" role="status"></p></form></div></aside></div>`}<div class="public-bottom"><span>${icon("shield-check")}Tus datos no se muestran a otros clientes.</span><span>${mode === "demo" ? "Demostración Node · no uses datos reales" : mode === "rust" ? "Reservas gestionadas con Linda / Rust" : "Conexión no disponible"}</span></div></main><footer class="public-footer"><span>© ${today.slice(0, 4) || "2026"} ${esc(meta?.settings.name || "Nexo Taller")}</span><span>Hecho para cuidar de lo que te mueve. <b class="footer-n">n.</b></span></footer></div><div id="toast" role="status"></div><div id="modal-root"></div>`;
   createIcons({ icons });
   document
     .querySelector("#retry-public")

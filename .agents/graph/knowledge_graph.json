@@ -2,14 +2,14 @@
   "project": "linda-framework",
   "schema_version": "1.0.0",
   "summary": {
-    "total_nodes": 10556,
-    "total_edges": 10904,
+    "total_nodes": 10558,
+    "total_edges": 10906,
     "layer_violations": 0,
     "nodes_by_kind": {
       "crate": 14,
       "endpoint": 18,
       "enum": 353,
-      "function": 8081,
+      "function": 8083,
       "macro": 20,
       "module": 425,
       "struct": 1507,
@@ -20,7 +20,7 @@
     "nodes_by_layer": {
       "cli": 1231,
       "composition-root": 42,
-      "domain": 20,
+      "domain": 22,
       "framework-core": 6566,
       "framework-starter": 2504,
       "frontend": 1,
@@ -30,7 +30,7 @@
     "edges_by_relation": {
       "CALLS_ENDPOINT": 7,
       "CONTAINS": 425,
-      "DEFINES": 10098,
+      "DEFINES": 10100,
       "DEPENDS_ON": 29,
       "EXPOSES_ENDPOINT": 21,
       "IMPLEMENTS_TRAIT": 187,

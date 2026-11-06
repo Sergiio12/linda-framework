@@ -375,3 +375,243 @@ async fn editing_preserves_identity_and_locks_ready_orders() {
         StatusCode::CONFLICT
     );
 }
+
+fn legacy_fixture() -> Value {
+    serde_json::from_str(&include_str!("../data/seed.json").replace("TODAY", &domain::today()))
+        .unwrap()
+}
+#[test]
+fn catalogue_migration_is_atomic_idempotent_and_preserves_legacy_snapshots() {
+    let mut s = legacy_fixture();
+    s["technicians"][0]["active"] = json!(false);
+    s["appointments"][0]["duration"] = json!(30);
+    s["appointments"][0]["service_name"] = json!("Nombre anterior");
+    s["appointments"][0]["quoted_price_cents"] = json!(123);
+    assert!(domain::upgrade_state(&mut s).unwrap());
+    assert_eq!(s["schema_version"], 2);
+    assert_eq!(s["technicians"][0]["active"], false);
+    assert_eq!(s["appointments"][0]["service_name"], "Nombre anterior");
+    assert_eq!(s["appointments"][0]["quoted_price_cents"], 123);
+    assert_eq!(s["appointments"][1]["duration"], 60);
+    let before = s.clone();
+    assert!(!domain::upgrade_state(&mut s).unwrap());
+    assert_eq!(s, before);
+    for patch in [
+        json!({"schema_version":99}),
+        json!({"schema_version":null}),
+        json!({"technicians":[null]}),
+        json!({"appointments":[{"service_id":999}]}),
+        json!({"services":[{"duration":45}]}),
+    ] {
+        let mut invalid = legacy_fixture();
+        for (key, value) in patch.as_object().unwrap() {
+            invalid[key] = value.clone();
+        }
+        let before = invalid.clone();
+        assert!(domain::upgrade_state(&mut invalid).is_err());
+        assert_eq!(invalid, before);
+    }
+    s["appointments"][0]["duration"] = Value::Null;
+    let before = s.clone();
+    assert!(domain::upgrade_state(&mut s).is_err());
+    assert_eq!(s, before);
+}
+#[linda::linda_web_test]
+async fn catalogue_edits_freeze_existing_booking_duration_name_price_and_capacity() {
+    let c = client("sqlite::memory:").await;
+    let a = admin(&c);
+    let before = state(&c).await;
+    let b: Value = response_json(
+        c.post_json("/api/public/bookings", &booking(1))
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        c.post_json("/api/public/bookings", &booking(2))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let mut service = before["services"][0].clone();
+    service["kind"] = json!("save_service");
+    service["duration"] = json!(30);
+    service["name"] = json!("Nombre nuevo");
+    service["price_cents"] = json!(19900);
+    assert_eq!(
+        a.post_json("/api/admin/actions", &service)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let current = state(&c).await;
+    let saved = current["appointments"].as_array().unwrap().last().unwrap();
+    assert_eq!(saved["duration"], 60);
+    assert_eq!(
+        saved["quoted_price_cents"],
+        before["services"][0]["price_cents"]
+    );
+    let slots: Value = response_json(
+        c.get(&format!("/api/public/slots?date={}&service_id=1", date()))
+            .await
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(!slots.as_array().unwrap().contains(&json!("09:30")));
+    assert!(slots.as_array().unwrap().contains(&json!("10:00")));
+    service["active"] = json!(false);
+    assert_eq!(
+        a.post_json("/api/admin/actions", &service)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        c.post_json("/api/public/bookings", &booking(3))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let summary: Value = response_json(
+        c.post_json(
+            "/api/public/lookup",
+            &json!({"reference":b["reference"],"phone":"699000001"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(summary["service"], before["services"][0]["name"]);
+    assert_eq!(summary["status"], "confirmada");
+    let meta: Value = response_json(c.get("/api/public/meta").await.unwrap())
+        .await
+        .unwrap();
+    assert!(meta["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|s| s["id"] != 1));
+    let before = state(&c).await;
+    service["duration"] = json!(45);
+    assert_eq!(
+        a.post_json("/api/admin/actions", &service)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(state(&c).await, before);
+}
+#[linda::linda_web_test]
+async fn technician_deactivation_and_assignment_are_serialized_and_protected() {
+    let c = client("sqlite::memory:").await;
+    let a = admin(&c);
+    let mut tech:Value=response_json(a.post_json("/api/admin/actions",&json!({"kind":"save_technician","name":"Técnico nuevo","role":"Diagnosis","color":"purple","active":true})).await.unwrap()).await.unwrap();
+    tech["kind"] = json!("save_technician");
+    tech["active"] = json!(false);
+    let order = json!({"kind":"create_order","vehicle_id":11,"technician_id":tech["id"],"title":"Trabajo concurrente","estimate_cents":1000});
+    let (x, y) = linda::tokio::join!(
+        a.post_json("/api/admin/actions", &tech),
+        a.post_json("/api/admin/actions", &order)
+    );
+    let mut codes = vec![x.unwrap().status().as_u16(), y.unwrap().status().as_u16()];
+    codes.sort();
+    assert_eq!(codes, vec![200, 409]);
+    let s = state(&c).await;
+    let saved = s["technicians"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == tech["id"])
+        .unwrap();
+    assert!(
+        saved["active"] == true
+            || s["orders"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|o| o["technician_id"] != tech["id"])
+    );
+    if saved["active"] == false {
+        assert_eq!(
+            a.post_json("/api/admin/actions", &order)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+    } else {
+        let before = s.clone();
+        assert_eq!(
+            a.post_json("/api/admin/actions", &tech)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(state(&c).await, before);
+    }
+}
+#[linda::linda_web_test]
+async fn sqlite_legacy_document_is_upgraded_saved_and_stable_on_reopen() {
+    use linda::data::{Repository, SqliteJsonRepository};
+    use nexo_taller::Document;
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!(
+        "sqlite://{}?mode=rwc",
+        dir.path().join("migration.db").display()
+    );
+    let db = SqliteDatabase::connect(&url, 1).await.unwrap();
+    let repository = SqliteJsonRepository::<Document, u64>::new(db, "workshop_state")
+        .await
+        .unwrap();
+    repository
+        .save(Document {
+            id: 1,
+            payload: legacy_fixture(),
+        })
+        .await
+        .unwrap();
+    let c = client(&url).await;
+    let migrated = state(&c).await;
+    assert_eq!(migrated["schema_version"], 2);
+    assert_eq!(
+        repository.find_by_id(&1).await.unwrap().unwrap().payload,
+        migrated
+    );
+    drop(c);
+    let reopened = client(&url).await;
+    assert_eq!(state(&reopened).await, migrated);
+}
+#[linda::linda_web_test]
+async fn unsupported_sqlite_version_refuses_startup_without_persisting_changes() {
+    use linda::data::{Repository, SqliteJsonRepository};
+    use nexo_taller::Document;
+    let db = SqliteDatabase::connect("sqlite::memory:", 1).await.unwrap();
+    let repository = SqliteJsonRepository::<Document, u64>::new(db.clone(), "workshop_state")
+        .await
+        .unwrap();
+    let mut payload = legacy_fixture();
+    payload["schema_version"] = json!(99);
+    repository
+        .save(Document {
+            id: 1,
+            payload: payload.clone(),
+        })
+        .await
+        .unwrap();
+    let env = Environment::from_directory(env!("CARGO_MANIFEST_DIR"), std::iter::empty::<String>())
+        .unwrap();
+    assert!(build_application(env, db, SECRET.into()).await.is_err());
+    assert_eq!(
+        repository.find_by_id(&1).await.unwrap().unwrap().payload,
+        payload
+    );
+}

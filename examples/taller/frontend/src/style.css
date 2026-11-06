@@ -3280,3 +3280,33 @@ td,
     color: #986f50;
   }
 }
+
+.form-grid .checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-direction: row;
+  line-height: 1.8;
+}
+.form-grid .checkbox-field input {
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--orange);
+  flex-shrink: 0;
+}
+.person-cell > span > small {
+  max-width: 360px;
+  white-space: normal;
+  line-height: 1.8;
+}
+@media (min-width: 761px) and (max-height: 1000px) {
+  .sidebar .portal-card {
+    display: none;
+  }
+  .sidebar-bottom {
+    padding-top: 10px;
+  }
+}

@@ -9,8 +9,11 @@ const uid = () =>
 async function enter(page: Page, path = "/") {
   await page.goto("/#" + path);
   if (real && path !== "/reservar") {
-    await page.getByLabel("Clave de administración").fill(secret);
-    await page.getByRole("button", { name: "Entrar al taller" }).click();
+    await expect(page.locator("#main h1, #login-form")).toBeVisible();
+    if (await page.locator("#login-form").isVisible()) {
+      await page.getByLabel("Clave de administración").fill(secret);
+      await page.getByRole("button", { name: "Entrar al taller" }).click();
+    }
   }
   await expect(
     page.locator(path === "/reservar" ? "#booking-form" : "#main h1"),
@@ -31,7 +34,7 @@ async function submit(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
-test("all nine admin sections navigate, render API data and show explicit backend mode", async ({
+test("all eleven admin sections navigate, render API data and show explicit backend mode", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -46,6 +49,8 @@ test("all nine admin sections navigate, render API data and show explicit backen
     "/clientes",
     "/vehiculos",
     "/inventario",
+    "/servicios",
+    "/equipo",
     "/facturacion",
     "/informes",
     "/ajustes",
@@ -362,8 +367,11 @@ test("failed initial API load is visible and retry recovers", async ({
   ).toBeVisible();
   await page.getByRole("button", { name: "Volver a intentar" }).click();
   if (real) {
-    await page.getByLabel("Clave de administración").fill(secret);
-    await page.getByRole("button", { name: "Entrar al taller" }).click();
+    await expect(page.locator("#main h1, #login-form")).toBeVisible();
+    if (await page.locator("#login-form").isVisible()) {
+      await page.getByLabel("Clave de administración").fill(secret);
+      await page.getByRole("button", { name: "Entrar al taller" }).click();
+    }
   }
   await expect(page.locator(".stats-grid")).toBeVisible();
 });
@@ -452,4 +460,268 @@ test("editing customer, vehicle, work order and inventory saves without creating
   await f.getByLabel("Precio unitario").fill("12.34");
   await submit(page);
   await expect(first).toContainText("12,34");
+});
+
+test("services can be created, edited, filtered and removed from new public bookings without deletion", async ({
+  page,
+}) => {
+  await enter(page, "/servicios");
+  const name = `Servicio navegador ${uid()}`;
+  const f = page.locator("#record-form");
+  await page
+    .getByRole("button", { name: "Añadir servicio", exact: true })
+    .click();
+  await f.getByLabel("Nombre del servicio").fill(name);
+  await f
+    .getByLabel("Descripción", { exact: true })
+    .fill("Revisión detallada creada desde el navegador.");
+  await f.getByLabel("Duración", { exact: true }).selectOption("90");
+  await f
+    .getByLabel("Precio orientativo con IVA (€)", { exact: true })
+    .fill("123.45");
+  await f.getByLabel("Icono", { exact: true }).selectOption("wrench");
+  await submit(page);
+  await page.getByRole("searchbox").fill(name);
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator("tbody tr")).toContainText("90 min");
+  await expect(page.locator("tbody tr")).toContainText("123,45");
+  const meta = await (await page.request.get("/api/public/meta")).json();
+  expect(meta.services.some((s: { name: string }) => s.name === name)).toBe(
+    true,
+  );
+  await page
+    .getByRole("button", { name: "Editar servicio", exact: true })
+    .click();
+  await expect(
+    f.getByLabel("Precio orientativo con IVA (€)", { exact: true }),
+  ).toHaveValue("123.45");
+  await f.getByLabel("Duración", { exact: true }).selectOption("30");
+  await f
+    .getByLabel("Precio orientativo con IVA (€)", { exact: true })
+    .fill("49.95");
+  await f.getByLabel("Disponible para nuevas reservas").uncheck();
+  await submit(page);
+  await expect(page.locator("tbody tr")).toContainText("30 min");
+  await expect(page.locator("tbody tr")).toContainText("49,95");
+  await expect(page.locator("tbody tr .badge")).toHaveText("Inactivo");
+  await page.getByRole("button", { name: /^Activos/ }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Inactivos/ }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await enter(page, "/reservar");
+  await expect(page.locator(".service-choice")).not.toContainText([name]);
+  const state = await (
+    await page.request.get("/api/admin/state", { headers })
+  ).json();
+  expect(
+    state.services.filter((s: { name: string }) => s.name === name),
+  ).toHaveLength(1);
+});
+test("team editor manages availability, hides inactive technicians and protects open work", async ({
+  page,
+}) => {
+  await enter(page, "/equipo");
+  const name = `Técnica navegador ${uid()}`,
+    f = page.locator("#record-form");
+  await page
+    .getByRole("button", { name: "Añadir técnico", exact: true })
+    .click();
+  await f.getByLabel("Nombre y apellidos").fill(name);
+  await f.getByLabel("Especialidad").fill("Diagnosis electrónica");
+  await f.getByLabel("Color", { exact: true }).selectOption("purple");
+  await submit(page);
+  await page.getByPlaceholder("Buscar técnico o especialidad…").fill(name);
+  await page
+    .getByRole("button", { name: "Editar técnico", exact: true })
+    .click();
+  await f.getByLabel("Activo para nuevas órdenes").uncheck();
+  await submit(page);
+  await expect(page.locator("tbody tr .badge")).toHaveText("Inactivo");
+  await page.locator('.sidebar a[href="#/ordenes"]').click();
+  await page.getByRole("button", { name: "Nueva orden", exact: true }).click();
+  await expect(
+    f.getByLabel("Técnico responsable").locator("option"),
+  ).not.toContainText([name]);
+  await page.keyboard.press("Escape");
+  await page.locator('.sidebar a[href="#/equipo"]').click();
+  await page.getByPlaceholder("Buscar técnico o especialidad…").fill(name);
+  await page
+    .getByRole("button", { name: "Editar técnico", exact: true })
+    .click();
+  await f.getByLabel("Activo para nuevas órdenes").check();
+  await submit(page);
+  const state = await (
+    await page.request.get("/api/admin/state", { headers })
+  ).json();
+  const tech = state.technicians.find((t: { name: string }) => t.name === name);
+  expect(
+    (
+      await page.request.post("/api/admin/actions", {
+        headers,
+        data: {
+          kind: "create_order",
+          vehicle_id: 11,
+          technician_id: tech.id,
+          title: "Orden que impide desactivar",
+          estimate_cents: 1000,
+        },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.reload();
+  await page.getByPlaceholder("Buscar técnico o especialidad…").fill(name);
+  await expect(page.locator("tbody tr")).toContainText("1 órdenes");
+  await page
+    .getByRole("button", { name: "Editar técnico", exact: true })
+    .click();
+  await f.getByLabel("Activo para nuevas órdenes").uncheck();
+  await f.getByRole("button", { name: /^Guardar/ }).click();
+  await expect(page.locator("#record-error")).toContainText(
+    "Reasigna o termina",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator("tbody tr .badge")).toHaveText("Activo");
+});
+test("an empty active catalogue disables booking without crashing and reactivation recovers", async ({
+  page,
+}) => {
+  await enter(page, "/reservar");
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const state = await (
+    await page.request.get("/api/admin/state", { headers })
+  ).json();
+  const active = state.services.filter((s: { active: boolean }) => s.active);
+  try {
+    for (const service of active)
+      expect(
+        (
+          await page.request.post("/api/admin/actions", {
+            headers,
+            data: { ...service, kind: "save_service", active: false },
+          })
+        ).ok(),
+      ).toBe(true);
+    await page.reload();
+    await expect(page.locator("#booking-form")).toContainText(
+      "No hay servicios disponibles",
+    );
+    await expect(
+      page.getByRole("button", { name: "Confirmar mi cita" }),
+    ).toBeDisabled();
+    await expect(page.locator("[name=time]")).toContainText(
+      "Selecciona un servicio y una fecha",
+    );
+    expect(errors).toEqual([]);
+  } finally {
+    for (const service of active)
+      expect(
+        (
+          await page.request.post("/api/admin/actions", {
+            headers,
+            data: { ...service, kind: "save_service", active: true },
+          })
+        ).ok(),
+      ).toBe(true);
+  }
+  await page.reload();
+  await expect(page.locator(".service-choice")).toHaveCount(active.length);
+  await expect(
+    page.getByRole("button", { name: "Confirmar mi cita" }),
+  ).toBeEnabled();
+});
+test("catalogue and team tables and dialogs fit a 375px screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await enter(page, "/servicios");
+  for (const [path, button] of [
+    ["/servicios", "Añadir servicio"],
+    ["/equipo", "Añadir técnico"],
+  ]) {
+    await page.getByRole("button", { name: "Abrir navegación" }).click();
+    await page.locator(`.sidebar a[href="#${path}"]`).click();
+    await expect(page.locator("#sidebar")).toHaveJSProperty("inert", true);
+    await expect(page.locator("#main h1")).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.getByRole("button", { name: button, exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("agenda keeps original service name, duration and quote after catalogue edits and deactivation", async ({
+  page,
+}) => {
+  await enter(page, "/reservar");
+  const id = uid(),
+    name = `Servicio histórico ${id}`;
+  const date = new Date((await nextDay(page)) + "T12:00Z");
+  date.setUTCDate(date.getUTCDate() + 14);
+  const day = date.toISOString().slice(0, 10);
+  const serviceResponse = await page.request.post("/api/admin/actions", {
+    headers,
+    data: {
+      kind: "save_service",
+      name,
+      description: "Servicio para verificar el historial de citas.",
+      duration: 90,
+      price_cents: 12345,
+      icon: "wrench",
+      active: true,
+    },
+  });
+  expect(serviceResponse.ok()).toBe(true);
+  const service = await serviceResponse.json();
+  const slotResponse = await page.request.get(
+    `/api/public/slots?date=${day}&service_id=${service.id}`,
+  );
+  const slots = await slotResponse.json();
+  expect(slots.length).toBeGreaterThan(0);
+  const reservation = await page.request.post("/api/public/bookings", {
+    data: {
+      name: `Cliente histórico ${id}`,
+      phone: id,
+      email: "historico@example.test",
+      plate: id.slice(-7),
+      make: "Toyota",
+      model: "Yaris",
+      service_id: service.id,
+      date: day,
+      time: slots[0],
+      consent: true,
+    },
+  });
+  expect(reservation.ok()).toBe(true);
+  expect(
+    (
+      await page.request.post("/api/admin/actions", {
+        headers,
+        data: {
+          ...service,
+          kind: "save_service",
+          name: name + " actualizado",
+          duration: 30,
+          price_cents: 4995,
+          active: false,
+        },
+      })
+    ).ok(),
+  ).toBe(true);
+  await enter(page, "/citas");
+  await page.getByLabel("Fecha de la agenda").fill(day);
+  await page.getByRole("searchbox").fill(name);
+  await expect(page.locator("tbody tr")).toHaveCount(1);
+  await expect(page.locator("tbody tr")).toContainText("90 min");
+  await expect(page.locator("tbody tr")).toContainText("123,45");
+  await expect(page.locator("tbody tr")).not.toContainText("actualizado");
 });

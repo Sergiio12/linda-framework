@@ -14,15 +14,88 @@ export function seed(now = new Date()) {
   const day = today(now);
   const yesterday = new Date(`${day}T12:00:00Z`);
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  return JSON.parse(
+  const state = JSON.parse(
     JSON.stringify(template)
       .replaceAll("TODAY", day)
       .replaceAll("D-1", yesterday.toISOString().slice(0, 10)),
   );
+  upgradeState(state);
+  return state;
 }
 export function problem(status, detail) {
   throw Object.assign(new Error(detail), { status });
 }
+export function upgradeState(state) {
+  const s = structuredClone(state),
+    version = s.schema_version === undefined ? 1 : s.schema_version;
+  if (![1, 2].includes(version))
+    problem(503, "Versión de datos no compatible; no se ha modificado la base");
+  for (const collection of [
+    "customers",
+    "vehicles",
+    "services",
+    "technicians",
+    "orders",
+    "appointments",
+    "invoices",
+    "inventory",
+    "activity",
+  ]) {
+    if (
+      !Array.isArray(s[collection]) ||
+      s[collection].some(
+        (item) => !item || typeof item !== "object" || Array.isArray(item),
+      )
+    )
+      problem(503, `Colección no válida: ${collection}`);
+  }
+  for (const service of s.services) {
+    if (
+      ![30, 60, 90].includes(service.duration) ||
+      !Number.isSafeInteger(service.price_cents) ||
+      service.price_cents < 0 ||
+      typeof service.name !== "string" ||
+      typeof service.active !== "boolean"
+    )
+      problem(503, "Servicio persistido no válido");
+  }
+  for (const t of s.technicians) {
+    if (version === 1) {
+      if (t.active === undefined) t.active = true;
+      delete t.initials;
+    }
+    if (typeof t.active !== "boolean")
+      problem(503, "Estado de técnico no válido");
+  }
+  for (const a of s.appointments) {
+    const service = s.services.find((x) => x.id === a.service_id);
+    if (!service) problem(503, "La cita referencia un servicio inexistente");
+    if (version === 1) {
+      for (const [target, source] of [
+        ["duration", "duration"],
+        ["service_name", "name"],
+        ["quoted_price_cents", "price_cents"],
+      ])
+        if (a[target] === undefined) a[target] = service[source];
+    }
+    if (
+      ![30, 60, 90].includes(a.duration) ||
+      typeof a.service_name !== "string" ||
+      !Number.isSafeInteger(a.quoted_price_cents) ||
+      a.quoted_price_cents < 0
+    )
+      problem(503, "Condiciones de cita persistidas no válidas");
+  }
+  s.schema_version = 2;
+  const changed = JSON.stringify(s) !== JSON.stringify(state);
+  Object.assign(state, s);
+  return changed;
+}
+const activeTechnician = (s, id) => {
+  const technician = find(s, "technicians", id);
+  if (!technician.active) problem(409, "Selecciona un técnico activo");
+  return technician;
+};
 const text = (v, k, min = 1, max = 100) => {
   const s = typeof v[k] === "string" ? v[k].trim() : "";
   if ([...s].length < min || [...s].length > max)
@@ -97,8 +170,7 @@ export function slots(s, date, serviceId, now = new Date()) {
     for (let m = start; m < start + service.duration; m += 30) {
       const occupied = s.appointments.filter((a) => {
         const aStart = minutes(a.time);
-        const duration =
-          s.services.find((x) => x.id === a.service_id)?.duration || 60;
+        const duration = a.duration;
         return (
           a.date === date &&
           a.status !== "cancelada" &&
@@ -134,7 +206,11 @@ function appointment(s, v, customerId, vehicleId, source, now) {
     )
   )
     problem(409, "El vehículo ya tiene una cita ese día");
+  const service = find(s, "services", serviceId);
   return add(s, "appointments", {
+    duration: service.duration,
+    service_name: service.name,
+    quoted_price_cents: service.price_cents,
     customer_id: customerId,
     vehicle_id: vehicleId,
     service_id: serviceId,
@@ -198,7 +274,7 @@ export function lookup(s, v) {
     date: a.date,
     time: a.time,
     status: a.status,
-    service: find(s, "services", a.service_id).name,
+    service: a.service_name,
   };
 }
 export function act(s, v, now = new Date()) {
@@ -206,6 +282,57 @@ export function act(s, v, now = new Date()) {
   const kind = text(v, "kind", 1, 50);
   const day = today(now);
   switch (kind) {
+    case "save_service": {
+      const old = "id" in v ? find(s, "services", num(v, "id")) : null;
+      const duration = num(v, "duration", 30, 90);
+      if (![30, 60, 90].includes(duration))
+        problem(422, "Duración no válida: elige 30, 60 o 90 minutos");
+      if (typeof v.active !== "boolean")
+        problem(422, "Estado de servicio no válido");
+      const icon = text(v, "icon", 1, 30);
+      if (!["wrench", "circle-dot", "scan-line", "shield-check"].includes(icon))
+        problem(422, "Icono de servicio no válido");
+      const value = {
+        name: text(v, "name", 2),
+        description: text(v, "description", 5, 240),
+        duration,
+        price_cents: num(v, "price_cents", 0, 100000000),
+        icon,
+        active: v.active,
+      };
+      result = old ? Object.assign(old, value) : add(s, "services", value);
+      break;
+    }
+    case "save_technician": {
+      const old = "id" in v ? find(s, "technicians", num(v, "id")) : null;
+      if (typeof v.active !== "boolean")
+        problem(422, "Estado de técnico no válido");
+      if (
+        old &&
+        !v.active &&
+        s.orders.some(
+          (o) =>
+            o.technician_id === old.id &&
+            ["pendiente", "en_curso"].includes(o.status),
+        )
+      )
+        problem(
+          409,
+          "Reasigna o termina las órdenes pendientes y en curso antes de desactivar al técnico",
+        );
+      const color = text(v, "color", 1, 20);
+      if (!["orange", "purple", "blue", "green"].includes(color))
+        problem(422, "Color de técnico no válido");
+      const value = {
+        name: text(v, "name", 2),
+        role: text(v, "role", 2, 80),
+        color,
+        active: v.active,
+      };
+      result = old ? Object.assign(old, value) : add(s, "technicians", value);
+      break;
+    }
+
     case "update_customer": {
       const c = find(s, "customers", num(v, "id")),
         p = phone(v);
@@ -254,7 +381,7 @@ export function act(s, v, now = new Date()) {
       const vehicle_id = num(v, "vehicle_id"),
         technician_id = num(v, "technician_id");
       find(s, "vehicles", vehicle_id);
-      find(s, "technicians", technician_id);
+      activeTechnician(s, technician_id);
       Object.assign(o, {
         vehicle_id,
         technician_id,
@@ -315,7 +442,7 @@ export function act(s, v, now = new Date()) {
       const vid = num(v, "vehicle_id"),
         tech = num(v, "technician_id");
       find(s, "vehicles", vid);
-      find(s, "technicians", tech);
+      activeTechnician(s, tech);
       result = add(s, "orders", {
         vehicle_id: vid,
         title: text(v, "title", 2, 120),
@@ -348,6 +475,7 @@ export function act(s, v, now = new Date()) {
         )
       )
         problem(409, "Transición de estado no permitida");
+      if (status === "en_curso") activeTechnician(s, o.technician_id);
       o.status = status;
       result = o;
       break;

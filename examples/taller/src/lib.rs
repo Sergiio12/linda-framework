@@ -159,14 +159,19 @@ pub async fn build_application(
         return Err("LINDA_WORKSHOP__ADMIN_TOKEN must contain at least 32 bytes".into());
     }
     let repository = SqliteJsonRepository::<Document, u64>::new(database, "workshop_state").await?;
-    let document = match repository.find_by_id(&1).await? {
-        Some(doc) => doc,
+    let (mut document, fresh) = match repository.find_by_id(&1).await? {
+        Some(doc) => (doc, false),
         None => {
             let mut payload: Value = serde_json::from_str(include_str!("../data/seed.json"))?;
             dates(&mut payload);
-            repository.save(Document { id: 1, payload }).await?
+            (Document { id: 1, payload }, true)
         }
     };
+    let upgraded = domain::upgrade_state(&mut document.payload)
+        .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidData, message))?;
+    if fresh || upgraded {
+        document = repository.save(document).await?;
+    }
     let context = ApplicationContext::new(environment);
     context.register_named_arc(
         "workshop_store",
