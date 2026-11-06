@@ -1,155 +1,36 @@
+import { openRecordEditor } from "./features/records/editor";
+import { renderBookingPage, type PublicMeta } from "./features/booking/page";
+import {
+  renderPurchasing,
+  bindPurchasing,
+  type PurchasingContext,
+} from "./features/purchasing";
+import type { State, Row } from "./core/models";
+import { createApiClient } from "./core/api";
+import {
+  $,
+  esc,
+  icon,
+  money,
+  dayLabel,
+  shiftDay,
+  nextWorkingDay,
+  label,
+  badge,
+  avatar,
+} from "./shared/ui";
+import { renderIcons } from "./shared/icons";
+import {
+  pageHeading,
+  newButton,
+  empty,
+  table,
+  input,
+} from "./shared/components";
+import { modal, closeModal } from "./shared/dialog";
 import "./fonts.css";
 import "./style.css";
-import {
-  createIcons,
-  LayoutDashboard,
-  CalendarDays,
-  ClipboardList,
-  Users,
-  Car,
-  Package,
-  Receipt,
-  BarChart3,
-  Settings,
-  Search,
-  Plus,
-  ArrowUpRight,
-  ArrowRight,
-  ChevronRight,
-  ChevronLeft,
-  ChevronDown,
-  Check,
-  CheckCheck,
-  X,
-  Clock,
-  Wrench,
-  Bell,
-  ExternalLink,
-  RefreshCw,
-  LogOut,
-  Menu,
-  Phone,
-  Mail,
-  MapPin,
-  ShieldCheck,
-  CircleDot,
-  ScanLine,
-  Copy,
-  Printer,
-  Wallet,
-  CheckCircle2,
-  AlertCircle,
-  TrendingUp,
-  MoreHorizontal,
-} from "lucide";
-const icons = {
-  LayoutDashboard,
-  CalendarDays,
-  ClipboardList,
-  Users,
-  Car,
-  Package,
-  Receipt,
-  BarChart3,
-  Settings,
-  Search,
-  Plus,
-  ArrowUpRight,
-  ArrowRight,
-  ChevronRight,
-  ChevronLeft,
-  ChevronDown,
-  Check,
-  CheckCheck,
-  X,
-  Clock,
-  Wrench,
-  Bell,
-  ExternalLink,
-  RefreshCw,
-  LogOut,
-  Menu,
-  Phone,
-  Mail,
-  MapPin,
-  ShieldCheck,
-  CircleDot,
-  ScanLine,
-  Copy,
-  Printer,
-  Wallet,
-  CheckCircle2,
-  AlertCircle,
-  TrendingUp,
-  MoreHorizontal,
-};
-type Row = Record<string, any>;
-type State = {
-  settings: Row;
-  customers: Row[];
-  vehicles: Row[];
-  services: Row[];
-  technicians: Row[];
-  orders: Row[];
-  appointments: Row[];
-  invoices: Row[];
-  inventory: Row[];
-  activity: Row[];
-};
-const $ = <T extends Element = HTMLElement>(q: string) =>
-  document.querySelector<T>(q)!;
-const esc = (x: unknown) =>
-  String(x ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
-const icon = (n: string) => `<i data-lucide="${n}" aria-hidden="true"></i>`;
-const money = (c: number) =>
-  new Intl.NumberFormat("es-ES", {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: 2,
-  }).format(c / 100);
-const dayLabel = (
-  d: string,
-  opts: Intl.DateTimeFormatOptions = {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  },
-) =>
-  new Intl.DateTimeFormat("es-ES", {
-    ...opts,
-    timeZone: "Europe/Madrid",
-  }).format(new Date(d + "T12:00:00Z"));
-const shiftDay = (d: string, n: number) => {
-  const date = new Date(d + "T12:00:00Z");
-  date.setUTCDate(date.getUTCDate() + n);
-  return date.toISOString().slice(0, 10);
-};
-const label: Record<string, string> = {
-  confirmada: "Confirmada",
-  en_taller: "En taller",
-  completada: "Completada",
-  cancelada: "Cancelada",
-  pendiente: "Pendiente",
-  en_curso: "En curso",
-  listo: "Listo para entregar",
-  entregado: "Entregado",
-};
-const badge = (s: string) =>
-  `<span class="badge ${s}"><b></b>${esc(label[s] || s)}</span>`;
-const initials = (name: string) =>
-  name
-    .split(" ")
-    .slice(0, 2)
-    .map((x) => x[0])
-    .join("");
-const avatar = (name: string, c = "blue") =>
-  `<span class="avatar ${c}">${esc(initials(name))}</span>`;
+import "./features/purchasing/style.css";
 const nav = [
   ["/", "Vista general", "layout-dashboard"],
   ["/citas", "Agenda de citas", "calendar-days"],
@@ -157,20 +38,17 @@ const nav = [
   ["/clientes", "Clientes", "users"],
   ["/vehiculos", "Vehículos", "car"],
   ["/inventario", "Inventario", "package"],
+  ["/proveedores", "Proveedores", "users"],
+  ["/compras", "Compras", "package"],
+  ["/movimientos", "Movimientos", "clipboard-list"],
   ["/servicios", "Servicios", "wrench"],
   ["/equipo", "Equipo", "users"],
   ["/facturacion", "Facturación", "receipt"],
   ["/informes", "Informes", "bar-chart-3"],
 ];
-const nextWorkingDay = (d: string) => {
-  let next = shiftDay(d, 1);
-  while ([0, 6].includes(new Date(next + "T12:00:00Z").getUTCDay()))
-    next = shiftDay(next, 1);
-  return next;
-};
 let route = location.hash.slice(1) || "/",
   state: State | null = null,
-  meta: Row | null = null,
+  meta: PublicMeta | null = null,
   today = "",
   selectedDay = "",
   mode = "",
@@ -197,6 +75,10 @@ function customer(id: number) {
 function vehicle(id: number) {
   return (
     state?.vehicles.find((x) => x.id === id) || {
+      id: -1,
+      customer_id: -1,
+      mileage: 0,
+      year: 0,
       make: "",
       model: "Vehículo no disponible",
       plate: "—",
@@ -211,35 +93,15 @@ function tech(id: number) {
     }
   );
 }
-async function request(path: string, options: RequestInit = {}) {
-  const r = await fetch(path, {
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(path.startsWith("/api/admin")
-        ? { Authorization: `Bearer ${token}` }
-        : {}),
-      ...options.headers,
-    },
-    signal: AbortSignal.timeout(10000),
-  });
-  let body: any;
-  try {
-    body = await r.json();
-  } catch {
-    throw Error(`Respuesta no válida (${r.status})`);
-  }
-  if (!r.ok) {
-    if (r.status === 401) {
-      token = "";
-      try {
-        sessionStorage.removeItem("nexo-token");
-      } catch {}
-    }
-    throw Error(body.detail || `Error ${r.status}`);
-  }
-  return body;
-}
+const request = createApiClient(
+  () => token,
+  () => {
+    token = "";
+    try {
+      sessionStorage.removeItem("nexo-token");
+    } catch {}
+  },
+);
 async function refresh() {
   loading = true;
   fatal = "";
@@ -296,17 +158,15 @@ function render() {
   }
   app.innerHTML = `<a class="skip" href="#main" id="skip-main">Saltar al contenido</a><aside id="sidebar" class="sidebar"><a class="brand" href="#/"><span class="brand-mark">N</span><span>nexo<span class="brand-point">.</span><small>WORKSHOP MANAGER</small></span></a><div class="workspace-switch">${icon("wrench")}<span><strong>${esc(state?.settings.name || "Nexo Taller")}</strong><small>Espacio de trabajo</small></span>${icon("chevron-down")}</div><span class="nav-label">GESTIÓN DEL TALLER</span><nav>${nav.map(([path, title, ic]) => `<a href="#${path}" class="nav-item ${route === path ? "active" : ""}" ${route === path ? 'aria-current="page"' : ""}>${icon(ic)}<span>${title}</span>${path === "/citas" && state ? `<small>${state.appointments.filter((a) => a.date === today && a.status === "confirmada").length}</small>` : ""}</a>`).join("")}</nav><div class="sidebar-bottom"><a class="portal-card" href="#/reservar"><span class="portal-symbol">${icon("calendar-days")}</span><strong>Tu taller, también online.</strong><p>Deja que tus clientes reserven<br>su próxima cita en un clic.</p><span>Ver portal de clientes ${icon("arrow-up-right")}</span></a><a class="nav-item ${route === "/ajustes" ? "active" : ""}" href="#/ajustes">${icon("settings")}<span>Configuración</span></a><div class="profile">${avatar("Administración", "dark")}<span><strong>Administración</strong><small>Gestión del taller</small></span><button class="icon-button" id="logout" aria-label="Cerrar sesión">${icon("log-out")}</button></div></div></aside><div class="workspace"><header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir navegación">${icon("menu")}</button><span>Mi taller</span>${icon("chevron-right")}<strong>${topTitle()}</strong></div><div class="header-actions"><span class="connection" data-mode="${mode === "demo" ? "Demo" : mode === "rust" ? "Linda / Rust" : "Sin conexión"}"><b></b>${mode === "demo" ? "Demo · datos ficticios" : mode === "rust" ? "Linda · Rust" : "Sin conexión"}</span><a class="public-link" href="#/reservar">Portal de clientes ${icon("arrow-up-right")}</a><button class="icon-button" id="refresh" aria-label="Actualizar datos">${icon("refresh-cw")}</button>${avatar("Administración", "dark")}</div></header><main id="main" tabindex="-1">${fatal && !mode ? errorPage() : !token ? login() : loading && !state ? '<div class="loading"><span class="spinner"></span>Preparando tu taller…</div>' : fatal ? errorPage() : state ? content() : ""}</main><footer><span><b class="footer-n">n.</b> Todo tu taller. Un mismo lugar.</span><span>${mode === "demo" ? "Vista previa Node · no ejecuta Rust" : mode === "rust" ? "Persistencia SQLite · Backend Linda" : "Servidor sin identificar"}<b class="footer-dot"></b> ${esc(lastSync ? "Última lectura " + lastSync : "")}</span></footer></div><div id="toast" role="status"></div><div id="modal-root"></div>`;
   bind();
-  createIcons({ icons });
+  renderIcons();
   syncMenu();
 }
 function login() {
   return `<section class="login"><span class="large-symbol">${icon("shield-check")}</span><span class="eyebrow">TU TALLER, PROTEGIDO</span><h1>Bienvenido a Nexo.</h1><p>Introduce la clave de administración configurada en tu servidor. Los clientes pueden reservar sin acceder al panel.</p><form id="login-form"><label for="secret">Clave de administración</label><input type="password" id="secret" required autocomplete="current-password"><p class="form-error" id="login-error" role="alert"></p><button class="button primary">Entrar al taller ${icon("arrow-right")}</button></form><a class="text-link" href="#/reservar">Quiero reservar una cita ${icon("arrow-up-right")}</a></section>`;
 }
-function pageHeading(kicker: string, title: string, sub: string, button = "") {
-  return `<section class="page-heading"><div><span class="eyebrow">${kicker}</span><h1>${title}</h1><p>${sub}</p></div>${button}</section>`;
+function purchasingContext(): PurchasingContext {
+  return { state: state!, query, filter, matches, searchBar, action, toast };
 }
-const newButton = (text: string, kind: string) =>
-  `<button class="button primary" data-new="${kind}">${icon("plus")}${text}</button>`;
 function content() {
   switch (route) {
     case "/":
@@ -321,6 +181,10 @@ function content() {
       return vehicles();
     case "/inventario":
       return inventory();
+    case "/proveedores":
+    case "/compras":
+    case "/movimientos":
+      return renderPurchasing(route, purchasingContext());
     case "/servicios":
       return servicesPage();
     case "/equipo":
@@ -422,9 +286,6 @@ function agendaRow(a: Row) {
     c = customer(a.customer_id);
   return `<div class="agenda-row"><div class="agenda-time">${a.time}<small>${a.duration} min</small></div><span class="agenda-line ${a.status}"></span><div><strong>${esc(c.name)}</strong><small>${esc(car.make + " " + car.model)} <b>·</b> ${esc(car.plate)}</small><span>${esc(a.service_name)}</span></div><span class="agenda-dot ${a.status}" title="${esc(label[a.status])}"></span></div>`;
 }
-function empty(text = "No hay resultados para este filtro.") {
-  return `<div class="empty-list">${icon("search")}<p>${text}</p></div>`;
-}
 function searchBar(placeholder: string, extra = "") {
   return `<div class="table-toolbar"><label class="search-field">${icon("search")}<input id="list-search" type="search" value="${esc(query)}" placeholder="${placeholder}" aria-label="Buscar registros"></label>${extra}</div>`;
 }
@@ -433,9 +294,6 @@ function matches(...v: unknown[]) {
     .join(" ")
     .toLocaleLowerCase("es")
     .includes(query.toLocaleLowerCase("es"));
-}
-function table(headers: string[], body: string) {
-  return `<div class="table-scroll"><table><thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 function orderTable(items: Row[]) {
   return (
@@ -550,302 +408,18 @@ function settings() {
   const st = state!.settings;
   return `${pageHeading("DALE TU PROPIO NOMBRE", "El centro de tu taller.", "Estos datos se muestran en el portal de clientes y los documentos de cobro.")}<section class="panel settings-panel"><h2>Información del taller</h2><form id="settings-form" class="form-grid">${input("name", "Nombre del taller", "text", st.name)}${input("phone", "Teléfono", "tel", st.phone)}${input("email", "Correo electrónico", "email", st.email)}${input("address", "Dirección", "text", st.address)}<p class="form-error full" id="settings-error" role="alert"></p><button class="button primary" type="submit">Guardar cambios ${icon("check")}</button></form></section><div class="notice">${icon("shield-check")}<div><strong>Un acceso de administración, una instancia de taller.</strong><p>La clave se configura en el servidor. Esta versión no incluye roles, pagos online, envíos de SMS ni facturación electrónica. No uses datos reales en la demostración.</p></div></div>`;
 }
-function input(
-  name: string,
-  title: string,
-  type = "text",
-  value = "",
-  required = true,
-) {
-  return `<label>${title}<input name="${name}" type="${type}" ${required ? "required" : ""} value="${esc(value)}" ${type === "number" ? 'min="0" step="1"' : ""}></label>`;
-}
-function select(
-  name: string,
-  title: string,
-  options: Row[],
-  display: (v: Row) => string,
-) {
-  return `<label>${title}<select name="${name}" aria-label="${esc(title)}" required><option value="">Seleccionar…</option>${options.map((o) => `<option value="${o.id}">${esc(display(o))}</option>`).join("")}</select></label>`;
-}
-let priorFocus: HTMLElement | null = null;
-function modal(title: string, body: string) {
-  priorFocus = document.activeElement as HTMLElement;
-  $("#modal-root").innerHTML =
-    `<div class="modal-overlay"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-header"><span class="eyebrow">NEXO · TU TALLER CONECTADO</span><button class="icon-button" data-close aria-label="Cerrar ventana">${icon("x")}</button></div><h2 id="modal-title">${title}</h2>${body}</section></div>`;
-  document.body.classList.add("modal-open");
-  $("[data-close]").addEventListener("click", closeModal);
-  $(".modal-overlay").addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) closeModal();
-  });
-  createIcons({ icons });
-  $(".modal").querySelector<HTMLElement>("input,select,button")?.focus();
-}
-function closeModal() {
-  $("#modal-root").innerHTML = "";
-  document.body.classList.remove("modal-open");
-  if (priorFocus?.isConnected) priorFocus.focus();
-}
 function newRecord(kind: string, id?: number) {
-  const s = state!;
-  const collections: Record<string, Row[]> = {
-    customer: s.customers,
-    vehicle: s.vehicles,
-    order: s.orders,
-    inventory: s.inventory,
-    service: s.services,
-    technician: s.technicians,
-  };
-  const record = id ? collections[kind]?.find((row) => row.id === id) : null;
-  let title = "",
-    fields = "",
-    actionKind = "";
-  switch (kind) {
-    case "customer":
-      title = "Un nuevo cliente. Una nueva relación.";
-      actionKind = "create_customer";
-      fields =
-        input("name", "Nombre y apellidos") +
-        input("phone", "Teléfono", "tel") +
-        input("email", "Correo electrónico", "email") +
-        input("notes", "Notas", "text", "", false);
-      break;
-    case "vehicle":
-      title = "Añadir vehículo";
-      actionKind = "create_vehicle";
-      fields =
-        select("customer_id", "Propietario", s.customers, (c) => c.name) +
-        input("plate", "Matrícula") +
-        input("make", "Marca") +
-        input("model", "Modelo") +
-        input("year", "Año", "number", "2020") +
-        input("mileage", "Kilometraje", "number", "0");
-      break;
-    case "order":
-      title = "Una nueva orden de trabajo";
-      actionKind = "create_order";
-      fields =
-        select(
-          "vehicle_id",
-          "Vehículo",
-          s.vehicles,
-          (v) => `${v.plate} · ${v.make} ${v.model}`,
-        ) +
-        select(
-          "technician_id",
-          "Técnico responsable",
-          s.technicians.filter((technician) => technician.active),
-          (t) => t.name,
-        ) +
-        input("title", "Trabajo a realizar") +
-        input("estimate", "Presupuesto sin IVA (€)", "number", "0") +
-        input("notes", "Notas", "text", "", false);
-      break;
-    case "inventory":
-      title = "Todo empieza por una pieza";
-      actionKind = "save_inventory";
-      fields =
-        input("name", "Nombre del producto") +
-        input("sku", "Referencia / SKU") +
-        input("quantity", "Existencias", "number", "0") +
-        input("min_stock", "Stock mínimo", "number", "0") +
-        input("price", "Precio unitario (€)", "number", "0");
-      break;
-    case "service":
-      title = "Un nuevo servicio para tus clientes";
-      actionKind = "save_service";
-      fields =
-        input("name", "Nombre del servicio") +
-        input("description", "Descripción") +
-        select(
-          "duration",
-          "Duración",
-          [30, 60, 90].map((id) => ({ id })),
-          (item) => `${item.id} minutos`,
-        ) +
-        input("price", "Precio orientativo con IVA (€)", "number", "0") +
-        select(
-          "icon",
-          "Icono",
-          [
-            { id: "wrench", name: "Mantenimiento" },
-            { id: "circle-dot", name: "Neumáticos" },
-            { id: "scan-line", name: "Diagnosis" },
-            { id: "shield-check", name: "Seguridad" },
-          ],
-          (item) => item.name,
-        ) +
-        '<label class="checkbox-field full"><input type="checkbox" name="active" checked><span>Disponible para nuevas reservas</span></label>' +
-        '<p class="form-note full">Los cambios no modifican el nombre, duración ni precio orientativo guardados en citas existentes. Desactivar no cancela reservas.</p>';
-      break;
-    case "technician":
-      title = "Un nuevo integrante del equipo";
-      actionKind = "save_technician";
-      fields =
-        input("name", "Nombre y apellidos") +
-        input("role", "Especialidad") +
-        select(
-          "color",
-          "Color",
-          [
-            { id: "orange", name: "Naranja" },
-            { id: "purple", name: "Violeta" },
-            { id: "blue", name: "Azul" },
-            { id: "green", name: "Verde" },
-          ],
-          (item) => item.name,
-        ) +
-        '<label class="checkbox-field full"><input type="checkbox" name="active" checked><span>Activo para nuevas órdenes</span></label>' +
-        '<p class="form-note full">Antes de desactivar, reasigna o termina las órdenes pendientes y en curso. Esta ficha no crea una cuenta de acceso.</p>';
-      break;
-    case "invoice": {
-      title = "Emitir documento de cobro";
-      actionKind = "create_invoice";
-      const orders = s.orders.filter(
-        (o) =>
-          ["listo", "entregado"].includes(o.status) &&
-          !s.invoices.some((i) => i.order_id === o.id),
-      );
-      fields =
-        select(
-          "order_id",
-          "Orden lista o entregada",
-          orders,
-          (o) =>
-            `OT-${o.id} · ${vehicle(o.vehicle_id).plate} · ${money(o.estimate_cents)} sin IVA`,
-        ) +
-        `<p class="form-note full">Se calculará el 21 % de IVA. Es un documento de ejemplo, sin validez fiscal.</p>`;
-      break;
-    }
-    case "appointment":
-      title = "Vamos a encontrar su hueco";
-      actionKind = "create_appointment";
-      fields =
-        select("customer_id", "Cliente", s.customers, (c) => c.name) +
-        select("vehicle_id", "Vehículo", [], (v) => v.plate) +
-        select(
-          "service_id",
-          "Servicio",
-          s.services.filter((service) => service.active),
-          (x) => x.name,
-        ) +
-        input("date", "Fecha", "date", selectedDay || today) +
-        `<label>Hora<select name="time" aria-label="Hora" required><option value="">Selecciona servicio y fecha</option></select></label>` +
-        input("notes", "Observaciones", "text", "", false);
-      break;
-  }
-  if (record) {
-    title = (
-      {
-        customer: "Editar cliente",
-        vehicle: "Editar vehículo",
-        order: "Editar orden de trabajo",
-        inventory: "Editar referencia",
-        service: "Editar servicio",
-        technician: "Editar técnico",
-      } as Record<string, string>
-    )[kind];
-    actionKind = ["service", "technician"].includes(kind)
-      ? "save_" + kind
-      : "update_" + kind;
-  }
-  modal(
-    title,
-    `<form id="record-form" class="form-grid">${fields}<p id="record-error" class="form-error full" role="alert"></p><div class="form-actions full"><button type="button" class="button secondary" id="cancel-form">Cancelar</button><button class="button primary" type="submit">${kind === "appointment" ? "Confirmar cita" : "Guardar"} ${icon("check")}</button></div></form>`,
+  openRecordEditor(
+    {
+      state: state!,
+      action,
+      toast,
+      fillSlots,
+      defaultDate: selectedDay || nextWorkingDay(today),
+    },
+    kind,
+    id,
   );
-  const form = $<HTMLFormElement>("#record-form");
-  if (record) {
-    for (const [key, value] of Object.entries(record)) {
-      const field = form.elements.namedItem(key);
-      if (field instanceof HTMLInputElement && field.type === "checkbox")
-        field.checked = value === true;
-      else if (
-        field instanceof HTMLInputElement ||
-        field instanceof HTMLSelectElement
-      )
-        field.value = String(value ?? "");
-    }
-    if (kind === "order")
-      (form.elements.namedItem("estimate") as HTMLInputElement).value = String(
-        record.estimate_cents / 100,
-      );
-    if (["inventory", "service"].includes(kind))
-      (form.elements.namedItem("price") as HTMLInputElement).value = String(
-        record.price_cents / 100,
-      );
-    if (kind === "vehicle")
-      (form.elements.namedItem("customer_id") as HTMLSelectElement).disabled =
-        true;
-  }
-
-  $("#cancel-form").addEventListener("click", closeModal);
-  form
-    .querySelectorAll<HTMLInputElement>(
-      "input[name=estimate],input[name=price]",
-    )
-    .forEach((i) => (i.step = "0.01"));
-  if (kind === "appointment") {
-    const client = form.elements.namedItem("customer_id") as HTMLSelectElement,
-      car = form.elements.namedItem("vehicle_id") as HTMLSelectElement;
-    client.addEventListener("change", () => {
-      car.innerHTML =
-        '<option value="">Seleccionar…</option>' +
-        s.vehicles
-          .filter((v) => v.customer_id === Number(client.value))
-          .map(
-            (v) =>
-              `<option value="${v.id}">${esc(v.plate + " · " + v.make + " " + v.model)}</option>`,
-          )
-          .join("");
-    });
-    ["service_id", "date"].forEach((n) =>
-      form
-        .querySelector(`[name=${n}]`)
-        ?.addEventListener("change", () => void fillSlots(form)),
-    );
-  }
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = form.querySelector<HTMLButtonElement>("[type=submit]")!,
-      error = $("#record-error");
-    btn.disabled = true;
-    error.textContent = "";
-    const values = Object.fromEntries(new FormData(form)) as Row;
-    for (const key of [
-      "customer_id",
-      "vehicle_id",
-      "technician_id",
-      "service_id",
-      "year",
-      "mileage",
-      "quantity",
-      "min_stock",
-      "order_id",
-      "duration",
-    ])
-      if (key in values) values[key] = Number(values[key]);
-    if (["service", "technician"].includes(kind))
-      values.active = values.active === "on";
-    if ("estimate" in values) {
-      values.estimate_cents = Math.round(Number(values.estimate) * 100);
-      delete values.estimate;
-    }
-    if ("price" in values) {
-      values.price_cents = Math.round(Number(values.price) * 100);
-      delete values.price;
-    }
-    try {
-      await action({
-        kind: actionKind,
-        ...values,
-        ...(record ? { id: record.id } : {}),
-      });
-      toast("Cambios guardados");
-    } catch (err) {
-      error.textContent =
-        err instanceof Error ? err.message : "No se ha podido guardar";
-      btn.disabled = false;
-    }
-  });
 }
 async function fillSlots(form: HTMLFormElement) {
   const generation = ++slotGeneration;
@@ -920,6 +494,7 @@ function showInvoice(id: number) {
   $("#print-invoice").addEventListener("click", () => window.print());
 }
 function bind() {
+  if (state) bindPurchasing(route, purchasingContext());
   document
     .querySelectorAll<HTMLButtonElement>("[data-edit]")
     .forEach((button) =>
@@ -1071,71 +646,15 @@ function syncMenu() {
 }
 matchMedia("(max-width:760px)").addEventListener("change", syncMenu);
 function renderBooking() {
-  app.innerHTML = `<div class="public-site"><header class="public-header"><a class="brand" href="#/reservar"><span class="brand-mark">N</span><span>nexo<span class="brand-point">.</span><small>${esc(meta?.settings.name || "TU TALLER, CONECTADO")}</small></span></a><div><a href="tel:${esc((meta?.settings.phone || "").replace(/ /g, ""))}" class="phone-link">${icon("phone")}${esc(meta?.settings.phone || "Tu taller de confianza")}</a><a class="button secondary" href="#/">Acceso al taller ${icon("arrow-up-right")}</a></div></header><main class="public-main"><section class="booking-hero"><div><span class="eyebrow">BUENAS MANOS. CERO COMPLICACIONES.</span><h1>Cuida de tu coche.<br>Nosotros, del resto<span class="orange-dot">.</span></h1><p>Elige el servicio, encuentra tu hueco y deja tu coche en manos de quienes lo conocen. Así de fácil.</p><div class="booking-proof"><span>${icon("check-circle-2")}Sin llamadas ni esperas</span><span>${icon("shield-check")}Atención de confianza</span></div></div><div class="public-illustration"><span class="illustration-ring"></span>${icon("car")}<span class="floating-label">${icon("check")}Tu próxima revisión, resuelta.</span><span class="floating-date">${icon("calendar-days")}Un hueco para ti.</span></div></section>${!meta ? `<div class="notice">No se pudo conectar con el taller. <button id="retry-public" class="text-link">Reintentar</button></div>` : `<div class="booking-layout"><section class="booking-form-panel"><div class="booking-step"><b>01</b><div><h2>¿Qué necesita tu coche?</h2><p>Selecciona el servicio que mejor encaja.</p></div></div><form id="booking-form"><div class="service-grid">${meta.services.length ? "" : '<p class="form-note full" role="status">No hay servicios disponibles para nuevas reservas. Contacta con el taller.</p>'}${meta.services.map((s: Row, idx: number) => `<label class="service-choice"><input type="radio" name="service_id" value="${s.id}" ${idx === 0 ? "checked" : ""} required><span class="service-choice-body"><span class="service-icon">${icon(s.icon)}</span><strong>${esc(s.name)}</strong><small>${esc(s.description)}</small><span><b>Desde ${money(s.price_cents)}</b><small>${s.duration} min</small></span></span></label>`).join("")}</div><div class="booking-step"><b>02</b><div><h2>Encuentra tu momento.</h2><p>De lunes a viernes, de 09:00 a 18:00.</p></div></div><div class="form-grid">${input("date", "Fecha", "date", nextWorkingDay(today))}<label>Hora<select name="time" aria-label="Hora" required><option value="">Buscando disponibilidad…</option></select></label></div><div class="booking-step"><b>03</b><div><h2>Nos vemos muy pronto.</h2><p>Unos datos para preparar tu visita.</p></div></div><div class="form-grid">${input("name", "Nombre y apellidos")}${input("phone", "Teléfono", "tel")}${input("email", "Correo electrónico", "email")}${input("plate", "Matrícula")}${input("make", "Marca del vehículo")}${input("model", "Modelo")}${input("notes", "¿Algo que debamos saber?", "text", "", false)}</div><label class="consent"><input name="consent" type="checkbox" required><span>Acepto que el taller utilice estos datos únicamente para gestionar esta cita. No se enviarán comunicaciones comerciales.</span></label><p class="form-note">Precios orientativos, IVA incluido. La reserva no realiza ningún cobro ni envía SMS o correo automáticamente.</p><p id="booking-error" class="form-error" role="alert"></p><button type="submit" class="button primary booking-submit" ${meta.services.length ? "" : "disabled"}>Confirmar mi cita ${icon("arrow-right")}</button></form></section><aside class="booking-aside"><div class="trust-card"><span class="trust-icon">${icon("wrench")}</span><h2>Tu taller de siempre.<br>Más cerca que nunca.</h2><p>Una buena revisión empieza por escucharte. Cuéntanos lo que necesitas y prepararemos tu visita.</p><div>${icon("map-pin")}<span>${esc(meta.settings.address)}</span></div><div>${icon("phone")}<span>${esc(meta.settings.phone)}</span></div><div>${icon("clock")}<span>Lunes a viernes · 09:00–18:00<br>Hora local de Madrid</span></div></div><div class="lookup-card"><h3>¿Ya tienes una cita?</h3><p>Consulta tu reserva con la referencia y el teléfono que utilizaste.</p><form id="lookup-form">${input("reference", "Referencia de reserva")}${input("phone", "Teléfono", "tel")}<button class="text-link" type="submit">Consultar mi cita ${icon("arrow-right")}</button><p id="lookup-result" role="status"></p></form></div></aside></div>`}<div class="public-bottom"><span>${icon("shield-check")}Tus datos no se muestran a otros clientes.</span><span>${mode === "demo" ? "Demostración Node · no uses datos reales" : mode === "rust" ? "Reservas gestionadas con Linda / Rust" : "Conexión no disponible"}</span></div></main><footer class="public-footer"><span>© ${today.slice(0, 4) || "2026"} ${esc(meta?.settings.name || "Nexo Taller")}</span><span>Hecho para cuidar de lo que te mueve. <b class="footer-n">n.</b></span></footer></div><div id="toast" role="status"></div><div id="modal-root"></div>`;
-  createIcons({ icons });
-  document
-    .querySelector("#retry-public")
-    ?.addEventListener("click", () => void init());
-  if (!meta) return;
-  const form = $<HTMLFormElement>("#booking-form");
-  const date = form.elements.namedItem("date") as HTMLInputElement;
-  date.min = today;
-  date.max = shiftDay(today, 90);
-  form
-    .querySelectorAll("input[name=service_id],input[name=date]")
-    .forEach((el) => el.addEventListener("change", () => void fillSlots(form)));
-  void fillSlots(form);
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = form.querySelector<HTMLButtonElement>("[type=submit]")!;
-    btn.disabled = true;
-    const values = Object.fromEntries(new FormData(form));
-    try {
-      const result = await request("/api/public/bookings", {
-        method: "POST",
-        body: JSON.stringify({
-          ...values,
-          service_id: Number(values.service_id),
-          consent: values.consent === "on",
-        }),
-      });
-      form.innerHTML = `<div class="booking-confirmation"><span class="success-symbol">${icon("check-check")}</span><span class="eyebrow">YA TIENES TU HUECO</span><h2>Nos vemos en el taller.</h2><p>Tu cita está registrada para el <strong>${dayLabel(result.date)}</strong> a las <strong>${esc(result.time)}</strong>.</p><div class="reference"><small>GUARDA TU REFERENCIA</small><strong>${esc(result.reference)}</strong><button type="button" id="copy-reference" class="text-link">${icon("copy")}Copiar referencia</button></div><p>Para cualquier cambio, llama al ${esc(meta!.settings.phone)}. No hemos enviado ninguna notificación automática.</p><a class="button secondary" href="#/reservar" id="new-booking">Volver a reservar</a></div>`;
-      createIcons({ icons });
-      $("#copy-reference").addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(result.reference);
-          toast("Referencia copiada");
-        } catch {
-          toast("Selecciona y copia la referencia manualmente");
-        }
-      });
-      $("#new-booking").addEventListener("click", (e) => {
-        e.preventDefault();
-        renderBooking();
-      });
-    } catch (err) {
-      $("#booking-error").textContent =
-        err instanceof Error ? err.message : "No se pudo reservar";
-      btn.disabled = false;
-      void fillSlots(form);
-    }
-  });
-  $<HTMLFormElement>("#lookup-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const values = Object.fromEntries(
-      new FormData(e.currentTarget as HTMLFormElement),
-    );
-    try {
-      const a = await request("/api/public/lookup", {
-        method: "POST",
-        body: JSON.stringify(values),
-      });
-      $("#lookup-result").textContent =
-        `${a.service} · ${dayLabel(a.date)} · ${a.time} · ${label[a.status]}`;
-    } catch (err) {
-      $("#lookup-result").textContent =
-        err instanceof Error ? err.message : "No se pudo consultar";
-    }
+  renderBookingPage({
+    app,
+    meta,
+    today,
+    mode,
+    request,
+    toast,
+    fillSlots,
+    init,
   });
 }
 async function init() {

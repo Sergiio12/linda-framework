@@ -1,15 +1,25 @@
+import {
+  problem,
+  today,
+  text,
+  num,
+  find,
+  add,
+  phone,
+  email,
+  plate,
+  notes,
+} from "./domain/shared.mjs";
+import { upgradeState } from "./domain/migration.mjs";
+import { catalogue } from "./domain/catalogue.mjs";
+import { purchasing, recordMovement } from "./domain/purchasing.mjs";
+export { today, problem } from "./domain/shared.mjs";
+export { upgradeState } from "./domain/migration.mjs";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 const template = JSON.parse(
   readFileSync(new URL("../../data/seed.json", import.meta.url), "utf8"),
 );
-export const today = (now = new Date()) =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Madrid",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
 export function seed(now = new Date()) {
   const day = today(now);
   const yesterday = new Date(`${day}T12:00:00Z`);
@@ -22,119 +32,11 @@ export function seed(now = new Date()) {
   upgradeState(state);
   return state;
 }
-export function problem(status, detail) {
-  throw Object.assign(new Error(detail), { status });
-}
-export function upgradeState(state) {
-  const s = structuredClone(state),
-    version = s.schema_version === undefined ? 1 : s.schema_version;
-  if (![1, 2].includes(version))
-    problem(503, "Versión de datos no compatible; no se ha modificado la base");
-  for (const collection of [
-    "customers",
-    "vehicles",
-    "services",
-    "technicians",
-    "orders",
-    "appointments",
-    "invoices",
-    "inventory",
-    "activity",
-  ]) {
-    if (
-      !Array.isArray(s[collection]) ||
-      s[collection].some(
-        (item) => !item || typeof item !== "object" || Array.isArray(item),
-      )
-    )
-      problem(503, `Colección no válida: ${collection}`);
-  }
-  for (const service of s.services) {
-    if (
-      ![30, 60, 90].includes(service.duration) ||
-      !Number.isSafeInteger(service.price_cents) ||
-      service.price_cents < 0 ||
-      typeof service.name !== "string" ||
-      typeof service.active !== "boolean"
-    )
-      problem(503, "Servicio persistido no válido");
-  }
-  for (const t of s.technicians) {
-    if (version === 1) {
-      if (t.active === undefined) t.active = true;
-      delete t.initials;
-    }
-    if (typeof t.active !== "boolean")
-      problem(503, "Estado de técnico no válido");
-  }
-  for (const a of s.appointments) {
-    const service = s.services.find((x) => x.id === a.service_id);
-    if (!service) problem(503, "La cita referencia un servicio inexistente");
-    if (version === 1) {
-      for (const [target, source] of [
-        ["duration", "duration"],
-        ["service_name", "name"],
-        ["quoted_price_cents", "price_cents"],
-      ])
-        if (a[target] === undefined) a[target] = service[source];
-    }
-    if (
-      ![30, 60, 90].includes(a.duration) ||
-      typeof a.service_name !== "string" ||
-      !Number.isSafeInteger(a.quoted_price_cents) ||
-      a.quoted_price_cents < 0
-    )
-      problem(503, "Condiciones de cita persistidas no válidas");
-  }
-  s.schema_version = 2;
-  const changed = JSON.stringify(s) !== JSON.stringify(state);
-  Object.assign(state, s);
-  return changed;
-}
 const activeTechnician = (s, id) => {
   const technician = find(s, "technicians", id);
   if (!technician.active) problem(409, "Selecciona un técnico activo");
   return technician;
 };
-const text = (v, k, min = 1, max = 100) => {
-  const s = typeof v[k] === "string" ? v[k].trim() : "";
-  if ([...s].length < min || [...s].length > max)
-    problem(422, `El campo ${k} debe tener entre ${min} y ${max} caracteres`);
-  return s;
-};
-const num = (v, k, min = 1, max = Number.MAX_SAFE_INTEGER) => {
-  const n = v[k];
-  if (!Number.isSafeInteger(n) || n < min || n > max)
-    problem(422, `El campo ${k} no es válido`);
-  return n;
-};
-const find = (s, c, id) =>
-  s[c].find((x) => x.id === id) || problem(404, "No se encuentra el registro");
-const add = (s, c, v) => {
-  const row = { ...v, id: s.next_id++ };
-  s[c].push(row);
-  return row;
-};
-const phone = (v) => {
-  const p = text(v, "phone", 9, 24);
-  if (!/^[\d +()-]+$/.test(p)) problem(422, "Introduce un teléfono válido");
-  const digits = p.replace(/\D/g, "");
-  if (digits.length < 9 || digits.length > 15)
-    problem(422, "Introduce un teléfono válido");
-  return digits;
-};
-const email = (v) => {
-  const e = text(v, "email", 3, 120);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
-    problem(422, "Correo electrónico no válido");
-  return e;
-};
-const plate = (v) => {
-  const p = text(v, "plate", 4, 12).replace(/[ -]/g, "").toUpperCase();
-  if (!/^[A-Z0-9]{4,12}$/.test(p)) problem(422, "Matrícula no válida");
-  return p;
-};
-const notes = (v) => (v.notes === undefined ? "" : text(v, "notes", 0, 500));
 const minutes = (time) => {
   const m = /^(\d{2}):(00|30)$/.exec(time);
   return m && Number(m[1]) < 24 ? Number(m[1]) * 60 + Number(m[2]) : null;
@@ -281,58 +183,40 @@ export function act(s, v, now = new Date()) {
   let result;
   const kind = text(v, "kind", 1, 50);
   const day = today(now);
+  const stockAction = [
+    "save_inventory",
+    "update_inventory",
+    "adjust_stock",
+  ].includes(kind);
+  const previous =
+    stockAction && kind !== "save_inventory"
+      ? find(s, "inventory", num(v, "id")).quantity
+      : 0;
+  const source =
+    kind === "save_inventory"
+      ? "initial"
+      : kind === "update_inventory"
+        ? "correction"
+        : "manual";
+  const reason = stockAction
+    ? v.reason === undefined
+      ? {
+          initial: "Stock inicial",
+          correction: "Corrección de existencias",
+          manual: "Ajuste manual",
+        }[source]
+      : text(v, "reason", 2, 240)
+    : "";
   switch (kind) {
-    case "save_service": {
-      const old = "id" in v ? find(s, "services", num(v, "id")) : null;
-      const duration = num(v, "duration", 30, 90);
-      if (![30, 60, 90].includes(duration))
-        problem(422, "Duración no válida: elige 30, 60 o 90 minutos");
-      if (typeof v.active !== "boolean")
-        problem(422, "Estado de servicio no válido");
-      const icon = text(v, "icon", 1, 30);
-      if (!["wrench", "circle-dot", "scan-line", "shield-check"].includes(icon))
-        problem(422, "Icono de servicio no válido");
-      const value = {
-        name: text(v, "name", 2),
-        description: text(v, "description", 5, 240),
-        duration,
-        price_cents: num(v, "price_cents", 0, 100000000),
-        icon,
-        active: v.active,
-      };
-      result = old ? Object.assign(old, value) : add(s, "services", value);
+    case "save_service":
+    case "save_technician":
+      result = catalogue(s, v);
       break;
-    }
-    case "save_technician": {
-      const old = "id" in v ? find(s, "technicians", num(v, "id")) : null;
-      if (typeof v.active !== "boolean")
-        problem(422, "Estado de técnico no válido");
-      if (
-        old &&
-        !v.active &&
-        s.orders.some(
-          (o) =>
-            o.technician_id === old.id &&
-            ["pendiente", "en_curso"].includes(o.status),
-        )
-      )
-        problem(
-          409,
-          "Reasigna o termina las órdenes pendientes y en curso antes de desactivar al técnico",
-        );
-      const color = text(v, "color", 1, 20);
-      if (!["orange", "purple", "blue", "green"].includes(color))
-        problem(422, "Color de técnico no válido");
-      const value = {
-        name: text(v, "name", 2),
-        role: text(v, "role", 2, 80),
-        color,
-        active: v.active,
-      };
-      result = old ? Object.assign(old, value) : add(s, "technicians", value);
+    case "save_supplier":
+    case "save_purchase_order":
+    case "set_purchase_status":
+      result = purchasing(s, v, now);
       break;
-    }
-
     case "update_customer": {
       const c = find(s, "customers", num(v, "id")),
         p = phone(v);
@@ -559,6 +443,16 @@ export function act(s, v, now = new Date()) {
     default:
       problem(422, "Acción no reconocida");
   }
+  if (stockAction && result.quantity !== previous)
+    recordMovement(
+      s,
+      result,
+      result.quantity - previous,
+      source,
+      reason,
+      null,
+      now,
+    );
   s.activity.unshift({
     id: s.next_id,
     date: day,

@@ -10,7 +10,8 @@
     "test": "node --test scripts/*.test.mjs",
     "test:e2e": "playwright test",
     "format": "prettier --write src scripts tests *.ts *.json index.html",
-    "format:check": "prettier --check src scripts tests *.ts *.json index.html"
+    "format:check": "prettier --check src scripts tests *.ts *.json index.html",
+    "check": "npm run format:check && npm run build && npm test"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.0",

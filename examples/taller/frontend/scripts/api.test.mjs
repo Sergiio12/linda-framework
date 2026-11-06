@@ -214,7 +214,7 @@ test("all admin operations persist for this demo process but independent instanc
 test("catalogue actions require auth, update public metadata and roll back invalid mutations", async (t) => {
   const { request: r } = await fixture(t);
   const before = await (await r("/api/admin/state", { admin: true })).json();
-  assert.equal(before.schema_version, 2);
+  assert.equal(before.schema_version, 3);
   const service = {
     kind: "save_service",
     name: "Nuevo servicio HTTP",
@@ -292,4 +292,126 @@ test("concurrent technician deactivation and work assignment cannot leave inacti
   const saved = state.technicians.find((t) => t.id === tech.id);
   const orders = state.orders.filter((o) => o.technician_id === tech.id);
   assert.ok(saved.active || orders.length === 0);
+});
+
+test("purchasing is admin-only, validates suppliers and never leaks through public metadata", async (t) => {
+  const { request: r } = await fixture(t);
+  const vendor = {
+    kind: "save_supplier",
+    name: "Proveedor HTTP",
+    phone: "927123456",
+    email: "compras@example.test",
+    address: "Calle de pruebas, 12",
+    active: true,
+  };
+  assert.equal((await r("/api/admin/actions", { body: vendor })).status, 401);
+  assert.equal(
+    (
+      await r("/api/admin/actions", {
+        admin: true,
+        body: { ...vendor, active: "true" },
+      })
+    ).status,
+    422,
+  );
+  assert.equal(
+    (await r("/api/admin/actions", { admin: true, body: vendor })).status,
+    200,
+  );
+  const state = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(state.schema_version, 3);
+  assert.equal(state.suppliers.length, 1);
+  const meta = await (await r("/api/public/meta")).json();
+  for (const key of ["suppliers", "purchase_orders", "stock_movements"])
+    assert.equal(meta[key], undefined);
+});
+test("concurrent purchase receipts commit exactly once with one ledger entry per line", async (t) => {
+  const { request: r } = await fixture(t);
+  const send = (body) => r("/api/admin/actions", { admin: true, body });
+  const vendor = await (
+    await send({
+      kind: "save_supplier",
+      name: "Recambios HTTP",
+      phone: "927123456",
+      email: "compras@example.test",
+      address: "Calle de pruebas, 12",
+      active: true,
+    })
+  ).json();
+  const before = await (await r("/api/admin/state", { admin: true })).json();
+  const order = await (
+    await send({
+      kind: "save_purchase_order",
+      supplier_id: vendor.id,
+      lines: [
+        { inventory_id: 81, quantity: 3, unit_cost_cents: 1234 },
+        { inventory_id: 82, quantity: 2, unit_cost_cents: 2000 },
+      ],
+    })
+  ).json();
+  assert.equal(
+    (
+      await send({
+        kind: "set_purchase_status",
+        id: order.id,
+        status: "pedido",
+      })
+    ).status,
+    200,
+  );
+  const result = await Promise.all([
+    send({ kind: "set_purchase_status", id: order.id, status: "recibido" }),
+    send({ kind: "set_purchase_status", id: order.id, status: "recibido" }),
+  ]);
+  assert.deepEqual(result.map((r) => r.status).sort(), [200, 409]);
+  const state = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(state.inventory[0].quantity, before.inventory[0].quantity + 3);
+  assert.equal(state.inventory[1].quantity, before.inventory[1].quantity + 2);
+  assert.equal(state.stock_movements.length, 2);
+  assert.ok(
+    state.stock_movements.every((m) => m.purchase_order_id === order.id),
+  );
+  assert.equal(state.purchase_orders[0].status, "recibido");
+});
+test("failed receipt rolls back the entire aggregate including stock, status and movement IDs", async (t) => {
+  const { request: r } = await fixture(t);
+  const send = (body) => r("/api/admin/actions", { admin: true, body });
+  const vendor = await (
+    await send({
+      kind: "save_supplier",
+      name: "Proveedor rollback",
+      phone: "927123456",
+      email: "compras@example.test",
+      address: "Calle de pruebas, 12",
+      active: true,
+    })
+  ).json();
+  const state = await (await r("/api/admin/state", { admin: true })).json();
+  const order = await (
+    await send({
+      kind: "save_purchase_order",
+      supplier_id: vendor.id,
+      lines: [
+        { inventory_id: 81, quantity: 3, unit_cost_cents: 100 },
+        { inventory_id: 82, quantity: 100000, unit_cost_cents: 0 },
+      ],
+    })
+  ).json();
+  await send({ kind: "set_purchase_status", id: order.id, status: "pedido" });
+  await send({ ...state.inventory[1], kind: "update_inventory", quantity: 5 });
+  const before = await (await r("/api/admin/state", { admin: true })).json();
+  assert.equal(
+    (
+      await send({
+        kind: "set_purchase_status",
+        id: order.id,
+        status: "recibido",
+      })
+    ).status,
+    409,
+  );
+  assert.deepEqual(
+    await (await r("/api/admin/state", { admin: true })).json(),
+    before,
+  );
 });

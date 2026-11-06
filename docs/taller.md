@@ -11,7 +11,8 @@ La aplicación de referencia actual está en [`examples/taller`](../examples/tal
 5. Avanza la orden hasta «Listo para entregar». Emite un **documento de cobro** y registra el pago manualmente. El documento puede imprimirse o guardarse como PDF, pero no tiene validez fiscal.
 6. Ajusta el **inventario** manualmente y consulta los **informes**. Los gráficos usan únicamente cobros registrados, con fecha de cobro.
 7. Mantén el catálogo de **servicios** y el **equipo**: alta, edición, búsquedas y activación/desactivación. Los técnicos con órdenes pendientes o en curso no se pueden desactivar; los inactivos no reciben nuevos trabajos. Estas fichas no crean usuarios de administración.
-8. Comparte `/#/reservar`. El cliente selecciona un servicio y una hora disponible, introduce los datos y acepta el uso para gestionar la cita. Recibe una referencia aleatoria en pantalla, no un SMS ni un email.
+8. Gestiona **proveedores y compras**: guarda borradores con referencias/costes, márcalos como pedidos y confirma la recepción completa para actualizar stock una sola vez. Consulta **movimientos** y exporta las vistas filtradas a CSV. No son facturas ni pagos al proveedor; no se envían pedidos automáticamente.
+9. Comparte `/#/reservar`. El cliente selecciona un servicio y una hora disponible, introduce los datos y acepta el uso para gestionar la cita. Recibe una referencia aleatoria en pantalla, no un SMS ni un email.
 
 ## Integración técnica
 
@@ -23,7 +24,9 @@ En desarrollo, Vite escucha en 5174 y hace proxy hacia 8082. El navegador siempr
 
 La reserva comprueba los dos puestos durante toda la duración del servicio, en Europe/Madrid, de lunes a viernes 09:00–18:00, pasos de 30 minutos y hasta 90 días. Las escrituras usan clonar → validar → guardar en SQLite → confirmar en memoria. Un mutex serializa las operaciones **dentro de una instancia**; no proporciona coordinación entre réplicas.
 
-El estado persistido se migra de v1 a v2 al arrancar, antes de habilitar las rutas. Las citas guardan su nombre de servicio, duración y precio orientativo; editar el catálogo no cambia esas condiciones ni libera ocupación histórica. Una versión futura o una migración inválida detiene el arranque sin guardar cambios parciales. Haz una copia coherente de SQLite antes de actualizar. Consulta los detalles y límites de la validación en el README.
+El estado persistido se migra de v1/v2 a v3 al arrancar, antes de habilitar las rutas. Las citas guardan su nombre de servicio, duración y precio orientativo; editar el catálogo no cambia esas condiciones ni libera ocupación histórica. Una versión futura o una migración inválida detiene el arranque sin guardar cambios parciales. Los nuevos proveedores/pedidos/movimientos se añaden vacíos, sin inventar un historial anterior. Haz una copia coherente de SQLite antes de actualizar. Consulta los detalles y límites de la validación en el README.
+
+La estructura de código, las decisiones y la receta para ampliar funcionalidades están en la [guía de arquitectura](../examples/taller/docs/architecture.md). El dominio Rust está separado por áreas; el frontend cuenta con contratos, transporte y componentes compartidos y módulos de reservas, formularios y compras.
 
 ## Ejecución, pruebas y límites
 
@@ -33,4 +36,4 @@ Hay un sustituto Node **solo para vista previa sin Rust**, identificado como dem
 
 Los tests Node y de navegador con demo se ejecutan sin toolchain Rust. Las pruebas Rust escritas cubren autorización, rollback, concurrencia, IVA/stock, servicios/equipo, condiciones históricas y migración/reapertura de SQLite. Localmente Cargo funciona, pero faltan dependencias del índice de crates.io y no se ha compilado el servidor: no confundir los tests Node con validación del backend Linda. CI incluye un navegador contra el binario real; no debe confundirse su mera configuración con una ejecución satisfactoria.
 
-El alcance actual incluye once secciones administrativas con altas, consultas, edición de clientes/vehículos/órdenes abiertas/inventario/servicios/técnicos y acciones de negocio; no incluye borrado de registros ni horarios configurables. Tampoco hay multiusuario/roles, antispam, envíos automáticos, contabilidad o facturación homologada. Antes de ponerlo en explotación hacen falta HTTPS, acceso administrativo adecuado, límites de peticiones, copias, política de datos y verificación del servidor real.
+El alcance actual incluye catorce secciones administrativas con altas, consultas, edición de clientes/vehículos/órdenes abiertas/inventario/servicios/técnicos/proveedores y pedidos de compra y acciones de negocio; no incluye borrado de registros ni horarios configurables. Tampoco hay multiusuario/roles, antispam, envíos automáticos, contabilidad o facturación homologada. Antes de ponerlo en explotación hacen falta HTTPS, acceso administrativo adecuado, límites de peticiones, copias, política de datos y verificación del servidor real.
