@@ -616,7 +616,7 @@ function Get-NodeRange {
     if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) {
         return $null
     }
-    $manifest = Join-Safe (Split-Path -Parent $PSScriptRoot) 'examples\petclinic-angular\package.json'
+    $manifest = Join-Safe (Split-Path -Parent $PSScriptRoot) 'examples\taller\frontend\package.json'
     if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
         return $null
     }
@@ -661,7 +661,7 @@ function Test-NodeRange([version]$Version, [string]$Range) {
 function Test-Node {
     $node = Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($null -eq $node) {
-        Write-Caution 'node is not on PATH (it is only needed for the Angular app)'
+        Write-Caution 'node is not on PATH (it is only needed for the workshop frontend)'
         Write-Hint 'winget install --id OpenJS.NodeJS.LTS'
         return
     }
@@ -679,9 +679,9 @@ function Test-Node {
     if ($null -eq $verdict) {
         Write-Pass ('node {0}' -f $versionText)
     } elseif ($verdict) {
-        Write-Pass ('node {0} satisfies the Angular app engines ({1})' -f $versionText, $range)
+        Write-Pass ('node {0} satisfies the workshop frontend engines ({1})' -f $versionText, $range)
     } else {
-        Write-Caution ('node {0} does not satisfy the Angular app engines ({1}); npm ci refuses to install (engine-strict)' -f $versionText, $range)
+        Write-Caution ('node {0} does not satisfy the workshop frontend engines ({1}); npm ci refuses to install (engine-strict)' -f $versionText, $range)
         Write-Hint 'winget install --id OpenJS.NodeJS.LTS'
     }
     $npm = Get-Command npm -ErrorAction SilentlyContinue | Select-Object -First 1

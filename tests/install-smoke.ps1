@@ -64,11 +64,12 @@ try {
         'check -p linda --all-features',
         'check -p linda-starter-data --features sqlx',
         'test --workspace',
+        'test --manifest-path examples/taller/Cargo.toml',
         'test -p linda-starter-data --features sqlx',
         'clippy --workspace --all-targets -- -D warnings',
         'clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings',
         'install --path crates/linda-cli --force',
-        'build --release --manifest-path examples/petclinic-rust/Cargo.toml'
+        'build --release --manifest-path examples/taller/Cargo.toml'
     )
     foreach ($requiredCall in $requiredCalls) {
         if (-not $global:MockCargoCalls.Contains($requiredCall)) {

@@ -2,7 +2,7 @@
 
 ## Alcance de la revisión
 
-Se han revisado los manifiestos del workspace y de la fachada, la arquitectura documentada, el contexto de aplicación, el entorno, los contratos de repositorio, el builder HTTP, las macros y sus consumidores en Petclinic, el extractor de validación, el cliente de pruebas y la configuración de Actuator. Este es un análisis arquitectónico orientado a construir una aplicación consumidora; no es una auditoría exhaustiva de seguridad ni una certificación de todos los algoritmos del repositorio.
+Se han revisado los manifiestos del workspace y de la fachada, la arquitectura documentada, el contexto de aplicación, el entorno, los contratos de repositorio, el builder HTTP, las macros y sus consumidores de ejemplo (el antiguo Petclinic, ahora retirado), el extractor de validación, el cliente de pruebas y la configuración de Actuator. Este es un análisis arquitectónico orientado a construir una aplicación consumidora; no es una auditoría exhaustiva de seguridad ni una certificación de todos los algoritmos del repositorio.
 
 ## 1. Qué es realmente Linda
 

@@ -1,5 +1,7 @@
 # Auditoría Arquitectónica Profunda — Fase 1
 
+> Documento histórico anterior a Nexo Taller. Sus hallazgos sobre el ejemplo clínico describen código retirado, no la aplicación actual. Consulta [Nexo Taller](taller.md) para arquitectura y límites vigentes.
+
 ## 1. Propósito y Radiografía del Sistema Actual
 
 **Linda Framework** (`v0.1.0`, MSRV Rust `1.88`) es un framework modular para backends empresariales en Rust inspirado en el modelo de *starters*, contenedor IoC determinista, configuración en capas y observabilidad operativa (*Actuator*) de Spring Boot, construido sobre **Tokio**, **Axum 0.7**, **Tower** y **SQLx 0.8**.
@@ -21,8 +23,8 @@ El repositorio se estructura en tres fronteras bien delimitadas (verificadas aut
    - **Fachada y CLI**:
      - `linda`: Crate fachada controlado por *feature flags* de Cargo.
      - `cargo-linda` (`crates/linda-cli`): Subcomando de Cargo para scaffolding (`new`), Initializr web local (`ui`), recarga en caliente (`run`), gestión de configuración (`config`) y migraciones (`migrate`).
-2. **Aplicación consumidora de referencia (`examples/petclinic-rust`)**: Workspace independiente (`publish = false`) que ejercita todos los starters sobre SQLite.
-3. **Cliente SPA (`examples/petclinic-angular`)**: Dashboard Angular conectado a la API REST y a los endpoints de Actuator.
+2. **Aplicación consumidora de referencia (el ejemplo clínico retirado)**: Workspace independiente (`publish = false`) que ejercita todos los starters sobre SQLite.
+3. **Cliente SPA (el frontend clínico retirado)**: Dashboard Angular conectado a la API REST y a los endpoints de Actuator.
 
 ---
 
@@ -60,7 +62,7 @@ flowchart LR
 | ID | Ubicación | Descripción técnica e impacto hardware/OS | Severidad |
 | --- | --- | --- | --- |
 | **B-01** | `crates/linda-cli/src/dev.rs` (`source_signature`, `should_skip_directory`) | El *watcher* de `cargo linda run` recorre el árbol cada **500 ms**, abre y lee el contenido íntegro (`fs::read`) de cada archivo vigilado y no excluye directorios pesados como `node_modules`, `.agents`, `dist`, `.angular` o `coverage`. En Windows 10 NTFS con Defender activo, un monorepo fullstack provoca miles de syscalls `NtCreateFile`/`NtReadFile` por segundo y puede abortar el *watcher* si un editor o proceso auxiliar retiene temporalmente un bloqueo exclusivo (`os error 32`, `ERROR_SHARING_VIOLATION`). | **Alta** |
-| **B-02** | `examples/petclinic-rust/src/main.rs` (`seed_pets` y job `pet_inventory`) | Tanto la rutina de sembrado inicial (`seed_pets`) como el trabajo periódico `pet_inventory` invocan `repository.find_all().await?` cargando y deserializando **todas las filas de la tabla en memoria dinámica** únicamente para comprobar si existen registros, calcular el total (`.len()`) o hallar el mayor identificador, convirtiendo una consulta $O(1)$ (`SELECT COUNT(*)` / `SELECT COALESCE(MAX(id), 0)`) en $O(N)$ asignaciones de heap y tráfico de red/disco. | **Alta** |
+| **B-02** | el antiguo `main.rs` clínico (`seed_pets` y job `pet_inventory`) | Tanto la rutina de sembrado inicial (`seed_pets`) como el trabajo periódico `pet_inventory` invocan `repository.find_all().await?` cargando y deserializando **todas las filas de la tabla en memoria dinámica** únicamente para comprobar si existen registros, calcular el total (`.len()`) o hallar el mayor identificador, convirtiendo una consulta $O(1)$ (`SELECT COUNT(*)` / `SELECT COALESCE(MAX(id), 0)`) en $O(N)$ asignaciones de heap y tráfico de red/disco. | **Alta** |
 | **B-03** | `crates/starters/linda-starter-data/src/{sqlx_support,postgres_support,mysql_support}.rs` | Los constructores `connect(url, max_connections)` configuran únicamente `max_connections`. Carecen de `min_connections` (precalentamiento TCP/TLS), `acquire_timeout` (evitar bloqueo indefinido de tareas Tokio ante saturación), `idle_timeout`, `max_lifetime` (reciclaje preventivo antes de cortes NAT/firewall corporativos frecuentes en Windows 10), `test_before_acquire`, y en SQLite sobre archivo no activan `PRAGMA journal_mode = WAL` ni `PRAGMA busy_timeout`, provocando errores `SQLITE_BUSY` inmediatos ante escrituras concurrentes en NTFS. | **Alta** |
 | **B-04** | `crates/starters/linda-starter-data/src/repository.rs` | Los métodos por defecto del trait `Repository` (`count`, `find_page`, `delete_all`) materializan colecciones completas (`find_all`), y `InMemoryRepository` mantiene el candado de lectura/escritura durante clonaciones completas en paginación. | **Media** |
 
@@ -69,7 +71,7 @@ flowchart LR
 ## 4. Deudas Técnicas y Puntos de Acoplamiento Innecesarios
 
 ### D-01: Monolitos de código (*God Files*) y ausencia de separación de capas en la referencia
-- `examples/petclinic-rust/src/main.rs` concentra **1 914 líneas en un único archivo**, mezclando entidades de dominio (`Pet`), DTOs HTTP (`NewPet`, `PetPatch`), lógica de casos de uso (`PetService`, `reserve_next_pet_id`), persistencia relacional SQLite (`impl SqliteRecord<i64> for Pet`), autoconfiguración (`AuditTrailAutoConfiguration`), tareas programadas, controladores Axum (`PetController`) y el *Composition Root*.
+- el antiguo `main.rs` clínico concentra **1 914 líneas en un único archivo**, mezclando entidades de dominio (`Pet`), DTOs HTTP (`NewPet`, `PetPatch`), lógica de casos de uso (`PetService`, `reserve_next_pet_id`), persistencia relacional SQLite (`impl SqliteRecord<i64> for Pet`), autoconfiguración (`AuditTrailAutoConfiguration`), tareas programadas, controladores Axum (`PetController`) y el *Composition Root*.
 - Esto infringe directamente el **Principio de Responsabilidad Única (SRP)** y las fronteras concéntricas de **Clean Architecture**: el modelo `Pet` reside en el mismo módulo que Axum y SQLx, impidiendo reutilizar o verificar el dominio de forma aislada.
 
 ### D-02: Carencia de primitivas explícitas de Clean Architecture en el núcleo del framework
@@ -95,7 +97,7 @@ flowchart LR
 
 | ID | Severidad | Hallazgo | Mitigación requerida (Fases 2 y 3) |
 | --- | --- | --- | --- |
-| **V-01** | **Alta** | **Exposición de credenciales de base de datos en `/actuator/startup`**: en `examples/petclinic-rust/src/main.rs` (paso `database` del `StartupRecorder`), se registra `.with_detail("url", database_url.clone())` sin redactar usuario ni contraseña. Si el despliegue configura `LINDA_DATABASE_URL="postgres://admin:S3cr3t@host:5432/db"`, cualquiera con acceso a `GET /actuator/startup` lee la contraseña en texto claro, a diferencia de `/actuator/env` y `/actuator/configprops` que sí enmascaran secretos. | Implementar `redact_database_url` y `RedactedDatabaseUrl` en el núcleo/capa de datos (enmascarando tanto `scheme://user:pass@host` como cadenas `Password=...;Pwd=...;` de MSSQL/Oracle) y aplicarlo sistemáticamente en diagnósticos, `Debug` y `StartupRecorder`. |
+| **V-01** | **Alta** | **Exposición de credenciales de base de datos en `/actuator/startup`**: en el antiguo `main.rs` clínico (paso `database` del `StartupRecorder`), se registra `.with_detail("url", database_url.clone())` sin redactar usuario ni contraseña. Si el despliegue configura `LINDA_DATABASE_URL="postgres://admin:S3cr3t@host:5432/db"`, cualquiera con acceso a `GET /actuator/startup` lee la contraseña en texto claro, a diferencia de `/actuator/env` y `/actuator/configprops` que sí enmascaran secretos. | Implementar `redact_database_url` y `RedactedDatabaseUrl` en el núcleo/capa de datos (enmascarando tanto `scheme://user:pass@host` como cadenas `Password=...;Pwd=...;` de MSSQL/Oracle) y aplicarlo sistemáticamente en diagnósticos, `Debug` y `StartupRecorder`. |
 | **V-02** | **Media** | **Ordenación de memoria `Ordering::Relaxed` en generador de IDs CAS**: `reserve_next_pet_id` usa `Ordering::Relaxed` tanto para éxito como para fallo en `compare_exchange_weak`. Aunque opera sobre un único entero atómico, en arquitecturas débilmente ordenadas (ARM64 Windows/Linux) debe emplearse `Ordering::AcqRel` / `Ordering::Acquire` cuando la reserva de identidad coordina estado compartido posterior. | Estandarizar generadores secuenciales con `Ordering::AcqRel` y `Ordering::Acquire`. |
 | **V-03** | **Media** | **Superficie de inyección SQL en construcción dinámica multi-dialecto**: al extender la capa de datos a 6 motores con distintas reglas de cotizado (`"id"`, `` `id` ``, `[id]`) y límites de longitud (63, 64, 128 bytes), concatenar nombres de columna, tabla u `ORDER BY` sin validación léxica estricta abriría vectores de inyección SQL de segundo orden. | Construir un `QueryBuilder` tipado que valide cada identificador contra una gramática ASCII estricta por dialecto y vincule todos los valores exclusivamente mediante parámetros preparados. |
 | **V-04** | **Baja** | **Validación de reclamaciones temporales adicionales en JWT (`iat` / emisor opcional)**: `TokenService` valida `exp` y exige secretos HS256 de $\ge 32$ bytes (buena práctica), pero `Claims` no registra instante de emisión (`iat`) para auditoría y revocación temporal por ventana. | Incorporar soporte retrocompatible (`#[serde(default)]`) para `iat` en `Claims` sin romper consumidores actuales. |
@@ -107,7 +109,7 @@ flowchart LR
 1. **Fase 2 — Refactorización y Arquitectura Limpia**:
    - Introducir el módulo `linda_core::architecture` con contratos SOLID y Clean Architecture (`DomainError`, `EntityId`, `ValueObject`, `AggregateEnvelope`, `ExecutionContext`, `UseCase`, `AsyncUseCase`, `Clock`, `DomainEventSink`) y puente HTTP RFC 9457.
    - Incorporar `redact_database_url` en `linda-core` y corregir **V-01**, **V-02**, **B-01** y **B-02**.
-   - Refactorizar `examples/petclinic-rust` desde un archivo único de 1 914 líneas hacia capas estrictas `domain`, `application`, `infrastructure` y `presentation`.
+   - Refactorizar el ejemplo clínico retirado desde un archivo único de 1 914 líneas hacia capas estrictas `domain`, `application`, `infrastructure` y `presentation`.
 2. **Fase 3 — Capa de Conectividad de Bases de Datos Agnóstica**:
    - Implementar `SqlDialect`, `QueryBuilder` multi-motor parametrizado, `DatabasePoolConfig` consciente del hardware/OS (`ManagedPool` + tuning SQLite WAL en Windows 10), `AgnosticMigrator` con verificación de integridad SHA-256, `AnyDatabase`, adaptadores nativos para **PostgreSQL, MySQL, MariaDB, Microsoft SQL Server (MSSQL) y Oracle SQL**, soporte en `#[transactional]`, sondas Actuator y generador de fuentes de datos **DBeaver**.
 3. **Fase 4 — Instalador y CLI (`cargo-linda` + Windows 10)**:

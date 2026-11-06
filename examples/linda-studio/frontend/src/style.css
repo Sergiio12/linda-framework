@@ -1905,10 +1905,10 @@ textarea {
 .studio-art {
   background-color: #f2f2e8;
 }
-.pet-art {
+.workshop-art {
   background-color: #edf3e9;
 }
-.pet-art > svg {
+.workshop-art > svg {
   color: #8caa77;
   width: 45px;
   height: 45px;

@@ -1,0 +1,8 @@
+[application]
+name = "Nexo Taller"
+[server]
+address = "0.0.0.0:8082"
+[management.endpoints.web.exposure]
+include = "health,info"
+# Configure LINDA_WORKSHOP__ADMIN_TOKEN with a random value of at least 32 bytes.
+# The real server refuses to start without it. It is never sent to public APIs.

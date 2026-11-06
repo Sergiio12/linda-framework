@@ -186,7 +186,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "Relative path from workspace root (defaults to examples/petclinic-rust)",
+                    "description": "Relative path from workspace root (defaults to examples/taller)",
                 }
             },
         },
@@ -671,7 +671,7 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
                     "default": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
                 },
                 "scopes": {"type": "string", "default": "openid orders:read orders:write"},
-                "app_name": {"type": "string", "default": "petclinic"},
+                "app_name": {"type": "string", "default": "nexo-taller"},
             },
         },
     },
@@ -2569,7 +2569,7 @@ class LindaMcpServer:
         elif name == "architecture_audit":
             from clean_arch_guard import audit_directory
 
-            rel = args.get("path", "examples/petclinic-rust")
+            rel = args.get("path", "examples/taller")
             target_dir = (self.root / rel).resolve()
             if not str(target_dir).startswith(str(self.root)):
                 raise ValueError("path must remain inside repository root")
@@ -3177,7 +3177,7 @@ class LindaMcpServer:
             scopes = sorted(
                 {t for t in str(args.get("scopes", "openid")).split(" ") if t}
             )
-            app = str(args.get("app_name", "petclinic")).strip()
+            app = str(args.get("app_name", "nexo-taller")).strip()
             payload = {
                 "code_challenge_method": "S256",
                 "code_challenge": s256_challenge,
@@ -3224,7 +3224,7 @@ class LindaMcpServer:
                 "json_scalar_extract_sql": jexpr,
                 "privacy_toml_snippet": f"[linda.privacy]\nenabled = true\ndefault-retention-days = {ret_days}\nstrict-consent = true",
                 "gdpr_migration_command": f"cargo linda migrate add add_gdpr --template gdpr-privacy --db {eng}",
-                "windows10_etw_logman": "logman.exe create trace 'LindaPetclinicEtw' -mode Circular -f bincirc -ow",
+                "windows10_etw_logman": "logman.exe create trace 'LindaTallerEtw' -mode Circular -f bincirc -ow",
             }
         elif name == "rfc9421_and_sbom_helper":
             body_bytes = str(args.get("body", "{\"amount\":4200}")).encode("utf-8")

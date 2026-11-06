@@ -41,11 +41,12 @@ for expected in \
   'check -p linda --all-features' \
   'check -p linda-starter-data --features sqlx' \
   'test --workspace' \
+  'test --manifest-path examples/taller/Cargo.toml' \
   'test -p linda-starter-data --features sqlx' \
   'clippy --workspace --all-targets -- -D warnings' \
   'clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings' \
   'install --path crates/linda-cli --force' \
-  'build --release --manifest-path examples/petclinic-rust/Cargo.toml'; do
+  'build --release --manifest-path examples/taller/Cargo.toml'; do
   if ! grep -Fqx -- "$expected" "$cargo_log"; then
     printf 'install.sh did not invoke the expected command: %s\n' "$expected" >&2
     cat "$cargo_log" >&2

@@ -1,5 +1,5 @@
 # Installs Linda on Windows: validates the toolchain, runs the workspace gates,
-# installs `cargo-linda`, and builds the Petclinic demo. Pass
+# installs `cargo-linda`, and builds the Nexo Taller demo. Pass
 # `-SkipToolchainCheck` (or set `LINDA_SKIP_TOOLCHAIN_CHECK=1`) to skip the MSVC
 # preflight (tools/check-windows-toolchain.ps1), which is what the smoke tests do:
 # they simulate the compiler and do not need a linker (see docs/windows.md).
@@ -78,24 +78,27 @@ Invoke-Cargo test --workspace
 Invoke-Cargo test -p linda-starter-data --features sqlx
 # La demo es un consumidor con su propio workspace: ni `--workspace` ni `--all`
 # la alcanzan, asi que se pide aparte.
-Write-Host 'Checking the Petclinic demo...'
-Invoke-Cargo fmt --manifest-path examples/petclinic-rust/Cargo.toml '--' --check
-Invoke-Cargo test --manifest-path examples/petclinic-rust/Cargo.toml
+Write-Host 'Checking the Nexo Taller demo...'
+Invoke-Cargo fmt --manifest-path examples/taller/Cargo.toml '--' --check
+Invoke-Cargo test --manifest-path examples/taller/Cargo.toml
 Write-Host 'Running Clippy...'
 Invoke-Cargo clippy --workspace --all-targets '--' -D warnings
 Invoke-Cargo clippy -p linda-starter-data --features sqlx --all-targets '--' -D warnings
 if (Get-Command cargo-expand -ErrorAction SilentlyContinue) {
-    Write-Host 'Inspecting Petclinic macro expansion...'
-    Invoke-Cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust | Out-Null
+    Write-Host 'Inspecting Nexo Taller macro expansion...'
+    Invoke-Cargo expand --manifest-path examples/taller/Cargo.toml --bin nexo-taller | Out-Null
 } else {
     Write-Host 'cargo-expand not installed; skipping optional macro-expansion inspection.'
 }
 Write-Host 'Installing cargo-linda...'
 Invoke-Cargo install --path crates/linda-cli --force
-Write-Host 'Building Petclinic demo...'
-Invoke-Cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
-Write-Host 'Linda is installed. Start the demo with:'
-Write-Host '  cargo run --release --manifest-path examples/petclinic-rust/Cargo.toml'
+Write-Host 'Building Nexo Taller demo...'
+Invoke-Cargo build --release --manifest-path examples/taller/Cargo.toml
+Write-Host 'Linda is installed. Prepare Nexo Taller before starting it:'
+Write-Host '  npm ci --prefix examples/taller/frontend'
+Write-Host '  npm run build --prefix examples/taller/frontend'
+Write-Host '  Set LINDA_WORKSHOP__ADMIN_TOKEN to your own random secret (at least 32 bytes). See examples/taller/README.md.'
+Write-Host '  cargo run --release --manifest-path examples/taller/Cargo.toml'
 Write-Host 'Or scaffold a Clean Architecture project with:'
 Write-Host '  cargo linda new my-service --architecture clean --db postgres --with-env --dbeaver --agents'
 Write-Host '  cargo linda doctor'

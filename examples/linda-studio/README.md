@@ -9,7 +9,7 @@ Una web completa en español para conocer y utilizar Linda Framework. Incluye do
 - Vista general con diagrama modular y ejemplos de código intercambiables.
 - Ocho áreas de capacidad, filtrables y con detalles de sus límites.
 - Cuatro guías: primeros pasos, IoC, REST y configuración.
-- Arquitectura, ejemplos Petclinic/Studio, resumen de versión y comunidad.
+- Arquitectura, ejemplos Nexo Taller/Studio, resumen de versión y comunidad.
 - Búsqueda con `Ctrl/⌘ K`, navegación por teclado y modales con foco acotado.
 - Tema claro/oscuro persistente, diseño adaptable y fuentes servidas localmente.
 - Playground GET/POST/PUT/DELETE con estado, duración, cuerpo JSON, validación y errores.

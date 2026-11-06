@@ -116,7 +116,7 @@ Las overrides por nombre son **parciales**: `options_for("pets")` mezcla lo que 
 
 ## Observabilidad
 
-El ejemplo Petclinic registra el gestor y la caché tipada como beans:
+Un consumidor puede registrar el gestor y la caché tipada como beans (fragmento conceptual; Nexo Taller no usa esta caché):
 
 ```rust
 let caches = context.register_named_arc(

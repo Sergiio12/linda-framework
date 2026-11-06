@@ -1,0 +1,41 @@
+name: Nexo Taller real Linda integration
+on:
+  push:
+    paths: ['examples/taller/**', 'crates/**', '.github/workflows/taller.yml']
+  pull_request:
+    paths: ['examples/taller/**', 'crates/**', '.github/workflows/taller.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/taller
+      - run: cargo fmt --manifest-path examples/taller/Cargo.toml -- --check
+      - run: cargo test --manifest-path examples/taller/Cargo.toml
+      - run: cargo build --manifest-path examples/taller/Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: examples/taller/frontend/package-lock.json
+      - run: npm ci && npm run build && npx playwright install --with-deps chromium
+        working-directory: examples/taller/frontend
+      - run: npm run test:e2e
+        working-directory: examples/taller/frontend
+        env:
+          TALLER_BACKEND: rust
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: taller-real-browser-failures
+          path: examples/taller/frontend/test-results
+          retention-days: 7

@@ -20,7 +20,7 @@ flowchart TD
     Data --> SqlxPg[SQLx + PostgreSQL opcional]
     Data --> SqlxMySql[SQLx + MySQL opcional]
     Act --> Data
-    Angular[Petclinic Angular SPA] --> Web
+    Frontend[Nexo Taller TypeScript SPA] --> Web
     CLI[cargo-linda] --> App
 ```
 
@@ -114,7 +114,7 @@ El flujo típico es:
 5. El adaptador en memoria o SQLite devuelve entidades; el handler transforma el resultado en respuesta HTTP.
 6. Capas Axum opcionales aplican CORS, JWT, RBAC y/o métricas antes/después del handler.
 
-Angular y otros clientes son aplicaciones separadas de los crates Rust del workspace Cargo: consumen HTTP/JSON; Linda no renderiza componentes Angular. El repo contiene la demo Angular en `examples/petclinic-angular`.
+Angular y otros clientes son aplicaciones separadas de los crates Rust del workspace Cargo: consumen HTTP/JSON; Linda no renderiza componentes Angular. El repo contiene el frontend TypeScript/Vite de Nexo Taller en `examples/taller/frontend`.
 
 ## Flujo de datos y transacciones
 
@@ -160,7 +160,7 @@ Primitivas principales:
 - **Puertos deterministas y concurrencia**: `UseCase` / `AsyncUseCase`, `ExecutionContext`, `Clock` (`SystemClock` y `FixedClock` para tests deterministas), `DomainEventPort<E>` (`EventBusPortAdapter` sobre `EventBus`) y `SequenceGenerator` con ordenación de memoria `AcqRel`/`Acquire`.
 - **Higiene de diagnósticos**: `redact_connection_url` enmascara contraseñas embebidas en URIs (`postgres://`, `mysql://`, `mariadb://`, `mssql://`, `oracle://`, `jdbc:oracle:thin:`), parámetros de query sensibles y cadenas `Key=Value;` de SQL Server/ODBC antes de registrar pasos en `StartupRecorder` (`/actuator/startup`).
 
-La aplicación de referencia `examples/petclinic-rust` aplica esta división en cuatro módulos (`src/domain/`, `src/application/`, `src/infrastructure/`, `src/presentation/`) coordinados desde un *Composition Root* explícito en `src/main.rs`.
+La aplicación actual `examples/taller` separa reglas puras (`src/domain.rs`), servicio/controlador y persistencia (`src/lib.rs`) y composición (`src/main.rs`). Es un consumidor pequeño basado en un agregado JSON, no una implementación de todos los puertos/capas descritos arriba. Véase [Nexo Taller](taller.md).
 
 ## Simbiosis Software-Hardware y Resiliencia (`linda_core::hardware` y `linda_core::resilience`)
 

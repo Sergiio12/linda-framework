@@ -153,7 +153,7 @@ class KnowledgeGraphBuilder:
         for crate_name, crate_dir in sorted(crates.items()):
             self._index_rust_sources(crate_name, crate_dir)
             self._index_sql_migrations(crate_name, crate_dir)
-        self._index_angular_frontend()
+        self._index_workshop_frontend()
         self._resolve_deferred_links()
 
     def _discover_crates(self) -> Dict[str, pathlib.Path]:
@@ -469,64 +469,26 @@ class KnowledgeGraphBuilder:
             )
             self.add_edge(f"crate:{crate_name}", mig_id, "MIGRATES_TABLE", evidence=rel)
 
-    def _index_angular_frontend(self) -> None:
-        ng_src = self.root / "examples/petclinic-angular/src"
-        if not ng_src.is_dir():
-            return
-        for ts_file in sorted(ng_src.rglob("*.ts")):
-            if ts_file.name.endswith(".spec.ts"):
-                continue
+    def _index_workshop_frontend(self) -> None:
+        source = self.root / "examples/taller/frontend/src"
+        for ts_file in sorted(source.rglob("*.ts")):
             rel = normalize_rel(ts_file, self.root)
-            svc_id = f"angular_service:petclinic-angular:{rel}"
-            self.add_node(
-                NodeRecord(
-                    id=svc_id,
-                    kind="angular_service",
-                    name=ts_file.stem,
-                    qualified=f"petclinic-angular::{ts_file.stem}",
-                    crate_name="petclinic-angular",
-                    layer="frontend",
-                    file_path=rel,
-                    line_number=1,
-                    visibility="pub",
-                    signature=f"TypeScript module {ts_file.name}",
-                )
-            )
-            text = ts_file.read_text(encoding="utf-8", errors="replace")
-            url_consts: Dict[str, str] = {}
-            for cm in re.finditer(
-                r"readonly\s+([A-Za-z0-9_]+)\s*=\s*`\$\{this\.apiBaseUrl\}(/[^`]+)`",
-                text,
-            ):
-                url_consts[cm.group(1)] = f"/api/v1{cm.group(2)}"
-            for hm in re.finditer(
-                r"this\.http\.(get|post|put|delete|patch)(?:<[^>]+>)?\(\s*([^,)]+)",
-                text,
-            ):
-                method = hm.group(1).upper()
-                arg_expr = hm.group(2).strip()
-                resolved: Optional[str] = None
-                if arg_expr.startswith("this.") and arg_expr[5:] in url_consts:
-                    resolved = url_consts[arg_expr[5:]]
-                elif arg_expr.startswith("`") and arg_expr.endswith("`"):
-                    inner = arg_expr[1:-1]
-                    for cname, cval in url_consts.items():
-                        inner = inner.replace(f"${{this.{cname}}}", cval)
-                    inner = inner.replace("${this.apiBaseUrl}", "/api/v1")
-                    resolved = re.sub(r"\$\{[^}]+\}", ":param", inner)
-                elif (arg_expr.startswith("'") and arg_expr.endswith("'")) or (
-                    arg_expr.startswith('"') and arg_expr.endswith('"')
-                ):
-                    resolved = arg_expr[1:-1]
-                if resolved:
-                    ep_id = self.endpoint_index.get((method, resolved))
-                    if ep_id:
-                        self.add_edge(
-                            svc_id,
-                            ep_id,
-                            "CALLS_ENDPOINT",
-                            evidence=f"{method} {resolved}",
-                        )
+            module_id = f"typescript_module:nexo-taller:{rel}"
+            self.add_node(NodeRecord(
+                id=module_id, kind="typescript_module", name=ts_file.stem,
+                qualified=f"nexo-taller::{ts_file.stem}", crate_name="nexo-taller",
+                layer="frontend", file_path=rel, visibility="pub",
+                signature=f"TypeScript module {ts_file.name}",
+            ))
+            text = ts_file.read_text(encoding="utf-8")
+            # Static string/template paths through the app's same-origin api helper.
+            pattern = r"\brequest\(\s*['\"`](/api/[^'\"`]+)['\"`]\s*(?:,\s*\{\s*method:\s*['\"](GET|POST|PUT|PATCH|DELETE)['\"])?"
+            for call in re.finditer(pattern, text):
+                path = call.group(1).split("?", 1)[0]
+                method = call.group(2) or "GET"
+                endpoint = self.endpoint_index.get((method, path))
+                if endpoint:
+                    self.add_edge(module_id, endpoint, "CALLS_ENDPOINT", evidence=f"{method} {path}")
 
     def _resolve_deferred_links(self) -> None:
         for crate_name, type_name, trait_name in getattr(self, "_deferred_traits", []):

@@ -50,24 +50,27 @@ cargo check -p linda-starter-data --features sqlx
 printf '%s\n' 'Running workspace tests…'
 cargo test --workspace
 # La demo es un consumidor con su propio workspace: fuera de `--workspace`.
-cargo test --manifest-path examples/petclinic-rust/Cargo.toml
+cargo test --manifest-path examples/taller/Cargo.toml
 cargo test -p linda-starter-data --features sqlx
 printf '%s\n' 'Running Clippy…'
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p linda-starter-data --features sqlx --all-targets -- -D warnings
 if command -v cargo-expand >/dev/null 2>&1; then
-  printf '%s\n' 'Inspecting Petclinic macro expansion…'
-  cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust >/dev/null
+  printf '%s\n' 'Inspecting Nexo Taller macro expansion…'
+  cargo expand --manifest-path examples/taller/Cargo.toml --bin nexo-taller >/dev/null
 else
   printf '%s\n' 'cargo-expand not installed; skipping optional macro-expansion inspection.'
 fi
 printf '%s\n' 'Installing cargo-linda…'
 cargo install --path crates/linda-cli --force
-printf '%s\n' 'Building Petclinic demo…'
-cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
+printf '%s\n' 'Building Nexo Taller demo…'
+cargo build --release --manifest-path examples/taller/Cargo.toml
 
-printf '%s\n' 'Linda is installed. Start the demo with:'
-printf '%s\n' '  cargo run --release --manifest-path examples/petclinic-rust/Cargo.toml'
+printf '%s\n' 'Linda is installed. Prepare Nexo Taller before starting it:'
+printf '%s\n' '  npm ci --prefix examples/taller/frontend'
+printf '%s\n' '  npm run build --prefix examples/taller/frontend'
+printf '%s\n' '  Set LINDA_WORKSHOP__ADMIN_TOKEN to your own random secret (at least 32 bytes). See examples/taller/README.md.'
+printf '%s\n' '  cargo run --release --manifest-path examples/taller/Cargo.toml'
 printf '%s\n' 'Or scaffold a Clean Architecture project with:'
 printf '%s\n' '  cargo linda new my-service --architecture clean --db postgres --with-env --dbeaver --agents'
 printf '%s\n' '  cargo linda doctor'

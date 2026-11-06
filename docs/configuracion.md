@@ -53,7 +53,7 @@ El lector acepta lo que un `.env` suele contener y **rechaza con la línea exact
 - nombres de variable de shell (letras, dígitos y `_`, sin empezar por dígito); un nombre inválido o una línea sin `=` es un error que nombra la línea;
 - la última definición de un nombre gana, como en cualquier otra fuente.
 
-La demo Petclinic trae un `.env` versionado a propósito (`LINDA_LOGGING__LEVEL__ROOT=DEBUG`) para enseñar la precedencia en el dashboard: `/actuator/env` lo lista entre las variables y los archivos, y `/actuator/loggers` arranca con `ROOT` en `DEBUG`. El `.env` de un proyecto normal no se versiona; el generador lo deja en `.gitignore` y publica un `.env.example` con los nombres comentados.
+Nexo Taller no versiona un `.env` con secretos. El `.env` de un proyecto normal no se versiona; el generador lo deja en `.gitignore` y publica un `.env.example` con los nombres comentados.
 
 No hay valores multilínea: una comilla debe cerrarse en su línea. `linda_core::dotenv::{parse, read, read_if_exists}` expone el lector por si el proyecto quiere usarlo directamente, `dotenv::quote` es su inversa —comillas dobles y `\n`, `\r`, `\t`, `\"`, `\\` y `\$` escapados, con `parse(quote(v)) == v`— y `EnvironmentBuilder::load_dotenv(variables, overridden)` aplica un mapa ya leído atribuyéndolo a `.env`. Esa pareja lector/escritor es la que usa `cargo linda config export --format env` para escribir un `.env` que se vuelve a leer tal cual.
 
@@ -174,7 +174,7 @@ El prefijo `LINDA_` se quita, el resto se convierte a minúsculas, `__` se tradu
 
 Las variables sobrescriben siempre los archivos y también a `.env`. Para `database.url`, `LINDA_DATABASE_URL` acepta la URL del driver seleccionado: `sqlite://service.db?mode=rwc` (archivo local), `sqlite::memory:` (memoria), `postgres://user:password@db.example:5432/app`, `mysql://user:password@db.example:3306/app`, `mariadb://…`, `mssql://…` o `oracle://…`. Los motores de servidor permiten conectar a instancias locales o remotas; activa el starter correspondiente (`data-postgres`, `data-mysql`, `data-mariadb`, `data-mssql` o `data-oracle`) y configura TLS/opciones con la sintaxis de URL de SQLx. Mantén credenciales fuera de archivos versionados.
 
-La CLI de generación deja `application-dev.toml` con un perfil de desarrollo; el `main.rs` generado activa `dev` por defecto si no se define `LINDA_PROFILE`. La demo Petclinic carga `dev` explícitamente.
+La CLI de generación deja `application-dev.toml` con un perfil de desarrollo; el `main.rs` generado activa `dev` por defecto si no se define `LINDA_PROFILE`. Nexo Taller carga su `application.toml` sin un perfil de desarrollo implícito.
 
 ## Lectura de propiedades
 
@@ -251,10 +251,10 @@ Para publicar el struct como bean, `ApplicationContext::register_configuration_p
 
 ```rust
 let properties = context.register_configuration_properties::<ClinicProperties>()?;
-assert_eq!(properties.name, "petclinic");
+assert_eq!(properties.name, "catalog-demo");
 ```
 
-El ejemplo Petclinic usa este atributo para leer `cors.origins` (property multivalor) y sus tests cubren enlace anidado, valores por defecto, errores y registro como bean.
+Los tests de configuración del framework cubren enlace anidado, valores por defecto, errores y registro como bean. Nexo Taller usa el proxy de mismo origen, sin una política CORS de ejemplo.
 
 `ApplicationContext::configuration_properties()` devuelve el prefijo y el tipo de cada struct enlazado; `/actuator/configprops` lo usa para listar la configuración efectiva por prefijo, enmascarando claves con aspecto de credencial. Consulta [Operación](operacion.md).
 
@@ -321,8 +321,8 @@ Un registro de métricas no adivina cómo llamar a la instancia que lo publica, 
 
 ```toml
 [management.metrics.tags]
-application = "petclinic"
-instance = "petclinic-rust-1"
+application = "catalog-demo"
+instance = "catalog-demo-1"
 
 [management.metrics.web.server]
 max-uri-tags = 25

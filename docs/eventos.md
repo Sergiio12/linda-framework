@@ -45,7 +45,7 @@ assert_eq!(context.publish_event(PetSaved { id: 8, name: "Bruno".to_owned() }), 
 ```
 
 `EventBus` es clonable: `ApplicationContext::event_bus()` devuelve el bus compartido, y
-cada clon observa las mismas suscripciones. Petclinic lo registra además como bean
+cada clon observa las mismas suscripciones. Un consumidor puede registrarlo como bean
 (`context.register(context.event_bus().clone())`) para que los servicios reciban un
 `Arc<EventBus>` por `#[inject]` y publiquen sin conocer el contexto.
 
@@ -117,20 +117,18 @@ adjunto, con listeners vivos y publicaciones acumuladas.
 ```json
 {
   "events": [
-    { "type": "petclinic_rust::ApplicationStarted", "listeners": 1, "publications": 1 },
-    { "type": "petclinic_rust::PetSaved", "listeners": 2, "publications": 4 }
+    { "type": "catalog_example::ApplicationStarted", "listeners": 1, "publications": 1 },
+    { "type": "catalog_example::PetSaved", "listeners": 2, "publications": 4 }
   ]
 }
 ```
 
-Sin contexto adjunto responde `{"events":[]}`. El frontend de Petclinic suma esas
-publicaciones y las muestra en el footer como `N eventos`, así que crear o borrar
-mascotas en la UI mueve el contador.
+Sin contexto adjunto responde `{"events":[]}`.
 
-## Ejemplo completo: Petclinic
+## Ejemplo conceptual: un servicio de catálogo
 
-`examples/petclinic-rust/src/main.rs` define `PetSaved` y `PetDeleted`, los publica
-desde `PetService` (create/replace/patch/delete), y registra tres listeners antes de
+Un servicio puede definir `PetSaved` y `PetDeleted`, publicarlos
+desde `PetService` (create/replace/patch/delete), y registrar tres listeners antes de
 `start()`: uno de arranque y dos de dominio. El bus llega al servicio por inyección:
 
 ```rust

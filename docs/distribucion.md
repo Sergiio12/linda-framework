@@ -26,7 +26,7 @@ El repositorio tiene dos partes y una sola es la biblioteca:
 | Parte | Qué es | Dónde vive |
 | --- | --- | --- |
 | El framework | Los 12 crates que se publican en crates.io | `crates/`, es el workspace de Cargo |
-| La demo | Una aplicación que lo consume | `examples/petclinic-rust`, con su propio workspace |
+| La demo | Una aplicación que lo consume | `examples/taller`, con su propio workspace |
 
 La demo está en `exclude` del workspace y declara su propio `[workspace]`, así que
 `cargo package`, `cargo publish` y el empaquetado de la release solo ven el
@@ -107,7 +107,7 @@ hace el resto:
    pasa un `cargo publish --dry-run` y publica en crates.io **en el orden que
    impone el registro**. El orden no está escrito a mano: se calcula del grafo
    de `cargo metadata`, así que un crate nuevo entra solo. Los paquetes con
-   `publish = false` —el ejemplo Petclinic— quedan fuera.
+   `publish = false` —por ejemplo, Nexo Taller— quedan fuera.
 2. **`binaries`** empaqueta una matriz de plataformas con
    `tools/package-release.sh`, que compila, arma el archivo **y comprueba que
    arranca** antes de subirlo como artefacto del workflow.

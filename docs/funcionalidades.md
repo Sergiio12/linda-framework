@@ -4,7 +4,7 @@
 
 Linda es una base de framework para implementar **servicios backend en Rust**. Combina un contenedor IoC ligero, macros de conveniencia, configuración por perfiles, endpoints Axum, un contrato de persistencia y starters opcionales para seguridad, operación y pruebas. Está inspirada en convenciones de Spring, pero conserva el registro explícito y las limitaciones de compilación/reflexión de Rust.
 
-Linda sigue siendo un framework de backend: no compila ni sirve Angular ni administra automáticamente el ciclo de vida de usuarios, una base de datos de identidad o infraestructura de despliegue. El repositorio sí incluye una aplicación fullstack de referencia (`examples/petclinic-angular` + `examples/petclinic-rust`), integrada mediante HTTP/JSON; consulta [Integración con Angular](angular-integration.md).
+Linda sigue siendo un framework de backend: no compila ni sirve Angular ni administra automáticamente el ciclo de vida de usuarios, una base de datos de identidad o infraestructura de despliegue. El repositorio sí incluye una aplicación fullstack de referencia (`examples/taller/frontend` + `examples/taller`), integrada mediante HTTP/JSON; consulta [Nexo Taller con Linda](taller.md).
 
 ## Qué puede construir una aplicación
 
