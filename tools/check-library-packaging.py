@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that the framework is a distributable library, not a workspace with a demo inside.
 
-The framework is published as twelve crates; the demo in `examples/petclinic-rust`
+The framework is published as twelve crates; the demo in `examples/taller`
 is an application that consumes them. That separation is what makes the library
 distributable, and it is easy to lose by accident: adding the demo back to the
 workspace, or writing a dependency as a bare `path` (which `cargo publish`
@@ -38,7 +38,7 @@ import sys
 import tomllib
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[1]
-DEMO = REPOSITORY / 'examples' / 'petclinic-rust'
+DEMO = REPOSITORY / 'examples' / 'taller'
 
 
 def metadata(manifest=None):
@@ -74,9 +74,9 @@ def checks():
             found.append(f'{name} is a workspace member at {manifest_path}: the library is `crates/` only')
 
     # 2. Nothing the library publishes depends on the demo.
-    demo_member = any('petclinic' in member for member in members)
+    demo_member = any('nexo-taller' in member for member in members)
     if demo_member:
-        found.append('examples/petclinic-rust is a member of the library workspace again')
+        found.append('examples/taller is a member of the library workspace again')
 
     # 3. Member-to-member dependencies declare a version.
     member_names = set(by_name)
@@ -110,19 +110,19 @@ def checks():
         demo = metadata(DEMO / 'Cargo.toml')
         demo_package = demo['packages'][0]
         if pathlib.Path(demo['workspace_root']) != DEMO:
-            found.append('examples/petclinic-rust does not declare its own [workspace]')
+            found.append('examples/taller does not declare its own [workspace]')
         if demo_package.get('publish') != []:
-            found.append('examples/petclinic-rust is publishable; an application is not a library')
+            found.append('examples/taller is publishable; an application is not a library')
         for dependency in demo_package['dependencies']:
             if not dependency['name'].startswith('linda'):
                 continue
             if dependency.get('req') in (None, '', '*'):
                 found.append(
-                    f'petclinic-rust asks for {dependency["name"]} without a version: it is the '
+                    f'nexo-taller asks for {dependency["name"]} without a version: it is the '
                     f'example other people copy into their Cargo.toml'
                 )
     else:
-        found.append('examples/petclinic-rust is missing: there is no example of consuming the library')
+        found.append('examples/taller is missing: there is no example of consuming the library')
 
     return found, len(by_name), library_version
 

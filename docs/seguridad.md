@@ -69,7 +69,7 @@ let app = WebApplication::new()
     .map_router(|router| router.layer(cors));
 ```
 
-En producción añade solo el origen HTTPS del frontend. CORS no bloquea clientes no navegador ni sustituye auth. Usa `allow_credentials(true)` solo si de verdad envías cookies/credenciales de navegador; con bearer token en `Authorization` normalmente no hace falta. Consulta [Integración Angular](angular-integration.md).
+En producción añade solo el origen HTTPS del frontend. CORS no bloquea clientes no navegador ni sustituye auth. Usa `allow_credentials(true)` solo si de verdad envías cookies/credenciales de navegador; con bearer token en `Authorization` normalmente no hace falta. Consulta [Integración Angular](taller.md).
 
 ## Cabeceras OWASP, API Keys en Tiempo Constante, Rate Limiting HTTP y RFC 6750/9457
 

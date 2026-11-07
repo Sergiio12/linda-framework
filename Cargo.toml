@@ -8,7 +8,7 @@ strip = true
 
 [workspace]
 resolver = "2"
-# Solo la biblioteca. La demo (`examples/petclinic-rust`) queda excluida: es una
+# Solo la biblioteca. La demo (`examples/taller`) queda excluida: es una
 # aplicación que consume el framework como lo haría cualquiera, con su propio
 # workspace, así que lo que se empaqueta y se publica no la incluye ni depende de
 # ella. La guarda `tools/check-library-packaging.py` lo comprueba.
@@ -26,7 +26,7 @@ members = [
     "crates/linda",
     "crates/linda-cli",
 ]
-exclude = ["examples/petclinic-rust"]
+exclude = ["examples/taller", "examples/linda-studio"]
 
 [workspace.package]
 version = "0.1.0"

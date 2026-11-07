@@ -83,7 +83,7 @@ def audit_directory(target: pathlib.Path) -> Dict[str, Any]:
 
 
 def main() -> int:
-    target = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path("examples/petclinic-rust")
+    target = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path("examples/taller")
     report = audit_directory(target.resolve())
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0 if report["compliant"] else 1

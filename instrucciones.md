@@ -9,7 +9,7 @@ Esta guía explica cómo instalar el workspace, crear un backend, configurar el 
 - En Linux, los paquetes de desarrollo de SQLite y `pkg-config` cuando la distribución no los aporte por defecto.
 - Para `cargo linda migrate run`, SQLx CLI instalado por separado.
 
-Los instaladores del repositorio **no instalan Rust**: validan que exista y que sea estable, ejecutan las comprobaciones del workspace, instalan `cargo-linda` y compilan Petclinic.
+Los instaladores del repositorio **no instalan Rust**: validan que exista y que sea estable, ejecutan las comprobaciones del workspace, instalan `cargo-linda` y compilan Nexo Taller.
 
 En Windows, Rust enlaza con MSVC: `link.exe`, `msvcrt.lib` y el resto de bibliotecas del CRT salen de las herramientas C++ de Visual Studio, no solo del Windows SDK. Si falta el componente del toolset (o la instalación más nueva está a medias) el build muere con `LNK1104: no se puede abrir el archivo 'msvcrt.lib'`. [Windows: qué instalar, dónde y cómo](docs/windows.md) lista las versiones exactas, los comandos de instalación y qué consola usar; `tools/check-windows-toolchain.ps1` (que `install.ps1` ejecuta antes de empezar, desde cualquier PowerShell) repite la elección de `rustc` y dice exactamente qué falta y con qué comando se instala.
 
@@ -119,7 +119,7 @@ cargo linda run --no-watch
 
 La CLI observa archivos `.rs`, `.toml`, `.sql`, `Cargo.toml` y `Cargo.lock`, omite `target`, `.git`, `.idea` y `.vscode`, y comprueba cambios aproximadamente cada 500 ms. Si la aplicación sigue activa, un cambio termina el árbol de procesos y vuelve a ejecutar `cargo run`. Si el proceso termina correctamente, el watcher finaliza; si falla, espera un cambio antes de reintentar. Ctrl-C detiene el watcher y su proceso hijo.
 
-Este comando recarga **el backend Rust**. Angular, si se usa, se ejecuta por separado con `ng serve`; ver la [guía de Angular](docs/angular-integration.md).
+Este comando recarga **el backend Rust**. El frontend TypeScript/Vite del taller se ejecuta aparte con `npm run dev`; ver la [guía del taller](docs/taller.md).
 
 ## 4. Configurar perfiles y variables
 
@@ -199,69 +199,32 @@ En PowerShell configura `$env:DATABASE_URL`. `cargo linda migrate run` requiere 
 
 Para ver diferencias entre repositorios JSON/relacionales, transacciones y migraciones, consulta [Datos y transacciones](docs/datos.md).
 
-## 6. Probar la API de ejemplo
+## 6. Nexo Taller: administración y reservas
 
-Inicia Petclinic desde la raíz del repositorio:
-
-```sh
-cargo run --manifest-path examples/petclinic-rust/Cargo.toml
-```
-
-Endpoints principales:
-
-```text
-GET    /api/v1/pets
-GET    /api/v1/pets/{id}
-POST   /api/v1/pets    (422 + application/problem+json ante datos inválidos)
-PUT    /api/v1/pets/{id}
-PATCH  /api/v1/pets/{id}
-DELETE /api/v1/pets/{id}
-GET    /actuator/health
-GET    /actuator/health/liveness
-GET    /actuator/health/readiness
-GET    /actuator/prometheus
-GET    /openapi.json
-```
-
-En Axum 0.7, la sintaxis de ruta que aparece en el código Rust es `/:id`; `{id}` se muestra aquí como notación HTTP/OpenAPI. Petclinic usa SQLite file-backed en `petclinic.db`, ejecuta `migrations/1_create_pets.sql` y siembra a Milo cuando la tabla está vacía.
-
-Crear una mascota:
+La aplicación actual es [Nexo Taller](examples/taller/README.md), una consumidora de Linda con SQLite y frontend TypeScript/Vite. Los antiguos ejemplos Petclinic se han eliminado.
 
 ```sh
-curl -i -X POST http://127.0.0.1:8080/api/v1/pets \
-  -H 'content-type: application/json' \
-  -d '{"name":"Luna","species":"cat"}'
+npm ci --prefix examples/taller/frontend
+npm run build --prefix examples/taller/frontend
+# Define LINDA_WORKSHOP__ADMIN_TOKEN con una clave aleatoria propia >= 32 bytes.
+cargo run --manifest-path examples/taller/Cargo.toml
 ```
 
-Una entrada inválida (por ejemplo, `name` vacío) recibe `422 Unprocessable Content` con `Content-Type: application/problem+json` y una lista de campos/códigos, sin incluir el valor rechazado:
+Abre <http://localhost:8082> para administrar y <http://localhost:8082/#/reservar> para reservar. El servidor real no arranca sin la clave. Usa `data/taller.db` dentro del ejemplo y conserva el estado entre arranques. El README explica generación de clave, variables y reglas de capacidad.
+
+## 7. Desarrollo del frontend
+
+Con Rust ejecutándose en 8082, abre otra terminal:
 
 ```sh
-curl -i -X POST http://127.0.0.1:8080/api/v1/pets \
-  -H 'content-type: application/json' \
-  -d '{"name":"  ","species":"cat"}'
+cd examples/taller/frontend
+npm run dev
 ```
 
-La demo no representa un sistema completo de usuarios ni instala automáticamente JWT middleware en sus rutas protegidas de ejemplo; revisa [Seguridad](docs/seguridad.md) antes de exponer servicios.
+Abre <http://localhost:5174>. Vite hace proxy del mismo origen para `/api` y `/actuator`.
+Si no hay Rust, `npm run demo:api` es un **sustituto Node en memoria**, identificado expresamente en pantalla. No ejecuta Linda ni persiste SQLite y nunca debe recibir datos reales.
 
-## 7. Ejecutar la aplicación fullstack Angular + Linda
-
-La UI lista pacientes, abre fichas, registra, edita y elimina mascotas contra la API Rust. Necesitas Node.js 22.22.3+ y npm 10+, además del toolchain Rust para la API. Mantén dos terminales abiertas desde la raíz del repositorio.
-
-**Terminal 1 — API**
-
-```sh
-cargo run --manifest-path examples/petclinic-rust/Cargo.toml
-```
-
-**Terminal 2 — frontend**
-
-```sh
-cd examples/petclinic-angular
-npm ci
-npm start
-```
-
-Abre <http://localhost:4200>. El servidor Angular enlaza `0.0.0.0:4200` y reenvía `/api`, `/actuator` y `/openapi.json` a Linda en el puerto 8080. El browser solo usa rutas relativas, así el flujo de desarrollo no depende de CORS. Para más detalles y build de producción, consulta [Petclinic Angular](examples/petclinic-angular/README.md) y [Integración con Angular](docs/angular-integration.md).
+Consulta [Nexo Taller con Linda](docs/taller.md) para el recorrido y [README de la aplicación](examples/taller/README.md) para pruebas y límites. No hay cobros bancarios, facturas fiscales, SMS ni emails automáticos.
 
 ## 8. Verificación del workspace
 
@@ -282,7 +245,7 @@ Para inspeccionar macros expandidas:
 
 ```sh
 cargo install cargo-expand
-cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust
+cargo expand --manifest-path examples/taller/Cargo.toml --bin nexo-taller
 ```
 
 El instalador comprueba formato, build, tests, Clippy, instala la CLI y compila la demo. En Windows, el propio instalador ejecuta el comprobador del toolchain MSVC y se detiene nombrando el componente que falta y el comando que lo instala, en vez de dejar que el error salga a mitad de un enlazado ([Windows](docs/windows.md)). La expansión con `cargo expand` es opcional en los scripts de instalación cuando la herramienta no está instalada. Ver [Pruebas y desarrollo](docs/testing-y-desarrollo.md).

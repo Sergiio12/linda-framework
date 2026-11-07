@@ -48,15 +48,15 @@ application-dev.toml
   server.address = 0.0.0.0:8080
 
 application.toml
-  application.name = petclinic-rust
+  application.name = catalog-demo
   database.password = ****
 
 $ cargo linda config set server.port 9090 --profile prod
 updated application-prod.toml
 server.port = 9090 (application-prod.toml)
 
-$ cargo linda config diff ../petclinic-other
-Comparing . [dev] with ../petclinic-other [dev]:
+$ cargo linda config diff ../catalog-other
+Comparing . [dev] with ../catalog-other [dev]:
 
 - logging.level = debug (application-dev.toml)
 + cache.ttl-seconds = 60 (application.toml)
@@ -82,7 +82,7 @@ $ cargo linda config export --format toml --include-secrets
 # Every key is a dotted path and every value a string, so reading it
 # back gives the same properties.
 # Credentials are written in the clear: keep this file out of Git.
-application.name = "petclinic-rust"
+application.name = "catalog-demo"
 cache.default-ttl = "30s"
 database.password = "s3cret"
 logging.level = "debug"
@@ -146,7 +146,7 @@ cargo linda run --bin servicio --features debug
 cargo linda run -- --argumento-de-la-aplicacion
 ```
 
-La CLI no vigila ni reinicia `ng serve`; la recarga del frontend Angular se configura en el proyecto Angular.
+La CLI no vigila ni reinicia el frontend; Nexo Taller usa Vite (`npm run dev`) en un proceso aparte para la recarga de TypeScript/CSS.
 
 ### `migrate`
 

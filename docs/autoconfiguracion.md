@@ -65,7 +65,7 @@ struct AuditTrail;
 
 impl AutoConfiguration for AuditTrail {
     fn name(&self) -> &'static str {
-        "petclinic.audit-trail"
+        "catalog.audit-trail"
     }
 
     fn conditions(&self) -> Vec<Box<dyn DescribedCondition>> {
@@ -95,7 +95,7 @@ auto-configuración sin condiciones siempre se aplica y se anota como
 | --- | --- | --- |
 | `CacheAutoConfiguration` | No hay ningún `CacheManager` en el contexto. | Enlaza `CacheProperties` (la tabla `[cache]`), registra el gestor bajo `cache_manager` y, si `cache.sweep-interval` está puesto, programa `linda.cache-sweep` llamando a `CacheManager::purge_expired`. |
 | `LoggingAutoConfiguration` | No hay ningún `LogRegistry` en el contexto. | Aplica `logging.level.*` al registro global —el mismo que usan las macros y `/actuator/loggers`— y registra esa instancia como bean, así que quien la inyecte ve exactamente los mismos niveles. |
-| `MetricsAutoConfiguration` | No hay ningún `MetricsRegistry` en el contexto. | Lee `management.metrics.tags.*` y registra un `MetricsRegistry` con esas etiquetas comunes, para que la aplicación mida por su cuenta (`context.get::<MetricsRegistry>()?.increment("petclinic_pets_saved_total")?`) y el actuator sirva esas mismas series: al construirse adopta el bean del contexto. |
+| `MetricsAutoConfiguration` | No hay ningún `MetricsRegistry` en el contexto. | Lee `management.metrics.tags.*` y registra un `MetricsRegistry` con esas etiquetas comunes, para que la aplicación mida por su cuenta (`context.get::<MetricsRegistry>()?.increment("catalog_items_saved_total")?`) y el actuator sirva esas mismas series: al construirse adopta el bean del contexto. |
 
 ```rust
 use linda::autoconfigure::{apply, CacheAutoConfiguration, LoggingAutoConfiguration, MetricsAutoConfiguration};
@@ -164,10 +164,10 @@ informe completo.
   "contexts": {
     "application": {
       "positiveMatches": {
-        "petclinic.audit-trail": [
+        "catalog.audit-trail": [
           { "condition": "profile any([\"dev\"])", "message": "active profiles are [dev]" },
-          { "condition": "missing component `petclinic_rust::AuditTrail`",
-            "message": "component `petclinic_rust::AuditTrail` is not registered" }
+          { "condition": "missing component `catalog_example::AuditTrail`",
+            "message": "component `catalog_example::AuditTrail` is not registered" }
         ]
       },
       "negativeMatches": {

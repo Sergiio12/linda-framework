@@ -1,0 +1,83 @@
+name: Linda Studio
+
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths:
+      - 'examples/linda-studio/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - '.github/workflows/linda-studio.yml'
+  pull_request:
+    paths:
+      - 'examples/linda-studio/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - '.github/workflows/linda-studio.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/linda-studio/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: examples/linda-studio/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: studio-browser-failures
+          path: examples/linda-studio/frontend/test-results
+          retention-days: 7
+
+  rust-consumer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/linda-studio
+      - name: Test the real Linda consumer
+        run: cargo test --manifest-path examples/linda-studio/Cargo.toml
+      - name: Build the real server
+        run: cargo build --manifest-path examples/linda-studio/Cargo.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: examples/linda-studio/frontend/package-lock.json
+      - name: Build the assets served by Rust
+        working-directory: examples/linda-studio/frontend
+        run: npm ci && npm run build
+      - name: Install browser
+        working-directory: examples/linda-studio/frontend
+        run: npx playwright install --with-deps chromium
+      - name: Test browser and HTTP against the real Rust binary (no Vite or demo)
+        working-directory: examples/linda-studio/frontend
+        env:
+          STUDIO_BACKEND: rust
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: studio-rust-browser-failures
+          path: examples/linda-studio/frontend/test-results
+          retention-days: 7

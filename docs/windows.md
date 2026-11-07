@@ -1,6 +1,6 @@
 # Windows: qué instalar, dónde y cómo
 
-Linda es un workspace de Rust con un frontend Angular. En Windows 10 u 11 (64
+Linda es un workspace de Rust con consumidores web TypeScript/Vite. En Windows 10 u 11 (64
 bits) necesita cuatro cosas: las **herramientas C++ de Visual Studio** (aportan
 el enlazador y las bibliotecas del CRT), **Rust**, **Git** y **Node.js**. Esta
 guía dice qué versión, dónde se instala cada una, cómo instalarla y cómo
@@ -24,7 +24,7 @@ other jobs to finish...`, porque esos *build scripts* se enlazan a la vez.
 | Herramientas C++ de Visual Studio: los componentes **MSVC Build Tools for x64/x86 (Latest)** y **Windows 11 SDK** | **Build Tools de Visual Studio 2022** (recomendado) o Visual Studio 2026 | `link.exe`, `cl.exe`, `msvcrt.lib`, `ucrt.lib`, `kernel32.lib`… | Build Tools 2022: `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools`; el IDE, en `C:\Program Files\Microsoft Visual Studio\<2022 o 18>\<edición>`; el SDK, en `C:\Program Files (x86)\Windows Kits\10`. `vswhere` da la ruta exacta |
 | Rust con `rustup` | estable 1.88 o posterior, host `x86_64-pc-windows-msvc`, con `rustfmt` y `clippy` | compilar el workspace | `%USERPROFILE%\.cargo\bin` y `%USERPROFILE%\.rustup` |
 | Git | cualquiera reciente | clonar y actualizar el repositorio | `C:\Program Files\Git` |
-| Node.js | `^22.22.3`, `^24.15.0` o `>=26` | la aplicación Angular (`examples/petclinic-angular`) | `C:\Program Files\nodejs` |
+| Node.js | `>=22` | el frontend de Nexo Taller (`examples/taller/frontend`) | `C:\Program Files\nodejs` |
 
 Qué **no** necesitas: CMake, NASM, Perl, OpenSSL, Python, Docker ni el CLI de
 Angular instalado globalmente. El adaptador SQLite compila SQLite desde C con
@@ -32,9 +32,7 @@ el `cl.exe` de MSVC, y las dependencias criptográficas (`ring`) publicadas en
 crates.io traen los objetos ensamblados para Windows, así que no piden NASM ni
 Perl. PostgreSQL y MySQL solo hacen falta si usas esos adaptadores.
 
-La versión de Node es estricta: `examples/petclinic-angular/.npmrc` activa
-`engine-strict`, así que con un Node más antiguo `npm ci` termina con
-`EBADENGINE` en lugar de instalar. `.nvmrc` fija 22.22.3.
+El frontend declara Node >=22 en `examples/taller/frontend/package.json`; `.nvmrc` selecciona la rama 22.
 
 **Windows 10.** Las páginas de requisitos de Microsoft para Visual Studio 2022 y
 2026 ya solo listan Windows 11 y Windows Server como sistemas compatibles:
@@ -206,13 +204,13 @@ para quien enlace de otra forma, y los smoke tests lo usan porque simulan el
 compilador y no enlazan nada. `cargo-linda` queda en
 `%USERPROFILE%\.cargo\bin\cargo-linda.exe` y se invoca como `cargo linda`.
 
-Y para el frontend Angular:
+Y para el frontend de Nexo Taller (con Rust ejecutándose en 8082):
 
 ```powershell
-cd examples\petclinic-angular
+cd examples\taller\frontend
 npm ci
-npm run preview:api    # en otra terminal: backend de prueba en el puerto 8080
-npm start              # el dashboard en el puerto 4200
+npm run dev            # interfaz en 5174, proxy hacia Rust en 8082
+# Sin Rust, npm run demo:api es un sustituto Node en memoria, no el servidor real.
 ```
 
 ## Solo la CLI, sin toolchain

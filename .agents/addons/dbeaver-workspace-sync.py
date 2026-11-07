@@ -5,7 +5,7 @@
 Creates or updates `.dbeaver/data-sources.json` and `.dbeaver/project-description.xml`
 with pre-configured connections for:
 - Linda Local Knowledge Graph (`.agents/graph/knowledge_graph.sqlite`)
-- Petclinic SQLite (`examples/petclinic-rust/petclinic.db`)
+- Nexo Taller SQLite (`examples/taller/data/taller.db`)
 - Local Docker dev profiles for PostgreSQL, MySQL, MariaDB, MSSQL, and Oracle Free
 No passwords are stored on disk (`save-password: false`).
 """
@@ -25,7 +25,7 @@ def generate_dbeaver_bundle(root: pathlib.Path) -> pathlib.Path:
     dbeaver_dir.mkdir(parents=True, exist_ok=True)
 
     graph_db = (root / ".agents/graph/knowledge_graph.sqlite").as_posix()
-    petclinic_db = (root / "examples/petclinic-rust/petclinic.db").as_posix()
+    workshop_db = (root / "examples/taller/data/taller.db").as_posix()
 
     payload = {
         "folders": {
@@ -46,15 +46,15 @@ def generate_dbeaver_bundle(root: pathlib.Path) -> pathlib.Path:
                     "type": "dev",
                 },
             },
-            "linda-petclinic-sqlite": {
+            "linda-taller-sqlite": {
                 "provider": "sqlite",
                 "driver": "sqlite_jdbc",
-                "name": "Linda — Petclinic SQLite (WAL)",
+                "name": "Linda — Nexo Taller SQLite (WAL)",
                 "folder": "Linda SQL Engines",
                 "save-password": False,
                 "configuration": {
-                    "database": petclinic_db,
-                    "url": f"jdbc:sqlite:{petclinic_db}",
+                    "database": workshop_db,
+                    "url": f"jdbc:sqlite:{workshop_db}",
                     "type": "dev",
                 },
             },

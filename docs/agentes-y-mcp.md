@@ -10,7 +10,7 @@ La carpeta [`.agents/`](../.agents/README.md) en la raíz del repositorio integr
    - Incluye descriptores listos en `.agents/mcp.json` y `.agents/config/{claude_desktop_config,vscode_mcp,cursor_mcp}.json`, junto con lanzadores `.agents/mcp/start-mcp.{ps1,sh}`.
 
 2. **Base de Datos de Grafos Local (`.agents/graph/`)**:
-   - `indexer.py` analiza de forma determinista los crates del workspace, `examples/petclinic-rust`, migraciones SQL y el frontend Angular, generando `knowledge_graph.sqlite` (con índices y vista recursiva `v_crate_dependency_closure`, inspeccionable desde **DBeaver**) y `knowledge_graph.json`.
+   - `indexer.py` analiza de forma determinista los crates del workspace, `examples/taller`, migraciones SQL y el frontend TypeScript/Vite de Nexo Taller, generando `knowledge_graph.sqlite` (con índices y vista recursiva `v_crate_dependency_closure`, inspeccionable desde **DBeaver**) y `knowledge_graph.json`.
    - `query.py` ofrece consultas de sub-milisegundo desde terminal (`summary`, `find`, `deps`, `impact`, `path`, `endpoints`, `violations`).
 
 3. **Plugins, Addons y Manuales Técnicos (`.agents/{plugins,addons,manuals}/`)**:

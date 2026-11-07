@@ -202,7 +202,7 @@ class AgentsEnvironmentTests(unittest.TestCase):
                 "method": "tools/call",
                 "params": {
                     "name": "schema_and_ffi_helper",
-                    "arguments": {"engine": "oracle", "lib_name": "petclinic_ffi"},
+                    "arguments": {"engine": "oracle", "lib_name": "taller_ffi"},
                 },
             },
             {
@@ -282,7 +282,7 @@ class AgentsEnvironmentTests(unittest.TestCase):
                     "arguments": {
                         "code_verifier": "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
                         "scopes": "orders:write openid",
-                        "app_name": "petclinic",
+                        "app_name": "nexo-taller",
                     },
                 },
             },
@@ -2395,8 +2395,8 @@ class AgentsEnvironmentTests(unittest.TestCase):
         self.assertIn("--target alloy", uds_alloy["alloy_sdk_command"])
 
     def test_plugins_and_dbeaver_addon(self) -> None:
-        petclinic_audit = audit_directory(REPO_ROOT / "examples/petclinic-rust")
-        self.assertTrue(petclinic_audit["compliant"])
+        workshop_audit = audit_directory(REPO_ROOT / "examples/taller")
+        self.assertTrue(workshop_audit["compliant"])
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)

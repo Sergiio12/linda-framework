@@ -129,7 +129,7 @@ jobs:
           set -euo pipefail
           format_log="$(mktemp)"
           # La demo vive en su propio workspace, así que `--all` no la formatea.
-          CARGO_TERM_COLOR=never cargo fmt --manifest-path examples/petclinic-rust/Cargo.toml -- --check
+          CARGO_TERM_COLOR=never cargo fmt --manifest-path examples/taller/Cargo.toml -- --check
           if CARGO_TERM_COLOR=never cargo fmt --all -- --check >"$format_log" 2>&1; then
             cat "$format_log"
           else
@@ -208,7 +208,7 @@ jobs:
           run_logged workspace-check cargo check --workspace
           # La demo es un consumidor con su propio workspace: lo que se comprueba
           # del framework no la incluye, así que se pide explícitamente.
-          run_logged demo-check cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
+          run_logged demo-check cargo check --manifest-path examples/taller/Cargo.toml --all-targets
           run_logged facade-check cargo check -p linda --all-features
           run_logged test-facade-check cargo check -p linda --no-default-features --features test
           run_logged sqlx-check cargo check -p linda-starter-data --features sqlx
@@ -375,7 +375,7 @@ jobs:
             fi
           }
           run_logged workspace-tests cargo test --workspace
-          run_logged demo-tests cargo test --manifest-path examples/petclinic-rust/Cargo.toml
+          run_logged demo-tests cargo test --manifest-path examples/taller/Cargo.toml
           run_logged sqlx-tests cargo test -p linda-starter-data --features sqlx
           run_logged actuator-sqlx-tests cargo test -p linda-starter-actuator --features sqlx
           run_logged data-multi-database-tests env \
@@ -452,7 +452,7 @@ jobs:
           }
           run_logged workspace-clippy cargo clippy --workspace --all-targets -- \
             -D warnings -D clippy::incompatible_msrv
-          run_logged demo-clippy cargo clippy --manifest-path examples/petclinic-rust/Cargo.toml --all-targets -- \
+          run_logged demo-clippy cargo clippy --manifest-path examples/taller/Cargo.toml --all-targets -- \
             -D warnings -D clippy::incompatible_msrv
           run_logged sqlx-clippy cargo clippy -p linda-starter-data --features sqlx --all-targets -- \
             -D warnings -D clippy::incompatible_msrv
@@ -464,10 +464,10 @@ jobs:
       - name: Inspect generated macro expansion
         run: |
           cargo install cargo-expand --locked
-          cargo expand --manifest-path examples/petclinic-rust/Cargo.toml --bin petclinic-rust > /dev/null
+          cargo expand --manifest-path examples/taller/Cargo.toml --bin nexo-taller > /dev/null
 
-      - name: Build the Petclinic demo
-        run: cargo build --release --manifest-path examples/petclinic-rust/Cargo.toml
+      - name: Build Nexo Taller
+        run: cargo build --release --manifest-path examples/taller/Cargo.toml
 
   coverage:
     name: Coverage
@@ -529,40 +529,25 @@ jobs:
           path: lcov.info
           if-no-files-found: error
 
-  angular-petclinic:
-    name: Angular Petclinic
+  taller-frontend:
+    name: Nexo Taller frontend
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: examples/petclinic-angular
+        working-directory: examples/taller/frontend
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Install Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version-file: examples/petclinic-angular/.nvmrc
+          node-version: '22'
           cache: npm
-          cache-dependency-path: examples/petclinic-angular/package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Check frontend formatting
-        run: npm run format:check
-
-      - name: Check endpoint table parity with the framework
-        run: npm run check:endpoints
-
-      - name: Check the preview API answers its table
-        run: npm run check:stub
-
-      - name: Test Angular API integration
-        run: npm test -- --watch=false
-
-      - name: Build Angular for production
-        run: npm run build
+          cache-dependency-path: examples/taller/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
 
   cross-platform:
     name: Rust workspace on ${{ matrix.os }}
@@ -760,8 +745,8 @@ jobs:
               return "$status"
             fi
           }
-          run_logged "${RUNNER_OS}-demo-check" cargo check --manifest-path examples/petclinic-rust/Cargo.toml --all-targets
-          run_logged "${RUNNER_OS}-demo-tests" cargo test --manifest-path examples/petclinic-rust/Cargo.toml
+          run_logged "${RUNNER_OS}-demo-check" cargo check --manifest-path examples/taller/Cargo.toml --all-targets
+          run_logged "${RUNNER_OS}-demo-tests" cargo test --manifest-path examples/taller/Cargo.toml
 
       - name: Test SQLx SQLite adapter
         shell: bash

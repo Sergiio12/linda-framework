@@ -2,44 +2,40 @@
   "project": "linda-framework",
   "schema_version": "1.0.0",
   "summary": {
-    "total_nodes": 10598,
-    "total_edges": 10935,
+    "total_nodes": 10606,
+    "total_edges": 10938,
     "layer_violations": 0,
     "nodes_by_kind": {
-      "angular_service": 14,
-      "crate": 13,
-      "endpoint": 13,
-      "enum": 353,
-      "function": 8108,
+      "crate": 14,
+      "endpoint": 18,
+      "enum": 354,
+      "function": 8102,
       "macro": 20,
-      "migration": 1,
-      "module": 425,
-      "struct": 1513,
+      "module": 435,
+      "struct": 1509,
       "trait": 78,
-      "type_alias": 60
+      "type_alias": 59,
+      "typescript_module": 17
     },
     "nodes_by_layer": {
-      "application": 13,
       "cli": 1231,
-      "composition-root": 43,
-      "domain": 6,
+      "composition-root": 42,
+      "domain": 54,
       "framework-core": 6566,
       "framework-starter": 2504,
-      "frontend": 14,
-      "infrastructure": 21,
-      "presentation": 26,
+      "frontend": 17,
+      "presentation": 18,
       "proc-macro": 174
     },
     "edges_by_relation": {
-      "CALLS_ENDPOINT": 6,
-      "CONTAINS": 425,
-      "DEFINES": 10132,
-      "DEPENDS_ON": 27,
-      "EXPOSES_ENDPOINT": 16,
-      "IMPLEMENTS_TRAIT": 189,
-      "IMPORTS": 131,
-      "INJECTS": 8,
-      "MIGRATES_TABLE": 1
+      "CALLS_ENDPOINT": 7,
+      "CONTAINS": 435,
+      "DEFINES": 10122,
+      "DEPENDS_ON": 29,
+      "EXPOSES_ENDPOINT": 21,
+      "IMPLEMENTS_TRAIT": 187,
+      "IMPORTS": 128,
+      "INJECTS": 9
     }
   },
   "crates": [
@@ -167,23 +163,75 @@
       }
     },
     {
-      "id": "crate:petclinic-rust",
-      "name": "petclinic-rust",
+      "id": "crate:linda-studio",
+      "name": "linda-studio",
       "layer": "composition-root",
-      "manifest": "examples/petclinic-rust/Cargo.toml",
+      "manifest": "examples/linda-studio/Cargo.toml",
       "properties": {
         "version": "0.1.0",
-        "manifest": "examples/petclinic-rust/Cargo.toml"
+        "manifest": "examples/linda-studio/Cargo.toml"
+      }
+    },
+    {
+      "id": "crate:nexo-taller",
+      "name": "nexo-taller",
+      "layer": "composition-root",
+      "manifest": "examples/taller/Cargo.toml",
+      "properties": {
+        "version": "0.1.0",
+        "manifest": "examples/taller/Cargo.toml"
       }
     }
   ],
   "endpoints": [
     {
-      "id": "endpoint:petclinic-rust:DELETE:/api/v1/pets/:id",
-      "name": "DELETE /api/v1/pets/:id",
-      "crate": "petclinic-rust",
-      "file": "examples/petclinic-rust/src/presentation/mod.rs:126",
-      "handler": "DELETE /api/v1/pets/:id -> delete_pet"
+      "id": "endpoint:linda-studio:DELETE:/api/projects/:id",
+      "name": "DELETE /api/projects/:id",
+      "crate": "linda-studio",
+      "file": "examples/linda-studio/src/lib.rs:119",
+      "handler": "DELETE /api/projects/:id -> delete_project"
+    },
+    {
+      "id": "endpoint:nexo-taller:GET:/api/admin/state",
+      "name": "GET /api/admin/state",
+      "crate": "nexo-taller",
+      "file": "examples/taller/src/lib.rs:120",
+      "handler": "GET /api/admin/state -> state"
+    },
+    {
+      "id": "endpoint:linda-studio:GET:/api/hello",
+      "name": "GET /api/hello",
+      "crate": "linda-studio",
+      "file": "examples/linda-studio/src/lib.rs:89",
+      "handler": "GET /api/hello -> hello"
+    },
+    {
+      "id": "endpoint:nexo-taller:GET:/api/hello",
+      "name": "GET /api/hello",
+      "crate": "nexo-taller",
+      "file": "examples/taller/src/lib.rs:87",
+      "handler": "GET /api/hello -> hello"
+    },
+    {
+      "id": "endpoint:linda-studio:GET:/api/projects",
+      "name": "GET /api/projects",
+      "crate": "linda-studio",
+      "file": "examples/linda-studio/src/lib.rs:97",
+      "handler": "GET /api/projects -> projects"
+    },
+    {
+      "id": "endpoint:nexo-taller:GET:/api/public/meta",
+      "name": "GET /api/public/meta",
+      "crate": "nexo-taller",
+      "file": "examples/taller/src/lib.rs:93",
+      "handler": "GET /api/public/meta -> meta"
+    },
+    {
+      "id": "endpoint:nexo-taller:GET:/api/public/slots",
+      "name": "GET /api/public/slots",
+      "crate": "nexo-taller",
+      "file": "examples/taller/src/lib.rs:106",
+      "handler": "GET /api/public/slots -> slots"
     },
     {
       "id": "endpoint:cargo-linda:GET:/api/v1/items",
@@ -200,27 +248,6 @@
       "handler": "GET /api/v1/items/:id -> get"
     },
     {
-      "id": "endpoint:petclinic-rust:GET:/api/v1/pets",
-      "name": "GET /api/v1/pets",
-      "crate": "petclinic-rust",
-      "file": "examples/petclinic-rust/src/presentation/mod.rs:58",
-      "handler": "GET /api/v1/pets -> list_pets"
-    },
-    {
-      "id": "endpoint:petclinic-rust:GET:/api/v1/pets/:id",
-      "name": "GET /api/v1/pets/:id",
-      "crate": "petclinic-rust",
-      "file": "examples/petclinic-rust/src/presentation/mod.rs:67",
-      "handler": "GET /api/v1/pets/:id -> get_pet"
-    },
-    {
-      "id": "endpoint:petclinic-rust:GET:/api/v1/pets/admin",
-      "name": "GET /api/v1/pets/admin",
-      "crate": "petclinic-rust",
-      "file": "examples/petclinic-rust/src/presentation/mod.rs:139",
-      "handler": "GET /api/v1/pets/admin -> admin_dashboard"
-    },
-    {
       "id": "endpoint:cargo-linda:GET:/api/v1/{plural}",
       "name": "GET /api/v1/{plural}",
       "crate": "cargo-linda",
@@ -235,11 +262,32 @@
       "handler": "GET /api/v1/{plural}/:id -> get"
     },
     {
-      "id": "endpoint:petclinic-rust:PATCH:/api/v1/pets/:id",
-      "name": "PATCH /api/v1/pets/:id",
-      "crate": "petclinic-rust",
-      "file": "examples/petclinic-rust/src/presentation/mod.rs:109",
-      "handler": "PATCH /api/v1/pets/:id -> patch_pet"
+      "id": "endpoint:nexo-taller:POST:/api/admin/actions",
+      "name": "POST /api/admin/actions",
+      "crate": "nexo-taller",
+      "file": "examples/taller/src/lib.rs:128",
+      "handler": "POST /api/admin/actions -> action"
+    },
+    {
+      "id": "endpoint:linda-studio:POST:/api/projects",
+      "name": "POST /api/projects",
+      "crate": "linda-studio",
+      "file": "examples/linda-studio/src/lib.rs:102",
+      "handler": "POST /api/projects -> create_project"
+    },
+    {
+      "id": "endpoint:nexo-taller:POST:/api/public/bookings",
+      "name": "POST /api/public/bookings",
+      "crate": "nexo-taller",
+      "file": "examples/taller/src/lib.rs:111",
+      "handler": "POST /api/public/bookings -> book"
+    },
+    {
+      "id": "endpoint:nexo-taller:POST:/api/public/lookup",
+      "name": "POST /api/public/lookup",
+      "crate": "nexo-taller",
+      "file": "examples/taller/src/lib.rs:115",
+      "handler": "POST /api/public/lookup -> lookup"
     },
     {
       "id": "endpoint:cargo-linda:POST:/api/v1/items",
@@ -249,13 +297,6 @@
       "handler": "POST /api/v1/items -> create"
     },
     {
-      "id": "endpoint:petclinic-rust:POST:/api/v1/pets",
-      "name": "POST /api/v1/pets",
-      "crate": "petclinic-rust",
-      "file": "examples/petclinic-rust/src/presentation/mod.rs:80",
-      "handler": "POST /api/v1/pets -> create_pet"
-    },
-    {
       "id": "endpoint:cargo-linda:POST:/api/v1/{plural}",
       "name": "POST /api/v1/{plural}",
       "crate": "cargo-linda",
@@ -263,11 +304,11 @@
       "handler": "POST /api/v1/{plural} -> create"
     },
     {
-      "id": "endpoint:petclinic-rust:PUT:/api/v1/pets/:id",
-      "name": "PUT /api/v1/pets/:id",
-      "crate": "petclinic-rust",
-      "file": "examples/petclinic-rust/src/presentation/mod.rs:92",
-      "handler": "PUT /api/v1/pets/:id -> replace_pet"
+      "id": "endpoint:linda-studio:PUT:/api/projects/:id",
+      "name": "PUT /api/projects/:id",
+      "crate": "linda-studio",
+      "file": "examples/linda-studio/src/lib.rs:110",
+      "handler": "PUT /api/projects/:id -> replace_project"
     }
   ],
   "crate_edges": [
@@ -422,13 +463,25 @@
       "evidence": "dependencies"
     },
     {
-      "from": "crate:petclinic-rust",
+      "from": "crate:linda-studio",
       "to": "crate:linda",
       "relation": "DEPENDS_ON",
       "evidence": "dependencies"
     },
     {
-      "from": "crate:petclinic-rust",
+      "from": "crate:linda-studio",
+      "to": "crate:linda-starter-test",
+      "relation": "DEPENDS_ON",
+      "evidence": "dev-dependencies"
+    },
+    {
+      "from": "crate:nexo-taller",
+      "to": "crate:linda",
+      "relation": "DEPENDS_ON",
+      "evidence": "dependencies"
+    },
+    {
+      "from": "crate:nexo-taller",
       "to": "crate:linda-starter-test",
       "relation": "DEPENDS_ON",
       "evidence": "dev-dependencies"

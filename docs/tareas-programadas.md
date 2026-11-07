@@ -312,9 +312,7 @@ Tokio), y `202 Accepted` con `{"name": …, "state": "removed"}` si el trabajo d
 entre la acción y la lectura. Las rutas viven bajo la misma exposición que `/jobs`:
 `management.endpoints.web.exposure.include = ["jobs"]` las publica juntas.
 
-El panel **Tareas** del dashboard Angular tiene un botón por fila —*Ejecutar*, y
-*Pausar* o *Reanudar* según el estado— y una línea de estado con la frase que devolvió el
-backend; el estado `paused` se pinta como una etiqueta junto al nombre.
+Una interfaz de operaciones puede usar estas rutas para ofrecer controles de ejecución y pausa. Nexo Taller no incluye un panel de tareas programadas.
 
 ## Trabajos que necesitan dependencias
 
@@ -519,11 +517,7 @@ adjunto el endpoint responde `{"jobs":[]}`. El estado es `scheduled`, `running`,
 `paused`, `draining` o `stopped`. `inFlight` dice si un intento de ese trabajo está
 en curso ahora mismo, y `runs` publica el historial de ejecuciones —la más reciente
 primero, con su instante en ISO-8601 y en milisegundos, su duración y su error— que es
-lo que responde a «¿qué ha pasado con este trabajo?» sin esperar a que vuelva a fallar. El frontend de Petclinic suma las ejecuciones en el
-footer (`N ejecuciones`) y su panel **Tareas** pinta una fila por trabajo con la
-cadencia, la próxima ejecución del calendario, el límite por intento y el último fallo,
-si lo hay.
-
+lo que responde a «¿qué ha pasado con este trabajo?» sin esperar a que vuelva a fallar.
 ## Endurecer un trabajo
 
 - Registra el planificador **antes** de `start()` para que `ApplicationContext`
@@ -535,40 +529,9 @@ si lo hay.
 - Si el proceso se ejecuta en varias instancias, añade un bloqueo compartido (fila en
   base de datos, lease) antes de hacer trabajo no idempotente.
 
-## Ejemplo completo: Petclinic
+## Aplicaciones consumidoras
 
-`examples/petclinic-rust/src/main.rs` combina todas las vías: tres trabajos generados
-por macro —`heartbeat` (`fixed_rate = "1m"`, `initial_delay = "10s"`), `morning_round`
-(`cron = "0 30 8 * * MON-FRI"`, en UTC) y `local_morning` (la misma regla con
-`zone = "+02:00"`, o sea 06:30 UTC)—, un trabajo con closure que captura el repositorio
-(`pet_inventory`, `fixed_delay = "30s"`) y el barrido de caché que registra la
-auto-configuración. Todos aparecen en `/actuator/jobs` y en el test del ejemplo, que
-comprueba las descripciones, que cada trabajo de calendario publica su expresión y su
-próxima ocurrencia —08:30 UTC y 06:30 UTC, ambas en día laborable—, que el huso viaja
-en la expresión, y que el apagado detuvo el planificador.
-
-El ejemplo arranca `pet_inventory` **aparcado** por configuración
-(`paused = true`) y `local_morning` aparcado por el propio atributo (`paused = true`), y
-su test comprueba que ninguno de los dos ha ciclado en absoluto, que `run_now` ejecuta el
-primero una vez dejándolo en pausa, que el historial guarda esa ejecución sin error, y
-que `resume` lo devuelve a su cadencia.
-
-El ejemplo también demuestra los reintentos y el límite por las dos vías:
-`morning_round` los lleva en el atributo
-(`retry = 3, backoff = "1m", backoff_multiplier = 3, timeout = "30s"`) y
-`pet_inventory` los recibe de la configuración (`timeout = "15s"` incluido). El test del
-ejemplo, además, controla el planificador vivo: pausa `pet_inventory`, comprueba que su
-estado es `paused`, lo lanza con `run_now` (el contador sube y el trabajo sigue en
-pausa), lo reanuda y confirma que un nombre desconocido se rechaza. `application.toml` fija
-`scheduling.drain-timeout = "2s"` y reprograma el despliegue con
-`[scheduling.jobs.heartbeat] fixed-rate = "30s"` —el test comprueba que el periodo en
-vigor es 30s y que el trabajo aparece como `overridden`— y
-`[scheduling.jobs.pet_inventory] initial-delay = "0s"` más
-`max-attempts = 3` con `backoff = "2s"`, que retocan la primera ejecución y la política
-sin tocar la cadencia. Al recibir Ctrl-C la aplicación drena primero las peticiones
-HTTP, después deja terminar la ejecución de `heartbeat` o `pet_inventory` que esté en
-curso y cierra el contexto, informando en el log de cuántas ejecuciones se drenaron y
-cuántas se abortaron.
+Los fragmentos anteriores ilustran el planificador del framework. Nexo Taller no registra trabajos programados ni envía recordatorios; su agenda pública es disponibilidad de citas, no un scheduler. Véase [Nexo Taller](taller.md).
 
 ## Límites actuales
 

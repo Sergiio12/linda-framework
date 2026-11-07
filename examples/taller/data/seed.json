@@ -1,0 +1,491 @@
+{
+  "id": 1,
+  "next_id": 100,
+  "settings": {
+    "name": "Nexo Taller",
+    "phone": "927 000 000",
+    "address": "Calle de la Mecánica, 12 · Cáceres",
+    "email": "hola@example.test"
+  },
+  "customers": [
+    {
+      "id": 1,
+      "name": "Alejandro García",
+      "phone": "600000100",
+      "email": "cliente1@example.test",
+      "notes": "Datos ficticios de demostración"
+    },
+    {
+      "id": 2,
+      "name": "Marta López",
+      "phone": "600000101",
+      "email": "cliente2@example.test",
+      "notes": "Datos ficticios de demostración"
+    },
+    {
+      "id": 3,
+      "name": "Carlos Rodríguez",
+      "phone": "600000102",
+      "email": "cliente3@example.test",
+      "notes": "Datos ficticios de demostración"
+    },
+    {
+      "id": 4,
+      "name": "Lucía Fernández",
+      "phone": "600000103",
+      "email": "cliente4@example.test",
+      "notes": "Datos ficticios de demostración"
+    },
+    {
+      "id": 5,
+      "name": "Pablo Sánchez",
+      "phone": "600000104",
+      "email": "cliente5@example.test",
+      "notes": "Datos ficticios de demostración"
+    },
+    {
+      "id": 6,
+      "name": "Elena Martín",
+      "phone": "600000105",
+      "email": "cliente6@example.test",
+      "notes": "Datos ficticios de demostración"
+    },
+    {
+      "id": 7,
+      "name": "David Romero",
+      "phone": "600000106",
+      "email": "cliente7@example.test",
+      "notes": "Datos ficticios de demostración"
+    },
+    {
+      "id": 8,
+      "name": "Sara Jiménez",
+      "phone": "600000107",
+      "email": "cliente8@example.test",
+      "notes": "Datos ficticios de demostración"
+    }
+  ],
+  "vehicles": [
+    {
+      "id": 11,
+      "customer_id": 1,
+      "make": "Volkswagen",
+      "model": "Golf",
+      "plate": "1234 LBC",
+      "year": 2020,
+      "mileage": 68400
+    },
+    {
+      "id": 12,
+      "customer_id": 2,
+      "make": "SEAT",
+      "model": "León",
+      "plate": "5678 KDF",
+      "year": 2019,
+      "mileage": 91200
+    },
+    {
+      "id": 13,
+      "customer_id": 3,
+      "make": "BMW",
+      "model": "Serie 3",
+      "plate": "9012 MGH",
+      "year": 2022,
+      "mileage": 34500
+    },
+    {
+      "id": 14,
+      "customer_id": 4,
+      "make": "Renault",
+      "model": "Clio",
+      "plate": "3456 HJK",
+      "year": 2017,
+      "mileage": 125600
+    },
+    {
+      "id": 15,
+      "customer_id": 5,
+      "make": "Peugeot",
+      "model": "308",
+      "plate": "7890 LMP",
+      "year": 2021,
+      "mileage": 48200
+    },
+    {
+      "id": 16,
+      "customer_id": 6,
+      "make": "Toyota",
+      "model": "Corolla",
+      "plate": "2345 NRS",
+      "year": 2023,
+      "mileage": 18700
+    },
+    {
+      "id": 17,
+      "customer_id": 7,
+      "make": "Audi",
+      "model": "A3",
+      "plate": "6789 JTV",
+      "year": 2018,
+      "mileage": 104300
+    },
+    {
+      "id": 18,
+      "customer_id": 8,
+      "make": "Ford",
+      "model": "Focus",
+      "plate": "1122 MXY",
+      "year": 2022,
+      "mileage": 29800
+    }
+  ],
+  "services": [
+    {
+      "id": 1,
+      "name": "Revisión y mantenimiento",
+      "description": "Aceite, filtros y revisión de los puntos esenciales.",
+      "duration": 60,
+      "price_cents": 8900,
+      "icon": "wrench",
+      "active": true
+    },
+    {
+      "id": 2,
+      "name": "Neumáticos y alineación",
+      "description": "Comprobamos el desgaste, la presión y la alineación.",
+      "duration": 60,
+      "price_cents": 4500,
+      "icon": "circle-dot",
+      "active": true
+    },
+    {
+      "id": 3,
+      "name": "Diagnosis electrónica",
+      "description": "Identificamos el origen de los avisos de tu vehículo.",
+      "duration": 30,
+      "price_cents": 3500,
+      "icon": "scan-line",
+      "active": true
+    },
+    {
+      "id": 4,
+      "name": "Frenos y seguridad",
+      "description": "Revisión del sistema de frenado y elementos de seguridad.",
+      "duration": 90,
+      "price_cents": 6500,
+      "icon": "shield-check",
+      "active": true
+    }
+  ],
+  "technicians": [
+    {
+      "id": 1,
+      "name": "Daniel Torres",
+      "role": "Mecánica general",
+      "initials": "DT",
+      "color": "orange"
+    },
+    {
+      "id": 2,
+      "name": "Laura Navarro",
+      "role": "Diagnosis",
+      "initials": "LN",
+      "color": "purple"
+    },
+    {
+      "id": 3,
+      "name": "Miguel Ruiz",
+      "role": "Mantenimiento",
+      "initials": "MR",
+      "color": "blue"
+    }
+  ],
+  "orders": [
+    {
+      "id": 31,
+      "vehicle_id": 11,
+      "title": "Cambio de aceite y filtros",
+      "status": "en_curso",
+      "technician_id": 1,
+      "estimate_cents": 12900,
+      "date": "TODAY",
+      "notes": ""
+    },
+    {
+      "id": 32,
+      "vehicle_id": 12,
+      "title": "Sustitución de pastillas de freno",
+      "status": "en_curso",
+      "technician_id": 2,
+      "estimate_cents": 18500,
+      "date": "TODAY",
+      "notes": ""
+    },
+    {
+      "id": 33,
+      "vehicle_id": 13,
+      "title": "Revisión de los 60.000 km",
+      "status": "listo",
+      "technician_id": 3,
+      "estimate_cents": 24900,
+      "date": "TODAY",
+      "notes": ""
+    },
+    {
+      "id": 34,
+      "vehicle_id": 14,
+      "title": "Diagnosis: testigo de motor",
+      "status": "pendiente",
+      "technician_id": 1,
+      "estimate_cents": 6500,
+      "date": "TODAY",
+      "notes": "Pendiente de revisión del técnico."
+    },
+    {
+      "id": 35,
+      "vehicle_id": 15,
+      "title": "Cambio de neumáticos delanteros",
+      "status": "en_curso",
+      "technician_id": 2,
+      "estimate_cents": 21800,
+      "date": "TODAY",
+      "notes": ""
+    },
+    {
+      "id": 36,
+      "vehicle_id": 16,
+      "title": "Revisión pre-ITV",
+      "status": "listo",
+      "technician_id": 3,
+      "estimate_cents": 8900,
+      "date": "TODAY",
+      "notes": ""
+    },
+    {
+      "id": 37,
+      "vehicle_id": 17,
+      "title": "Mantenimiento completo",
+      "status": "entregado",
+      "technician_id": 1,
+      "estimate_cents": 16500,
+      "date": "TODAY",
+      "notes": ""
+    },
+    {
+      "id": 38,
+      "vehicle_id": 18,
+      "title": "Alineación de dirección",
+      "status": "pendiente",
+      "technician_id": 2,
+      "estimate_cents": 4500,
+      "date": "TODAY",
+      "notes": "Pendiente de revisión del técnico."
+    }
+  ],
+  "appointments": [
+    {
+      "id": 51,
+      "customer_id": 1,
+      "vehicle_id": 11,
+      "service_id": 1,
+      "date": "TODAY",
+      "time": "09:00",
+      "status": "completada",
+      "notes": "",
+      "reference": "NX-DEMO0001",
+      "source": "admin"
+    },
+    {
+      "id": 52,
+      "customer_id": 2,
+      "vehicle_id": 12,
+      "service_id": 2,
+      "date": "TODAY",
+      "time": "09:30",
+      "status": "en_taller",
+      "notes": "",
+      "reference": "NX-DEMO0002",
+      "source": "admin"
+    },
+    {
+      "id": 53,
+      "customer_id": 3,
+      "vehicle_id": 13,
+      "service_id": 3,
+      "date": "TODAY",
+      "time": "10:00",
+      "status": "confirmada",
+      "notes": "",
+      "reference": "NX-DEMO0003",
+      "source": "admin"
+    },
+    {
+      "id": 54,
+      "customer_id": 4,
+      "vehicle_id": 14,
+      "service_id": 4,
+      "date": "TODAY",
+      "time": "10:30",
+      "status": "confirmada",
+      "notes": "",
+      "reference": "NX-DEMO0004",
+      "source": "admin"
+    },
+    {
+      "id": 55,
+      "customer_id": 5,
+      "vehicle_id": 15,
+      "service_id": 1,
+      "date": "TODAY",
+      "time": "11:30",
+      "status": "confirmada",
+      "notes": "",
+      "reference": "NX-DEMO0005",
+      "source": "admin"
+    },
+    {
+      "id": 56,
+      "customer_id": 6,
+      "vehicle_id": 16,
+      "service_id": 2,
+      "date": "TODAY",
+      "time": "12:00",
+      "status": "confirmada",
+      "notes": "",
+      "reference": "NX-DEMO0006",
+      "source": "admin"
+    },
+    {
+      "id": 57,
+      "customer_id": 7,
+      "vehicle_id": 17,
+      "service_id": 3,
+      "date": "TODAY",
+      "time": "15:00",
+      "status": "confirmada",
+      "notes": "",
+      "reference": "NX-DEMO0007",
+      "source": "admin"
+    },
+    {
+      "id": 58,
+      "customer_id": 8,
+      "vehicle_id": 18,
+      "service_id": 4,
+      "date": "TODAY",
+      "time": "16:30",
+      "status": "confirmada",
+      "notes": "",
+      "reference": "NX-DEMO0008",
+      "source": "admin"
+    }
+  ],
+  "invoices": [
+    {
+      "id": 71,
+      "order_id": 37,
+      "number": "NX-DEMO-0001",
+      "customer_id": 7,
+      "subtotal_cents": 16500,
+      "tax_cents": 3465,
+      "total_cents": 19965,
+      "paid": true,
+      "date": "D-1",
+      "paid_date": "D-1"
+    },
+    {
+      "id": 72,
+      "order_id": 33,
+      "number": "NX-DEMO-0002",
+      "customer_id": 3,
+      "subtotal_cents": 24900,
+      "tax_cents": 5229,
+      "total_cents": 30129,
+      "paid": false,
+      "date": "TODAY"
+    },
+    {
+      "id": 73,
+      "order_id": 36,
+      "number": "NX-DEMO-0003",
+      "customer_id": 6,
+      "subtotal_cents": 8900,
+      "tax_cents": 1869,
+      "total_cents": 10769,
+      "paid": true,
+      "date": "TODAY",
+      "paid_date": "TODAY"
+    }
+  ],
+  "inventory": [
+    {
+      "id": 81,
+      "name": "Aceite Castrol 5W-30 · 5 L",
+      "sku": "ACE-5W30",
+      "quantity": 12,
+      "min_stock": 5,
+      "price_cents": 4200
+    },
+    {
+      "id": 82,
+      "name": "Filtro de aceite Bosch",
+      "sku": "FIL-001",
+      "quantity": 3,
+      "min_stock": 5,
+      "price_cents": 1250
+    },
+    {
+      "id": 83,
+      "name": "Pastillas de freno delanteras",
+      "sku": "FRE-021",
+      "quantity": 2,
+      "min_stock": 4,
+      "price_cents": 4800
+    },
+    {
+      "id": 84,
+      "name": "Líquido refrigerante · 5 L",
+      "sku": "REF-005",
+      "quantity": 8,
+      "min_stock": 3,
+      "price_cents": 1800
+    },
+    {
+      "id": 85,
+      "name": "Batería Varta 12 V · 70 Ah",
+      "sku": "BAT-070",
+      "quantity": 4,
+      "min_stock": 2,
+      "price_cents": 11900
+    },
+    {
+      "id": 86,
+      "name": "Neumático 205/55 R16",
+      "sku": "NEU-016",
+      "quantity": 16,
+      "min_stock": 8,
+      "price_cents": 7200
+    }
+  ],
+  "activity": [
+    {
+      "id": 91,
+      "date": "TODAY",
+      "message": "Orden OT-0033 lista para entregar",
+      "kind": "order"
+    },
+    {
+      "id": 92,
+      "date": "TODAY",
+      "message": "Nueva cita de Lucía Fernández",
+      "kind": "appointment"
+    },
+    {
+      "id": 93,
+      "date": "TODAY",
+      "message": "Cobro registrado · NX-DEMO-0003",
+      "kind": "invoice"
+    }
+  ],
+  "schema_version": 1
+}

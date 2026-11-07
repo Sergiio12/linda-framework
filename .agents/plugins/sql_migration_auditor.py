@@ -82,7 +82,7 @@ def main() -> int:
     target = (
         pathlib.Path(sys.argv[1])
         if len(sys.argv) > 1
-        else pathlib.Path("examples/petclinic-rust/migrations")
+        else pathlib.Path("migrations")
     )
     report = audit_migrations(target.resolve())
     print(json.dumps(report, indent=2, ensure_ascii=False))
